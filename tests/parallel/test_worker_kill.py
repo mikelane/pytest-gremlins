@@ -110,11 +110,11 @@ class DescribeKillingOnWindows:
             commands.append(command)
             return subprocess.CompletedProcess(command, returncode=0)
 
-        def refuse_listing(_root: int) -> list[int]:
+        def refuse_listing(_deadline: float) -> None:
             pytest.fail('a Windows kill listed descendants')
 
         monkeypatch.setattr(worker_kill, '_IS_WINDOWS', True)
-        monkeypatch.setattr(worker_kill, 'descendants_of', refuse_listing)
+        monkeypatch.setattr(worker_kill, '_children_by_parent', refuse_listing)
         monkeypatch.setattr(subprocess, 'run', record_taskkill)
 
         worker_kill.kill_process_trees([100, 200])
@@ -150,7 +150,7 @@ class DescribeKillingAProcessThisRunMayNotSignal:
             killed.append(pid)
 
         monkeypatch.setattr(worker_kill, '_IS_WINDOWS', False)
-        monkeypatch.setattr(worker_kill, 'descendants_of', lambda _root: [101, 102])
+        monkeypatch.setattr(worker_kill, '_children_by_parent', lambda _deadline: {100: [101, 102]})
         monkeypatch.setattr(worker_kill, '_groups_to_signal', lambda _root, _descendants: set())
         monkeypatch.setattr(os, 'kill', kill_refusing_101)
 
@@ -171,7 +171,7 @@ class DescribeKillingAProcessThisRunMayNotSignal:
             killed.append(pid)
 
         monkeypatch.setattr(worker_kill, '_IS_WINDOWS', False)
-        monkeypatch.setattr(worker_kill, 'descendants_of', lambda _root: [101, 102])
+        monkeypatch.setattr(worker_kill, '_children_by_parent', lambda _deadline: {100: [101, 102]})
         monkeypatch.setattr(worker_kill, '_groups_to_signal', lambda _root, _descendants: set())
         monkeypatch.setattr(os, 'kill', kill_with_101_gone)
 
@@ -188,22 +188,22 @@ class DescribeKillingSeveralWorkers:
         # that way can no longer be walked, and its test command would be left running.
         events: list[str] = []
 
-        def list_descendants(root: int) -> list[int]:
-            events.append(f'list {root}')
-            return [root + 1]
+        def list_process_table(_deadline: float) -> dict[int, list[int]]:
+            events.append('list')
+            return {100: [101], 200: [201]}
 
         def record_kill(pid: int, _signal: int) -> None:
             events.append(f'kill {pid}')
 
         monkeypatch.setattr(worker_kill, '_IS_WINDOWS', False)
-        monkeypatch.setattr(worker_kill, 'descendants_of', list_descendants)
+        monkeypatch.setattr(worker_kill, '_children_by_parent', list_process_table)
         monkeypatch.setattr(worker_kill, '_groups_to_signal', lambda _root, _descendants: set())
         monkeypatch.setattr(os, 'kill', record_kill)
 
         worker_kill.kill_process_trees([100, 200])
 
-        assert events[:2] == ['list 100', 'list 200']
-        assert sorted(events[2:]) == ['kill 100', 'kill 101', 'kill 200', 'kill 201']
+        assert events[0] == 'list'
+        assert sorted(events[1:]) == ['kill 100', 'kill 101', 'kill 200', 'kill 201']
 
 
 @pytest.mark.small

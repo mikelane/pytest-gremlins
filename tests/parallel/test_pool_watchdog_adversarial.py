@@ -294,7 +294,7 @@ class DescribeTheProcessGroupsAKillSignals:
 
         signalled: list[int] = []
         monkeypatch.setattr(worker_kill, '_IS_WINDOWS', False)
-        monkeypatch.setattr(worker_kill, 'descendants_of', lambda _root: [101, 102, 103, 104])
+        monkeypatch.setattr(worker_kill, '_children_by_parent', lambda _deadline: {100: [101, 102, 103, 104]})
         monkeypatch.setattr(os, 'getpgid', getpgid)
         monkeypatch.setattr(os, 'killpg', lambda group, _signal: signalled.append(group))
         monkeypatch.setattr(os, 'kill', lambda _pid, _signal: None)
