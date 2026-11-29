@@ -943,7 +943,7 @@ def _init_cache(
     )
     if clear_cache:
         cache.clear()
-        print('pytest-gremlins: cache cleared')
+        _print_to_stdout('pytest-gremlins: cache cleared')
     return cache
 
 
@@ -2948,13 +2948,15 @@ def _encodable_for_stdout(text: str) -> str:
     return text.encode(encoding, errors='backslashreplace').decode(encoding, errors='replace')
 
 
-def _print_to_stdout(text: str) -> None:
+def _print_to_stdout(text: str, *, end: str = '\n', flush: bool = False) -> None:
     """Print ``text`` to stdout, escaping any character the stdout encoding cannot hold.
 
     Args:
         text: The line to print.
+        end: What to print after ``text``.
+        flush: Whether to flush stdout after printing.
     """
-    print(_encodable_for_stdout(text))
+    print(_encodable_for_stdout(text), end=end, flush=flush)
 
 
 def _print_terminal_notices(gremlin_session: GremlinSession) -> None:
@@ -4219,7 +4221,7 @@ def _run_batch_mutation_testing(  # pragma: no cover
 
     batch_size = gremlin_session.batch_size
     num_batches = (len(uncached_gremlins) + batch_size - 1) // batch_size
-    print(
+    _print_to_stdout(
         f'\npytest-gremlins: Starting batch execution '
         f'({len(uncached_gremlins)} gremlins, {num_batches} batches of {batch_size})'
     )
@@ -4343,7 +4345,9 @@ def _run_parallel_mutation_testing(  # pragma: no cover
     # Map gremlin_id -> Gremlin for result reconstruction
     gremlin_by_id = {g.gremlin_id: g for g in uncached_gremlins}
 
-    print(f'\npytest-gremlins: Starting parallel execution with {gremlin_session.parallel_workers or "auto"} workers')
+    _print_to_stdout(
+        f'\npytest-gremlins: Starting parallel execution with {gremlin_session.parallel_workers or "auto"} workers'
+    )
 
     test_commands: dict[str, list[str]] = {}
     launch_failed_ids: set[str] = set()
@@ -4457,7 +4461,7 @@ def _collect_pooled_results(
                     early_cached_ids.add(gremlin_id)
                     flusher.note_result()
                 completed, total = aggregator.get_progress()
-                print(f'\rpytest-gremlins: Progress {completed}/{total}', end='', flush=True)
+                _print_to_stdout(f'\rpytest-gremlins: Progress {completed}/{total}', end='', flush=True)
             flusher.flush_if_due()
     finally:
         flusher.flush()
@@ -4719,7 +4723,7 @@ def _split_gremlins_needing_a_run(
         gremlins_to_test.append(gremlin)
 
     if known_results:
-        print(
+        _print_to_stdout(
             _format_cache_report(
                 cache_hits=len(known_results) - settled_without_running,
                 settled_without_running=settled_without_running,
@@ -4995,7 +4999,7 @@ def _report_gremlin_cache_hit(
         gremlin: The gremlin that had a cache hit.
     """
     prefix = f'Gremlin {index}/{total_gremlins}: {gremlin.gremlin_id}'
-    print(f'{prefix} - cache hit (skipping)')
+    _print_to_stdout(f'{prefix} - cache hit (skipping)')
 
 
 def _report_gremlin_cache_miss(
@@ -5011,7 +5015,7 @@ def _report_gremlin_cache_miss(
         gremlin: The gremlin that had a cache miss.
     """
     prefix = f'Gremlin {index}/{total_gremlins}: {gremlin.gremlin_id}'
-    print(f'{prefix} - cache miss')
+    _print_to_stdout(f'{prefix} - cache miss')
 
 
 def _selected_test_names_for_gremlin(
@@ -5121,7 +5125,7 @@ def _report_gremlin_progress(
         total_tests: Total number of tests in the suite.
     """
     prefix = f'Gremlin {index}/{total_gremlins}: {gremlin.gremlin_id}'
-    print(f'{prefix} - running {test_count}/{total_tests} tests')
+    _print_to_stdout(f'{prefix} - running {test_count}/{total_tests} tests')
 
 
 def _build_filtered_test_command(
