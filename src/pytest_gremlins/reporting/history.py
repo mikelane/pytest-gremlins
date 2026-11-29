@@ -75,6 +75,9 @@ def append_history_entry(
 
     Returns:
         Path to the history JSON file.
+
+    Raises:
+        OSError: The existing history file cannot be read. The caller reports it once.
     """
     path = history_path or (rootdir / 'coverage' / 'gremlins' / 'history.json')
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -83,11 +86,10 @@ def append_history_entry(
     if path.exists():
         try:
             existing = json.loads(path.read_text(encoding='utf-8'))
-        except (json.JSONDecodeError, OSError):
+        except json.JSONDecodeError:
             logger.warning(
                 'Could not read existing history from %s, starting fresh', path, exc_info=True, extra=TERMINAL_NOTICE
             )
-            existing = []
 
     by_file = {fp: round(fs.percentage, 2) for fp, fs in score.by_file().items()}
 

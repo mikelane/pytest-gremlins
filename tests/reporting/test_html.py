@@ -1438,6 +1438,35 @@ class DescribeWriteReportHistoryPersistence:
             == f'Failed to persist history to {tmp_path / "history.json"} for the report at {output_path}'
         )
 
+    def it_logs_one_notice_naming_the_file_and_cause_when_history_is_a_directory(
+        self, make_result: Callable[..., GremlinResult], tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
+        output_path = tmp_path / 'index.html'
+        (tmp_path / 'history.json').mkdir()
+
+        with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
+            HtmlReporter().write_report(score, output_path)
+
+        assert len(caplog.records) == 1
+        record = caplog.records[0]
+        assert str(tmp_path / 'history.json') in record.getMessage()
+        assert record.exc_info is not None
+        assert isinstance(record.exc_info[1], IsADirectoryError)
+
+    def it_logs_one_notice_when_history_is_corrupt_json(
+        self, make_result: Callable[..., GremlinResult], tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
+        output_path = tmp_path / 'index.html'
+        (tmp_path / 'history.json').write_text('not json', encoding='utf-8')
+
+        with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
+            HtmlReporter().write_report(score, output_path)
+
+        assert len(caplog.records) == 1
+        assert str(tmp_path / 'history.json') in caplog.records[0].getMessage()
+
     def it_renders_no_data_placeholder_with_single_history_entry(
         self, make_result: Callable[..., GremlinResult], tmp_path: Path
     ) -> None:
