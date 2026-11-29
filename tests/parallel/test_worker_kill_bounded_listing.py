@@ -81,7 +81,7 @@ class DescribeAHungProcessListing:
         assert sum(timeout for _command, timeout in waited) <= BUDGET_SECONDS
         assert set(killed) >= WORKERS
 
-    def it_gives_the_path_ps_half_the_budget_so_the_fixed_path_ps_still_gets_a_turn(
+    def it_gives_a_hung_path_ps_the_whole_budget(
         self, monkeypatch: pytest.MonkeyPatch, killed: list[int], clock: _FakeClock
     ) -> None:
         waited: list[tuple[str, float]] = []
@@ -89,8 +89,28 @@ class DescribeAHungProcessListing:
 
         kill_workers_and_their_trees({100})
 
-        assert waited == [(worker_kill.PS_COMMAND, BUDGET_SECONDS / 2), (worker_kill.FIXED_PATH_PS_COMMAND, 5)]
+        assert waited == [(worker_kill.PS_COMMAND, BUDGET_SECONDS)]
         assert set(killed) == {100}
+
+    @pytest.mark.usefixtures('clock')
+    def it_still_runs_the_fixed_path_ps_when_the_path_ps_fails_fast(
+        self, monkeypatch: pytest.MonkeyPatch, killed: list[int]
+    ) -> None:
+        listing = subprocess.CompletedProcess([], 0, stdout='100 1\n101 100\n')
+        waited: list[tuple[str, float]] = []
+
+        def run(command: list[str], timeout: float, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            waited.append((command[0], timeout))
+            if command[0] == worker_kill.PS_COMMAND:
+                raise FileNotFoundError(command[0])
+            return listing
+
+        monkeypatch.setattr(subprocess, 'run', run)
+
+        kill_workers_and_their_trees({100})
+
+        assert waited == [(worker_kill.PS_COMMAND, BUDGET_SECONDS), (worker_kill.FIXED_PATH_PS_COMMAND, BUDGET_SECONDS)]
+        assert {100, 101} <= set(killed)
 
     def it_warns_that_test_commands_may_outlive_the_run(
         self, monkeypatch: pytest.MonkeyPatch, killed: list[int], clock: _FakeClock, caplog: pytest.LogCaptureFixture

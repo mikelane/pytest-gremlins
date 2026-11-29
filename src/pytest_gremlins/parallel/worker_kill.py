@@ -29,8 +29,6 @@ logger = logging.getLogger(__name__)
 
 _TREE_WALK_BUDGET_SECONDS = 10
 """All the time an abandon step may spend listing the process table (or running ``taskkill``), across every worker."""
-_PATH_PS_SHARE = 0.5
-"""The part of what is left that the ``ps`` found on PATH may use, so the fixed-path ``ps`` still gets a turn."""
 _PS_COLUMNS = 2
 PS_COMMAND = 'ps'
 FIXED_PATH_PS_COMMAND = '/bin/ps'
@@ -198,7 +196,7 @@ def _parent_links_from_ps(deadline: float) -> list[tuple[int, int]] | None:
     ``ps`` exits with 1 when a process ends while it lists, which happens on a busy machine; the rest of the
     listing is still good, and discarding it would leave the worker's test command running.
     """
-    for ps_command, share in ((PS_COMMAND, _PATH_PS_SHARE), (FIXED_PATH_PS_COMMAND, 1.0)):
+    for ps_command in (PS_COMMAND, FIXED_PATH_PS_COMMAND):
         time_left = deadline - _clock()
         if time_left <= 0:
             break
@@ -207,7 +205,7 @@ def _parent_links_from_ps(deadline: float) -> list[tuple[int, int]] | None:
                 [ps_command, '-A', '-o', 'pid=,ppid='],
                 capture_output=True,
                 text=True,
-                timeout=time_left * share,
+                timeout=time_left,
                 check=False,
             ).stdout
         except (OSError, subprocess.SubprocessError) as error:
