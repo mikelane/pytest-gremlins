@@ -11,19 +11,24 @@ from __future__ import annotations
 from collections.abc import (
     Callable,
     Iterable,
+    Iterator,
 )
+from contextlib import contextmanager
+from contextvars import ContextVar
 import logging
 import os
 from pathlib import Path
 import signal
 import subprocess
 import sys
+import time
 
 from pytest_gremlins.notices import TERMINAL_NOTICE
 
 logger = logging.getLogger(__name__)
 
-_PS_TIMEOUT_SECONDS = 10
+_TREE_WALK_BUDGET_SECONDS = 10
+"""All the time an abandon step may spend listing the process table (or running ``taskkill``), across every worker."""
 _PS_COLUMNS = 2
 PS_COMMAND = 'ps'
 FIXED_PATH_PS_COMMAND = '/bin/ps'
@@ -31,23 +36,53 @@ PROC_ROOT = Path('/proc')
 _IS_WINDOWS = sys.platform == 'win32'
 _WINERROR_INVALID_PARAMETER = 87
 """What Windows ``os.kill`` raises, as a plain OSError, for a pid that has already exited."""
+_clock: Callable[[], float] = time.monotonic
+_deadline: ContextVar[float | None] = ContextVar('worker_kill_deadline', default=None)
+
+
+@contextmanager
+def tree_walk_budget() -> Iterator[None]:
+    """Give every process listing inside the block one shared deadline; a nested block keeps the outer one (#1094).
+
+    A slow ``ps`` would otherwise cost its timeout once per worker, and again in a fallback, before the workers
+    are killed.
+    """
+    if _deadline.get() is not None:
+        yield
+        return
+    token = _deadline.set(_clock() + _TREE_WALK_BUDGET_SECONDS)
+    try:
+        yield
+    finally:
+        _deadline.reset(token)
+
+
+def _current_deadline() -> float:
+    deadline = _deadline.get()
+    return _clock() + _TREE_WALK_BUDGET_SECONDS if deadline is None else deadline
 
 
 def kill_process_trees(root_pids: Iterable[int]) -> None:
     """SIGKILL each root, its descendants and their process groups (``taskkill /T /F`` on Windows).
 
-    Every tree is listed before any process is killed.
+    Every tree is listed before any process is killed, from one snapshot of the process table that is read within
+    the shared tree-walk budget.
 
     Killing one pool worker breaks the executor, whose manager then terminates the other workers. A worker that
     dies that way is no longer the parent of its test command, so the command can be found only if the trees
     were listed first.
     """
     roots = list(root_pids)
+    deadline = _current_deadline()
     if _IS_WINDOWS:
         for root_pid in roots:
-            _taskkill_tree(root_pid)
+            _taskkill_tree(root_pid, deadline)
         return
-    descendants_by_root = {root_pid: descendants_of(root_pid) for root_pid in roots}
+    children_by_parent = _children_by_parent(deadline)
+    if children_by_parent is None:
+        _warn_no_process_list(roots)
+        children_by_parent = {}
+    descendants_by_root = {root_pid: _descendants_in(children_by_parent, root_pid) for root_pid in roots}
     process_groups: set[int] = set()
     for root_pid, descendants in descendants_by_root.items():
         process_groups |= _groups_to_signal(root_pid, descendants)
@@ -119,15 +154,23 @@ def _group_of(pid: int) -> int:
 
 def descendants_of(root_pid: int) -> list[int]:
     """Return every descendant pid of ``root_pid`` (POSIX), found through the parent links of the process table."""
-    children_by_parent = _children_by_parent()
+    children_by_parent = _children_by_parent(_current_deadline())
     if children_by_parent is None:
-        logger.warning(
-            'Cannot list the descendants of worker %s: neither `ps` nor /proc gave a process list; '
-            'its test commands may outlive the run',
-            root_pid,
-            extra=TERMINAL_NOTICE,
-        )
+        _warn_no_process_list([root_pid])
         return []
+    return _descendants_in(children_by_parent, root_pid)
+
+
+def _warn_no_process_list(root_pids: list[int]) -> None:
+    logger.warning(
+        'Cannot list the descendants of worker %s: neither `ps` nor /proc gave a process list; '
+        'its test commands may outlive the run',
+        ', '.join(str(root_pid) for root_pid in root_pids),
+        extra=TERMINAL_NOTICE,
+    )
+
+
+def _descendants_in(children_by_parent: dict[int, list[int]], root_pid: int) -> list[int]:
     found: list[int] = []
     frontier = [root_pid]
     while frontier:
@@ -137,9 +180,9 @@ def descendants_of(root_pid: int) -> list[int]:
     return found
 
 
-def _children_by_parent() -> dict[int, list[int]] | None:
+def _children_by_parent(deadline: float) -> dict[int, list[int]] | None:
     """Map each pid to its children, from ``ps`` or, where that is missing (slim container images), from /proc."""
-    parent_links = _parent_links_from_ps() or _parent_links_from_proc()
+    parent_links = _parent_links_from_ps(deadline) or _parent_links_from_proc()
     if parent_links is None:
         return None
     children_by_parent: dict[int, list[int]] = {}
@@ -148,19 +191,22 @@ def _children_by_parent() -> dict[int, list[int]] | None:
     return children_by_parent
 
 
-def _parent_links_from_ps() -> list[tuple[int, int]] | None:
+def _parent_links_from_ps(deadline: float) -> list[tuple[int, int]] | None:
     """Read the parent links ``ps`` prints, using its output even when it exits non-zero.
 
     ``ps`` exits with 1 when a process ends while it lists, which happens on a busy machine; the rest of the
     listing is still good, and discarding it would leave the worker's test command running.
     """
     for ps_command in (PS_COMMAND, FIXED_PATH_PS_COMMAND):
+        time_left = deadline - _clock()
+        if time_left <= 0:
+            break
         try:
             listing = subprocess.run(  # Intentional: lists the process table
                 [ps_command, '-A', '-o', 'pid=,ppid='],
                 capture_output=True,
                 text=True,
-                timeout=_PS_TIMEOUT_SECONDS,
+                timeout=time_left,
                 check=False,
             ).stdout
         except (OSError, subprocess.SubprocessError) as error:
@@ -195,12 +241,20 @@ def _parent_links_from_proc() -> list[tuple[int, int]] | None:
     return links
 
 
-def _taskkill_tree(root_pid: int) -> None:
+def _taskkill_tree(root_pid: int, deadline: float) -> None:
+    time_left = deadline - _clock()
+    if time_left <= 0:
+        logger.warning(
+            'No time left to run taskkill on worker %s; its test command may outlive it.',
+            root_pid,
+            extra=TERMINAL_NOTICE,
+        )
+        return
     try:
         subprocess.run(  # Intentional: ends a Windows process tree
             ['taskkill', '/PID', str(root_pid), '/T', '/F'],  # noqa: S607  # nosec B607
             capture_output=True,
-            timeout=_PS_TIMEOUT_SECONDS,
+            timeout=time_left,
             check=False,
         )
     except (OSError, subprocess.SubprocessError):

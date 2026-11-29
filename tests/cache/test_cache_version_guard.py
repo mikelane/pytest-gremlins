@@ -162,13 +162,13 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/persistent_pool.py': 'd631e9b4d42fc10b56e2cfbf4e89afead3951c8cd240e761f513f9aa010d7385',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/pool.py': 'f5996ddb13b291787bde5f7d63eaf16fe957c6cbc94dba04c539bfa743caab58',  # pragma: allowlist secret
+    'parallel/pool.py': 'b16a67ab059651b6938099457ee4885af31977d0b7b81b4a9c39bd84efe765b5',  # pragma: allowlist secret
     # --
     'parallel/pool_config.py': '92d388fc68203d1e6a15ef69ab96ade058d9c3c9f3fb8a86f444f57c8e0fd74a',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/runner_eligibility.py': 'fc7e0151bb1be877e4234efcd32ec1e1a1322f2a3666f72f3d75caf4e1771423',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/worker_kill.py': '2b9f161008e45cf04644e26db8d21a407cb31100f4d62e5fe23c6e4807e228cf',  # pragma: allowlist secret  # noqa: E501
+    'parallel/worker_kill.py': 'b1500b759c10bbc3dfedc77cd879eabf5b24aa3d227b2c6bd6d16ef8817d6ae1',  # pragma: allowlist secret  # noqa: E501
     # --
     'plugin.py': '120a4893f0f41df4225cd59b350a4a6dcdca50d9c566b0c35107167ee4da4c67',  # pragma: allowlist secret
     # --
