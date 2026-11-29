@@ -58,7 +58,8 @@ def tree_walk_budget() -> Iterator[None]:
 
 
 def _current_deadline() -> float:
-    return _deadline.get() or _clock() + _TREE_WALK_BUDGET_SECONDS
+    deadline = _deadline.get()
+    return _clock() + _TREE_WALK_BUDGET_SECONDS if deadline is None else deadline
 
 
 def kill_process_trees(root_pids: Iterable[int]) -> None:

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import (
+    Callable,
+    Iterator,
+)
 import os
 from pathlib import Path
 import subprocess
@@ -44,7 +47,9 @@ def killed(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     return sent
 
 
-def _hang_until_timeout(clock: _FakeClock, waited: list[tuple[str, float]]) -> object:
+def _hang_until_timeout(
+    clock: _FakeClock, waited: list[tuple[str, float]]
+) -> Callable[..., subprocess.CompletedProcess[str]]:
     def hang(command: list[str], timeout: float, **_kwargs: object) -> subprocess.CompletedProcess[str]:
         waited.append((command[0], timeout))
         clock.now += timeout
@@ -97,19 +102,15 @@ class DescribeAHungProcessListing:
         self, monkeypatch: pytest.MonkeyPatch, killed: list[int]
     ) -> None:
         listing = subprocess.CompletedProcess([], 0, stdout='100 1\n101 100\n')
-        waited: list[tuple[str, float]] = []
-
-        def run(command: list[str], timeout: float, **_kwargs: object) -> subprocess.CompletedProcess[str]:
-            waited.append((command[0], timeout))
-            if command[0] == worker_kill.PS_COMMAND:
-                raise FileNotFoundError(command[0])
-            return listing
-
+        run = create_autospec(subprocess.run, side_effect=[FileNotFoundError(worker_kill.PS_COMMAND), listing])
         monkeypatch.setattr(subprocess, 'run', run)
 
         kill_workers_and_their_trees({100})
 
-        assert waited == [(worker_kill.PS_COMMAND, BUDGET_SECONDS), (worker_kill.FIXED_PATH_PS_COMMAND, BUDGET_SECONDS)]
+        commands = [call.args[0][0] for call in run.call_args_list]
+        timeouts = [call.kwargs['timeout'] for call in run.call_args_list]
+        assert commands == [worker_kill.PS_COMMAND, worker_kill.FIXED_PATH_PS_COMMAND]
+        assert timeouts == [BUDGET_SECONDS, BUDGET_SECONDS]
         assert {100, 101} <= set(killed)
 
     def it_warns_that_test_commands_may_outlive_the_run(

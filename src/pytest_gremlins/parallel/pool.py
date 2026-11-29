@@ -218,8 +218,8 @@ def kill_workers_and_their_trees(worker_pids: set[int]) -> None:
     """End every worker and, best effort, the test commands below it; shared by both pools.
 
     The tree kill goes first. If it fails, the descendants are killed on their own, within the same time budget for
-    listing the process table (#1094). Whatever happens, every
-    worker is then SIGKILLed, even when a second interrupt lands mid-way (#980).
+    listing the process table (#1094). Whatever happens, every worker is then SIGKILLed, even when a second
+    interrupt lands mid-way (#980).
     """
     try:
         with tree_walk_budget():

@@ -12,7 +12,7 @@ from pytest_gremlins.parallel import worker_kill
 from pytest_gremlins.parallel.pool import kill_workers_and_their_trees
 
 SLOW_PS_SECONDS = 6.0
-"""Under the old 10 s timeout this listing succeeded; the shared budget gives the PATH ps only 5 s."""
+"""Under the old 10 s timeout this listing succeeded; the PATH ps still gets the whole shared budget."""
 
 
 class _FakeClock:
@@ -34,10 +34,10 @@ class DescribeAHealthyButSlowPs:
         monkeypatch.setattr(worker_kill, '_groups_to_signal', lambda _root, _descendants: set())
         monkeypatch.setattr(os, 'kill', lambda pid, _signal: sent.append(pid))
 
+        timeouts: list[float] = []
+
         def slow_ps(command: list[str], timeout: float, **_kwargs: object) -> subprocess.CompletedProcess[str]:
-            if timeout < SLOW_PS_SECONDS:
-                clock.now += timeout
-                raise subprocess.TimeoutExpired(command, timeout)
+            timeouts.append(timeout)
             clock.now += SLOW_PS_SECONDS
             return subprocess.CompletedProcess(command, 0, stdout='100 1\n101 100\n')
 
@@ -45,4 +45,5 @@ class DescribeAHealthyButSlowPs:
 
         kill_workers_and_their_trees({100})
 
+        assert timeouts[0] >= SLOW_PS_SECONDS
         assert 101 in sent
