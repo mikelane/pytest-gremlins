@@ -128,7 +128,7 @@ class DescribeWorkerKillWarningsAreTerminalNotices:
     def it_marks_a_failed_descendant_listing_as_a_terminal_notice(
         self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(worker_kill, '_children_by_parent', lambda: None)
+        monkeypatch.setattr(worker_kill, '_children_by_parent', lambda _deadline: None)
         caplog.set_level(logging.WARNING, logger='pytest_gremlins.parallel.worker_kill')
 
         worker_kill.descendants_of(4242)

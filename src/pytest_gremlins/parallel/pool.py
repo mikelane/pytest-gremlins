@@ -46,6 +46,7 @@ from pytest_gremlins.parallel.worker_kill import (
     kill_children_of,
     kill_process_trees,
     sigkill_pids,
+    tree_walk_budget,
 )
 from pytest_gremlins.reporting.results import GremlinResultStatus
 from pytest_gremlins.xdist_options import env_without_xdist_addopts
@@ -216,14 +217,17 @@ def _sigkill_each_despite_interrupts(pids: set[int]) -> None:
 def kill_workers_and_their_trees(worker_pids: set[int]) -> None:
     """End every worker and, best effort, the test commands below it; shared by both pools.
 
-    The tree kill goes first. If it fails, the descendants are killed on their own. Whatever happens, every
+    The tree kill goes first. If it fails, the descendants are killed on their own, within the same time budget for
+    listing the process table (#1094). Whatever happens, every
     worker is then SIGKILLed, even when a second interrupt lands mid-way (#980).
     """
     try:
-        kill_process_trees(worker_pids)
-    except Exception:
-        logger.warning('Cannot end the process trees of the pool workers; killing descendants.', exc_info=True)
-        kill_children_of(worker_pids)
+        with tree_walk_budget():
+            try:
+                kill_process_trees(worker_pids)
+            except Exception:
+                logger.warning('Cannot end the process trees of the pool workers; killing descendants.', exc_info=True)
+                kill_children_of(worker_pids)
     finally:
         _sigkill_each_despite_interrupts(worker_pids)
 
