@@ -10,21 +10,39 @@ TEST_IMPORTING_NON_ASCII_MODULE = (
 )
 
 
+def _arrange_non_encodable_module(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, encoding: str
+) -> tuple[str, ...]:
+    monkeypatch.delenv('COVERAGE_PROCESS_START', raising=False)
+    monkeypatch.setenv('PYTHONIOENCODING', encoding)
+    pytester.makepyfile(café=TARGET, test_cafe=TEST_IMPORTING_NON_ASCII_MODULE)
+    return ('--gremlins', '--gremlin-targets=café.py', '-p', 'no:cacheprovider')
+
+
 @pytest.mark.medium
 class DescribeProgressOutputOnANonUtf8Stdout:
     """An accented module name is outside both ASCII and the Japanese (cp932) code page."""
 
     @pytest.mark.parametrize('encoding', ['ascii', 'cp932'])
-    @pytest.mark.parametrize('run_number', [1, 2], ids=['cold-cache', 'warm-cache'])
-    def it_finishes_a_run_whose_target_module_name_is_not_encodable(
-        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, encoding: str, run_number: int
+    def it_finishes_a_cold_cache_run_whose_target_module_name_is_not_encodable(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, encoding: str
     ) -> None:
-        monkeypatch.delenv('COVERAGE_PROCESS_START', raising=False)
-        monkeypatch.setenv('PYTHONIOENCODING', encoding)
-        pytester.makepyfile(café=TARGET, test_cafe=TEST_IMPORTING_NON_ASCII_MODULE)
-        args = ('--gremlins', '--gremlin-targets=café.py', '-p', 'no:cacheprovider')
-        for _ in range(run_number - 1):
-            pytester.runpytest_subprocess(*args)
+        args = _arrange_non_encodable_module(pytester, monkeypatch, encoding)
+
+        result = pytester.runpytest_subprocess(*args)
+
+        assert (result.ret, 'UnicodeEncodeError' in result.stderr.str(), 'INTERNALERROR' in result.stdout.str()) == (
+            pytest.ExitCode.OK,
+            False,
+            False,
+        )
+
+    @pytest.mark.parametrize('encoding', ['ascii', 'cp932'])
+    def it_finishes_a_warm_cache_run_whose_target_module_name_is_not_encodable(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, encoding: str
+    ) -> None:
+        args = _arrange_non_encodable_module(pytester, monkeypatch, encoding)
+        pytester.runpytest_subprocess(*args)
 
         result = pytester.runpytest_subprocess(*args)
 
