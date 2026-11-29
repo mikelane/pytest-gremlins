@@ -24,10 +24,23 @@ class DescribeProgressOutputOnANonUtf8Stdout:
     """An accented module name is outside both ASCII and the Japanese (cp932) code page."""
 
     @pytest.mark.parametrize('encoding', ['ascii', 'cp932'])
+    @pytest.mark.parametrize(
+        'mode_args',
+        [
+            (),
+            ('--gremlin-parallel', '--gremlin-workers=2'),
+            ('--gremlin-batch', '--gremlin-batch-size=2'),
+        ],
+        ids=['serial', 'parallel', 'batch'],
+    )
     def it_finishes_a_cold_cache_run_whose_target_module_name_is_not_encodable(
-        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, encoding: str
+        self,
+        pytester: pytest.Pytester,
+        monkeypatch: pytest.MonkeyPatch,
+        encoding: str,
+        mode_args: tuple[str, ...],
     ) -> None:
-        args = _arrange_non_encodable_module(pytester, monkeypatch, encoding)
+        args = (*_arrange_non_encodable_module(pytester, monkeypatch, encoding), *mode_args)
 
         result = pytester.runpytest_subprocess(*args)
 
