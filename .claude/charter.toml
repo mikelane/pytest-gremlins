@@ -10,8 +10,8 @@ schema = 1
 [project]
 name     = "pytest-gremlins"
 repo     = "mikelane/pytest-gremlins"
-reviewed = 2026-11-27
-expires  = 2026-12-27     # after this, planned work pauses until the maintainer re-confirms the charter
+reviewed = 2026-11-29
+expires  = 2026-12-29     # after this, planned work pauses until the maintainer re-confirms the charter
 
 [direction]
 goal       = "Mutation testing fast enough for everyday TDD."
@@ -20,8 +20,7 @@ non_goals  = "docs/design/NORTH_STAR.md#non-goals-for-now"
 rules      = "docs/design/AGENT_GUIDELINES.md"
 
 # One milestone at a time. "done" must be checkable without reading a diff.
-# INFERRED from the work merged Nov 25-27 and the issue cluster filed Nov 6 (#979-#986).
-# The maintainer has not confirmed it yet.
+# Confirmed by the maintainer 2026-11-29.
 [milestone]
 id    = "parallel-runs-fail-safely"
 title = "Interrupted, hung and crashed parallel runs end cleanly and cache nothing wrong"
@@ -53,13 +52,15 @@ sandbox = "isolated-session"
 # Held to the same pre-merge review and CI gates as every other PR. Nothing is waived.
 standards = "same"
 
-# Ask the contributor first. If they go quiet, agents finish the PR on its branch and credit them.
-shortfalls = "request-then-fix"
+# Ask the contributor first. Agents never push to a contributor's branch. If they go quiet, the work moves to a new
+# maintainer-owned PR that credits them (Co-authored-by trailer plus a mention in the PR body), and the contributor's
+# PR is closed with a link to it.
+shortfalls = "request-then-take-over"
 # Days of contributor silence after changes are requested. Any commit or comment resets the clock.
 fixup_after_days = 7
 # For PRs that fix a "priority: high" bug or a release blocker.
 fixup_after_days_urgent = 3
-# The review states the date agents will pick the PR up, and that replying "hands off" stops it.
+# The review states the date agents will take the work over, and that replying "hands off" stops it.
 fixup_notice = "in-review"
 
 # An outside PR merges without a person only when every file it changes is inside auto_merge_paths
