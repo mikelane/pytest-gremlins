@@ -63,6 +63,39 @@ def _build_operator_data(score: MutationScore) -> dict[str, dict[str, int]]:
     return op_data
 
 
+def _read_existing(path: Path) -> tuple[list[dict[str, Any]], ValueError | RecursionError | None]:
+    """Read the existing history, returning ``([], decode_error)`` when its content cannot be decoded."""
+    if not path.exists():
+        return [], None
+    try:
+        return json.loads(path.read_text(encoding='utf-8')), None
+    except OSError as error:
+        raise HistoryReadError(f'{type(error).__name__}: {error}') from error
+    except (ValueError, RecursionError) as error:
+        return [], error
+
+
+def _write_history(path: Path, entries: list[dict[str, Any]], decode_error: ValueError | RecursionError | None) -> None:
+    """Write *entries*, mapping a write failure to the error that says what was lost."""
+    try:
+        path.write_text(json.dumps(entries, indent=2), encoding='utf-8')
+    except OSError as write_error:
+        if decode_error is not None:
+            message = (
+                f'existing history is corrupt ({type(decode_error).__name__}) and could not be replaced: '
+                f'{type(write_error).__name__}: {write_error}'
+            )
+            raise HistoryReadError(message) from write_error
+        raise HistoryWriteError(str(write_error), entries=entries) from write_error
+    if decode_error is not None:
+        logger.warning(
+            'Could not read existing history from %s, starting fresh',
+            path,
+            exc_info=decode_error,
+            extra=TERMINAL_NOTICE,
+        )
+
+
 def append_history_entry(
     rootdir: Path,
     score: MutationScore,
@@ -102,15 +135,7 @@ def append_history_entry(
     path = history_path or (rootdir / 'coverage' / 'gremlins' / 'history.json')
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    existing: list[dict[str, Any]] = []
-    decode_error: ValueError | RecursionError | None = None
-    if path.exists():
-        try:
-            existing = json.loads(path.read_text(encoding='utf-8'))
-        except OSError as error:
-            raise HistoryReadError(f'{type(error).__name__}: {error}') from error
-        except (ValueError, RecursionError) as error:
-            decode_error = error
+    existing, decode_error = _read_existing(path)
 
     by_file = {fp: round(fs.percentage, 2) for fp, fs in score.by_file().items()}
 
@@ -125,23 +150,7 @@ def append_history_entry(
     if len(existing) > history_limit:
         existing = existing[-history_limit:]
 
-    try:
-        path.write_text(json.dumps(existing, indent=2), encoding='utf-8')
-    except OSError as write_error:
-        if decode_error is not None:
-            message = (
-                f'existing history is corrupt ({type(decode_error).__name__}) and could not be replaced: '
-                f'{type(write_error).__name__}: {write_error}'
-            )
-            raise HistoryReadError(message) from write_error
-        raise HistoryWriteError(str(write_error), entries=existing) from write_error
-    if decode_error is not None:
-        logger.warning(
-            'Could not read existing history from %s, starting fresh',
-            path,
-            exc_info=decode_error,
-            extra=TERMINAL_NOTICE,
-        )
+    _write_history(path, existing, decode_error)
     return path
 
 

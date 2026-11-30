@@ -9,6 +9,8 @@ from __future__ import annotations
 import ast
 from collections.abc import Callable
 import dataclasses
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -21,6 +23,7 @@ from pytest_gremlins.reporting.results import (
 # Type aliases for factory fixture return types
 MakeGremlinFactory = Callable[..., Gremlin]
 MakeResultFactory = Callable[..., GremlinResult]
+FailHistoryWrite = Callable[..., None]
 
 
 @pytest.fixture
@@ -107,3 +110,26 @@ def make_result(make_gremlin: MakeGremlinFactory) -> MakeResultFactory:
         )
 
     return _make_result
+
+
+@pytest.fixture
+def failing_history_write(monkeypatch: pytest.MonkeyPatch) -> FailHistoryWrite:
+    """Make writes to one history file raise, while every other write keeps working.
+
+    Call it with the history path and the error to raise. ``leave_content`` is written to the file first, to
+    mimic a write that fails after it already truncated or clobbered the file.
+    """
+
+    def _fail(history_path: Path, error: OSError, *, leave_content: str | None = None) -> None:
+        original_write_text = Path.write_text
+
+        def _write_text(self: Path, *args: Any, **kwargs: Any) -> int:
+            if self == history_path:
+                if leave_content is not None:
+                    original_write_text(self, leave_content, encoding='utf-8')
+                raise error
+            return original_write_text(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, 'write_text', _write_text)
+
+    return _fail

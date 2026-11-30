@@ -9,7 +9,6 @@ from pathlib import Path
 import re
 from typing import (
     TYPE_CHECKING,
-    Any,
 )
 
 import pytest
@@ -1488,7 +1487,7 @@ class DescribeWriteReportHistoryPersistence:
         self,
         make_result: Callable[..., GremlinResult],
         tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
+        failing_history_write: Callable[..., None],
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
@@ -1499,14 +1498,7 @@ class DescribeWriteReportHistoryPersistence:
             {'timestamp': '2020-01-02T00:00:00+00:00', 'score': 50.0, 'by_file': {}, 'by_operator': {}},
         ]
         history_path.write_text(json.dumps(prior), encoding='utf-8')
-        original_write_text = Path.write_text
-
-        def _write_text(self: Path, *args: Any, **kwargs: Any) -> int:
-            if self == history_path:
-                raise OSError('disk full')
-            return original_write_text(self, *args, **kwargs)
-
-        monkeypatch.setattr(Path, 'write_text', _write_text)
+        failing_history_write(history_path, OSError('disk full'))
 
         with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
             HtmlReporter().write_report(score, output_path)

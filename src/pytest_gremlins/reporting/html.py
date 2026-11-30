@@ -172,7 +172,7 @@ class HtmlReporter:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         history_path = output_path.parent / 'history.json'
         history: list[dict[str, Any]] = []
-        is_history_loadable = True
+        should_reload_history = True
         if score.total - score.pardoned > 0:
             try:
                 append_history_entry(
@@ -180,13 +180,16 @@ class HtmlReporter:
                     score=score,
                     history_path=history_path,
                 )
-            except (HistoryReadError, HistoryWriteError) as error:
-                is_history_loadable = False
-                history = error.entries if isinstance(error, HistoryWriteError) else []
+            except HistoryWriteError as error:
+                should_reload_history = False
+                history = error.entries
+                self._warn_history_not_persisted(history_path, output_path, error.__cause__)
+            except HistoryReadError as error:
+                should_reload_history = False
                 self._warn_history_not_persisted(history_path, output_path, error.__cause__)
             except Exception as error:
                 self._warn_history_not_persisted(history_path, output_path, error)
-        if is_history_loadable:
+        if should_reload_history:
             history = load_history(history_path)
         output_path.write_text(self.to_html(score, history=history, skipped_files=skipped_files), encoding='utf-8')
         logger.info('HTML report written to %s', output_path)

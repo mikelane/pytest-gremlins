@@ -1,4 +1,7 @@
-"""Adversarial QA run 3 findings for #1089: the atomic history.json write (1caf2f7)."""
+"""Adversarial QA run 3 findings for #1089: the history.json write keeps symlinks, file modes and read-only dirs intact.
+
+The atomic write tried in 1caf2f7 broke these and was backed out; the tests pin the in-place write.
+"""
 
 from __future__ import annotations
 
@@ -25,7 +28,7 @@ if TYPE_CHECKING:
 
 
 @pytest.mark.medium
-class DescribeAtomicHistoryWriteAdversarial:
+class DescribeHistoryInPlaceWriteAdversarial:
     def it_keeps_the_permissions_of_an_existing_history_file(
         self,
         make_result: Callable[..., GremlinResult],

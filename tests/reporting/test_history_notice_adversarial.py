@@ -5,10 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import (
-    TYPE_CHECKING,
-    Any,
-)
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -28,21 +25,14 @@ class DescribeHistoryNoticeAdversarial:
         self,
         make_result: Callable[..., GremlinResult],
         tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
+        failing_history_write: Callable[..., None],
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         output_path = tmp_path / 'index.html'
         history_path = tmp_path / 'history.json'
         history_path.write_text('not json', encoding='utf-8')
-        original_write_text = Path.write_text
-
-        def _write_text(self: Path, *args: Any, **kwargs: Any) -> int:
-            if self == history_path:
-                raise PermissionError(13, 'Permission denied', str(history_path))
-            return original_write_text(self, *args, **kwargs)
-
-        monkeypatch.setattr(Path, 'write_text', _write_text)
+        failing_history_write(history_path, PermissionError(13, 'Permission denied', str(history_path)))
 
         with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
             HtmlReporter().write_report(score, output_path)
@@ -54,20 +44,13 @@ class DescribeHistoryNoticeAdversarial:
         self,
         make_result: Callable[..., GremlinResult],
         tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
+        failing_history_write: Callable[..., None],
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history_path = tmp_path / 'history.json'
         history_path.write_text('not json', encoding='utf-8')
-        original_write_text = Path.write_text
-
-        def _write_text(self: Path, *args: Any, **kwargs: Any) -> int:
-            if self == history_path:
-                raise PermissionError(13, 'Permission denied', str(history_path))
-            return original_write_text(self, *args, **kwargs)
-
-        monkeypatch.setattr(Path, 'write_text', _write_text)
+        failing_history_write(history_path, PermissionError(13, 'Permission denied', str(history_path)))
 
         with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
             HtmlReporter().write_report(score, tmp_path / 'index.html')
@@ -78,36 +61,34 @@ class DescribeHistoryNoticeAdversarial:
         assert isinstance(record.exc_info[1], PermissionError)
 
     def it_writes_the_report_when_history_is_json_nested_too_deeply_to_decode(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path
+        self, make_result: Callable[..., GremlinResult], tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         output_path = tmp_path / 'index.html'
-        (tmp_path / 'history.json').write_text('[' * 100_000, encoding='utf-8')
+        history_path = tmp_path / 'history.json'
+        history_path.write_text('[' * 100_000, encoding='utf-8')
 
-        HtmlReporter().write_report(score, output_path)
+        with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
+            HtmlReporter().write_report(score, output_path)
 
         assert output_path.exists()
+        assert [record.getMessage() for record in caplog.records] == [
+            f'Could not read existing history from {history_path}, starting fresh'
+        ]
+        assert len(json.loads(history_path.read_text(encoding='utf-8'))) == 1
 
     def it_logs_one_notice_when_the_history_write_fails_after_truncating_the_file(
         self,
         make_result: Callable[..., GremlinResult],
         tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
+        failing_history_write: Callable[..., None],
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history_path = tmp_path / 'history.json'
         prior = [{'timestamp': '2020-01-01T00:00:00+00:00', 'score': 61.5, 'by_file': {}, 'by_operator': {}}]
         history_path.write_text(json.dumps(prior), encoding='utf-8')
-        original_write_text = Path.write_text
-
-        def _write_text(self: Path, *args: Any, **kwargs: Any) -> int:
-            if self == history_path:
-                original_write_text(self, '', encoding='utf-8')
-                raise OSError(28, 'No space left on device', str(history_path))
-            return original_write_text(self, *args, **kwargs)
-
-        monkeypatch.setattr(Path, 'write_text', _write_text)
+        failing_history_write(history_path, OSError(28, 'No space left on device', str(history_path)), leave_content='')
         output_path = tmp_path / 'index.html'
 
         with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
@@ -120,20 +101,13 @@ class DescribeHistoryNoticeAdversarial:
         self,
         make_result: Callable[..., GremlinResult],
         tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
+        failing_history_write: Callable[..., None],
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history_path = tmp_path / 'history.json'
         history_path.write_text('[]', encoding='utf-8')
-        original_write_text = Path.write_text
-
-        def _write_text(self: Path, *args: Any, **kwargs: Any) -> int:
-            if self == history_path:
-                raise PermissionError(13, 'Permission denied', str(history_path))
-            return original_write_text(self, *args, **kwargs)
-
-        monkeypatch.setattr(Path, 'write_text', _write_text)
+        failing_history_write(history_path, PermissionError(13, 'Permission denied', str(history_path)))
 
         with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
             HtmlReporter().write_report(score, tmp_path / 'index.html')
