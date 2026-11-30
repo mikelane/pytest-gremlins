@@ -1470,6 +1470,20 @@ class DescribeWriteReportHistoryPersistence:
         assert len(caplog.records) == 1
         assert str(tmp_path / 'history.json') in caplog.records[0].getMessage()
 
+    def it_writes_the_report_and_logs_one_notice_when_history_is_not_valid_utf8(
+        self, make_result: Callable[..., GremlinResult], tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
+        output_path = tmp_path / 'index.html'
+        (tmp_path / 'history.json').write_bytes(b'\xff\xfe\x00garbage')
+
+        with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
+            HtmlReporter().write_report(score, output_path)
+
+        assert output_path.exists()
+        assert len(caplog.records) == 1
+        assert str(tmp_path / 'history.json') in caplog.records[0].getMessage()
+
     def it_keeps_the_prior_trend_and_logs_one_notice_when_only_the_history_write_fails(
         self,
         make_result: Callable[..., GremlinResult],

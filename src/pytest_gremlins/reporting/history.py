@@ -94,7 +94,7 @@ def append_history_entry(
             existing = json.loads(path.read_text(encoding='utf-8'))
         except OSError as error:
             raise HistoryReadError(f'{type(error).__name__}: {error}') from error
-        except json.JSONDecodeError:
+        except ValueError:
             logger.warning(
                 'Could not read existing history from %s, starting fresh', path, exc_info=True, extra=TERMINAL_NOTICE
             )
@@ -123,13 +123,13 @@ def load_history(history_path: Path) -> list[dict[str, Any]]:
         history_path: Path to the history JSON file.
 
     Returns:
-        List of history entry dicts, or empty list if file is absent/corrupt.
+        List of history entry dicts, or empty list if file is absent, invalid JSON or not valid UTF-8.
     """
     if not history_path.exists():
         return []
     try:
         result: list[dict[str, Any]] = json.loads(history_path.read_text(encoding='utf-8'))
-    except (json.JSONDecodeError, OSError):
+    except (ValueError, OSError):
         logger.warning('Could not load history from %s', history_path, exc_info=True, extra=TERMINAL_NOTICE)
         return []
     else:
