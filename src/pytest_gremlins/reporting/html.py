@@ -20,6 +20,8 @@ from pytest_gremlins.reporting.diff import (
     _node_to_source,
 )
 from pytest_gremlins.reporting.history import (
+    HistoryReadError,
+    HistoryWriteError,
     _build_operator_data,
     append_history_entry,
     load_history,
@@ -159,7 +161,7 @@ class HtmlReporter:
         appended to ``history.json`` in the same directory as the report when
         at least one non-pardoned gremlin was tested. Runs with nothing tested
         (no gremlins, or only pardoned ones) leave history unchanged.
-        If history persistence fails, a warning is logged and the HTML report
+        If history persistence fails, one warning is logged and the HTML report
         is still written.
 
         Args:
@@ -169,6 +171,8 @@ class HtmlReporter:
         """
         output_path.parent.mkdir(parents=True, exist_ok=True)
         history_path = output_path.parent / 'history.json'
+        history: list[dict[str, Any]] = []
+        should_reload_history = True
         if score.total - score.pardoned > 0:
             try:
                 append_history_entry(
@@ -176,17 +180,34 @@ class HtmlReporter:
                     score=score,
                     history_path=history_path,
                 )
-            except Exception:
-                logger.warning(
-                    'Failed to persist history to %s for the report at %s',
-                    history_path,
-                    output_path,
-                    exc_info=True,
-                    extra=TERMINAL_NOTICE,
+            except HistoryWriteError as error:
+                should_reload_history = False
+                history = error.entries
+                self._warn_history_not_persisted(history_path, output_path, error.__cause__)
+            except HistoryReadError as error:
+                should_reload_history = False
+                self._warn_history_not_persisted(
+                    history_path, output_path, error.__cause__, is_history_corrupt=error.is_corrupt
                 )
-        history = load_history(history_path)
+            except Exception as error:
+                self._warn_history_not_persisted(history_path, output_path, error)
+        if should_reload_history:
+            history = load_history(history_path)
         output_path.write_text(self.to_html(score, history=history, skipped_files=skipped_files), encoding='utf-8')
         logger.info('HTML report written to %s', output_path)
+
+    @staticmethod
+    def _warn_history_not_persisted(
+        history_path: Path, output_path: Path, cause: BaseException | None, *, is_history_corrupt: bool = False
+    ) -> None:
+        logger.warning(
+            'Failed to persist history to %s for the report at %s%s',
+            history_path,
+            output_path,
+            ', and the existing history is corrupt' if is_history_corrupt else '',
+            exc_info=cause,
+            extra=TERMINAL_NOTICE,
+        )
 
     def _get_styles(self) -> str:
         """Get embedded CSS styles with dark/light mode custom properties."""
