@@ -6,6 +6,7 @@ import json
 import logging
 from pathlib import Path
 import pickle
+import sys
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -31,6 +32,8 @@ if TYPE_CHECKING:
     )
 
     from pytest_gremlins.reporting.results import GremlinResult
+
+DIRECTORY_OPEN_ERROR = PermissionError if sys.platform == 'win32' else IsADirectoryError
 
 
 def _entry(score: float) -> dict[str, Any]:
@@ -167,7 +170,7 @@ class DescribeHistoryWriteErrorAdversarial:
         HtmlReporter().write_report(score, tmp_path / 'index.html')
 
         assert len(terminal_lines) == 1
-        assert terminal_lines[0].endswith(f"(PermissionError: [Errno 13] Permission denied: '{history_path}')")
+        assert terminal_lines[0].endswith(f'(PermissionError: [Errno 13] Permission denied: {str(history_path)!r})')
 
     def it_ends_the_terminal_notice_with_the_write_error_for_a_corrupt_unwritable_file(
         self,
@@ -199,7 +202,7 @@ class DescribeHistoryWriteErrorAdversarial:
         HtmlReporter().write_report(score, output_path)
 
         assert len(terminal_lines) == 1
-        assert '(IsADirectoryError: ' in terminal_lines[0]
+        assert f'({DIRECTORY_OPEN_ERROR.__name__}: ' in terminal_lines[0]
         assert output_path.exists()
 
     def it_writes_the_report_when_history_json_holds_a_json_object(
@@ -330,7 +333,7 @@ class DescribeHistoryWriteErrorAdversarial:
 
         assert len(terminal_lines) == 1
         assert ', and the existing history is corrupt' in terminal_lines[0]
-        assert terminal_lines[0].endswith(f"(PermissionError: [Errno 13] Permission denied: '{history_path}')")
+        assert terminal_lines[0].endswith(f'(PermissionError: [Errno 13] Permission denied: {str(history_path)!r})')
 
     def it_does_not_call_a_readable_history_corrupt_when_only_the_write_fails(
         self,

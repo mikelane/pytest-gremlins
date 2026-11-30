@@ -7,6 +7,7 @@ import json
 import logging
 from pathlib import Path
 import re
+import sys
 from typing import (
     TYPE_CHECKING,
 )
@@ -29,6 +30,8 @@ from pytest_gremlins.reporting.score import MutationScore
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+DIRECTORY_OPEN_ERROR = PermissionError if sys.platform == 'win32' else IsADirectoryError
 
 
 def _extract_canvas_tag(html: str, canvas_id: str) -> str:
@@ -1454,7 +1457,7 @@ class DescribeWriteReportHistoryPersistence:
         record = caplog.records[0]
         assert str(tmp_path / 'history.json') in record.getMessage()
         assert record.exc_info is not None
-        assert isinstance(record.exc_info[1], IsADirectoryError)
+        assert isinstance(record.exc_info[1], DIRECTORY_OPEN_ERROR)
 
     def it_logs_one_notice_when_history_is_corrupt_json(
         self, make_result: Callable[..., GremlinResult], tmp_path: Path, caplog: pytest.LogCaptureFixture
