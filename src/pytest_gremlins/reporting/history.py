@@ -27,6 +27,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+class HistoryReadError(OSError):
+    """The existing history file could not be read; the cause is chained from the original ``OSError``."""
+
+
 def _build_operator_data(score: MutationScore) -> dict[str, dict[str, int]]:
     """Aggregate per-operator totals and survivor counts from a MutationScore.
 
@@ -77,7 +81,9 @@ def append_history_entry(
         Path to the history JSON file.
 
     Raises:
-        OSError: The existing history file cannot be read. The caller reports it once.
+        HistoryReadError: The existing history file cannot be read (an ``OSError`` subclass chained from the
+            original error). The caller reports it once.
+        OSError: The history file cannot be written.
     """
     path = history_path or (rootdir / 'coverage' / 'gremlins' / 'history.json')
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -86,6 +92,8 @@ def append_history_entry(
     if path.exists():
         try:
             existing = json.loads(path.read_text(encoding='utf-8'))
+        except OSError as error:
+            raise HistoryReadError(f'{type(error).__name__}: {error}') from error
         except json.JSONDecodeError:
             logger.warning(
                 'Could not read existing history from %s, starting fresh', path, exc_info=True, extra=TERMINAL_NOTICE

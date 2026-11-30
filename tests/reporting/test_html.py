@@ -7,7 +7,10 @@ import json
 import logging
 from pathlib import Path
 import re
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+    Any,
+)
 
 import pytest
 
@@ -1466,6 +1469,37 @@ class DescribeWriteReportHistoryPersistence:
 
         assert len(caplog.records) == 1
         assert str(tmp_path / 'history.json') in caplog.records[0].getMessage()
+
+    def it_keeps_the_prior_trend_and_logs_one_notice_when_only_the_history_write_fails(
+        self,
+        make_result: Callable[..., GremlinResult],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
+        output_path = tmp_path / 'index.html'
+        history_path = tmp_path / 'history.json'
+        prior = [
+            {'timestamp': '2020-01-01T00:00:00+00:00', 'score': 41.5, 'by_file': {}, 'by_operator': {}},
+            {'timestamp': '2020-01-02T00:00:00+00:00', 'score': 50.0, 'by_file': {}, 'by_operator': {}},
+        ]
+        history_path.write_text(json.dumps(prior), encoding='utf-8')
+        original_write_text = Path.write_text
+
+        def _write_text(self: Path, *args: Any, **kwargs: Any) -> int:
+            if self == history_path:
+                raise OSError('disk full')
+            return original_write_text(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, 'write_text', _write_text)
+
+        with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
+            HtmlReporter().write_report(score, output_path)
+
+        assert len(caplog.records) == 1
+        assert 'Failed to persist history' in caplog.records[0].getMessage()
+        assert '2020-01-01T00:00:00+00:00' in output_path.read_text(encoding='utf-8')
 
     def it_renders_no_data_placeholder_with_single_history_entry(
         self, make_result: Callable[..., GremlinResult], tmp_path: Path

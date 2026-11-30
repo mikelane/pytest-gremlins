@@ -20,6 +20,7 @@ from pytest_gremlins.reporting.diff import (
     _node_to_source,
 )
 from pytest_gremlins.reporting.history import (
+    HistoryReadError,
     _build_operator_data,
     append_history_entry,
     load_history,
@@ -159,7 +160,7 @@ class HtmlReporter:
         appended to ``history.json`` in the same directory as the report when
         at least one non-pardoned gremlin was tested. Runs with nothing tested
         (no gremlins, or only pardoned ones) leave history unchanged.
-        If history persistence fails, a warning is logged and the HTML report
+        If history persistence fails, one warning is logged and the HTML report
         is still written.
 
         Args:
@@ -170,7 +171,7 @@ class HtmlReporter:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         history_path = output_path.parent / 'history.json'
         history: list[dict[str, Any]] = []
-        is_history_persisted = True
+        is_history_readable = True
         if score.total - score.pardoned > 0:
             try:
                 append_history_entry(
@@ -178,16 +179,16 @@ class HtmlReporter:
                     score=score,
                     history_path=history_path,
                 )
-            except Exception:
+            except Exception as error:
+                is_history_readable = not isinstance(error, HistoryReadError)
                 logger.warning(
                     'Failed to persist history to %s for the report at %s',
                     history_path,
                     output_path,
-                    exc_info=True,
+                    exc_info=error.__cause__ if isinstance(error, HistoryReadError) else error,
                     extra=TERMINAL_NOTICE,
                 )
-                is_history_persisted = False
-        if is_history_persisted:
+        if is_history_readable:
             history = load_history(history_path)
         output_path.write_text(self.to_html(score, history=history, skipped_files=skipped_files), encoding='utf-8')
         logger.info('HTML report written to %s', output_path)
