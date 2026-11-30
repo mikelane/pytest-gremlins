@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
+    Any,
 )
 
 import pytest
 
-from pytest_gremlins.reporting.history import append_history_entry
 from pytest_gremlins.reporting.html import HtmlReporter
 from pytest_gremlins.reporting.results import GremlinResultStatus
 from pytest_gremlins.reporting.score import MutationScore
@@ -34,14 +35,14 @@ class DescribeHistoryNoticeAdversarial:
         output_path = tmp_path / 'index.html'
         history_path = tmp_path / 'history.json'
         history_path.write_text('not json', encoding='utf-8')
-        original_replace = Path.replace
+        original_write_text = Path.write_text
 
-        def _replace(src: Path, dst: Path) -> Path:
-            if Path(dst) == history_path:
+        def _write_text(self: Path, *args: Any, **kwargs: Any) -> int:
+            if self == history_path:
                 raise PermissionError(13, 'Permission denied', str(history_path))
-            return original_replace(src, dst)
+            return original_write_text(self, *args, **kwargs)
 
-        monkeypatch.setattr(Path, 'replace', _replace)
+        monkeypatch.setattr(Path, 'write_text', _write_text)
 
         with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
             HtmlReporter().write_report(score, output_path)
@@ -59,14 +60,14 @@ class DescribeHistoryNoticeAdversarial:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history_path = tmp_path / 'history.json'
         history_path.write_text('not json', encoding='utf-8')
-        original_replace = Path.replace
+        original_write_text = Path.write_text
 
-        def _replace(src: Path, dst: Path) -> Path:
-            if Path(dst) == history_path:
+        def _write_text(self: Path, *args: Any, **kwargs: Any) -> int:
+            if self == history_path:
                 raise PermissionError(13, 'Permission denied', str(history_path))
-            return original_replace(src, dst)
+            return original_write_text(self, *args, **kwargs)
 
-        monkeypatch.setattr(Path, 'replace', _replace)
+        monkeypatch.setattr(Path, 'write_text', _write_text)
 
         with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
             HtmlReporter().write_report(score, tmp_path / 'index.html')
@@ -96,39 +97,46 @@ class DescribeHistoryNoticeAdversarial:
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history_path = tmp_path / 'history.json'
-        history_path.write_text('[]', encoding='utf-8')
-        original_replace = Path.replace
+        prior = [{'timestamp': '2020-01-01T00:00:00+00:00', 'score': 61.5, 'by_file': {}, 'by_operator': {}}]
+        history_path.write_text(json.dumps(prior), encoding='utf-8')
+        original_write_text = Path.write_text
 
-        def _replace(src: Path, dst: Path) -> Path:
-            if Path(dst) == history_path:
-                Path(src).write_text('[', encoding='utf-8')
+        def _write_text(self: Path, *args: Any, **kwargs: Any) -> int:
+            if self == history_path:
+                original_write_text(self, '', encoding='utf-8')
                 raise OSError(28, 'No space left on device', str(history_path))
-            return original_replace(src, dst)
+            return original_write_text(self, *args, **kwargs)
 
-        monkeypatch.setattr(Path, 'replace', _replace)
+        monkeypatch.setattr(Path, 'write_text', _write_text)
+        output_path = tmp_path / 'index.html'
 
         with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
-            HtmlReporter().write_report(score, tmp_path / 'index.html')
+            HtmlReporter().write_report(score, output_path)
 
         assert len(caplog.records) == 1
-        assert history_path.read_text(encoding='utf-8') == '[]'
+        assert '61.5' in output_path.read_text(encoding='utf-8')
 
-    def it_leaves_no_temporary_file_behind_when_the_history_write_fails(
+    def it_names_the_original_os_error_as_the_cause_when_only_the_history_write_fails(
         self,
         make_result: Callable[..., GremlinResult],
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history_path = tmp_path / 'history.json'
         history_path.write_text('[]', encoding='utf-8')
+        original_write_text = Path.write_text
 
-        def _replace(_src: Path, dst: Path) -> Path:
-            raise OSError(28, 'No space left on device', str(dst))
+        def _write_text(self: Path, *args: Any, **kwargs: Any) -> int:
+            if self == history_path:
+                raise PermissionError(13, 'Permission denied', str(history_path))
+            return original_write_text(self, *args, **kwargs)
 
-        monkeypatch.setattr(Path, 'replace', _replace)
+        monkeypatch.setattr(Path, 'write_text', _write_text)
 
-        with pytest.raises(OSError, match='No space left'):
-            append_history_entry(tmp_path, score, history_path=history_path)
+        with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
+            HtmlReporter().write_report(score, tmp_path / 'index.html')
 
-        assert [path.name for path in tmp_path.iterdir()] == ['history.json']
+        assert caplog.records[0].exc_info is not None
+        assert isinstance(caplog.records[0].exc_info[1], PermissionError)

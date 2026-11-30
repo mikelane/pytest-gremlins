@@ -21,6 +21,7 @@ from pytest_gremlins.reporting.diff import (
 )
 from pytest_gremlins.reporting.history import (
     HistoryReadError,
+    HistoryWriteError,
     _build_operator_data,
     append_history_entry,
     load_history,
@@ -171,7 +172,7 @@ class HtmlReporter:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         history_path = output_path.parent / 'history.json'
         history: list[dict[str, Any]] = []
-        is_history_readable = True
+        is_history_loadable = True
         if score.total - score.pardoned > 0:
             try:
                 append_history_entry(
@@ -179,19 +180,26 @@ class HtmlReporter:
                     score=score,
                     history_path=history_path,
                 )
+            except (HistoryReadError, HistoryWriteError) as error:
+                is_history_loadable = False
+                history = error.entries if isinstance(error, HistoryWriteError) else []
+                self._warn_history_not_persisted(history_path, output_path, error.__cause__)
             except Exception as error:
-                is_history_readable = not isinstance(error, HistoryReadError)
-                logger.warning(
-                    'Failed to persist history to %s for the report at %s',
-                    history_path,
-                    output_path,
-                    exc_info=error.__cause__ if isinstance(error, HistoryReadError) else error,
-                    extra=TERMINAL_NOTICE,
-                )
-        if is_history_readable:
+                self._warn_history_not_persisted(history_path, output_path, error)
+        if is_history_loadable:
             history = load_history(history_path)
         output_path.write_text(self.to_html(score, history=history, skipped_files=skipped_files), encoding='utf-8')
         logger.info('HTML report written to %s', output_path)
+
+    @staticmethod
+    def _warn_history_not_persisted(history_path: Path, output_path: Path, cause: BaseException | None) -> None:
+        logger.warning(
+            'Failed to persist history to %s for the report at %s',
+            history_path,
+            output_path,
+            exc_info=cause,
+            extra=TERMINAL_NOTICE,
+        )
 
     def _get_styles(self) -> str:
         """Get embedded CSS styles with dark/light mode custom properties."""

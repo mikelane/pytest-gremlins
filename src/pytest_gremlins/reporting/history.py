@@ -6,7 +6,6 @@ file so that trend charts can be rendered across multiple runs.
 
 from __future__ import annotations
 
-import contextlib
 from datetime import (
     UTC,
     datetime,
@@ -14,7 +13,6 @@ from datetime import (
 import json
 import logging
 from pathlib import Path
-import tempfile
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -37,6 +35,14 @@ class HistoryReadError(OSError):
     """
 
 
+class HistoryWriteError(OSError):
+    """The history file could not be written; ``entries`` holds the history that would have been written."""
+
+    def __init__(self, message: str, *, entries: list[dict[str, Any]]) -> None:
+        super().__init__(message)
+        self.entries = entries
+
+
 def _build_operator_data(score: MutationScore) -> dict[str, dict[str, int]]:
     """Aggregate per-operator totals and survivor counts from a MutationScore.
 
@@ -55,26 +61,6 @@ def _build_operator_data(score: MutationScore) -> dict[str, dict[str, int]]:
         if result.status == GremlinResultStatus.SURVIVED:
             op_data[op]['survived'] += 1
     return op_data
-
-
-def _write_atomically(path: Path, text: str) -> None:
-    """Write *text* to *path* so a failed write leaves any existing file untouched.
-
-    The text goes to a temporary file in the same directory, which then replaces *path* in one step.
-    The temporary file is removed when anything fails.
-    """
-    with tempfile.NamedTemporaryFile(
-        mode='w', encoding='utf-8', dir=path.parent, prefix=f'.{path.name}.', suffix='.tmp', delete=False
-    ) as temp_file:
-        temp_path = Path(temp_file.name)
-        try:
-            temp_file.write(text)
-            temp_file.close()
-            temp_path.replace(path)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                temp_path.unlink()
-            raise
 
 
 def append_history_entry(
@@ -110,7 +96,8 @@ def append_history_entry(
         HistoryReadError: The existing history file cannot be read, or it is corrupt (invalid JSON, not valid
             UTF-8 or nested too deeply) and cannot be replaced. An ``OSError`` subclass chained from the original
             error. The caller reports it once.
-        OSError: The history file cannot be written (the existing history was read fine).
+        HistoryWriteError: The history file cannot be written although the existing history was read fine. Its
+            ``entries`` hold the history that would have been written, and the cause is the write ``OSError``.
     """
     path = history_path or (rootdir / 'coverage' / 'gremlins' / 'history.json')
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -139,7 +126,7 @@ def append_history_entry(
         existing = existing[-history_limit:]
 
     try:
-        _write_atomically(path, json.dumps(existing, indent=2))
+        path.write_text(json.dumps(existing, indent=2), encoding='utf-8')
     except OSError as write_error:
         if decode_error is not None:
             message = (
@@ -147,7 +134,7 @@ def append_history_entry(
                 f'{type(write_error).__name__}: {write_error}'
             )
             raise HistoryReadError(message) from write_error
-        raise
+        raise HistoryWriteError(str(write_error), entries=existing) from write_error
     if decode_error is not None:
         logger.warning(
             'Could not read existing history from %s, starting fresh',
