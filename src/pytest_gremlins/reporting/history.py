@@ -6,6 +6,7 @@ file so that trend charts can be rendered across multiple runs.
 
 from __future__ import annotations
 
+import contextlib
 from datetime import (
     UTC,
     datetime,
@@ -13,6 +14,7 @@ from datetime import (
 import json
 import logging
 from pathlib import Path
+import tempfile
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -53,6 +55,26 @@ def _build_operator_data(score: MutationScore) -> dict[str, dict[str, int]]:
         if result.status == GremlinResultStatus.SURVIVED:
             op_data[op]['survived'] += 1
     return op_data
+
+
+def _write_atomically(path: Path, text: str) -> None:
+    """Write *text* to *path* so a failed write leaves any existing file untouched.
+
+    The text goes to a temporary file in the same directory, which then replaces *path* in one step.
+    The temporary file is removed when anything fails.
+    """
+    with tempfile.NamedTemporaryFile(
+        mode='w', encoding='utf-8', dir=path.parent, prefix=f'.{path.name}.', suffix='.tmp', delete=False
+    ) as temp_file:
+        temp_path = Path(temp_file.name)
+        try:
+            temp_file.write(text)
+            temp_file.close()
+            temp_path.replace(path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                temp_path.unlink()
+            raise
 
 
 def append_history_entry(
@@ -117,7 +139,7 @@ def append_history_entry(
         existing = existing[-history_limit:]
 
     try:
-        path.write_text(json.dumps(existing, indent=2), encoding='utf-8')
+        _write_atomically(path, json.dumps(existing, indent=2))
     except OSError as write_error:
         if decode_error is not None:
             message = (

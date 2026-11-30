@@ -9,7 +9,6 @@ from pathlib import Path
 import re
 from typing import (
     TYPE_CHECKING,
-    Any,
 )
 
 import pytest
@@ -1499,14 +1498,14 @@ class DescribeWriteReportHistoryPersistence:
             {'timestamp': '2020-01-02T00:00:00+00:00', 'score': 50.0, 'by_file': {}, 'by_operator': {}},
         ]
         history_path.write_text(json.dumps(prior), encoding='utf-8')
-        original_write_text = Path.write_text
+        original_replace = Path.replace
 
-        def _write_text(self: Path, *args: Any, **kwargs: Any) -> int:
-            if self == history_path:
+        def _replace(src: Path, dst: Path) -> Path:
+            if Path(dst) == history_path:
                 raise OSError('disk full')
-            return original_write_text(self, *args, **kwargs)
+            return original_replace(src, dst)
 
-        monkeypatch.setattr(Path, 'write_text', _write_text)
+        monkeypatch.setattr(Path, 'replace', _replace)
 
         with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
             HtmlReporter().write_report(score, output_path)
