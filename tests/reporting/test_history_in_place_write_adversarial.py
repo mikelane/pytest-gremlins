@@ -10,6 +10,7 @@ import logging
 import os
 from pathlib import Path
 import stat
+import sys
 from typing import (
     TYPE_CHECKING,
 )
@@ -26,9 +27,12 @@ if TYPE_CHECKING:
 
     from pytest_gremlins.reporting.results import GremlinResult
 
+posix_only = pytest.mark.skipif(sys.platform == 'win32', reason='POSIX file modes do not exist on Windows')
+
 
 @pytest.mark.medium
 class DescribeHistoryInPlaceWriteAdversarial:
+    @posix_only
     def it_keeps_the_permissions_of_an_existing_history_file(
         self,
         make_result: Callable[..., GremlinResult],
@@ -43,6 +47,7 @@ class DescribeHistoryInPlaceWriteAdversarial:
 
         assert stat.S_IMODE(history_path.stat().st_mode) == 0o644
 
+    @posix_only
     def it_creates_a_new_history_file_with_umask_permissions(
         self,
         make_result: Callable[..., GremlinResult],

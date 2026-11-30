@@ -6,6 +6,8 @@ pytest's logging plugin captures ``logger.warning`` records and prints none of t
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 TARGET = 'def add(a, b):\n    return a + b\n'
@@ -13,6 +15,7 @@ FAST_TEST = (
     'import pytest\nfrom target import add\n\n\n@pytest.mark.small\ndef test_add():\n    assert add(1, 2) == 3\n'
 )
 NOTICE_PREFIX = 'pytest-gremlins: warning: '
+DIRECTORY_OPEN_ERROR = PermissionError if sys.platform == 'win32' else IsADirectoryError
 
 
 @pytest.fixture(autouse=True)
@@ -87,7 +90,7 @@ class DescribeRuntimeWarningsVisibleByDefault:
         output = result.stdout.str() + result.stderr.str()
         assert output.count(NOTICE_PREFIX) == 1
         assert f'{NOTICE_PREFIX}Failed to persist history to ' in output
-        assert 'IsADirectoryError' in output
+        assert DIRECTORY_OPEN_ERROR.__name__ in output
 
     def it_prints_a_notice_queued_before_the_reports_once_when_a_report_adds_another(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
