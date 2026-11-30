@@ -28,7 +28,11 @@ logger = logging.getLogger(__name__)
 
 
 class HistoryReadError(OSError):
-    """The existing history file could not be read; the cause is chained from the original ``OSError``."""
+    """The history file could not be read, or is corrupt and could not be replaced.
+
+    The cause is chained from the original error: the read ``OSError``, or the write ``OSError`` when the file
+    is corrupt.
+    """
 
 
 def _build_operator_data(score: MutationScore) -> dict[str, dict[str, int]]:
@@ -81,23 +85,23 @@ def append_history_entry(
         Path to the history JSON file.
 
     Raises:
-        HistoryReadError: The existing history file cannot be read (an ``OSError`` subclass chained from the
-            original error). The caller reports it once.
-        OSError: The history file cannot be written.
+        HistoryReadError: The existing history file cannot be read, or it is corrupt (invalid JSON, not valid
+            UTF-8 or nested too deeply) and cannot be replaced. An ``OSError`` subclass chained from the original
+            error. The caller reports it once.
+        OSError: The history file cannot be written (the existing history was read fine).
     """
     path = history_path or (rootdir / 'coverage' / 'gremlins' / 'history.json')
     path.parent.mkdir(parents=True, exist_ok=True)
 
     existing: list[dict[str, Any]] = []
+    decode_error: ValueError | RecursionError | None = None
     if path.exists():
         try:
             existing = json.loads(path.read_text(encoding='utf-8'))
         except OSError as error:
             raise HistoryReadError(f'{type(error).__name__}: {error}') from error
-        except ValueError:
-            logger.warning(
-                'Could not read existing history from %s, starting fresh', path, exc_info=True, extra=TERMINAL_NOTICE
-            )
+        except (ValueError, RecursionError) as error:
+            decode_error = error
 
     by_file = {fp: round(fs.percentage, 2) for fp, fs in score.by_file().items()}
 
@@ -112,7 +116,23 @@ def append_history_entry(
     if len(existing) > history_limit:
         existing = existing[-history_limit:]
 
-    path.write_text(json.dumps(existing, indent=2), encoding='utf-8')
+    try:
+        path.write_text(json.dumps(existing, indent=2), encoding='utf-8')
+    except OSError as write_error:
+        if decode_error is not None:
+            message = (
+                f'existing history is corrupt ({type(decode_error).__name__}) and could not be replaced: '
+                f'{type(write_error).__name__}: {write_error}'
+            )
+            raise HistoryReadError(message) from write_error
+        raise
+    if decode_error is not None:
+        logger.warning(
+            'Could not read existing history from %s, starting fresh',
+            path,
+            exc_info=decode_error,
+            extra=TERMINAL_NOTICE,
+        )
     return path
 
 
@@ -123,13 +143,14 @@ def load_history(history_path: Path) -> list[dict[str, Any]]:
         history_path: Path to the history JSON file.
 
     Returns:
-        List of history entry dicts, or empty list if file is absent, invalid JSON or not valid UTF-8.
+        List of history entry dicts, or empty list if the file is absent, invalid JSON, not valid UTF-8 or nested
+        too deeply.
     """
     if not history_path.exists():
         return []
     try:
         result: list[dict[str, Any]] = json.loads(history_path.read_text(encoding='utf-8'))
-    except (ValueError, OSError):
+    except (ValueError, RecursionError, OSError):
         logger.warning('Could not load history from %s', history_path, exc_info=True, extra=TERMINAL_NOTICE)
         return []
     else:
