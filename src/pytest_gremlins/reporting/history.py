@@ -31,16 +31,33 @@ class HistoryReadError(OSError):
     """The history file could not be read, or is corrupt and could not be replaced.
 
     The cause is chained from the original error: the read ``OSError``, or the write ``OSError`` when the file
-    is corrupt.
+    is corrupt. ``is_corrupt`` tells the two apart.
     """
+
+    def __init__(self, message: str, *, is_corrupt: bool = False) -> None:
+        super().__init__(message)
+        self.is_corrupt = is_corrupt
 
 
 class HistoryWriteError(OSError):
-    """The history file could not be written; ``entries`` holds the history that would have been written."""
+    """The history file could not be written; ``entries`` holds the history that would have been written.
 
-    def __init__(self, message: str, *, entries: list[dict[str, Any]]) -> None:
-        super().__init__(message)
-        self.entries = entries
+    Carries the ``errno``, ``strerror`` and ``filename`` of the write error, and pickles with its ``entries``.
+    """
+
+    def __init__(
+        self,
+        errno: int | None,
+        strerror: str | None,
+        filename: str | None = None,
+        *,
+        entries: list[dict[str, Any]] | None = None,
+    ) -> None:
+        if errno is None:
+            super().__init__(strerror)
+        else:
+            super().__init__(errno, strerror, filename)
+        self.entries = entries if entries is not None else []
 
 
 def _build_operator_data(score: MutationScore) -> dict[str, dict[str, int]]:
@@ -85,8 +102,10 @@ def _write_history(path: Path, entries: list[dict[str, Any]], decode_error: Valu
                 f'existing history is corrupt ({type(decode_error).__name__}) and could not be replaced: '
                 f'{type(write_error).__name__}: {write_error}'
             )
-            raise HistoryReadError(message) from write_error
-        raise HistoryWriteError(str(write_error), entries=entries) from write_error
+            raise HistoryReadError(message, is_corrupt=True) from write_error
+        raise HistoryWriteError(
+            write_error.errno, write_error.strerror or str(write_error), write_error.filename, entries=entries
+        ) from write_error
     if decode_error is not None:
         logger.warning(
             'Could not read existing history from %s, starting fresh',
@@ -164,9 +183,9 @@ def load_history(history_path: Path) -> list[dict[str, Any]]:
         List of history entry dicts, or empty list if the file is absent, invalid JSON, not valid UTF-8 or nested
         too deeply.
     """
-    if not history_path.exists():
-        return []
     try:
+        if not history_path.exists():
+            return []
         result: list[dict[str, Any]] = json.loads(history_path.read_text(encoding='utf-8'))
     except (ValueError, RecursionError, OSError):
         logger.warning('Could not load history from %s', history_path, exc_info=True, extra=TERMINAL_NOTICE)

@@ -186,7 +186,9 @@ class HtmlReporter:
                 self._warn_history_not_persisted(history_path, output_path, error.__cause__)
             except HistoryReadError as error:
                 should_reload_history = False
-                self._warn_history_not_persisted(history_path, output_path, error.__cause__)
+                self._warn_history_not_persisted(
+                    history_path, output_path, error.__cause__, is_history_corrupt=error.is_corrupt
+                )
             except Exception as error:
                 self._warn_history_not_persisted(history_path, output_path, error)
         if should_reload_history:
@@ -195,11 +197,14 @@ class HtmlReporter:
         logger.info('HTML report written to %s', output_path)
 
     @staticmethod
-    def _warn_history_not_persisted(history_path: Path, output_path: Path, cause: BaseException | None) -> None:
+    def _warn_history_not_persisted(
+        history_path: Path, output_path: Path, cause: BaseException | None, *, is_history_corrupt: bool = False
+    ) -> None:
         logger.warning(
-            'Failed to persist history to %s for the report at %s',
+            'Failed to persist history to %s for the report at %s%s',
             history_path,
             output_path,
+            ', and the existing history is corrupt' if is_history_corrupt else '',
             exc_info=cause,
             extra=TERMINAL_NOTICE,
         )
