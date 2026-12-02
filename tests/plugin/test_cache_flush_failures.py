@@ -103,6 +103,7 @@ class DescribeCacheFlushFailureDuringPooledCollection:
                 {'g1': _gremlin('g1'), 'g2': _gremlin('g2')},
                 {'g1': [], 'g2': []},
                 gremlin_session,
+                not_run_ids=set(),
             )
 
         assert sorted(result.gremlin_id for result in aggregator.get_results()) == ['g1', 'g2']
@@ -117,7 +118,12 @@ class DescribeCacheFlushFailureDuringPooledCollection:
             pytest.raises(KeyboardInterrupt),
         ):
             _collect_pooled_results(
-                {stuck: 'g1'}, ResultAggregator(total_gremlins=1), {'g1': _gremlin('g1')}, {'g1': []}, gremlin_session
+                {stuck: 'g1'},
+                ResultAggregator(total_gremlins=1),
+                {'g1': _gremlin('g1')},
+                {'g1': []},
+                gremlin_session,
+                not_run_ids=set(),
             )
 
         assert flush.attempts == 1
