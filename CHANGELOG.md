@@ -5,6 +5,49 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.15.1 (2026-12-02)
+
+**A crashed parallel worker no longer leaves a cached ERROR behind, interrupted batch runs keep their finished
+work, and warnings you can act on now show up in the terminal.**
+
+(cache kept: ERRORs from crashed pool workers that were cached before this fix are not purged; they refresh when
+the gremlin's source or tests change, or when the cache is cleared)
+
+### Fix
+
+- **A gremlin whose parallel worker crashed was cached as ERROR and replayed on every run.** When a worker dies (for
+  example, killed for running out of memory), its gremlins are still reported as ERROR, but the verdict is no longer
+  cached, so the next run tests them again. (#981, #1068)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/architecture/parallelization/#cached-results)
+- **An interrupted `--gremlin-batch` run kept nothing in the cache.** Each batch's verdicts are now cached as soon as
+  that batch finishes, so a rerun skips the batches that completed. (#1093)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/configuration/#incremental-caching)
+- **A `--gremlin-batch` run sent SIGINT on its main process kept running every queued batch.** It now drops the queue,
+  kills the workers and exits within seconds, like `--gremlin-parallel`. A second Ctrl-C while the workers are being
+  killed no longer skips the kill in either mode. (#1095)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/configuration/#a-hung-worker-cannot-stall-a-parallel-run)
+- **A slow or hung `ps` could delay the exit of an interrupted run by about 20 seconds per worker.** Listing the
+  workers' child processes now shares one 10-second budget across all workers. (#1099)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/troubleshooting/#terminal-notices)
+- **Warnings you could act on were hidden in pytest's log capture.** Unknown or dead pragmas, unreadable history
+  files, workers that may outlive the run and similar warnings now print as `pytest-gremlins: warning: ...` lines in
+  the terminal summary. (#1090)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/troubleshooting/#terminal-notices)
+- **An unreadable `history.json` printed three notices for one problem.** It now prints one, naming the file and the
+  cause, and a corrupt history file no longer crashes the HTML report. (#1103)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/troubleshooting/#terminal-notices)
+- **`--gremlin-explain` and the `--gremlins` progress output crashed on a non-UTF-8 console.** A test name or module
+  name such as `café.py` on an ascii or cp932 stdout raised `UnicodeEncodeError`; such characters now print as
+  backslash escapes. (#1097, #1101)
+  (no docs: fixes a crash and changes no documented behavior)
+
+### Internal
+
+- Make the #1103 history tests pass on Windows. (#1106)
+- Retire the `cut-release.yml` fallback workflow. (#1088)
+- Add the project charter for agents. (#1098)
+- Bump dev dependencies, including pyyaml 6.0.4. (#1087, #1107)
+
 ## v1.15.0 (2026-11-25)
 
 **Interrupted parallel runs now stop cleanly, gremlin runs read the same config as your session, and the release
