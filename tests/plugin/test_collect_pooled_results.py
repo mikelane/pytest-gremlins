@@ -94,6 +94,7 @@ def _collect(
         {result.gremlin_id: _gremlin(result.gremlin_id) for result in results},
         {result.gremlin_id: _tests_for(result.gremlin_id) for result in results},
         gremlin_session,
+        not_run_ids=set(),
     )
 
 
@@ -136,6 +137,7 @@ def _collect_stuck(
         {'g1': _gremlin('g1'), 'g2': _gremlin('g2')},
         {'g1': [], 'g2': []},
         gremlin_session,
+        not_run_ids=set(),
     )
 
 
@@ -175,7 +177,7 @@ class DescribeCollectPooledResults:
         aggregator = ResultAggregator(total_gremlins=1)
 
         cached = _collect_pooled_results(
-            {failed: 'g1'}, aggregator, {'g1': _gremlin('g1')}, {'g1': []}, gremlin_session
+            {failed: 'g1'}, aggregator, {'g1': _gremlin('g1')}, {'g1': []}, gremlin_session, not_run_ids=set()
         )
 
         assert cached == set()
@@ -184,6 +186,39 @@ class DescribeCollectPooledResults:
         assert [(r.gremlin_id, r.status, r.error_output) for r in aggregator.get_results()] == [
             ('g1', GremlinResultStatus.ERROR, 'worker crashed')
         ]
+
+    @pytest.mark.usefixtures('cache_calls')
+    def it_marks_a_gremlin_whose_future_raised_as_not_run(self, gremlin_session: GremlinSession) -> None:
+        crashed: Future[WorkerResult] = Future()
+        crashed.set_exception(RuntimeError('worker crashed'))
+        finished = _finished(WorkerResult('g2', GremlinResultStatus.SURVIVED))
+        not_run_ids: set[str] = set()
+
+        _collect_pooled_results(
+            {crashed: 'g1', finished: 'g2'},
+            ResultAggregator(total_gremlins=2),
+            {'g1': _gremlin('g1'), 'g2': _gremlin('g2')},
+            {'g1': [], 'g2': []},
+            gremlin_session,
+            not_run_ids=not_run_ids,
+        )
+
+        assert not_run_ids == {'g1'}
+
+    @pytest.mark.usefixtures('cache_calls')
+    def it_does_not_mark_an_error_verdict_from_the_test_run_as_not_run(self, gremlin_session: GremlinSession) -> None:
+        not_run_ids: set[str] = set()
+
+        _collect_pooled_results(
+            {_finished(WorkerResult('g1', GremlinResultStatus.ERROR, error_output='boom')): 'g1'},
+            ResultAggregator(total_gremlins=1),
+            {'g1': _gremlin('g1')},
+            {'g1': []},
+            gremlin_session,
+            not_run_ids=not_run_ids,
+        )
+
+        assert not_run_ids == set()
 
     @pytest.mark.usefixtures('cache_calls')
     def it_does_not_flush_the_cache_when_caching_is_off(
@@ -266,7 +301,12 @@ class DescribeCollectPooledResults:
             pytest.raises(KeyboardInterrupt),
         ):
             _collect_pooled_results(
-                {stuck: 'g1'}, ResultAggregator(total_gremlins=1), {'g1': _gremlin('g1')}, {'g1': []}, gremlin_session
+                {stuck: 'g1'},
+                ResultAggregator(total_gremlins=1),
+                {'g1': _gremlin('g1')},
+                {'g1': []},
+                gremlin_session,
+                not_run_ids=set(),
             )
 
         assert seen_kwargs[0]['timeout'] == pytest.approx(7.5)
@@ -301,6 +341,7 @@ class DescribeCollectPooledResults:
                 {'g1': []},
                 gremlin_session,
                 service=service,
+                not_run_ids=set(),
             )
 
         assert events == ['service', 'wait']
@@ -316,7 +357,13 @@ class DescribeCollectPooledResults:
             return ['g1']
 
         _collect_pooled_results(
-            {hung: 'g1'}, aggregator, {'g1': _gremlin('g1')}, {'g1': []}, gremlin_session, service=settle_as_timeout
+            {hung: 'g1'},
+            aggregator,
+            {'g1': _gremlin('g1')},
+            {'g1': []},
+            gremlin_session,
+            service=settle_as_timeout,
+            not_run_ids=set(),
         )
 
         assert [(r.gremlin_id, r.status) for r in aggregator.get_results()] == [('g1', GremlinResultStatus.TIMEOUT)]
@@ -348,6 +395,7 @@ class DescribeCollectPooledResults:
                 {'g1': []},
                 gremlin_session,
                 service=list,
+                not_run_ids=set(),
             )
 
         assert seen_kwargs[0]['timeout'] == pytest.approx(plugin.WATCHDOG_TICK_SECONDS / 4)
