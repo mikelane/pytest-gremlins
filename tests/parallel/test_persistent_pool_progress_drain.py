@@ -70,6 +70,25 @@ class DescribeAProgressChannel:
 
         assert _wait_until(lambda: not channel.is_draining())
 
+    def it_warns_when_its_pipe_fails_before_it_is_closed(self, caplog: pytest.LogCaptureFixture) -> None:
+        channel = _ProgressChannel(multiprocessing.get_context())
+        caplog.set_level('WARNING', logger='pytest_gremlins.parallel.persistent_pool')
+
+        channel._reader.close()
+
+        assert _wait_until(lambda: not channel.is_draining())
+        assert 'progress report pipe closed unexpectedly' in caplog.text
+        channel.close()
+
+    def it_does_not_warn_when_closed(self, caplog: pytest.LogCaptureFixture) -> None:
+        channel = _ProgressChannel(multiprocessing.get_context())
+        caplog.set_level('WARNING', logger='pytest_gremlins.parallel.persistent_pool')
+
+        channel.close()
+
+        assert _wait_until(lambda: not channel.is_draining())
+        assert 'unexpectedly' not in caplog.text
+
     def it_returns_nothing_once_closed(self) -> None:
         channel = _ProgressChannel(multiprocessing.get_context())
         channel.sender.send(_report(0))

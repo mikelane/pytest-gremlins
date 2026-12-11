@@ -136,6 +136,11 @@ class _ProgressChannel:
                     continue
                 self._reports.append(self._reader.recv())
             except (EOFError, OSError):
+                if not self._closing.is_set():  # workers now block on a full pipe and send no start reports
+                    logger.warning(
+                        'The progress report pipe closed unexpectedly; the hung-worker watchdog stops seeing reports.',
+                        exc_info=True,
+                    )
                 return
             except Exception:  # a frame that will not unpickle must not stop the drain and refill the pipe
                 if not warned:
