@@ -271,7 +271,13 @@ disallow_untyped_decorators = false
 # =============================================================================
 [tool.ty.environment]
 python-version = "3.11"
-extra-paths = ["src", ".", "tests", "scripts", "tests/fixtures/verdict_sample"]
+extra-paths = ["src", ".", "tests", "scripts"]
+
+# verdict_sample is its own project (its pyproject.toml makes it the rootdir), so its `sample` module stays off the
+# repository's import roots; putting it there would let any `import sample` in src or tests resolve, which it does not
+# at runtime.
+[tool.ty.src]
+exclude = ["tests/fixtures/verdict_sample"]
 
 [tool.ty.rules]
 all = "error"
