@@ -132,6 +132,10 @@ class DescribeTypeReportJob:
 
         assert command in _ty_steps()[index]['run']
 
+    def it_runs_each_ty_step_without_colour_so_the_summary_grep_matches_under_force_color(self) -> None:
+        # ci.yml sets FORCE_COLOR workflow-wide; coloured output would hide the summary line from the anchored grep.
+        assert ['--color never' in step['run'] for step in _ty_steps()] == [True, True]
+
     def it_runs_the_type_report_job_only_when_the_typed_filter_matches(self) -> None:
         assert _workflow()['jobs'][TYPE_REPORT_JOB]['if'] == f"needs.changes.outputs.{TYPED_FILTER} == 'true'"
 

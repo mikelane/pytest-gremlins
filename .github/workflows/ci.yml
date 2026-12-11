@@ -149,7 +149,7 @@ jobs:
         # The job concludes success either way, so the count goes to the run summary where a reader sees it.
         run: |
           set +e
-          uv run ty check src tests scripts benchmarks examples --python-version 3.11 2>&1 | tee "$RUNNER_TEMP/ty.log"
+          uv run ty check src tests scripts benchmarks examples --python-version 3.11 --color never 2>&1 | tee "$RUNNER_TEMP/ty.log"
           status=${PIPESTATUS[0]}
           summary=$(grep -E '^(Found [0-9]+ diagnostics?|All checks passed!)$' "$RUNNER_TEMP/ty.log" || echo "no summary line")
           echo "ty (Python 3.11): $summary (exit $status)" >> "$GITHUB_STEP_SUMMARY"
@@ -161,7 +161,7 @@ jobs:
         # The job concludes success either way, so the count goes to the run summary where a reader sees it.
         run: |
           set +e
-          uv run ty check src tests scripts benchmarks examples --python-version 3.14 2>&1 | tee "$RUNNER_TEMP/ty.log"
+          uv run ty check src tests scripts benchmarks examples --python-version 3.14 --color never 2>&1 | tee "$RUNNER_TEMP/ty.log"
           status=${PIPESTATUS[0]}
           summary=$(grep -E '^(Found [0-9]+ diagnostics?|All checks passed!)$' "$RUNNER_TEMP/ty.log" || echo "no summary line")
           echo "ty (Python 3.14): $summary (exit $status)" >> "$GITHUB_STEP_SUMMARY"
