@@ -1,8 +1,9 @@
-"""Adversarial QA findings on the progress-report pipes of the worker pools (#986, run 2).
+"""Adversarial QA findings on the progress-report pipes of the worker pools (#986, runs 2 and 3).
 
-The first guards the new drain thread against an undecodable frame. The second is a strict xfail: it is pre-existing
-on main in ``WorkerPool`` and tracked in #1138. Removing the cause turns the xfail into a failure, so the marker
-goes too.
+The first guards the new drain thread against an undecodable frame. The second (run 3) is a strict xfail: a frame
+whose pickle ends early makes unpickling raise EOFError, which the drain thread takes for a closed pipe, so it stops
+for good. The third is a strict xfail: it is pre-existing on main in ``WorkerPool`` and tracked in #1138. Removing
+the cause turns an xfail into a failure, so its marker goes too.
 """
 
 from __future__ import annotations
@@ -38,6 +39,25 @@ def it_keeps_draining_after_a_frame_that_does_not_unpickle() -> None:
     channel = _ProgressChannel(multiprocessing.get_context('spawn'))
     try:
         payload = b'not a pickle'
+        channel.sender.write_raw_bytes(struct.pack('!i', len(payload)) + payload)
+        channel.sender.send(('start', 'g0', 1, 0.0, None))
+
+        assert _wait_until(channel.has_reports, seconds=SECONDS_TO_FINISH_INSTANT_GREMLINS)
+        assert channel.take() == [('start', 'g0', 1, 0.0, None)]
+    finally:
+        channel.close()
+
+
+@pytest.mark.medium
+@pytest.mark.skipif(sys.platform == 'win32', reason='writes raw POSIX bytes to the pipe fd')
+@pytest.mark.xfail(
+    strict=True,
+    reason='hardening (run 3): unpickling a truncated pickle raises EOFError, which _drain takes for a closed pipe',
+)
+def it_keeps_draining_after_a_frame_whose_pickle_ends_early() -> None:
+    channel = _ProgressChannel(multiprocessing.get_context('spawn'))
+    try:
+        payload = b'\x80\x05'
         channel.sender.write_raw_bytes(struct.pack('!i', len(payload)) + payload)
         channel.sender.send(('start', 'g0', 1, 0.0, None))
 
