@@ -12,10 +12,10 @@ shows where it hung, and an operator that fails to load is skipped with a warnin
 
 ### Upgrade notes
 
-- **The first run after upgrading rebuilds the cache once.** Cache keys now record which operators were active, in
-  order. Verdicts cached by a run with a different operator set (for example `--gremlin-operators=boolean`) could
-  otherwise be served to a default run as false kills, and older entries cannot say which operators produced them,
-  so every project starts cold once. Later runs reuse the cache as before. (#789, #1135)
+- **The first run after upgrading rebuilds the cache once.** A run with a non-default operator set (for example
+  `--gremlin-operators=boolean`) now records its operators in the cache key, so its verdicts can no longer be served
+  to a default run as false kills. Entries cached before this cannot say which operators produced them, so the cache
+  is thrown away once and every project starts cold. Later runs reuse the cache as before. (#789, #1135)
   [docs](https://pytest-gremlins.readthedocs.io/en/latest/architecture/incremental-analysis/#cache-invalidation-rules)
 
 ### Fix
@@ -29,8 +29,10 @@ shows where it hung, and an operator that fails to load is skipped with a warnin
   its own deadline. Past its timeout plus the grace margin, the worker is killed, the gremlin counts as a timeout
   and is re-run alone, and the gremlins the batch had not reached run again on a fresh worker. (#986, #1142)
   [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/configuration/#a-hung-worker-cannot-stall-a-parallel-run)
-- **On Windows, ending a hung worker could leave its test commands running.** The parent now ends every process
-  below the workers before it ends the workers themselves. (#976, #1142)
+- **Ending a hung worker could leave test commands running.** On Linux and macOS, a worker could start a test
+  command between the moment the parent listed the processes to kill and the kill itself; the workers are now stopped
+  before the list is read. On Windows, the parent now ends every process below the workers before it ends the
+  workers themselves. This applies to `--gremlin-parallel` and `--gremlin-batch` runs. (#976, #1142)
   [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/configuration/#a-hung-worker-cannot-stall-a-parallel-run)
 - **A timed-out gremlin gave no hint of where it hung.** Its `error_output` now holds the last 1000 characters of
   the test command's stdout and of its stderr, and the Stryker export's `statusReason` keeps the end of that output.
