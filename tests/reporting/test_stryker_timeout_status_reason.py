@@ -39,3 +39,16 @@ class DescribeStrykerTimeoutStatusReason:
         mutant = data['files']['test.py']['mutants'][0]
 
         assert 'HUNG_IN tests/test_slow.py::test_loop' in mutant['statusReason']
+
+    def it_keeps_the_stdout_tail_of_a_timeout_that_printed_only_stdout(
+        self, make_result: Callable[..., GremlinResult]
+    ) -> None:
+        expired = subprocess.TimeoutExpired(['pytest'], 1, output=b'x' * 1500 + b'LAST_LINE', stderr=None)
+        result = make_result(GremlinResultStatus.TIMEOUT, error_output=describe_timeout_output(expired))
+        score = MutationScore.from_results([result])
+
+        data = json.loads(StrykerExporter().to_json(score))
+        reason = data['files']['test.py']['mutants'][0]['statusReason']
+
+        assert reason.endswith('LAST_LINE')
+        assert len(reason) == 500

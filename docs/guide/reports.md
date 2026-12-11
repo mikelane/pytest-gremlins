@@ -768,6 +768,9 @@ Path('mutation-score.json').write_text(simple_json)
   shifted by one, matching the string indices of the report viewer, so a character outside the Basic
   Multilingual Plane (such as an emoji) counts as two columns. A node without end information gets an
   `end` equal to its `start`.
+- **Status reason:** `ERROR` and `TIMEOUT` mutants carry a `statusReason` of at most 500 characters.
+  An `ERROR` keeps the start of the test command's output, where the exception is named. A `TIMEOUT`
+  keeps the end of it, where pytest names the test that was running when the run hit the time limit.
 - **Unreadable files:** a file that cannot be read exports an empty `source`, which the schema
   accepts. Its mutant columns are then the AST's byte columns plus one, because there is no text to
   convert them against.

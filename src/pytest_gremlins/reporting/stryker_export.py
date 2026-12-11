@@ -39,6 +39,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+STATUS_REASON_MAX_CHARS = 500
+
 STATUS_MAP: dict[GremlinResultStatus, str] = {
     GremlinResultStatus.ZAPPED: 'Killed',
     GremlinResultStatus.SURVIVED: 'Survived',
@@ -272,11 +274,20 @@ class StrykerExporter:
             mutant['duration'] = int(result.execution_time_ms)
 
         if result.error_output:
-            # Truncate to 500 chars for Stryker (vs 2000 at capture sites) to keep
-            # the JSON report size reasonable when many gremlins error.
-            mutant['statusReason'] = result.error_output[:500]
+            mutant['statusReason'] = self._status_reason(result)
 
         return mutant
+
+    @staticmethod
+    def _status_reason(result: GremlinResult) -> str:
+        """Cut the captured output to 500 chars (vs 2000 at capture sites) to keep the report small.
+
+        An error's reason keeps its head, where the exception is named. A timeout's keeps its tail:
+        the output is stdout then stderr, and the end of stderr is where pytest names the hung test.
+        """
+        if result.status is GremlinResultStatus.TIMEOUT:
+            return result.error_output[-STATUS_REASON_MAX_CHARS:]
+        return result.error_output[:STATUS_REASON_MAX_CHARS]
 
     def _build_location(self, gremlin: Gremlin, source_lines: list[str]) -> StrykerLocation:
         """Build a schema location with 1-based start and end positions.
