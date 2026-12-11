@@ -129,6 +129,17 @@ class DescribeDefaultOperatorIdentities:
 
         assert registry_identities == _DEFAULT_OPERATOR_IDENTITIES
 
+    def it_keeps_the_identities_the_default_key_was_built_from(self) -> None:
+        expected = (
+            ('pytest_gremlins.operators.comparison', 'ComparisonOperator', 'comparison'),
+            ('pytest_gremlins.operators.arithmetic', 'ArithmeticOperator', 'arithmetic'),
+            ('pytest_gremlins.operators.boolean', 'BooleanOperator', 'boolean'),
+            ('pytest_gremlins.operators.boundary', 'BoundaryOperator', 'boundary'),
+            ('pytest_gremlins.operators.return_value', 'ReturnOperator', 'return'),
+        )
+
+        assert expected == _DEFAULT_OPERATOR_IDENTITIES
+
 
 @pytest.mark.medium
 class DescribePruningOperatorSequenceKeys:

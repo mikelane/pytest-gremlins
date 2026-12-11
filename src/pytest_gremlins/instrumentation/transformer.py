@@ -23,13 +23,11 @@ from pytest_gremlins.instrumentation.pragma import parse_pardoned_lines
 from pytest_gremlins.notices import TERMINAL_NOTICE
 from pytest_gremlins.operators import (
     ArithmeticOperator,
-    BooleanOperator,
-    BoundaryOperator,
     ComparisonOperator,
     GremlinOperator,
     OperatorRegistry,
-    ReturnOperator,
 )
+from pytest_gremlins.operators.defaults import DEFAULT_OPERATORS
 
 _comparison_operator = ComparisonOperator()
 
@@ -41,11 +39,8 @@ OP_TO_SYMBOL: dict[type[ast.cmpop], str] = ComparisonOperator.OP_TO_SYMBOL
 def _create_default_registry() -> OperatorRegistry:
     """Create and populate the default operator registry with all 5 operators."""
     registry = OperatorRegistry()
-    registry.register(ComparisonOperator)
-    registry.register(ArithmeticOperator)
-    registry.register(BooleanOperator)
-    registry.register(BoundaryOperator)
-    registry.register(ReturnOperator)
+    for operator_class, _name in DEFAULT_OPERATORS:
+        registry.register(operator_class)
     return registry
 
 
