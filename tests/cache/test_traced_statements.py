@@ -37,3 +37,11 @@ class DescribeTracedStatements:
             store.get('after')
 
         assert statements == []
+
+    def it_keeps_recording_until_the_store_closes(self, tmp_path: Path) -> None:
+        store = ResultStore(tmp_path / 'results.db')
+
+        with traced_statements(store) as statements, store:
+            store.put_deferred('pending', partial_entry(status='zapped'))
+
+        assert statements.count('COMMIT') == 1

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import (
+    contextmanager,
+    suppress,
+)
 import sqlite3
 from typing import TYPE_CHECKING
 
@@ -68,7 +71,9 @@ def traced_statements(store: ResultStore) -> Iterator[list[str]]:
 
     The one place tests reach into the store's connection, so a rename of that
     attribute breaks one helper instead of every statement-count test. Tracing
-    stops on exit, whether or not the block raised.
+    stops on exit, whether or not the block raised. Enter the store's own ``with``
+    inside this block (``with traced_statements(store) as s, store:``) to count
+    the statements ``close`` runs; a store already closed on exit is tolerated.
 
     Yields:
         A list that grows by one entry per statement.
@@ -78,4 +83,5 @@ def traced_statements(store: ResultStore) -> Iterator[list[str]]:
     try:
         yield statements
     finally:
-        store._conn.set_trace_callback(None)
+        with suppress(sqlite3.ProgrammingError):
+            store._conn.set_trace_callback(None)

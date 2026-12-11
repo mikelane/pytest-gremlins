@@ -73,7 +73,8 @@ class DescribeSqliteCommitOverhead:
 
         Counting COMMIT statements does not depend on how slow the runner's disk is.
         """
-        with ResultStore(tmp_path / 'results.db') as store, traced_statements(store) as statements:
+        store = ResultStore(tmp_path / 'results.db')
+        with traced_statements(store) as statements, store:
             for i in range(100):
                 store.put(f'key_{i}', partial_entry(status='zapped', test=f'test_{i}'))
 
@@ -141,7 +142,8 @@ class DescribeTotalCacheOverhead:
                 cache.cache_result(
                     gremlin_id, source_hash, test_hashes, partial_entry(status='zapped', killing_test='test_0')
                 )
-        with IncrementalCache(cache_dir) as cache, traced_statements(cache._store) as statements:
+        cache = IncrementalCache(cache_dir)
+        with traced_statements(cache._store) as statements, cache:
             hits = _lookup_all(cache, gremlin_ids, source_hash, test_hashes)
 
         assert hits == len(gremlin_ids)
