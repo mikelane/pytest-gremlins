@@ -347,9 +347,22 @@ pytest-gremlins skips constructors that raise `Exception` and emits a `UserWarni
 operator, exception type and message. The remaining selected operators still run. This applies to both
 entry-point and `conftest.py` registrations; disabled operators are not instantiated.
 
-Normal Python warning filters still apply: escalating `UserWarning` to an error stops the run rather than
-silently ignoring that policy. `KeyboardInterrupt` and `SystemExit` are not caught. The registration is kept
-so a later call can retry construction. Direct `registry.get(name)` calls still propagate constructor errors.
+During a pytest run the warning is issued once, by the controller, with the category
+`pytest_gremlins.operators.GremlinOperatorWarning` (a `UserWarning` subclass), so pytest's own warning
+filters apply. Hide it with `-W ignore::pytest_gremlins.operators.GremlinOperatorWarning`, or turn it into a
+stop with `-W error::pytest_gremlins.operators.GremlinOperatorWarning` or an ini `filterwarnings` entry:
+
+```toml
+[tool.pytest.ini_options]
+filterwarnings = ["error::pytest_gremlins.operators.GremlinOperatorWarning"]
+```
+
+Warning filters set outside pytest (the interpreter's `-W` option or its warnings environment variable) do not apply
+to this warning, because pytest resets the filters while it configures. If every selected operator fails to
+instantiate, the run stops with a usage error naming each operator and its exception instead of reporting that no
+gremlins were found. `KeyboardInterrupt` and `SystemExit` are not caught. The registration is kept so a later call can
+retry construction. Direct `registry.get(name)` calls still propagate constructor errors, and direct
+`registry.get_all()` callers get a plain `UserWarning`.
 
 With incremental caching enabled, non-default active sequences add the operators' module, qualified class
 name and operator name to the cache key, in order (including duplicates). The built-in operators in their

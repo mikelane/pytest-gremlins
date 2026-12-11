@@ -119,6 +119,7 @@ from pytest_gremlins.notices import (
 )
 from pytest_gremlins.operators.entry_points import (
     GremlinEntryPointWarning,
+    GremlinOperatorWarning,
     discard_warning,
     load_entry_point_operators,
 )
@@ -493,12 +494,19 @@ def _select_operators(
     """Instantiate the selected operators, warning about unusable ones from the controller only.
 
     Every xdist worker repeats this selection, so workers drop the registry's warnings and the controller
-    reports each one once. Python warning filters still apply on the controller.
+    reports each one once. Raises ``pytest.UsageError`` when the selection leaves no operator to run.
     """
-    with warnings.catch_warnings():
-        if _is_xdist_worker(config):
-            warnings.simplefilter('ignore', UserWarning)
-        return registry.get_all(enabled=enabled or None)
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter('always')
+        operators = registry.get_all(enabled=enabled or None)
+    if _is_xdist_worker(config):
+        return operators
+    reasons = [str(warning.message) for warning in recorded]
+    if reasons and not operators:
+        raise pytest.UsageError(f'No operator could be used: {"; ".join(reasons)}')
+    for reason in reasons:
+        config.issue_config_time_warning(GremlinOperatorWarning(reason), stacklevel=2)
+    return operators
 
 
 def _is_xdist_worker(config: pytest.Config) -> bool:

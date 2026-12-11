@@ -161,17 +161,57 @@ class DescribeUninstantiableOperators:
         assert "Operator 'broken-constructor'" in _output(result)
         assert 'ImportError: missing optional dependency' in _output(result)
 
-    def it_honours_python_warning_filters_for_constructor_failures(
-        self, install_entry_point_dist: Installer, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    def it_stops_with_a_usage_error_when_every_selected_operator_constructor_raises(
+        self, install_entry_point_dist: Installer, pytester: pytest.Pytester
     ) -> None:
         install_entry_point_dist({'broken': 'broken_ops:register'}, {'broken_ops': BROKEN_CONSTRUCTOR_MODULE})
         _write_project(pytester)
-        monkeypatch.setenv('PYTHONWARNINGS', 'error::UserWarning')
+
+        result = _run(pytester, '--gremlin-operators=broken-constructor')
+
+        assert result.ret == pytest.ExitCode.USAGE_ERROR
+        assert "Operator 'broken-constructor'" in _output(result)
+        assert 'ImportError: missing optional dependency' in _output(result)
+        assert 'No gremlins found' not in _output(result)
+
+    def it_honours_pytest_warning_filters_for_constructor_failures(
+        self, install_entry_point_dist: Installer, pytester: pytest.Pytester
+    ) -> None:
+        install_entry_point_dist({'broken': 'broken_ops:register'}, {'broken_ops': BROKEN_CONSTRUCTOR_MODULE})
+        _write_project(pytester)
+
+        result = _run(pytester, '-W', 'error::UserWarning')
+
+        assert result.ret == pytest.ExitCode.INTERNAL_ERROR
+        assert "GremlinOperatorWarning: Operator 'broken-constructor'" in _output(result)
+
+    def it_stops_the_run_when_the_operator_warning_category_is_an_error(
+        self, install_entry_point_dist: Installer, pytester: pytest.Pytester
+    ) -> None:
+        install_entry_point_dist({'broken': 'broken_ops:register'}, {'broken_ops': BROKEN_CONSTRUCTOR_MODULE})
+        _write_project(
+            pytester,
+            pyproject=(
+                '[tool.pytest.ini_options]\n'
+                'filterwarnings = ["error::pytest_gremlins.operators.GremlinOperatorWarning"]\n'
+            ),
+        )
 
         result = _run(pytester)
 
-        assert result.ret != 0
-        assert "UserWarning: Operator 'broken-constructor'" in _output(result)
+        assert result.ret == pytest.ExitCode.INTERNAL_ERROR
+        assert 'GremlinOperatorWarning' in _output(result)
+
+    def it_hides_the_constructor_warning_when_its_category_is_ignored(
+        self, install_entry_point_dist: Installer, pytester: pytest.Pytester
+    ) -> None:
+        install_entry_point_dist({'broken': 'broken_ops:register'}, {'broken_ops': BROKEN_CONSTRUCTOR_MODULE})
+        _write_project(pytester)
+
+        result = _run(pytester, '-W', 'ignore::pytest_gremlins.operators.GremlinOperatorWarning')
+
+        assert 'GremlinOperatorWarning' not in _output(result)
+        assert result.ret == 0
 
     def it_warns_about_a_constructor_failure_once_under_xdist(
         self, install_entry_point_dist: Installer, pytester: pytest.Pytester

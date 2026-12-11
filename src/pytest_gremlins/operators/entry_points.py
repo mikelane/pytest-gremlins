@@ -29,6 +29,10 @@ class GremlinEntryPointWarning(UserWarning):
     """A third-party operator entry point failed to load or collided with an existing operator."""
 
 
+class GremlinOperatorWarning(UserWarning):
+    """A selected operator could not be instantiated and was skipped."""
+
+
 def discard_warning(_message: str) -> None:
     """Drop a warning message; pass as ``warn`` to load operators silently."""
 
