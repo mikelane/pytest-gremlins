@@ -113,7 +113,7 @@ class DescribeVersionsInCacheKey:
     def it_keeps_cached_verdicts_separate_when_a_constructor_fails_then_recovers(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        def unavailable(_self: ComparisonOperator) -> None:
+        def raise_import_error(_self: ComparisonOperator) -> None:
             raise ImportError('optional dependency unavailable')
 
         registry = OperatorRegistry()
@@ -122,21 +122,21 @@ class DescribeVersionsInCacheKey:
         source = 'def less(a):\n    return a < 10\n'
         cache_dir = tmp_path / '.gremlins_cache'
         healthy = registry.get_all()
-        healthy_gremlins, _ = transform_source(source, 'target.py', operators=healthy)
-        gremlin_id = healthy_gremlins[0].gremlin_id
+        full_sequence_gremlins, _ = transform_source(source, 'target.py', operators=healthy)
+        gremlin_id = full_sequence_gremlins[0].gremlin_id
         with IncrementalCache(cache_dir, operators=healthy) as cache:
             cache.cache_result(gremlin_id, 'same_source', TEST_HASHES, ZAPPED)
 
         with monkeypatch.context() as patch:
-            patch.setattr(ComparisonOperator, '__init__', unavailable)
+            patch.setattr(ComparisonOperator, '__init__', raise_import_error)
             with pytest.warns(UserWarning, match='comparison.*ImportError'):
-                surviving = registry.get_all()
-            surviving_gremlins, _ = transform_source(source, 'target.py', operators=surviving)
-            assert surviving_gremlins[0].gremlin_id == gremlin_id
-            assert surviving_gremlins[0].operator_name != healthy_gremlins[0].operator_name
-            assert ast.dump(surviving_gremlins[0].mutated_node) != ast.dump(healthy_gremlins[0].mutated_node)
-            assert installed_versions_fingerprint(surviving) == installed_versions_fingerprint(healthy)
-            with IncrementalCache(cache_dir, operators=surviving) as cache:
+                instantiable_operators = registry.get_all()
+            degraded_gremlins, _ = transform_source(source, 'target.py', operators=instantiable_operators)
+            assert degraded_gremlins[0].gremlin_id == gremlin_id
+            assert degraded_gremlins[0].operator_name != full_sequence_gremlins[0].operator_name
+            assert ast.dump(degraded_gremlins[0].mutated_node) != ast.dump(full_sequence_gremlins[0].mutated_node)
+            assert installed_versions_fingerprint(instantiable_operators) == installed_versions_fingerprint(healthy)
+            with IncrementalCache(cache_dir, operators=instantiable_operators) as cache:
                 assert cache.get_cached_result(gremlin_id, 'same_source', TEST_HASHES) is None
                 cache.cache_result(gremlin_id, 'same_source', TEST_HASHES, partial_entry(status='survived'))
 

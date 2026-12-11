@@ -114,6 +114,21 @@ def _count(result: pytest.RunResult, text: str) -> int:
     return sum(text in line for line in [*result.stdout.lines, *result.stderr.lines])
 
 
+def _statuses_for(pytester: pytest.Pytester, operator: str) -> set[str]:
+    report = json.loads(pytester.path.joinpath('coverage/gremlins/gremlins.json').read_text())
+    return {entry['status'] for entry in report['results'] if entry['operator'] == operator}
+
+
+def _assert_run_finished_without_the_broken_operator(pytester: pytest.Pytester, result: pytest.RunResult) -> None:
+    statuses = _statuses_for(pytester, 'comparison')
+    assert result.ret == 0
+    assert 'zapped' in statuses
+    assert statuses <= {'zapped', 'survived'}
+    assert not _statuses_for(pytester, 'broken-constructor')
+    assert "Operator 'broken-constructor'" in _output(result)
+    assert 'ImportError: missing optional dependency' in _output(result)
+
+
 @pytest.fixture
 def ep_constant(install_entry_point_dist: Installer) -> None:
     install_entry_point_dist({'ep': 'ep_ops:register'}, {'ep_ops': EP_CONSTANT_MODULE})
@@ -122,7 +137,7 @@ def ep_constant(install_entry_point_dist: Installer) -> None:
 @pytest.mark.medium
 class DescribeUninstantiableOperators:
     @pytest.mark.parametrize('operator_args', [(), ('--gremlin-operators=broken-constructor,comparison',)])
-    def it_uninstantiable_entry_point_operator_does_not_stop_the_run(
+    def it_finishes_the_run_when_an_entry_point_operator_constructor_raises(
         self, install_entry_point_dist: Installer, pytester: pytest.Pytester, operator_args: tuple[str, ...]
     ) -> None:
         install_entry_point_dist({'broken': 'broken_ops:register'}, {'broken_ops': BROKEN_CONSTRUCTOR_MODULE})
@@ -130,17 +145,10 @@ class DescribeUninstantiableOperators:
 
         result = _run(pytester, *operator_args)
 
-        assert result.ret == 0
-        report = json.loads(pytester.path.joinpath('coverage/gremlins/gremlins.json').read_text())
-        statuses = {entry['status'] for entry in report['results'] if entry['operator'] == 'comparison'}
-        assert 'zapped' in statuses
-        assert statuses <= {'zapped', 'survived'}
-        assert 'broken-constructor' not in {entry['operator'] for entry in report['results']}
-        assert "Operator 'broken-constructor'" in _output(result)
-        assert 'ImportError: missing optional dependency' in _output(result)
+        _assert_run_finished_without_the_broken_operator(pytester, result)
 
     @pytest.mark.parametrize('operator_args', [(), ('--gremlin-operators=broken-constructor,comparison',)])
-    def it_uninstantiable_conftest_operator_does_not_stop_the_run(
+    def it_finishes_the_run_when_a_conftest_operator_constructor_raises(
         self, pytester: pytest.Pytester, operator_args: tuple[str, ...]
     ) -> None:
         conftest = (
@@ -152,14 +160,7 @@ class DescribeUninstantiableOperators:
 
         result = _run(pytester, *operator_args)
 
-        assert result.ret == 0
-        report = json.loads(pytester.path.joinpath('coverage/gremlins/gremlins.json').read_text())
-        statuses = {entry['status'] for entry in report['results'] if entry['operator'] == 'comparison'}
-        assert 'zapped' in statuses
-        assert statuses <= {'zapped', 'survived'}
-        assert 'broken-constructor' not in {entry['operator'] for entry in report['results']}
-        assert "Operator 'broken-constructor'" in _output(result)
-        assert 'ImportError: missing optional dependency' in _output(result)
+        _assert_run_finished_without_the_broken_operator(pytester, result)
 
     def it_stops_with_a_usage_error_when_every_selected_operator_constructor_raises(
         self, install_entry_point_dist: Installer, pytester: pytest.Pytester

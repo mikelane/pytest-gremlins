@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 TEST_HASHES = {'tests/test_x.py::test_a': 'hash_a'}
 # Fixed SHA-256 digests of the public synthetic test mapping and cache-version=1.
-LEGACY_DEFAULT_KEY = (
+DEFAULT_SEQUENCE_KEY = (
     'g001:src_hash:'
     '0bba2ec2ece7ff84ddcaf45ee587240f8bfb569f101ff8f671884f83c10c807d'  # pragma: allowlist secret
     ':opt=0:reruns=0x0.0:rr=:v='
@@ -43,9 +43,16 @@ def no_operator_entry_points(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.medium
 class DescribeDefaultOperatorCacheKey:
-    @pytest.mark.parametrize('pytester_loaded', [False, True])
+    @pytest.mark.parametrize(
+        ('pytester_loaded', 'expected'),
+        [
+            (False, DEFAULT_SEQUENCE_KEY),
+            (True, DEFAULT_SEQUENCE_KEY.replace(':rf22', ':pytester-615:rf22')),
+        ],
+        ids=['without-pytester', 'with-pytester'],
+    )
     def it_keeps_the_key_format_without_an_operator_part_and_reads_its_verdict(
-        self, tmp_path: Path, pytester_loaded: bool
+        self, tmp_path: Path, pytester_loaded: bool, expected: str
     ) -> None:
         operators = get_default_registry().get_all()
         assert [operator.name for operator in operators] == [
@@ -55,7 +62,6 @@ class DescribeDefaultOperatorCacheKey:
             'boundary',
             'return',
         ]
-        expected = LEGACY_DEFAULT_KEY.replace(':rf22', ':pytester-615:rf22') if pytester_loaded else LEGACY_DEFAULT_KEY
         cache_dir = tmp_path / '.gremlins_cache'
         with ResultStore(cache_dir / 'results.db') as store:
             store.put(expected, partial_entry(status='zapped'))
@@ -72,44 +78,44 @@ class DescribeDefaultOperatorCacheKey:
         operators = get_default_registry().get_all()
         cache_dir = tmp_path / '.gremlins_cache'
         with ResultStore(cache_dir / 'results.db') as store:
-            store.put(LEGACY_DEFAULT_KEY, partial_entry(status='zapped'))
+            store.put(DEFAULT_SEQUENCE_KEY, partial_entry(status='zapped'))
 
         with IncrementalCache(cache_dir, reversed(operators)) as cache:
             key = cache._build_cache_key('g001', 'src_hash', TEST_HASHES)
             assert cache.get_cached_result('g001', 'src_hash', TEST_HASHES) is None
             cache.cache_result('g001', 'src_hash', TEST_HASHES, partial_entry(status='survived'))
 
-        assert key != LEGACY_DEFAULT_KEY
+        assert key != DEFAULT_SEQUENCE_KEY
         assert ':ops=' in key
 
         with IncrementalCache(cache_dir, reversed(operators)) as cache:
             assert cache.get_cached_result('g001', 'src_hash', TEST_HASHES) == partial_entry(status='survived')
 
-    def it_separates_a_skipped_constructor_then_restores_the_default_key(
+    def it_uses_a_separate_key_while_a_constructor_fails_and_the_default_key_after_it_recovers(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         registry = get_default_registry()
 
-        def unavailable(_self: ComparisonOperator) -> None:
+        def raise_import_error(_self: ComparisonOperator) -> None:
             raise ImportError('optional dependency unavailable')
 
         with monkeypatch.context() as patch:
-            patch.setattr(ComparisonOperator, '__init__', unavailable)
+            patch.setattr(ComparisonOperator, '__init__', raise_import_error)
             with pytest.warns(UserWarning, match='comparison.*ImportError'):
-                surviving = registry.get_all()
-            with IncrementalCache(tmp_path / '.gremlins_cache', surviving) as cache:
+                instantiable_operators = registry.get_all()
+            with IncrementalCache(tmp_path / '.gremlins_cache', instantiable_operators) as cache:
                 key = cache._build_cache_key('g001', 'src_hash', TEST_HASHES)
-            assert key != LEGACY_DEFAULT_KEY
+            assert key != DEFAULT_SEQUENCE_KEY
             assert ':ops=' in key
 
         with IncrementalCache(tmp_path / '.gremlins_cache', registry.get_all()) as cache:
-            assert cache._build_cache_key('g001', 'src_hash', TEST_HASHES) == LEGACY_DEFAULT_KEY
+            assert cache._build_cache_key('g001', 'src_hash', TEST_HASHES) == DEFAULT_SEQUENCE_KEY
 
     def it_separates_an_empty_sequence_from_the_default(self, tmp_path: Path) -> None:
         with IncrementalCache(tmp_path / '.gremlins_cache', ()) as cache:
             key = cache._build_cache_key('g001', 'src_hash', TEST_HASHES)
 
-        assert key != LEGACY_DEFAULT_KEY
+        assert key != DEFAULT_SEQUENCE_KEY
         assert ':ops=' in key
 
 
@@ -182,16 +188,16 @@ class DescribePruningOperatorSequenceKeys:
         prefix = gremlin_file_prefix('src/example.py')
         gremlin_id = f'{prefix}_g001'
 
-        def unavailable(_self: ComparisonOperator) -> None:
+        def raise_import_error(_self: ComparisonOperator) -> None:
             raise ImportError('optional dependency unavailable')
 
         with monkeypatch.context() as patch:
-            patch.setattr(ComparisonOperator, '__init__', unavailable)
+            patch.setattr(ComparisonOperator, '__init__', raise_import_error)
             with pytest.warns(UserWarning, match='comparison.*ImportError'):
-                surviving = registry.get_all()
+                instantiable_operators = registry.get_all()
             with IncrementalCache(
                 cache_dir,
-                surviving,
+                instantiable_operators,
                 pytester_loaded=lambda: pytester_loaded,
                 xdist_loader_loaded=lambda: xdist_loaded,
             ) as cache:
@@ -209,7 +215,7 @@ class DescribePruningOperatorSequenceKeys:
             cache.cache_result(gremlin_id, 'current', TEST_HASHES, partial_entry(status='zapped'))
         with IncrementalCache(
             cache_dir,
-            surviving,
+            instantiable_operators,
             pytester_loaded=lambda: pytester_loaded,
             xdist_loader_loaded=lambda: xdist_loaded,
         ) as cache:
