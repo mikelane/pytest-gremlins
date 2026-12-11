@@ -546,6 +546,5 @@ jobs:
           files: |
             dist/*
             benchmark-results/**/*
-          generate_release_notes: true
           draft: false
           prerelease: ${{ steps.classify.outputs.prerelease }}
