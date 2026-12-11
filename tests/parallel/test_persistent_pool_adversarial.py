@@ -1,0 +1,153 @@
+"""Adversarial probes of the batch pool's progress reports and hang watchdog (#986)."""
+
+from __future__ import annotations
+
+from concurrent.futures import (
+    Future,
+    wait,
+)
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+import pytest
+
+from pytest_gremlins.parallel import persistent_pool
+from pytest_gremlins.parallel.persistent_pool import PersistentWorkerPool
+from pytest_gremlins.parallel.pool import WorkerResult
+from pytest_gremlins.reporting.results import GremlinResultStatus
+from tests.process_liveness import is_alive
+
+HARD_DEADLINE_SECONDS = 90
+BIG_BATCH = 3000
+
+
+def run_instantly(
+    gremlin_id: str,
+    test_command: list[str],  # noqa: ARG001
+    rootdir: str,  # noqa: ARG001
+    env_vars: dict[str, str],  # noqa: ARG001
+    timeout: int,  # noqa: ARG001
+) -> WorkerResult:
+    """Return at once, as a gremlin whose tests finish quickly would."""
+    return WorkerResult(gremlin_id=gremlin_id, status=GremlinResultStatus.SURVIVED, execution_time_ms=1.0)
+
+
+@pytest.mark.medium
+class DescribeABatchSubmittedWithoutServicing:
+    def it_finishes_a_large_batch_when_the_caller_only_waits_on_its_future(self, tmp_path: Path) -> None:
+        # docs/api/parallel.md shows `pool.submit_batch(...).result()` with no service() call.
+        gremlin_ids = [f'g{n}' for n in range(BIG_BATCH)]
+        with PersistentWorkerPool(max_workers=1, timeout=30, worker_target=run_instantly) as pool:
+            future = pool.submit_batch(
+                gremlin_ids=gremlin_ids,
+                test_command=['unused'],
+                rootdir=str(tmp_path),
+                instrumented_dir=None,
+                env_vars={},
+            )
+            done, _ = wait([future], timeout=HARD_DEADLINE_SECONDS)
+            _drain_so_the_pool_can_exit(pool, future)
+
+        assert future in done, f'a {BIG_BATCH}-gremlin batch did not finish in {HARD_DEADLINE_SECONDS}s'
+
+
+TIMEOUT_SECONDS = 2
+GRACE_SECONDS = 0.5
+
+
+def run_child_and_hang_when_named_hung(
+    gremlin_id: str,
+    test_command: list[str],
+    rootdir: str,
+    env_vars: dict[str, str],  # noqa: ARG001
+    timeout: int,  # noqa: ARG001
+) -> WorkerResult:
+    """Start a long-lived child (a stand-in test command), then hang when the id starts with ``hung``.
+
+    Every start writes ``<rootdir>/<gremlin_id>.<child pid>.child``.
+    """
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(3600)'])
+    Path(rootdir, f'{gremlin_id}.{child.pid}.child').write_text(str(child.pid))
+    time.sleep(3600.0 if gremlin_id.startswith('hung') else float(test_command[0]))
+    child.kill()
+    child.wait()
+    return WorkerResult(gremlin_id=gremlin_id, status=GremlinResultStatus.SURVIVED)
+
+
+def _watched_pool() -> PersistentWorkerPool:
+    return PersistentWorkerPool(
+        max_workers=2,
+        timeout=TIMEOUT_SECONDS,
+        grace_seconds=GRACE_SECONDS,
+        worker_target=run_child_and_hang_when_named_hung,
+    )
+
+
+def _submit(
+    pool: PersistentWorkerPool, gremlin_ids: list[str], seconds: str, rootdir: Path
+) -> Future[list[WorkerResult]]:
+    return pool.submit_batch(
+        gremlin_ids=gremlin_ids, test_command=[seconds], rootdir=str(rootdir), instrumented_dir=None, env_vars={}
+    )
+
+
+def _child_pids(rootdir: Path) -> list[int]:
+    return [int(path.read_text()) for path in rootdir.glob('*.child')]
+
+
+def _all_gone(pids: list[int]) -> bool:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and any(is_alive(pid) for pid in pids):
+        time.sleep(0.1)
+    return not any(is_alive(pid) for pid in pids)
+
+
+@pytest.mark.medium
+class DescribeAHealthyWorkerCaughtInARebuild:
+    def it_leaves_no_test_command_of_any_attempt_running(self, tmp_path: Path) -> None:
+        with _watched_pool() as pool:
+            futures = [
+                _submit(pool, ['hung'], '0', tmp_path),
+                _submit(pool, [f'slow-{n}' for n in range(12)], '0.4', tmp_path),
+            ]
+            deadline = time.monotonic() + HARD_DEADLINE_SECONDS
+            while not all(future.done() for future in futures) and time.monotonic() < deadline:
+                pool.service()
+                wait(futures, timeout=0.2)
+            slow_results = futures[1].result()
+
+        assert [result.gremlin_id for result in slow_results] == [f'slow-{n}' for n in range(12)]
+        assert len(_child_pids(tmp_path)) > 1 + 12, 'no slow gremlin was restarted: the rebuild was not exercised'
+        assert _all_gone(_child_pids(tmp_path)), 'a test command started by a worker outlived the pool'
+
+
+@pytest.mark.medium
+class DescribeAnInterruptDuringARebuild:
+    def it_kills_every_worker_on_the_way_out(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        def interrupted_kill(pids: object) -> None:  # noqa: ARG001
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(persistent_pool, 'kill_process_trees', interrupted_kill)
+        with pytest.raises(KeyboardInterrupt):
+            _run_one_hung_batch(tmp_path)
+
+        assert _all_gone(_child_pids(tmp_path)), 'the hung test command outlived an interrupted rebuild'
+
+
+def _run_one_hung_batch(rootdir: Path) -> None:
+    with _watched_pool() as pool:
+        future = _submit(pool, ['hung'], '0', rootdir)
+        deadline = time.monotonic() + HARD_DEADLINE_SECONDS
+        while not future.done() and time.monotonic() < deadline:
+            pool.service()
+            wait([future], timeout=0.2)
+
+
+def _drain_so_the_pool_can_exit(pool: PersistentWorkerPool, future: Future[list[WorkerResult]]) -> None:
+    """Read the progress reports until the batch ends, so a blocked worker cannot hang the test session."""
+    deadline = time.monotonic() + HARD_DEADLINE_SECONDS
+    while not future.done() and time.monotonic() < deadline:
+        pool.service()
+        wait([future], timeout=0.2)
