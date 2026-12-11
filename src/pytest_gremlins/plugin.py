@@ -43,6 +43,7 @@ from typing import (
     TYPE_CHECKING,
     Protocol,
 )
+import warnings
 import zlib
 
 from coverage.exceptions import CoverageException
@@ -198,6 +199,7 @@ if TYPE_CHECKING:
 
     from pytest_gremlins.instrumentation.gremlin import Gremlin
     from pytest_gremlins.operators import GremlinOperator
+    from pytest_gremlins.operators.registry import OperatorRegistry
     from pytest_gremlins.parallel.pool import WorkerResult
 
 
@@ -483,6 +485,20 @@ def _entry_point_warner(config: pytest.Config) -> collections.abc.Callable[[str]
     if _is_xdist_worker(config):
         return discard_warning
     return lambda message: config.issue_config_time_warning(GremlinEntryPointWarning(message), stacklevel=2)
+
+
+def _select_operators(
+    config: pytest.Config, registry: OperatorRegistry, enabled: list[str] | None
+) -> list[GremlinOperator]:
+    """Instantiate the selected operators, warning about unusable ones from the controller only.
+
+    Every xdist worker repeats this selection, so workers drop the registry's warnings and the controller
+    reports each one once. Python warning filters still apply on the controller.
+    """
+    with warnings.catch_warnings():
+        if _is_xdist_worker(config):
+            warnings.simplefilter('ignore', UserWarning)
+        return registry.get_all(enabled=enabled or None)
 
 
 def _is_xdist_worker(config: pytest.Config) -> bool:
@@ -1224,7 +1240,7 @@ def pytest_configure(config: pytest.Config) -> None:
         raise pytest.UsageError(f'pytest-gremlins: {invalid}') from invalid
 
     # Use merged operators or all if none specified
-    operators = registry.get_all(enabled=merged_config.operators) if merged_config.operators else registry.get_all()
+    operators = _select_operators(config, registry, merged_config.operators)
 
     target_paths = _resolve_target_paths(rootdir, merged_config)
 
