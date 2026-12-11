@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import sqlite3
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     import pytest
+
+    from pytest_gremlins.cache.store import ResultStore
 
 
 def record_commits(monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -55,3 +60,22 @@ def record_statements(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     monkeypatch.setattr(sqlite3, 'connect', connect_and_record)
     return statements
+
+
+@contextmanager
+def traced_statements(store: ResultStore) -> Iterator[list[str]]:
+    """Record every SQL statement an already-open store runs inside the ``with`` block.
+
+    The one place tests reach into the store's connection, so a rename of that
+    attribute breaks one helper instead of every statement-count test. Tracing
+    stops on exit, whether or not the block raised.
+
+    Yields:
+        A list that grows by one entry per statement.
+    """
+    statements: list[str] = []
+    store._conn.set_trace_callback(statements.append)
+    try:
+        yield statements
+    finally:
+        store._conn.set_trace_callback(None)
