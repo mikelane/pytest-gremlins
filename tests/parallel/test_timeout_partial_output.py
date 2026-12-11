@@ -58,7 +58,7 @@ def _expired(output: bytes | None, stderr: bytes | None) -> subprocess.TimeoutEx
 
 
 @pytest.mark.small
-class DescribeDescribeTimeoutOutput:
+class DescribeTimeoutOutputTail:
     """The helper keeps a bounded tail of each stream and says which stream it came from."""
 
     def it_keeps_only_the_end_of_an_oversized_stream(self) -> None:
@@ -96,7 +96,10 @@ class DescribeDescribeTimeoutOutput:
     def it_accepts_text_output(self) -> None:
         expired = subprocess.TimeoutExpired(['pytest'], 1, output='text out', stderr='text err')
 
-        assert 'text out' in describe_timeout_output(expired)
+        message = describe_timeout_output(expired)
+
+        assert 'text out' in message
+        assert 'text err' in message
 
 
 @pytest.mark.medium

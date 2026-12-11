@@ -52,3 +52,17 @@ class DescribeStrykerTimeoutStatusReason:
 
         assert reason.endswith('LAST_LINE')
         assert len(reason) == 500
+
+    def it_keeps_the_head_of_a_long_error_output_in_the_status_reason(
+        self, make_result: Callable[..., GremlinResult]
+    ) -> None:
+        output = 'ValueError: boom' + 'x' * 1500 + 'TAIL_MARKER'
+        result = make_result(GremlinResultStatus.ERROR, error_output=output)
+        score = MutationScore.from_results([result])
+
+        data = json.loads(StrykerExporter().to_json(score))
+        reason = data['files']['test.py']['mutants'][0]['statusReason']
+
+        assert reason == output[:500]
+        assert reason.startswith('ValueError: boom')
+        assert 'TAIL_MARKER' not in reason
