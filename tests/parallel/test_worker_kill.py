@@ -30,6 +30,7 @@ def no_ps(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.medium
+@pytest.mark.usefixtures('posix_listing')
 class DescribeDescendantsFromProc:
     @pytest.mark.usefixtures('no_ps')
     def it_walks_the_parent_links_in_proc(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -70,6 +71,7 @@ class DescribeDescendantsFromProc:
 
 
 @pytest.mark.medium
+@pytest.mark.usefixtures('posix_listing')
 class DescribeDescendantsFromPs:
     def it_uses_the_listing_when_ps_exits_nonzero_because_a_process_ended_meanwhile(
         self, monkeypatch: pytest.MonkeyPatch

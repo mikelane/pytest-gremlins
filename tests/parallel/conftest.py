@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from pytest_gremlins.parallel import worker_kill
+
 if TYPE_CHECKING:
     from collections.abc import Generator
 
@@ -29,3 +31,9 @@ def sigint_is_not_ignored() -> Generator[None, None, None]:
         yield
     finally:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+
+@pytest.fixture
+def posix_listing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """List processes the POSIX way (ps, then /proc) on every platform, Windows included."""
+    monkeypatch.setattr(worker_kill, '_IS_WINDOWS', False)
