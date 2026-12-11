@@ -15,44 +15,44 @@ import subprocess
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CHECKED_DIRECTORIES = ('src', 'tests', 'scripts', 'benchmarks', 'examples')
+TY_CHECKED_DIRECTORIES = ('src', 'tests', 'scripts', 'benchmarks', 'examples')
 # The group holds the whole module as ty prints it; a relative import (``.sibling``) starts with a dot.
-UNRESOLVED_IMPORT = re.compile(r'error\[import-not-found\] Cannot resolve imported module `([^`]+)`')
-PROJECT_MODULES = {'pytest_gremlins', 'tests', 'scripts', 'benchmarks'} | {
-    path.stem for directory in CHECKED_DIRECTORIES for path in (REPO_ROOT / directory).rglob('*.py')
+UNRESOLVED_IMPORT_PATTERN = re.compile(r'error\[import-not-found\] Cannot resolve imported module `([^`]+)`')
+PROJECT_MODULE_NAMES = {'pytest_gremlins', 'tests', 'scripts', 'benchmarks'} | {
+    path.stem for directory in TY_CHECKED_DIRECTORIES for path in (REPO_ROOT / directory).rglob('*.py')
 }
-SUMMARY = re.compile(r'^(Found \d+ diagnostics?|All checks passed!)$', re.MULTILINE)
+TY_SUMMARY_PATTERN = re.compile(r'^(Found \d+ diagnostics?|All checks passed!)$', re.MULTILINE)
 
 
 def _unresolved_project_imports(directory: str) -> list[str]:
-    ty = shutil.which('ty')
-    assert ty is not None, 'ty is not installed (uv sync installs it with the dev group)'
-    result = subprocess.run(
-        [ty, 'check', directory, '--output-format', 'concise'],
+    ty_executable = shutil.which('ty')
+    assert ty_executable is not None, 'ty is not installed (uv sync installs it with the dev group)'
+    ty_run = subprocess.run(
+        [ty_executable, 'check', directory, '--output-format', 'concise'],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
         check=False,
     )
-    output = result.stdout + result.stderr
-    assert result.returncode in {0, 1}, f'ty check {directory} exited {result.returncode} (0 or 1 expected):\n{output}'
-    assert SUMMARY.search(output), (
+    output = ty_run.stdout + ty_run.stderr
+    assert ty_run.returncode in {0, 1}, f'ty check {directory} exited {ty_run.returncode} (0 or 1 expected):\n{output}'
+    assert TY_SUMMARY_PATTERN.search(output), (
         f'ty check {directory} printed no summary line, so its output is not trusted:\n{output}'
     )
     return sorted(
         line
-        for line in result.stdout.splitlines()
-        if (match := UNRESOLVED_IMPORT.search(line)) and _is_project_module(match.group(1))
+        for line in ty_run.stdout.splitlines()
+        if (match := UNRESOLVED_IMPORT_PATTERN.search(line)) and _is_project_module(match.group(1))
     )
 
 
 def _is_project_module(module: str) -> bool:
-    return module.startswith('.') or module.split('.', maxsplit=1)[0] in PROJECT_MODULES
+    return module.startswith('.') or module.split('.', maxsplit=1)[0] in PROJECT_MODULE_NAMES
 
 
 @pytest.mark.medium
 class DescribeTyProjectImports:
-    @pytest.mark.parametrize('directory', CHECKED_DIRECTORIES)
+    @pytest.mark.parametrize('directory', TY_CHECKED_DIRECTORIES)
     def it_resolves_every_import_of_a_project_module(self, directory: str) -> None:
         unresolved = _unresolved_project_imports(directory)
 
