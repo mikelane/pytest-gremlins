@@ -117,7 +117,7 @@ jobs:
 
   # Non-blocking report: ty is not a gate and is not in the All Checks Passed needs list (mypy stays the gate).
   # Each ty step and the job set continue-on-error, so the check concludes success while the log shows every diagnostic.
-  # Remove them when #1150 makes ty clean and the job becomes a gate.
+  # Drop them when ty becomes the gate (#1150).
   # Both Python versions run so the log shows each, even when the first reports diagnostics.
   type-report:
     name: Type check report (ty)

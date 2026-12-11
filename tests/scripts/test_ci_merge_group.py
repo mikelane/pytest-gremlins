@@ -19,12 +19,27 @@ CI_WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'c
 AGGREGATE_JOB = 'all-checks'
 RELEASE_PR_JOB = 'release-pr'
 NON_BLOCKING_REPORT_JOBS = frozenset({'type-report'})
+TYPE_REPORT_JOB = 'type-report'
+TYPED_FILTER = 'typed'
+TY_CHECKED_DIRECTORIES = ('src', 'tests', 'scripts', 'benchmarks', 'examples')
+NOT_CANCELLED = '${{ !cancelled() }}'
 AGGREGATE_JOB_NAME = 'All Checks Passed'
 PR_ONLY_CONTEXTS = ('github.event.pull_request', 'github.head_ref', 'github.base_ref')
 
 
 def _workflow() -> dict[Any, Any]:
     return cast('dict[Any, Any]', yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8')))
+
+
+def _ty_steps() -> list[dict[str, Any]]:
+    steps = _workflow()['jobs'][TYPE_REPORT_JOB]['steps']
+    return [step for step in steps if step.get('name', '').startswith('Run ty')]
+
+
+def _paths_filter(name: str) -> list[str]:
+    changes_steps = _workflow()['jobs']['changes']['steps']
+    filters = next(step['with']['filters'] for step in changes_steps if step.get('id') == 'filter')
+    return cast('list[str]', yaml.safe_load(filters)[name])
 
 
 def _triggers() -> dict[str, Any]:
@@ -57,6 +72,27 @@ class DescribeCiMergeGroupTrigger:
     @pytest.mark.parametrize('job', sorted(NON_BLOCKING_REPORT_JOBS))
     def it_lets_a_non_blocking_report_job_conclude_success_when_it_fails(self, job: str) -> None:
         assert _workflow()['jobs'][job]['continue-on-error'] is True
+
+    def it_runs_both_ty_versions(self) -> None:
+        assert [step['name'] for step in _ty_steps()] == ['Run ty (Python 3.11)', 'Run ty (Python 3.14)']
+
+    def it_runs_each_ty_step_even_when_the_one_before_reported_diagnostics(self) -> None:
+        assert [step['if'] for step in _ty_steps()] == [NOT_CANCELLED, NOT_CANCELLED]
+
+    def it_lets_each_ty_step_report_diagnostics_without_failing_the_job(self) -> None:
+        assert [step['continue-on-error'] for step in _ty_steps()] == [True, True]
+
+    def it_runs_the_type_report_job_when_a_typed_directory_changes(self) -> None:
+        assert _workflow()['jobs'][TYPE_REPORT_JOB]['if'] == f"needs.changes.outputs.{TYPED_FILTER} == 'true'"
+
+    def it_exposes_the_typed_filter_as_a_changes_output(self) -> None:
+        assert (
+            _workflow()['jobs']['changes']['outputs'][TYPED_FILTER] == f'${{{{ steps.filter.outputs.{TYPED_FILTER} }}}}'
+        )
+
+    @pytest.mark.parametrize('directory', TY_CHECKED_DIRECTORIES)
+    def it_triggers_the_typed_filter_for_every_directory_ty_checks(self, directory: str) -> None:
+        assert f'{directory}/**' in _paths_filter(TYPED_FILTER)
 
     def it_runs_the_aggregate_job_even_when_a_needed_job_fails(self) -> None:
         assert _workflow()['jobs'][AGGREGATE_JOB]['if'] == 'always()'
