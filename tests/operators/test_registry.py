@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
+import warnings
 
 import pytest
 
@@ -96,6 +98,124 @@ class DescribeOperatorRegistry:
         names = [op.name for op in operators]
         assert 'fake' in names
         assert 'another_fake' in names
+
+    @pytest.mark.parametrize('error_type', [ImportError, ValueError, RuntimeError])
+    @pytest.mark.parametrize('enabled', [None, ['fake', 'broken', 'another_fake']])
+    def it_skips_an_operator_whose_constructor_raises(
+        self, error_type: type[Exception], enabled: list[str] | None
+    ) -> None:
+        class BrokenOperator(FakeOperator):
+            def __init__(self) -> None:
+                raise error_type('missing optional dependency')
+
+        registry = OperatorRegistry()
+        registry.register(BrokenOperator, name='broken')
+        registry.register(FakeOperator)
+        registry.register(AnotherFakeOperator)
+
+        with pytest.warns(UserWarning, match=f'broken.*{error_type.__name__}.*missing optional dependency') as caught:
+            operators = registry.get_all(enabled=enabled)
+
+        assert [operator.name for operator in operators] == ['fake', 'another_fake']
+        assert len(caught) == 1
+        assert caught[0].filename == __file__
+
+    def it_does_not_construct_a_disabled_broken_operator(self) -> None:
+        class BrokenOperator(FakeOperator):
+            def __init__(self) -> None:
+                raise ImportError('missing optional dependency')
+
+        registry = OperatorRegistry()
+        registry.register(BrokenOperator, name='broken')
+        registry.register(FakeOperator)
+
+        assert [operator.name for operator in registry.get_all(enabled=['fake'])] == ['fake']
+
+    def it_returns_an_empty_list_when_every_selected_constructor_fails(self) -> None:
+        class BrokenOperator(FakeOperator):
+            def __init__(self) -> None:
+                raise ImportError('missing optional dependency')
+
+        registry = OperatorRegistry()
+        registry.register(BrokenOperator, name='broken')
+
+        with pytest.warns(UserWarning, match="Operator 'broken'"):
+            assert registry.get_all() == []
+
+    @pytest.mark.parametrize('error_type', [KeyboardInterrupt, SystemExit])
+    def it_propagates_base_exceptions_from_constructors(self, error_type: type[BaseException]) -> None:
+        class InterruptedOperator(FakeOperator):
+            def __init__(self) -> None:
+                raise error_type('stop')
+
+        registry = OperatorRegistry()
+        registry.register(InterruptedOperator, name='interrupted')
+
+        with pytest.raises(error_type, match='stop'):
+            registry.get_all()
+
+    def it_lets_a_warning_raised_as_an_error_propagate_from_a_constructor(self) -> None:
+        class EscalatedOperator(FakeOperator):
+            def __init__(self) -> None:
+                warnings.warn('deprecated', DeprecationWarning, stacklevel=2)
+
+        registry = OperatorRegistry()
+        registry.register(EscalatedOperator, name='escalated')
+
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', DeprecationWarning)
+            with pytest.raises(DeprecationWarning, match='deprecated'):
+                registry.get_all()
+
+    def it_raises_the_constructor_error_when_get_requests_a_single_operator(self) -> None:
+        class BrokenOperator(FakeOperator):
+            def __init__(self) -> None:
+                raise ImportError('missing optional dependency')
+
+        registry = OperatorRegistry()
+        registry.register(BrokenOperator, name='broken')
+
+        with pytest.raises(ImportError, match='missing optional dependency'):
+            registry.get('broken')
+
+    def it_retries_a_constructor_on_a_later_call(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        class RecoveringOperator(FakeOperator):
+            def __init__(self) -> None:
+                raise ImportError('missing optional dependency')
+
+        registry = OperatorRegistry()
+        registry.register(RecoveringOperator, name='recovering')
+
+        with pytest.warns(UserWarning, match="Operator 'recovering'"):
+            assert registry.get_all() == []
+
+        monkeypatch.setattr(RecoveringOperator, '__init__', lambda _self: None)
+
+        assert [type(operator) for operator in registry.get_all()] == [RecoveringOperator]
+
+    def it_names_the_class_path_in_the_warning(self) -> None:
+        class BrokenOperator(FakeOperator):
+            def __init__(self) -> None:
+                raise ImportError('missing optional dependency')
+
+        registry = OperatorRegistry()
+        registry.register(BrokenOperator, name='broken')
+
+        class_path = f'{BrokenOperator.__module__}.{BrokenOperator.__qualname__}'
+
+        with pytest.warns(UserWarning, match=re.escape(class_path)):
+            registry.get_all()
+
+    def it_falls_back_to_the_exception_repr_when_its_message_is_empty(self) -> None:
+        class BrokenOperator(FakeOperator):
+            def __init__(self) -> None:
+                raise RuntimeError
+
+        registry = OperatorRegistry()
+        registry.register(BrokenOperator, name='broken')
+
+        with pytest.warns(UserWarning, match=r'RuntimeError: RuntimeError\(\)'):
+            registry.get_all()
 
     def it_returns_only_specified_operators_when_enabled_filter_set(self):
         registry = OperatorRegistry()

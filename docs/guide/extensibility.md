@@ -339,6 +339,43 @@ Under xdist, warnings appear once, from the controller. They go through pytest's
 `pytest_gremlins.operators.GremlinEntryPointWarning`. With `filterwarnings = error`, a broken entry point
 stops the run at startup.
 
+### Operator Constructor Failures
+
+An operator registered with an explicit name can still fail when its constructor runs, for example because
+an optional dependency is missing. When selecting operators with `OperatorRegistry.get_all()`,
+pytest-gremlins skips constructors that raise `Exception` and emits a `GremlinOperatorWarning` (a `UserWarning`
+subclass) naming the registered operator, exception type and message. Pass `on_skipped=<callable>` to
+`get_all()` to receive each reason as a string instead; no warning is emitted then. The remaining selected
+operators still run. This applies to both entry-point and `conftest.py` registrations; disabled operators are not instantiated.
+A warning that your filters turn into an error is not treated as a constructor failure: it stops the run.
+
+During a pytest run the warning is issued once, by the controller, with the category
+`pytest_gremlins.operators.GremlinOperatorWarning` (a `UserWarning` subclass), so pytest's own warning
+filters apply. Hide it with `-W ignore::pytest_gremlins.operators.GremlinOperatorWarning`, or turn it into a
+stop with `-W error::pytest_gremlins.operators.GremlinOperatorWarning` or an ini `filterwarnings` entry:
+
+```toml
+[tool.pytest.ini_options]
+filterwarnings = ["error::pytest_gremlins.operators.GremlinOperatorWarning"]
+```
+
+Warning filters set outside pytest (the interpreter's `-W` option or its warnings environment variable) do not apply
+to this warning, because pytest resets the filters while it configures. If every selected operator fails to
+instantiate, the run stops with a usage error naming each operator and its exception instead of reporting that no
+gremlins were found. Warnings an operator raises while it is constructed, such as a `DeprecationWarning` (or its own
+`GremlinOperatorWarning` subclass), are not touched: they keep their category and module and follow the usual filters.
+`KeyboardInterrupt` and `SystemExit` are not caught. The registration is kept so a
+later call can retry construction. Direct `registry.get(name)` calls still propagate constructor errors, and direct
+`registry.get_all()` callers get the same warning category, which is a `UserWarning`.
+
+With incremental caching enabled, non-default active sequences add the operators' module, qualified class
+name and operator name to the cache key, in order (including duplicates). The built-in operators in their
+default registry order add no identity part. The first run after upgrading rebuilds the cache once, because
+older keys did not record the operator sequence. A run that skips a failed
+constructor therefore cannot reuse verdicts from a different active operator sequence, even if the installed
+packages have not changed. This identity does not fingerprint arbitrary mutable settings inside a custom
+operator, and does not make unowned operators or operators that cannot be imported cacheable.
+
 ## AST Manipulation Patterns
 
 ### Pattern 1: Simple Value Replacement

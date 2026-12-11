@@ -54,7 +54,7 @@ EXCLUDED_FROM_GUARD: dict[str, str] = {
 }
 
 RECORDED_CACHE_VERSION = 1
-RECORDED_RUNNER_FIDELITY_VERSION = 'rf21'
+RECORDED_RUNNER_FIDELITY_VERSION = 'rf22'
 # One entry per guarded file, sorted, one per line, with a separator comment between entries: every entry sits
 # between unchanged lines, so git merges re-records of different files, even neighbours, without a conflict.
 RECORDED_DIGESTS: dict[str, str] = {
@@ -68,7 +68,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'cache/hasher.py': 'c9dc2acff727bf1c552ddbecf312ea6b55091c1c442f8cdf0096a91e227ac2b7',  # pragma: allowlist secret
     # --
-    'cache/incremental.py': '55f59c081d153ee68f40fe66288755983a28f44d58b76e0cf7b96100d7700bec',  # pragma: allowlist secret  # noqa: E501
+    'cache/incremental.py': '9c4a03018d18dbc09d8d8ea3858793935c971d6e402eba60eb0303fbc7c41fbb',  # pragma: allowlist secret  # noqa: E501
     # --
     'cache/periodic_flush.py': '20f5edde8b7f32596c6940faa3ada471eaf5333de2aacb91b14aa9345bd98417',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -130,7 +130,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'notices.py': '70dbbe545af63e980d8f9649705feeacb0edaf1da2a5127afa2e76eacec7b0f5',  # pragma: allowlist secret
     # --
-    'operators/__init__.py': '95127c7b9b0e9bf0a142c29b7715bce2ea44da38864a26961e6e37855b6f7598',  # pragma: allowlist secret  # noqa: E501
+    'operators/__init__.py': 'cdc13305c2ba06333389ada833cc9cfe0aefaef14cec142f270a95e5f3aa3bb6',  # pragma: allowlist secret  # noqa: E501
     # --
     'operators/arithmetic.py': '1ef004e9376f66193a7f5f6cb36e8fe31a82b0a7045badea2bb5ebb968af01e8',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -144,7 +144,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'operators/protocol.py': '999044b8fd477412888e1febfbc756cc8928e8f1afd0fc4ec11cca4c28437be2',  # pragma: allowlist secret  # noqa: E501
     # --
-    'operators/registry.py': 'd080086690b1d631cbf8d7c8b0c3a98f0c9e48309778c98bf148df9d0b897625',  # pragma: allowlist secret  # noqa: E501
+    'operators/registry.py': '9377f25f5a6aa1bb9691d355e1e540b8449fc900717a453242aaf51932b9a320',  # pragma: allowlist secret  # noqa: E501
     # --
     'operators/return_value.py': 'f99d68ef54470480f5c5615708e267e4812f0a9bdc32d04abcf29c30de569568',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -170,7 +170,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': 'b1500b759c10bbc3dfedc77cd879eabf5b24aa3d227b2c6bd6d16ef8817d6ae1',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': 'f28412e10efb6112d498ec10aebcc4bd6ed045b9ee5da2ada46ac19cfb3547ed',  # pragma: allowlist secret
+    'plugin.py': '09a22c642fe8f77d5f0e91a4274a4a89c7dd04534c061962c1c61cb822c71052',  # pragma: allowlist secret
     # --
     'process_tree.py': 'f48a64afd8d30e9aac97f5d7d8ed245ee4f3283b73dc293f7c0f3553cf1a433e',  # pragma: allowlist secret
     # --

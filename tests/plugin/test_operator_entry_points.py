@@ -75,6 +75,18 @@ TARGET_TEST = (
     'def test_less():\n    assert less(1, 2)\n    assert not less(2, 1)\n'
 )
 
+BROKEN_CONSTRUCTOR_MODULE = textwrap.dedent(
+    """
+    class BrokenOperator:
+        def __init__(self):
+            raise ImportError('missing optional dependency')
+
+
+    def register(registry):
+        registry.register(BrokenOperator, name='broken-constructor')
+    """
+)
+
 
 def _write_project(pytester: pytest.Pytester, *, conftest_extra: str = '', pyproject: str = '') -> None:
     pytester.makeconftest(MARKERS_CONFTEST + conftest_extra)
@@ -102,9 +114,116 @@ def _count(result: pytest.RunResult, text: str) -> int:
     return sum(text in line for line in [*result.stdout.lines, *result.stderr.lines])
 
 
+def _statuses_for(pytester: pytest.Pytester, operator: str) -> set[str]:
+    report = json.loads(pytester.path.joinpath('coverage/gremlins/gremlins.json').read_text())
+    return {entry['status'] for entry in report['results'] if entry['operator'] == operator}
+
+
+def _assert_run_finished_without_the_broken_operator(pytester: pytest.Pytester, result: pytest.RunResult) -> None:
+    statuses = _statuses_for(pytester, 'comparison')
+    assert result.ret == 0
+    assert 'zapped' in statuses
+    assert statuses <= {'zapped', 'survived'}
+    assert not _statuses_for(pytester, 'broken-constructor')
+    assert "Operator 'broken-constructor'" in _output(result)
+    assert 'ImportError: missing optional dependency' in _output(result)
+
+
 @pytest.fixture
 def ep_constant(install_entry_point_dist: Installer) -> None:
     install_entry_point_dist({'ep': 'ep_ops:register'}, {'ep_ops': EP_CONSTANT_MODULE})
+
+
+@pytest.mark.medium
+class DescribeUninstantiableOperators:
+    @pytest.mark.parametrize('operator_args', [(), ('--gremlin-operators=broken-constructor,comparison',)])
+    def it_finishes_the_run_when_an_entry_point_operator_constructor_raises(
+        self, install_entry_point_dist: Installer, pytester: pytest.Pytester, operator_args: tuple[str, ...]
+    ) -> None:
+        install_entry_point_dist({'broken': 'broken_ops:register'}, {'broken_ops': BROKEN_CONSTRUCTOR_MODULE})
+        _write_project(pytester)
+
+        result = _run(pytester, *operator_args)
+
+        _assert_run_finished_without_the_broken_operator(pytester, result)
+
+    @pytest.mark.parametrize('operator_args', [(), ('--gremlin-operators=broken-constructor,comparison',)])
+    def it_finishes_the_run_when_a_conftest_operator_constructor_raises(
+        self, pytester: pytest.Pytester, operator_args: tuple[str, ...]
+    ) -> None:
+        conftest = (
+            '\nfrom pytest_gremlins.instrumentation.transformer import get_default_registry\n'
+            + BROKEN_CONSTRUCTOR_MODULE
+            + '\nregister(get_default_registry())\n'
+        )
+        _write_project(pytester, conftest_extra=conftest)
+
+        result = _run(pytester, *operator_args)
+
+        _assert_run_finished_without_the_broken_operator(pytester, result)
+
+    def it_stops_with_a_usage_error_when_every_selected_operator_constructor_raises(
+        self, install_entry_point_dist: Installer, pytester: pytest.Pytester
+    ) -> None:
+        install_entry_point_dist({'broken': 'broken_ops:register'}, {'broken_ops': BROKEN_CONSTRUCTOR_MODULE})
+        _write_project(pytester)
+
+        result = _run(pytester, '--gremlin-operators=broken-constructor')
+
+        assert result.ret == pytest.ExitCode.USAGE_ERROR
+        assert "Operator 'broken-constructor'" in _output(result)
+        assert 'ImportError: missing optional dependency' in _output(result)
+        assert 'No gremlins found' not in _output(result)
+
+    def it_honours_pytest_warning_filters_for_constructor_failures(
+        self, install_entry_point_dist: Installer, pytester: pytest.Pytester
+    ) -> None:
+        install_entry_point_dist({'broken': 'broken_ops:register'}, {'broken_ops': BROKEN_CONSTRUCTOR_MODULE})
+        _write_project(pytester)
+
+        result = _run(pytester, '-W', 'error::UserWarning')
+
+        assert result.ret == pytest.ExitCode.INTERNAL_ERROR
+        assert "GremlinOperatorWarning: Operator 'broken-constructor'" in _output(result)
+
+    def it_stops_the_run_when_the_operator_warning_category_is_an_error(
+        self, install_entry_point_dist: Installer, pytester: pytest.Pytester
+    ) -> None:
+        install_entry_point_dist({'broken': 'broken_ops:register'}, {'broken_ops': BROKEN_CONSTRUCTOR_MODULE})
+        _write_project(
+            pytester,
+            pyproject=(
+                '[tool.pytest.ini_options]\n'
+                'filterwarnings = ["error::pytest_gremlins.operators.GremlinOperatorWarning"]\n'
+            ),
+        )
+
+        result = _run(pytester)
+
+        assert result.ret == pytest.ExitCode.INTERNAL_ERROR
+        assert 'GremlinOperatorWarning' in _output(result)
+
+    def it_hides_the_constructor_warning_when_its_category_is_ignored(
+        self, install_entry_point_dist: Installer, pytester: pytest.Pytester
+    ) -> None:
+        install_entry_point_dist({'broken': 'broken_ops:register'}, {'broken_ops': BROKEN_CONSTRUCTOR_MODULE})
+        _write_project(pytester)
+
+        result = _run(pytester, '-W', 'ignore::pytest_gremlins.operators.GremlinOperatorWarning')
+
+        assert 'GremlinOperatorWarning' not in _output(result)
+        assert result.ret == 0
+
+    def it_warns_about_a_constructor_failure_once_under_xdist(
+        self, install_entry_point_dist: Installer, pytester: pytest.Pytester
+    ) -> None:
+        pytest.importorskip('xdist')
+        install_entry_point_dist({'broken': 'broken_ops:register'}, {'broken_ops': BROKEN_CONSTRUCTOR_MODULE})
+        _write_project(pytester)
+
+        result = _run(pytester, '-n', '2')
+
+        assert _count(result, "Operator 'broken-constructor' could not be instantiated") == 1
 
 
 @pytest.mark.medium

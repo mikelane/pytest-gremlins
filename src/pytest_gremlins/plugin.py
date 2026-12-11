@@ -121,6 +121,7 @@ from pytest_gremlins.operators.entry_points import (
     discard_warning,
     load_entry_point_operators,
 )
+from pytest_gremlins.operators.registry import GremlinOperatorWarning
 from pytest_gremlins.parallel.aggregator import ResultAggregator
 from pytest_gremlins.parallel.batch_executor import BatchExecutor
 from pytest_gremlins.parallel.exit_codes import GREMLIN_COLLECTION_FAILED_EXIT_CODE
@@ -198,6 +199,7 @@ if TYPE_CHECKING:
 
     from pytest_gremlins.instrumentation.gremlin import Gremlin
     from pytest_gremlins.operators import GremlinOperator
+    from pytest_gremlins.operators.registry import OperatorRegistry
     from pytest_gremlins.parallel.pool import WorkerResult
 
 
@@ -483,6 +485,26 @@ def _entry_point_warner(config: pytest.Config) -> collections.abc.Callable[[str]
     if _is_xdist_worker(config):
         return discard_warning
     return lambda message: config.issue_config_time_warning(GremlinEntryPointWarning(message), stacklevel=2)
+
+
+def _select_operators(
+    config: pytest.Config, registry: OperatorRegistry, enabled: list[str] | None
+) -> list[GremlinOperator]:
+    """Instantiate the selected operators, warning about unusable ones from the controller only.
+
+    Every xdist worker repeats this selection, so workers collect skip reasons silently and the controller
+    reports each one once. Raises ``pytest.UsageError`` when the selection leaves no operator to run.
+    """
+    reasons: list[str] = []
+    operators = registry.get_all(enabled=enabled or None, on_skipped=reasons.append)
+    if _is_xdist_worker(config):
+        return operators
+    if reasons and not operators:
+        stopping_reasons = [reason.replace(', ignoring', '') for reason in reasons]
+        raise pytest.UsageError(f'No operator could be used: {"; ".join(stopping_reasons)}')
+    for reason in reasons:
+        config.issue_config_time_warning(GremlinOperatorWarning(reason), stacklevel=2)
+    return operators
 
 
 def _is_xdist_worker(config: pytest.Config) -> bool:
@@ -1224,7 +1246,7 @@ def pytest_configure(config: pytest.Config) -> None:
         raise pytest.UsageError(f'pytest-gremlins: {invalid}') from invalid
 
     # Use merged operators or all if none specified
-    operators = registry.get_all(enabled=merged_config.operators) if merged_config.operators else registry.get_all()
+    operators = _select_operators(config, registry, merged_config.operators)
 
     target_paths = _resolve_target_paths(rootdir, merged_config)
 

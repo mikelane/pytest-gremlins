@@ -15,6 +15,10 @@ if TYPE_CHECKING:
     from pytest_gremlins.operators.protocol import GremlinOperator
 
 
+class GremlinOperatorWarning(UserWarning):
+    """A selected operator could not be instantiated and was skipped."""
+
+
 class OperatorRegistry:
     """Central registry for gremlin operators.
 
@@ -106,26 +110,54 @@ class OperatorRegistry:
             raise KeyError(f"Unknown operator: '{name}'")
         return self._operators[name]
 
-    def get_all(self, enabled: list[str] | None = None) -> list[GremlinOperator]:
+    def get_all(
+        self,
+        enabled: list[str] | None = None,
+        *,
+        on_skipped: Callable[[str], None] | None = None,
+    ) -> list[GremlinOperator]:
         """Get operator instances.
 
         Args:
             enabled: If provided, only return these operators (in order).
                      If None, return all registered operators.
+            on_skipped: If provided, receives the reason each unusable operator was skipped
+                        and no warning is emitted.
 
         Returns:
-            List of operator instances.
+            List of operator instances. Constructors that raise an Exception are
+            skipped with a ``GremlinOperatorWarning`` (a ``UserWarning``) naming the operator and the exception,
+            or reported to ``on_skipped`` when given.
+            Warning filters still apply, and a warning escalated to an error propagates.
+            BaseException subclasses propagate.
         """
-        if enabled is None:
-            return [op() for op in self._operators.values()]
-
         operators: list[GremlinOperator] = []
-        for name in enabled:
+        for name in self._operators if enabled is None else enabled:
             if name in self._operators:
-                operators.append(self._operators[name]())
+                operator_class = self._operators[name]
+                try:
+                    operator = operator_class()
+                except Warning:
+                    raise
+                except Exception as failure:
+                    detail = str(failure) or repr(failure)
+                    self._report_skipped(
+                        f"Operator '{name}' could not be instantiated, ignoring: {type(failure).__name__}: {detail}"
+                        f' (class {operator_class.__module__}.{operator_class.__qualname__})',
+                        on_skipped,
+                    )
+                else:
+                    operators.append(operator)
             else:
-                warnings.warn(f"Unknown operator '{name}' requested, ignoring", UserWarning, stacklevel=2)
+                self._report_skipped(f"Unknown operator '{name}' requested, ignoring", on_skipped)
         return operators
+
+    @staticmethod
+    def _report_skipped(reason: str, on_skipped: Callable[[str], None] | None) -> None:
+        if on_skipped is None:
+            warnings.warn(reason, GremlinOperatorWarning, stacklevel=3)
+        else:
+            on_skipped(reason)
 
     def available(self) -> list[str]:
         """List all registered operator names.
