@@ -960,8 +960,11 @@ anything it started), then starts a fresh pool. It also signals the process grou
 still finds a grandchild whose parent died first, as long as the grandchild stays in its test command's process
 group. A process that starts its own session or detaches as a daemon is not found and keeps running. The parent
 lists the process tree with `ps`, or reads `/proc` where `ps` is missing (slim container images). On Windows it
-reads a snapshot of the process table before it kills anything, ends each worker with `taskkill /T`, then ends the
-listed processes below every worker, so a test command whose worker had already been stopped by then is ended too.
+reads a snapshot of the process table before it kills anything, ends the listed processes below every worker
+(children before their parents), then ends each worker with `taskkill /T`, which also catches anything a worker
+started after the snapshot. A test command whose worker had already been stopped is still ended, and no listed
+process is signalled after `taskkill` has ended its tree, when Windows could have given its pid to another process.
+If the snapshot cannot be read, the parent logs a warning that it cannot list the workers' descendants.
 
 If the watchdog itself fails (for example, the process table cannot be read), it logs a warning with the
 traceback and re-raises the error. Any other error that ends a parallel or batch run early, including an interrupt, is
