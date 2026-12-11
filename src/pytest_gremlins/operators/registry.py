@@ -128,7 +128,8 @@ class OperatorRegistry:
             List of operator instances. Constructors that raise an Exception are
             skipped with a ``GremlinOperatorWarning`` (a ``UserWarning``) naming the operator and the exception,
             or reported to ``on_skipped`` when given.
-            Warning filters still apply; BaseException subclasses propagate.
+            Warning filters still apply, and a warning escalated to an error propagates.
+            BaseException subclasses propagate.
         """
         operators: list[GremlinOperator] = []
         for name in self._operators if enabled is None else enabled:
@@ -136,6 +137,8 @@ class OperatorRegistry:
                 operator_class = self._operators[name]
                 try:
                     operator = operator_class()
+                except Warning:
+                    raise
                 except Exception as failure:
                     detail = str(failure) or repr(failure)
                     self._report_skipped(

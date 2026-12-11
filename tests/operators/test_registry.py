@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from typing import TYPE_CHECKING
+import warnings
 
 import pytest
 
@@ -152,6 +153,19 @@ class DescribeOperatorRegistry:
 
         with pytest.raises(error_type, match='stop'):
             registry.get_all()
+
+    def it_lets_a_warning_raised_as_an_error_propagate_from_a_constructor(self) -> None:
+        class EscalatedOperator(FakeOperator):
+            def __init__(self) -> None:
+                warnings.warn('deprecated', DeprecationWarning, stacklevel=2)
+
+        registry = OperatorRegistry()
+        registry.register(EscalatedOperator, name='escalated')
+
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', DeprecationWarning)
+            with pytest.raises(DeprecationWarning, match='deprecated'):
+                registry.get_all()
 
     def it_raises_the_constructor_error_when_get_requests_a_single_operator(self) -> None:
         class BrokenOperator(FakeOperator):

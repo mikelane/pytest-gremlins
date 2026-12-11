@@ -347,6 +347,7 @@ pytest-gremlins skips constructors that raise `Exception` and emits a `GremlinOp
 subclass) naming the registered operator, exception type and message. Pass `on_skipped=<callable>` to
 `get_all()` to receive each reason as a string instead; no warning is emitted then. The remaining selected
 operators still run. This applies to both entry-point and `conftest.py` registrations; disabled operators are not instantiated.
+A warning that your filters turn into an error is not treated as a constructor failure: it stops the run.
 
 During a pytest run the warning is issued once, by the controller, with the category
 `pytest_gremlins.operators.GremlinOperatorWarning` (a `UserWarning` subclass), so pytest's own warning
