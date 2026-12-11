@@ -11,20 +11,9 @@ import pytest
 from pytest_gremlins.cache.store import ResultStore
 
 from .cached_entries import partial_entry
+from .commit_counter import traced_statements
 
 NUM_ENTRIES = 100
-
-
-def commit_statements(store: ResultStore) -> list[str]:
-    """Record every COMMIT the store's connection executes from now on."""
-    commits: list[str] = []
-
-    def record_commit(statement: str) -> None:
-        if statement == 'COMMIT':
-            commits.append(statement)
-
-    store._conn.set_trace_callback(record_commit)
-    return commits
 
 
 @pytest.mark.medium
@@ -51,24 +40,22 @@ class DescribeStoreBatchOperations:
 
     def it_commits_once_per_individual_put(self, tmp_path: Path) -> None:
         """Each put commits on its own."""
-        with ResultStore(tmp_path / 'results.db') as store:
-            commits = commit_statements(store)
-
+        store = ResultStore(tmp_path / 'results.db')
+        with traced_statements(store) as statements, store:
             for i in range(NUM_ENTRIES):
                 store.put(f'individual_key_{i}', partial_entry(value=i))
 
-        assert len(commits) == NUM_ENTRIES
+        assert statements.count('COMMIT') == NUM_ENTRIES
 
     def it_commits_a_deferred_batch_once_on_flush(self, tmp_path: Path) -> None:
         """Deferred puts share a single commit, made by flush."""
-        with ResultStore(tmp_path / 'results.db') as store:
-            commits = commit_statements(store)
-
+        store = ResultStore(tmp_path / 'results.db')
+        with traced_statements(store) as statements, store:
             for i in range(NUM_ENTRIES):
                 store.put_deferred(f'batch_key_{i}', partial_entry(value=i))
             store.flush()
 
-        assert len(commits) == 1
+        assert statements.count('COMMIT') == 1
 
     def it_close_flushes_pending_writes(self, tmp_path: Path) -> None:
         """Closing the store flushes any pending deferred writes."""
