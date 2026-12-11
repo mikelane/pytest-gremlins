@@ -1,4 +1,4 @@
-"""Cost of cache key computation across repeated rounds, counted in hash operations (#1022, #1126).
+"""Cost of cache key computation across repeated rounds, counted in hash operations (#1126).
 
 Wall-clock bounds flaked under xdist load (#1126), so this counts hash operations instead. The same count for
 a smaller test set is ``DescribeCacheKeyComputationOverhead`` in ``test_plugin_cache_overhead.py``.
@@ -14,7 +14,7 @@ GREMLIN_COUNT = 100
 TEST_COUNT = 100
 
 
-@pytest.mark.large
+@pytest.mark.medium
 class DescribeCacheKeyMemoization:
     """Tests for the work done by repeated cache key computation."""
 
