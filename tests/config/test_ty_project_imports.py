@@ -16,7 +16,8 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CHECKED_DIRECTORIES = ('src', 'tests', 'scripts', 'benchmarks', 'examples')
-UNRESOLVED_IMPORT = re.compile(r'error\[import-not-found\] Cannot resolve imported module `([^`.]+)')
+# The group holds the whole module as ty prints it; a relative import (``.sibling``) starts with a dot.
+UNRESOLVED_IMPORT = re.compile(r'error\[import-not-found\] Cannot resolve imported module `([^`]+)`')
 PROJECT_MODULES = {'pytest_gremlins', 'tests', 'scripts', 'benchmarks'} | {
     path.stem for directory in CHECKED_DIRECTORIES for path in (REPO_ROOT / directory).rglob('*.py')
 }
@@ -38,8 +39,12 @@ def _unresolved_project_imports(directory: str) -> list[str]:
     return sorted(
         line
         for line in result.stdout.splitlines()
-        if (match := UNRESOLVED_IMPORT.search(line)) and match.group(1) in PROJECT_MODULES
+        if (match := UNRESOLVED_IMPORT.search(line)) and _is_project_module(match.group(1))
     )
+
+
+def _is_project_module(module: str) -> bool:
+    return module.startswith('.') or module.split('.', maxsplit=1)[0] in PROJECT_MODULES
 
 
 @pytest.mark.medium
@@ -47,3 +52,18 @@ class DescribeTyProjectImports:
     @pytest.mark.parametrize('directory', CHECKED_DIRECTORIES)
     def it_resolves_every_import_of_a_project_module(self, directory: str) -> None:
         assert _unresolved_project_imports(directory) == []
+
+    def it_reports_unresolved_project_imports_and_ignores_third_party_ones(self, tmp_path: Path) -> None:
+        # A canary for the parsing: if ty changed its message format, the check above would pass on any tree.
+        probe = tmp_path / 'probe.py'
+        probe.write_text(
+            'import pytest_gremlins.no_such_module\nimport no_such_third_party\nfrom .no_such_sibling import x\n',
+            encoding='utf-8',
+        )
+
+        unresolved = _unresolved_project_imports(str(probe))
+
+        assert unresolved == [
+            f'{probe}:1:8: error[import-not-found] Cannot resolve imported module `pytest_gremlins.no_such_module`',
+            f'{probe}:3:7: error[import-not-found] Cannot resolve imported module `.no_such_sibling`',
+        ]
