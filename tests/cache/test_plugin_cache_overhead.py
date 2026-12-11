@@ -36,9 +36,7 @@ def _lookup_all(cache: IncrementalCache, gremlin_ids: list[str], source_hash: st
 class DescribeUpfrontHashingOverhead:
     """Tests for upfront file hashing overhead."""
 
-    def it_reads_each_file_exactly_once_when_hashing_a_typical_project(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def it_hashes_each_file_once_during_upfront_hashing(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Upfront hashing costs one read per file, however many files the project has.
 
         The plugin hashes ALL source and test files upfront on every run, even when the cache hit rate is 100%.
@@ -92,7 +90,9 @@ class DescribeSqliteCommitOverhead:
 class DescribeCacheKeyComputationOverhead:
     """Tests for cache key computation overhead."""
 
-    def it_repeated_hash_combined_calls(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def it_makes_one_hash_per_key_for_repeated_test_hashes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Count hash operations needed to build keys for many gremlins.
 
         For each gremlin, we build a cache key from the test hashes.
@@ -130,7 +130,7 @@ class DescribeCacheKeyComputationOverhead:
 class DescribeTotalCacheOverhead:
     """Tests measuring total cache overhead of a fully warm run."""
 
-    def it_issues_one_sqlite_select_per_cache_hit(self, tmp_path: Path) -> None:
+    def it_looks_up_a_cached_result_with_one_query(self, tmp_path: Path) -> None:
         """A warm lookup costs one SELECT and nothing else.
 
         Cache overhead per gremlin is what a hit costs against the test run it saves. That cost is one indexed
