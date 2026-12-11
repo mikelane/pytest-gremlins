@@ -106,6 +106,11 @@ OPERATOR_WARNING_SUBCLASS_CONSTRUCTOR = textwrap.dedent(
     """
 )
 
+requires_configure_time_warning_filters = pytest.mark.skipif(
+    pytest.version_tuple < (9, 2),
+    reason='pytest applies -W and filterwarnings during pytest_configure only from 9.2.0',
+)
+
 
 @pytest.mark.medium
 class DescribeOperatorSelectionProbes:
@@ -118,6 +123,7 @@ class DescribeOperatorSelectionProbes:
 
         assert 'GremlinOperatorWarning: chatty uses an old api' not in _output(result)
 
+    @requires_configure_time_warning_filters
     def it_still_reports_an_operator_constructor_deprecation_warning_as_a_deprecation_warning(
         self, pytester: pytest.Pytester
     ) -> None:
@@ -198,6 +204,7 @@ class DescribeOperatorSelectionProbes:
         assert result.ret == pytest.ExitCode.OK
         assert 'chatty uses an old api' not in _output(result)
 
+    @requires_configure_time_warning_filters
     def it_stops_the_run_when_a_working_operators_constructor_warning_is_made_an_error(
         self, pytester: pytest.Pytester
     ) -> None:
