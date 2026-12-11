@@ -68,7 +68,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'cache/hasher.py': 'c9dc2acff727bf1c552ddbecf312ea6b55091c1c442f8cdf0096a91e227ac2b7',  # pragma: allowlist secret
     # --
-    'cache/incremental.py': '9c4a03018d18dbc09d8d8ea3858793935c971d6e402eba60eb0303fbc7c41fbb',  # pragma: allowlist secret  # noqa: E501
+    'cache/incremental.py': '0278af08dcf18296aca807ee53961bf5b035487f7cda98289e53a0da9f0683e7',  # pragma: allowlist secret  # noqa: E501
     # --
     'cache/periodic_flush.py': '20f5edde8b7f32596c6940faa3ada471eaf5333de2aacb91b14aa9345bd98417',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -122,7 +122,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'instrumentation/switcher.py': '602bef0ec33b9e4f0edbb24db1497f2d9fbf57952662a5f11ec51dee262cff0e',  # pragma: allowlist secret  # noqa: E501
     # --
-    'instrumentation/transformer.py': '730f93fbeed9c16fe6d39897106c1af7ba31be395fa43cf079b61db4db077d94',  # pragma: allowlist secret  # noqa: E501
+    'instrumentation/transformer.py': 'af1a0b515e95164c8c072b01b1db26f2d448ec214d3813abebcc444c11ca3d3b',  # pragma: allowlist secret  # noqa: E501
     # --
     'node_id_args.py': 'd8a6f83045811ffe0c9513e74a15278966c62071db6f3722b1ebc5359c073bb9',  # pragma: allowlist secret
     # --
@@ -139,6 +139,8 @@ RECORDED_DIGESTS: dict[str, str] = {
     'operators/boundary.py': '129242e8477589d308263a17ec424095c44a3625c049dcc803e2831594bd1ddb',  # pragma: allowlist secret  # noqa: E501
     # --
     'operators/comparison.py': '74836039af65414b57ddfd693030b3b40c07ae1e675441e4e4fd4b32f923ddac',  # pragma: allowlist secret  # noqa: E501
+    # --
+    'operators/defaults.py': 'dfc08f6b046a24e7fd989ef7ad8de31e5b8e3a23645c730150fe57e03b7101d4',  # pragma: allowlist secret  # noqa: E501
     # --
     'operators/entry_points.py': 'a573e99cb07764a845d95341d53b67748e5113d0679b26c86821943347e4c4ed',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -158,11 +160,11 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/exit_codes.py': '4b0c1b2aa2d80c2483e7b2294960f2dc59e13438a1837b48056888ad6527da14',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/lightweight.py': '72dd62804a24be6334d38305fdd058fe70c537e445a73329d1e11c81f22482db',  # pragma: allowlist secret  # noqa: E501
+    'parallel/lightweight.py': '91600d72cbea8ac62535757ee8d5fa774bc53a2e22f9aa45896d0a7f0d59ac22',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/persistent_pool.py': 'd631e9b4d42fc10b56e2cfbf4e89afead3951c8cd240e761f513f9aa010d7385',  # pragma: allowlist secret  # noqa: E501
+    'parallel/persistent_pool.py': '325fc4f47201364f9c9e2def72881b738e53754009e60048bd96307018250f1d',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/pool.py': 'b16a67ab059651b6938099457ee4885af31977d0b7b81b4a9c39bd84efe765b5',  # pragma: allowlist secret
+    'parallel/pool.py': '84a894785afe4ea935e950e8933054b780de7365c8a57440478d75d02769b979',  # pragma: allowlist secret
     # --
     'parallel/pool_config.py': '92d388fc68203d1e6a15ef69ab96ade058d9c3c9f3fb8a86f444f57c8e0fd74a',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -186,7 +188,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'rootdir_mismatch.py': 'da1d561f97b692fbc303589b14f7434584bebbbfdf3174b62d0998b1be2af6c4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'verdicts.py': '0c5f4bd1413878104c75bf785e742d299402945e5ca13cdc0e5bfbbce8ad6d27',  # pragma: allowlist secret
+    'verdicts.py': '4beb2c4f44a52bcaf1ab8b3f95a84ea5aa2ac038ec337aca23ccaeeb693abe0a',  # pragma: allowlist secret
     # --
     'xdist_options.py': '7f8d6cb78badd89966c2b1a9b43325f44a18ae6efc913910757588ae8f842a18',  # pragma: allowlist secret
 }

@@ -39,6 +39,7 @@ from pytest_gremlins.parallel.lightweight import (
     REWRITE_API_BROKEN_PREFIX,
     build_lightweight_command,
     describe_runner_error,
+    describe_timeout_output,
 )
 from pytest_gremlins.reporting.results import (
     TIMEOUT_NOT_CONFIRMED_PREFIX,
@@ -543,10 +544,11 @@ def _run_gremlin_subprocess(
             status=GremlinResultStatus.ERROR,
             error_output=error_output,
         )
-    except subprocess.TimeoutExpired:  # pragma: no cover
+    except subprocess.TimeoutExpired as expired:  # pragma: no cover
         return GremlinResult(
             gremlin=gremlin,
             status=GremlinResultStatus.TIMEOUT,
+            error_output=describe_timeout_output(expired),
         )
     except Exception as exc:  # pragma: no cover
         logger.warning('Error testing gremlin %s: %s', gremlin.gremlin_id, exc)
