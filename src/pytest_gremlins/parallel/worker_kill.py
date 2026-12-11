@@ -37,6 +37,9 @@ PROC_ROOT = Path('/proc')
 _IS_WINDOWS = sys.platform == 'win32'
 _WINERROR_INVALID_PARAMETER = 87
 """What Windows ``os.kill`` raises, as a plain OSError, for a pid that has already exited."""
+_TH32CS_SNAPPROCESS = 0x2
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_MAX_PATH = 260
 _clock: Callable[[], float] = time.monotonic
 _deadline: ContextVar[float | None] = ContextVar('worker_kill_deadline', default=None)
 
@@ -79,15 +82,10 @@ def kill_process_trees(root_pids: Iterable[int]) -> None:
     roots = list(root_pids)
     deadline = _current_deadline()
     if _IS_WINDOWS:
-        for root_pid in roots:
-            _taskkill_tree(root_pid, deadline)
+        _kill_windows_trees(roots, deadline)
         return
     _stop_each(roots)
-    children_by_parent = _children_by_parent(deadline)
-    if children_by_parent is None:
-        _warn_no_process_list(roots)
-        children_by_parent = {}
-    descendants_by_root = {root_pid: _descendants_in(children_by_parent, root_pid) for root_pid in roots}
+    descendants_by_root = _descendants_by_root(roots, deadline)
     process_groups: set[int] = set()
     for root_pid, descendants in descendants_by_root.items():
         process_groups |= _groups_to_signal(root_pid, descendants)
@@ -96,6 +94,27 @@ def kill_process_trees(root_pids: Iterable[int]) -> None:
     for root_pid, descendants in descendants_by_root.items():
         for pid in [*descendants, root_pid]:
             _signal_or_warn(os.kill, pid, 'process')
+
+
+def _kill_windows_trees(roots: list[int], deadline: float) -> None:
+    """List every tree, then ``taskkill /T /F`` each root and end each listed descendant.
+
+    ``taskkill /T`` finds a tree only from a root that is still running, and killing one worker lets the
+    executor's manager terminate the others first. Windows never reparents, so the listing taken before any kill
+    still names the test commands of a worker that died that way.
+    """
+    descendants_by_root = _descendants_by_root(roots, deadline)
+    for root_pid in roots:
+        _taskkill_tree(root_pid, deadline)
+    sigkill_pids(pid for descendants in descendants_by_root.values() for pid in descendants)
+
+
+def _descendants_by_root(roots: list[int], deadline: float) -> dict[int, list[int]]:
+    children_by_parent = _children_by_parent(deadline)
+    if children_by_parent is None:
+        _warn_no_process_list(roots)
+        children_by_parent = {}
+    return {root_pid: _descendants_in(children_by_parent, root_pid) for root_pid in roots}
 
 
 def sigkill_pids(pids: Iterable[int]) -> None:
@@ -170,7 +189,7 @@ def _group_of(pid: int) -> int:
 
 
 def descendants_of(root_pid: int) -> list[int]:
-    """Return every descendant pid of ``root_pid`` (POSIX), found through the parent links of the process table."""
+    """Return every descendant pid of ``root_pid``, found through the parent links of the process table."""
     children_by_parent = _children_by_parent(_current_deadline())
     if children_by_parent is None:
         _warn_no_process_list([root_pid])
@@ -180,8 +199,8 @@ def descendants_of(root_pid: int) -> list[int]:
 
 def _warn_no_process_list(root_pids: list[int]) -> None:
     logger.warning(
-        'Cannot list the descendants of worker %s: neither `ps` nor /proc gave a process list; '
-        'its test commands may outlive the run',
+        'Cannot list the descendants of worker %s: neither `ps`, /proc nor the Windows process snapshot gave a '
+        'process list; its test commands may outlive the run',
         ', '.join(str(root_pid) for root_pid in root_pids),
         extra=TERMINAL_NOTICE,
     )
@@ -198,8 +217,11 @@ def _descendants_in(children_by_parent: dict[int, list[int]], root_pid: int) -> 
 
 
 def _children_by_parent(deadline: float) -> dict[int, list[int]] | None:
-    """Map each pid to its children, from ``ps`` or, where that is missing (slim container images), from /proc."""
-    parent_links = _parent_links_from_ps(deadline) or _parent_links_from_proc()
+    """Map each pid to its children, from ``ps``, /proc where ``ps`` is missing, or a Windows process snapshot."""
+    if _IS_WINDOWS:
+        parent_links = _parent_links_from_windows_snapshot()
+    else:
+        parent_links = _parent_links_from_ps(deadline) or _parent_links_from_proc()
     if parent_links is None:
         return None
     children_by_parent: dict[int, list[int]] = {}
@@ -281,3 +303,88 @@ def _taskkill_tree(root_pid: int, deadline: float) -> None:
             exc_info=True,
             extra=TERMINAL_NOTICE,
         )
+
+
+def _parent_links_from_windows_snapshot() -> list[tuple[int, int]] | None:
+    """Read the parent links of a Windows process snapshot; ``None`` when it cannot be read, never an exception."""
+    try:
+        return _read_windows_parent_links()
+    except Exception:
+        logger.debug('Cannot read a snapshot of the Windows process table', exc_info=True)
+        return None
+
+
+def links_no_older_than_parent(
+    parent_links: Iterable[tuple[int, int]], created_at: dict[int, int]
+) -> list[tuple[int, int]]:
+    """Keep only the links whose child started no earlier than its parent, both start times known.
+
+    Windows never reparents and reuses pids, so a process whose parent died long ago can name a pid that a newer,
+    unrelated process now holds. A real child cannot be older than its parent, so such a stale link is dropped,
+    and the links left cannot form a cycle.
+    """
+    return [
+        (pid, parent)
+        for pid, parent in parent_links
+        if pid in created_at and parent in created_at and created_at[pid] >= created_at[parent]
+    ]
+
+
+def _read_windows_parent_links() -> list[tuple[int, int]]:  # pragma: win32 cover
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+
+    class ProcessEntry(ctypes.Structure):
+        _fields_ = (
+            ('dwSize', wintypes.DWORD),
+            ('cntUsage', wintypes.DWORD),
+            ('th32ProcessID', wintypes.DWORD),
+            ('th32DefaultHeapID', ctypes.c_size_t),
+            ('th32ModuleID', wintypes.DWORD),
+            ('cntThreads', wintypes.DWORD),
+            ('th32ParentProcessID', wintypes.DWORD),
+            ('pcPriClassBase', wintypes.LONG),
+            ('dwFlags', wintypes.DWORD),
+            ('szExeFile', wintypes.WCHAR * _MAX_PATH),
+        )
+
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)  # type: ignore[attr-defined,unused-ignore]
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    kernel32.Process32FirstW.argtypes = (wintypes.HANDLE, ctypes.POINTER(ProcessEntry))
+    kernel32.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(ProcessEntry))
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    snapshot = kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+    if snapshot in (None, ctypes.c_void_p(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined,unused-ignore]
+    links: list[tuple[int, int]] = []
+    try:
+        entry = ProcessEntry()
+        entry.dwSize = ctypes.sizeof(ProcessEntry)
+        more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            links.append((int(entry.th32ProcessID), int(entry.th32ParentProcessID)))
+            more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    created_at = {pid: started for pid, _ in links if (started := _windows_start_time(kernel32, pid)) is not None}
+    return links_no_older_than_parent(links, created_at)
+
+
+def _windows_start_time(kernel32: object, pid: int) -> int | None:  # pragma: win32 cover
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+
+    handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)  # type: ignore[attr-defined]
+    if not handle:
+        return None
+    try:
+        created, exited, kernel_time, user_time = (wintypes.FILETIME() for _ in range(4))
+        if not kernel32.GetProcessTimes(  # type: ignore[attr-defined]
+            handle, ctypes.byref(created), ctypes.byref(exited), ctypes.byref(kernel_time), ctypes.byref(user_time)
+        ):
+            return None
+        return (created.dwHighDateTime << 32) | created.dwLowDateTime
+    finally:
+        kernel32.CloseHandle(handle)  # type: ignore[attr-defined]

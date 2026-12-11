@@ -959,7 +959,9 @@ To end the hang, the parent kills every worker in the pool and the processes bel
 anything it started), then starts a fresh pool. It also signals the process groups of those processes, so it
 still finds a grandchild whose parent died first, as long as the grandchild stays in its test command's process
 group. A process that starts its own session or detaches as a daemon is not found and keeps running. The parent
-lists the process tree with `ps`, or reads `/proc` where `ps` is missing (slim container images).
+lists the process tree with `ps`, or reads `/proc` where `ps` is missing (slim container images). On Windows it
+reads a snapshot of the process table before it kills anything, ends each worker with `taskkill /T`, then ends the
+listed processes below every worker, so a test command whose worker had already been stopped by then is ended too.
 
 If the watchdog itself fails (for example, the process table cannot be read), it logs a warning with the
 traceback and re-raises the error. Any other error that ends a parallel or batch run early, including an interrupt, is

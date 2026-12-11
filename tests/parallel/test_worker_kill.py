@@ -104,23 +104,36 @@ class DescribeDescendantsFromPs:
 
 @pytest.mark.medium  # monkeypatching subprocess.run in a small test would restore the category plugin's blocker
 class DescribeKillingOnWindows:
-    def it_runs_taskkill_on_each_tree_and_lists_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        commands: list[list[str]] = []
-
-        def record_taskkill(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
-            commands.append(command)
-            return subprocess.CompletedProcess(command, returncode=0)
-
-        def refuse_listing(_deadline: float) -> None:
-            pytest.fail('a Windows kill listed descendants')
-
-        monkeypatch.setattr(worker_kill, '_IS_WINDOWS', True)
-        monkeypatch.setattr(worker_kill, '_children_by_parent', refuse_listing)
-        monkeypatch.setattr(subprocess, 'run', record_taskkill)
+    def it_lists_every_tree_before_it_runs_taskkill_on_each_worker(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Killing one worker breaks the executor, whose manager then terminates the others; taskkill /T cannot
+        # find the tree of a worker that is already gone, so the listing has to come first.
+        events: list[str] = []
+        _record_windows_kills(monkeypatch, events, links=[(100, 1), (200, 1)])
 
         worker_kill.kill_process_trees([100, 200])
 
-        assert commands == [['taskkill', '/PID', '100', '/T', '/F'], ['taskkill', '/PID', '200', '/T', '/F']]
+        assert events == ['list', 'taskkill 100', 'taskkill 200']
+
+    def it_kills_a_listed_test_command_whose_worker_taskkill_did_not_reach(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        events: list[str] = []
+        _record_windows_kills(monkeypatch, events, links=[(100, 1), (101, 100), (200, 1), (201, 200), (202, 201)])
+
+        worker_kill.kill_process_trees([100, 200])
+
+        assert sorted(events[events.index('taskkill 200') + 1 :]) == ['kill 101', 'kill 201', 'kill 202']
+
+    def it_still_runs_taskkill_on_each_worker_and_warns_when_the_listing_fails(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        events: list[str] = []
+        _record_windows_kills(monkeypatch, events, links=None)
+
+        worker_kill.kill_process_trees([100, 200])
+
+        assert events == ['list', 'taskkill 100', 'taskkill 200']
+        assert 'Cannot list the descendants of worker 100, 200' in caplog.text
 
     def it_warns_instead_of_raising_when_taskkill_is_missing(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -129,6 +142,7 @@ class DescribeKillingOnWindows:
             raise FileNotFoundError(command[0])
 
         monkeypatch.setattr(worker_kill, '_IS_WINDOWS', True)
+        monkeypatch.setattr(worker_kill, '_parent_links_from_windows_snapshot', lambda: [(100, 1)])
         monkeypatch.setattr(subprocess, 'run', missing_taskkill)
 
         worker_kill.kill_process_trees([100])
@@ -241,6 +255,57 @@ class DescribeKillingSeveralWorkers:
         worker_kill.kill_process_trees([100, 200])
 
         assert sorted(killed) == [101, 200, 201]
+
+
+@pytest.mark.small
+class DescribeWindowsParentLinks:
+    def it_drops_a_link_to_a_parent_that_started_after_the_child(self) -> None:
+        # Windows never reparents and reuses pids: 50 names a parent that died, and 100 now holds that pid.
+        links = [(101, 100), (50, 100)]
+
+        kept = worker_kill.links_no_older_than_parent(links, {100: 20, 101: 30, 50: 10})
+
+        assert kept == [(101, 100)]
+
+    def it_keeps_a_child_that_started_in_the_same_tick_as_its_parent(self) -> None:
+        assert worker_kill.links_no_older_than_parent([(101, 100)], {100: 20, 101: 20}) == [(101, 100)]
+
+    def it_drops_a_link_when_either_start_time_is_unknown(self) -> None:
+        links = [(101, 100), (201, 200)]
+
+        assert worker_kill.links_no_older_than_parent(links, {100: 20, 201: 30}) == []
+
+    def it_gives_no_links_instead_of_raising_when_the_snapshot_cannot_be_read(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def unreadable_snapshot() -> list[tuple[int, int]]:
+            raise OSError(5, 'Access is denied')
+
+        monkeypatch.setattr(worker_kill, '_read_windows_parent_links', unreadable_snapshot)
+
+        assert worker_kill._parent_links_from_windows_snapshot() is None
+
+    def it_passes_the_snapshot_links_through(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(worker_kill, '_read_windows_parent_links', lambda: [(101, 100)])
+
+        assert worker_kill._parent_links_from_windows_snapshot() == [(101, 100)]
+
+
+def _record_windows_kills(
+    monkeypatch: pytest.MonkeyPatch, events: list[str], links: list[tuple[int, int]] | None
+) -> None:
+    def list_snapshot() -> list[tuple[int, int]] | None:
+        events.append('list')
+        return links
+
+    def record_taskkill(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        events.append(f'taskkill {command[2]}')
+        return subprocess.CompletedProcess(command, returncode=0)
+
+    monkeypatch.setattr(worker_kill, '_IS_WINDOWS', True)
+    monkeypatch.setattr(worker_kill, '_parent_links_from_windows_snapshot', list_snapshot)
+    monkeypatch.setattr(subprocess, 'run', record_taskkill)
+    monkeypatch.setattr(os, 'kill', lambda pid, _sent: events.append(f'kill {pid}'))
 
 
 def _describe(sent: int, pid: int) -> str:
