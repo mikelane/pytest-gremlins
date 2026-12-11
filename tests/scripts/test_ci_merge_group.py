@@ -18,6 +18,7 @@ import yaml
 CI_WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'ci.yml'
 AGGREGATE_JOB = 'all-checks'
 RELEASE_PR_JOB = 'release-pr'
+NON_BLOCKING_REPORT_JOBS = frozenset({'type-report'})
 AGGREGATE_JOB_NAME = 'All Checks Passed'
 PR_ONLY_CONTEXTS = ('github.event.pull_request', 'github.head_ref', 'github.base_ref')
 
@@ -43,11 +44,19 @@ class DescribeCiMergeGroupTrigger:
         assert triggers['push'] == {'branches': ['main']}
         assert triggers['pull_request'] == {'branches': ['main']}
 
-    def it_makes_the_aggregate_job_need_every_other_job(self) -> None:
+    def it_makes_the_aggregate_job_need_every_other_job_except_the_non_blocking_reports(self) -> None:
         jobs = _workflow()['jobs']
-        other_jobs = set(jobs) - {AGGREGATE_JOB}
+        gating_jobs = set(jobs) - {AGGREGATE_JOB} - NON_BLOCKING_REPORT_JOBS
 
-        assert set(jobs[AGGREGATE_JOB]['needs']) == other_jobs
+        assert set(jobs[AGGREGATE_JOB]['needs']) == gating_jobs
+
+    @pytest.mark.parametrize('job', sorted(NON_BLOCKING_REPORT_JOBS))
+    def it_keeps_a_non_blocking_report_job_out_of_the_aggregate_needs(self, job: str) -> None:
+        assert job not in _workflow()['jobs'][AGGREGATE_JOB]['needs']
+
+    @pytest.mark.parametrize('job', sorted(NON_BLOCKING_REPORT_JOBS))
+    def it_lets_a_non_blocking_report_job_conclude_success_when_it_fails(self, job: str) -> None:
+        assert _workflow()['jobs'][job]['continue-on-error'] is True
 
     def it_runs_the_aggregate_job_even_when_a_needed_job_fails(self) -> None:
         assert _workflow()['jobs'][AGGREGATE_JOB]['if'] == 'always()'
