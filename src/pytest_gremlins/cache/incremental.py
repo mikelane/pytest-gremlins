@@ -17,13 +17,7 @@ from typing import (
 from pytest_gremlins.cache.hasher import ContentHasher
 from pytest_gremlins.cache.store import ResultStore
 from pytest_gremlins.cache.versions import versions_fingerprint
-from pytest_gremlins.operators import (
-    ArithmeticOperator,
-    BooleanOperator,
-    BoundaryOperator,
-    ComparisonOperator,
-    ReturnOperator,
-)
+from pytest_gremlins.operators.defaults import DEFAULT_OPERATORS
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -41,14 +35,7 @@ if TYPE_CHECKING:
 # Match the built-in registry order without constructing operators: a constructor may currently fail.
 # The exact-default-key regression guards this sequence against the registry's defaults.
 _DEFAULT_OPERATOR_IDENTITIES = tuple(
-    (operator_class.__module__, operator_class.__qualname__, name)
-    for operator_class, name in (
-        (ComparisonOperator, 'comparison'),
-        (ArithmeticOperator, 'arithmetic'),
-        (BooleanOperator, 'boolean'),
-        (BoundaryOperator, 'boundary'),
-        (ReturnOperator, 'return'),
-    )
+    (operator_class.__module__, operator_class.__qualname__, name) for operator_class, name in DEFAULT_OPERATORS
 )
 
 
