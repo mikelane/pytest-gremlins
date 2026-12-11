@@ -119,10 +119,10 @@ from pytest_gremlins.notices import (
 )
 from pytest_gremlins.operators.entry_points import (
     GremlinEntryPointWarning,
-    GremlinOperatorWarning,
     discard_warning,
     load_entry_point_operators,
 )
+from pytest_gremlins.operators.registry import GremlinOperatorWarning
 from pytest_gremlins.parallel.aggregator import ResultAggregator
 from pytest_gremlins.parallel.batch_executor import BatchExecutor
 from pytest_gremlins.parallel.exit_codes import GREMLIN_COLLECTION_FAILED_EXIT_CODE
@@ -499,14 +499,30 @@ def _select_operators(
     with warnings.catch_warnings(record=True) as recorded:
         warnings.simplefilter('always')
         operators = registry.get_all(enabled=enabled or None)
+    operator_warnings = [warning for warning in recorded if issubclass(warning.category, GremlinOperatorWarning)]
+    for warning in recorded:
+        if warning not in operator_warnings:
+            _reissue_unchanged(warning)
     if _is_xdist_worker(config):
         return operators
-    reasons = [str(warning.message) for warning in recorded]
+    reasons = [str(warning.message) for warning in operator_warnings]
     if reasons and not operators:
-        raise pytest.UsageError(f'No operator could be used: {"; ".join(reasons)}')
+        stopping_reasons = [reason.replace(', ignoring', '') for reason in reasons]
+        raise pytest.UsageError(f'No operator could be used: {"; ".join(stopping_reasons)}')
     for reason in reasons:
         config.issue_config_time_warning(GremlinOperatorWarning(reason), stacklevel=2)
     return operators
+
+
+def _reissue_unchanged(recorded: warnings.WarningMessage) -> None:
+    """Emit a warning captured during operator selection as if nothing had captured it."""
+    warnings.warn_explicit(
+        message=recorded.message,
+        category=recorded.category,
+        filename=recorded.filename,
+        lineno=recorded.lineno,
+        source=recorded.source,
+    )
 
 
 def _is_xdist_worker(config: pytest.Config) -> bool:

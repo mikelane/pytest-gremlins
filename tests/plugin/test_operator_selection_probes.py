@@ -65,6 +65,22 @@ class DescribeOperatorSelectionProbes:
 
         assert 'GremlinOperatorWarning: chatty uses an old api' not in _output(result)
 
+    def it_still_reports_an_operator_constructor_deprecation_warning_as_a_deprecation_warning(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        _write_project(pytester, conftest_extra=WARNING_CONSTRUCTOR)
+
+        result = _run(pytester, '--gremlin-operators=chatty,comparison')
+
+        assert 'DeprecationWarning: chatty uses an old api' in _output(result)
+
+    def it_words_the_reasons_for_a_stopped_run_without_saying_ignoring(self, pytester: pytest.Pytester) -> None:
+        _write_project(pytester, conftest_extra=BREAK_EVERY_BUILT_IN)
+
+        result = _run(pytester)
+
+        assert 'ignoring' not in ''.join(result.errlines)
+
     def it_stops_with_a_usage_error_when_every_built_in_is_broken(self, pytester: pytest.Pytester) -> None:
         _write_project(pytester, conftest_extra=BREAK_EVERY_BUILT_IN)
 

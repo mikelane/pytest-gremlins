@@ -15,6 +15,10 @@ if TYPE_CHECKING:
     from pytest_gremlins.operators.protocol import GremlinOperator
 
 
+class GremlinOperatorWarning(UserWarning):
+    """A selected operator could not be instantiated and was skipped."""
+
+
 class OperatorRegistry:
     """Central registry for gremlin operators.
 
@@ -115,7 +119,7 @@ class OperatorRegistry:
 
         Returns:
             List of operator instances. Constructors that raise an Exception are
-            skipped with a UserWarning naming the operator and the exception.
+            skipped with a ``GremlinOperatorWarning`` (a ``UserWarning``) naming the operator and the exception.
             Warning filters still apply; BaseException subclasses propagate.
         """
         operators: list[GremlinOperator] = []
@@ -129,13 +133,13 @@ class OperatorRegistry:
                     warnings.warn(
                         f"Operator '{name}' could not be instantiated, ignoring: {type(failure).__name__}: {detail}"
                         f' (class {operator_class.__module__}.{operator_class.__qualname__})',
-                        UserWarning,
+                        GremlinOperatorWarning,
                         stacklevel=2,
                     )
                 else:
                     operators.append(operator)
             else:
-                warnings.warn(f"Unknown operator '{name}' requested, ignoring", UserWarning, stacklevel=2)
+                warnings.warn(f"Unknown operator '{name}' requested, ignoring", GremlinOperatorWarning, stacklevel=2)
         return operators
 
     def available(self) -> list[str]:

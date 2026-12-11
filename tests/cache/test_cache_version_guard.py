@@ -130,7 +130,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'notices.py': '70dbbe545af63e980d8f9649705feeacb0edaf1da2a5127afa2e76eacec7b0f5',  # pragma: allowlist secret
     # --
-    'operators/__init__.py': '4cb9766e1ca40efa0bb6bf96b949a6f27a5e59d031b83dc638f620da9cbc5e14',  # pragma: allowlist secret  # noqa: E501
+    'operators/__init__.py': 'cdc13305c2ba06333389ada833cc9cfe0aefaef14cec142f270a95e5f3aa3bb6',  # pragma: allowlist secret  # noqa: E501
     # --
     'operators/arithmetic.py': '1ef004e9376f66193a7f5f6cb36e8fe31a82b0a7045badea2bb5ebb968af01e8',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -140,11 +140,11 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'operators/comparison.py': '74836039af65414b57ddfd693030b3b40c07ae1e675441e4e4fd4b32f923ddac',  # pragma: allowlist secret  # noqa: E501
     # --
-    'operators/entry_points.py': 'c22293a34dca3e92c102423a548400a847ee77dcd76a829229b7323597b94d22',  # pragma: allowlist secret  # noqa: E501
+    'operators/entry_points.py': 'a573e99cb07764a845d95341d53b67748e5113d0679b26c86821943347e4c4ed',  # pragma: allowlist secret  # noqa: E501
     # --
     'operators/protocol.py': '999044b8fd477412888e1febfbc756cc8928e8f1afd0fc4ec11cca4c28437be2',  # pragma: allowlist secret  # noqa: E501
     # --
-    'operators/registry.py': 'dfb905a120dea882f8897ca510a8e7a373e8f14e093b0180d5c1a1f5060b1fe9',  # pragma: allowlist secret  # noqa: E501
+    'operators/registry.py': 'ad6263c37486e329e89b386c85304a3cf60a44d2748e21ae4a0794392925eda9',  # pragma: allowlist secret  # noqa: E501
     # --
     'operators/return_value.py': 'f99d68ef54470480f5c5615708e267e4812f0a9bdc32d04abcf29c30de569568',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -170,7 +170,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': 'b1500b759c10bbc3dfedc77cd879eabf5b24aa3d227b2c6bd6d16ef8817d6ae1',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': '3253fd49c0e694c0749ee2438491bc3178ac00ed05478ac8ba85e674146a1a70',  # pragma: allowlist secret
+    'plugin.py': 'f361be78d7f09837f0f32278b6168772bf9a2cd60f81f6f54268532c92bbd122',  # pragma: allowlist secret
     # --
     'process_tree.py': 'f48a64afd8d30e9aac97f5d7d8ed245ee4f3283b73dc293f7c0f3553cf1a433e',  # pragma: allowlist secret
     # --

@@ -343,9 +343,9 @@ stops the run at startup.
 
 An operator registered with an explicit name can still fail when its constructor runs, for example because
 an optional dependency is missing. When selecting operators with `OperatorRegistry.get_all()`,
-pytest-gremlins skips constructors that raise `Exception` and emits a `UserWarning` naming the registered
-operator, exception type and message. The remaining selected operators still run. This applies to both
-entry-point and `conftest.py` registrations; disabled operators are not instantiated.
+pytest-gremlins skips constructors that raise `Exception` and emits a `GremlinOperatorWarning` (a `UserWarning`
+subclass) naming the registered operator, exception type and message. The remaining selected operators still run.
+This applies to both entry-point and `conftest.py` registrations; disabled operators are not instantiated.
 
 During a pytest run the warning is issued once, by the controller, with the category
 `pytest_gremlins.operators.GremlinOperatorWarning` (a `UserWarning` subclass), so pytest's own warning
@@ -360,9 +360,11 @@ filterwarnings = ["error::pytest_gremlins.operators.GremlinOperatorWarning"]
 Warning filters set outside pytest (the interpreter's `-W` option or its warnings environment variable) do not apply
 to this warning, because pytest resets the filters while it configures. If every selected operator fails to
 instantiate, the run stops with a usage error naming each operator and its exception instead of reporting that no
-gremlins were found. `KeyboardInterrupt` and `SystemExit` are not caught. The registration is kept so a later call can
-retry construction. Direct `registry.get(name)` calls still propagate constructor errors, and direct
-`registry.get_all()` callers get a plain `UserWarning`.
+gremlins were found. Only warnings of that category count as reasons; any other warning an operator raises while it
+is constructed, such as a `DeprecationWarning`, keeps its own category and follows the usual filters.
+`KeyboardInterrupt` and `SystemExit` are not caught. The registration is kept so a
+later call can retry construction. Direct `registry.get(name)` calls still propagate constructor errors, and direct
+`registry.get_all()` callers get the same warning category, which is a `UserWarning`.
 
 With incremental caching enabled, non-default active sequences add the operators' module, qualified class
 name and operator name to the cache key, in order (including duplicates). The built-in operators in their
