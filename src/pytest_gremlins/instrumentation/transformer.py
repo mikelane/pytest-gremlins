@@ -48,7 +48,7 @@ _default_registry = _create_default_registry()
 
 
 def get_default_registry() -> OperatorRegistry:
-    """Get the default operator registry with all 5 operators registered.
+    """Get the default operator registry with all built-in operators registered.
 
     Returns:
         OperatorRegistry with comparison, arithmetic, boolean, boundary, and return operators.

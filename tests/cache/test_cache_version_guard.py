@@ -122,7 +122,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'instrumentation/switcher.py': '602bef0ec33b9e4f0edbb24db1497f2d9fbf57952662a5f11ec51dee262cff0e',  # pragma: allowlist secret  # noqa: E501
     # --
-    'instrumentation/transformer.py': 'fc1940516a666354220161794c88e76a90a4ba8ceec3812a46ed52e958021ee4',  # pragma: allowlist secret  # noqa: E501
+    'instrumentation/transformer.py': 'af1a0b515e95164c8c072b01b1db26f2d448ec214d3813abebcc444c11ca3d3b',  # pragma: allowlist secret  # noqa: E501
     # --
     'node_id_args.py': 'd8a6f83045811ffe0c9513e74a15278966c62071db6f3722b1ebc5359c073bb9',  # pragma: allowlist secret
     # --
