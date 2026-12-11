@@ -5,6 +5,56 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.16.0 (2026-12-11)
+
+**A gremlin that hangs inside a `--gremlin-batch` batch no longer holds up the whole batch, a timed-out gremlin now
+shows where it hung, and an operator that fails to load is skipped with a warning instead of crashing the run.**
+
+### Upgrade notes
+
+- **The first run after upgrading rebuilds the cache once.** Cache keys now record which operators were active, in
+  order. Verdicts cached by a run with a different operator set (for example `--gremlin-operators=boolean`) could
+  otherwise be served to a default run as false kills, and older entries cannot say which operators produced them,
+  so every project starts cold once. Later runs reuse the cache as before. (#789, #1135)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/architecture/incremental-analysis/#cache-invalidation-rules)
+
+### Fix
+
+- **An operator whose constructor raised crashed the whole run with an INTERNALERROR.** It is now skipped with a
+  `GremlinOperatorWarning` naming the operator and the exception, and the other operators still run. If every
+  selected operator fails, the run stops with a usage error naming each one. Thanks to @Dodothereal for the
+  approach (#905). (#789, #1135)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/extensibility/#operator-constructor-failures)
+- **A gremlin that hung inside a `--gremlin-batch` batch held up the whole batch.** Each gremlin in a batch now has
+  its own deadline. Past its timeout plus the grace margin, the worker is killed, the gremlin counts as a timeout
+  and is re-run alone, and the gremlins the batch had not reached run again on a fresh worker. (#986, #1142)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/configuration/#a-hung-worker-cannot-stall-a-parallel-run)
+- **On Windows, ending a hung worker could leave its test commands running.** The parent now ends every process
+  below the workers before it ends the workers themselves. (#976, #1142)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/configuration/#a-hung-worker-cannot-stall-a-parallel-run)
+- **A timed-out gremlin gave no hint of where it hung.** Its `error_output` now holds the last 1000 characters of
+  the test command's stdout and of its stderr, and the Stryker export's `statusReason` keeps the end of that output.
+  Both can contain your tests' own output, so do not publish reports from runs whose tests print secrets.
+  (#984, #1137)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/troubleshooting/#error-test-timeout-exceeded)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/reports/#stryker-dashboard-export)
+- **Coverage pre-scan shards and their child processes could outlive the run.** Each shard now starts in its own
+  process group and is registered for cleanup, so a timeout, an interrupt or a SIGTERM ends its whole process tree.
+  (#983, #1140)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/architecture/parallelization/#worker-timeout)
+
+### Internal
+
+- Define the built-in operator list once, for the transformer and the cache key alike. (#1134, #1136)
+- Publish only the gated changelog entry as the GitHub release body. (#1128)
+- Replace timing-based assertions with operation counts, and tolerate macOS permission errors in the process-group test
+  helpers. (#1124, #1125, #1129, #1131, #1133)
+- Batch the December 10 Dependabot bumps and clear the filelock CVEs. (#1127)
+
+### Documentation
+
+- Drop the manual PyPI deployment approval from the release process. (#1121)
+
 ## v1.15.1 (2026-12-02)
 
 **A crashed parallel worker no longer leaves a cached ERROR behind, interrupted batch runs keep their finished
