@@ -295,6 +295,16 @@ class DescribeReleaseWorkflowPublishing:
 
         assert '::error::The release docs gate wrote no release notes for $RELEASE_TAG.' in changelog_step['run']
 
+    def it_publishes_the_gated_release_notes_as_the_release_body(self) -> None:
+        release_inputs = _step_named('github-release', 'Create GitHub Release')['with']
+
+        assert release_inputs['body_path'] == 'release_notes.md'
+
+    def it_does_not_append_generated_notes_to_the_release_body(self) -> None:
+        release_inputs = _step_named('github-release', 'Create GitHub Release')['with']
+
+        assert not release_inputs.get('generate_release_notes', False)
+
 
 @pytest.mark.medium
 class DescribeReleaseWorkflowInstallChecks:
