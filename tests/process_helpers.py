@@ -85,6 +85,20 @@ def kill_quietly(pid: int) -> None:
         return
 
 
+def kill_process_group(leader_pid: int) -> None:
+    """SIGKILL the process group led by ``leader_pid`` (POSIX), tolerating a group with nothing left to kill.
+
+    ``ProcessLookupError`` (ESRCH) means the group is gone. macOS and the BSDs answer ``PermissionError`` (EPERM)
+    instead when the leader has exited but is not yet reaped: the group still exists, but only as a zombie. The
+    children are the same user's, so EPERM cannot mean a live member we are barred from signalling; a group that
+    holds a live child is signalled normally, and the no-orphans check that follows would still catch a leak.
+    """
+    try:
+        os.killpg(leader_pid, _FORCE_KILL)
+    except (ProcessLookupError, PermissionError):
+        return
+
+
 def kill_all_quietly(pids: list[int]) -> None:
     """Force-kill every pid in ``pids`` that is still there, as ``kill_quietly`` does for one."""
     for pid in pids:

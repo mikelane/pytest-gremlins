@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from contextlib import (
     closing,
-    suppress,
 )
 import os
 from pathlib import Path
@@ -23,6 +22,7 @@ import time
 
 from process_helpers import (  # type: ignore[import-not-found]
     kill_all_quietly,
+    kill_process_group,
     wait_until_no_process_has_env_marker,
 )
 import pytest
@@ -86,8 +86,7 @@ def _cached_row_count(project: Path) -> int:
 
 
 def _kill_group(process: subprocess.Popen[bytes]) -> None:
-    with suppress(ProcessLookupError):
-        os.killpg(process.pid, signal.SIGKILL)
+    kill_process_group(process.pid)
     process.wait()
     if process.stdout is not None:
         process.stdout.close()

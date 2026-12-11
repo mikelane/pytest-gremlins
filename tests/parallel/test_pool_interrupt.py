@@ -8,7 +8,6 @@ and expects the run to exit within a bounded time with none of the processes it 
 from __future__ import annotations
 
 from collections.abc import Callable
-import contextlib
 import os
 from pathlib import Path
 import signal
@@ -19,6 +18,7 @@ import time
 from process_helpers import (  # type: ignore[import-not-found]
     STARTUP_DEADLINE_SECONDS,
     kill_all_quietly,
+    kill_process_group,
     pids_with_env_marker,
     wait_until_no_process_has_env_marker,
 )
@@ -96,8 +96,7 @@ def _exits_within(run: subprocess.Popen[bytes], seconds: float) -> bool:
 
 
 def _kill_group(run: subprocess.Popen[bytes]) -> None:
-    with contextlib.suppress(ProcessLookupError):
-        os.killpg(run.pid, signal.SIGKILL)
+    kill_process_group(run.pid)
     run.wait(timeout=STARTUP_DEADLINE_SECONDS)
 
 
