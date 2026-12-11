@@ -37,7 +37,7 @@ OP_TO_SYMBOL: dict[type[ast.cmpop], str] = ComparisonOperator.OP_TO_SYMBOL
 
 
 def _create_default_registry() -> OperatorRegistry:
-    """Create and populate the default operator registry with all 5 operators."""
+    """Create and populate the default operator registry with all built-in operators."""
     registry = OperatorRegistry()
     for operator_class, _name in DEFAULT_OPERATORS:
         registry.register(operator_class)

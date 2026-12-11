@@ -129,7 +129,7 @@ class DescribeDefaultOperatorIdentities:
 
         assert registry_identities == _DEFAULT_OPERATOR_IDENTITIES
 
-    def it_keeps_the_identities_the_default_key_was_built_from(self) -> None:
+    def it_lists_the_module_qualname_and_name_of_each_default_operator(self) -> None:
         expected = (
             ('pytest_gremlins.operators.comparison', 'ComparisonOperator', 'comparison'),
             ('pytest_gremlins.operators.arithmetic', 'ArithmeticOperator', 'arithmetic'),
