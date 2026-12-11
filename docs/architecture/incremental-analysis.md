@@ -89,8 +89,11 @@ The cache is smart about what needs re-analysis. An operator package is any dist
 | Nothing changed | Nothing (instant results) |
 
 The active sequence contains only successfully instantiated, selected operators. The five built-in operators
-in their default registry order retain the existing cache key byte for byte; the identity component is
-absent for that sequence, and cache version 1 is unchanged. Other sequences add ordered
+in their default registry order add no identity component to the key, and cache version 1 is unchanged. Keys
+written before the identity component existed could belong to any operator sequence, for example a run with
+`--gremlin-operators=boolean`, and gremlin ids are sequential per sequence. Serving such a row to a default run
+would report a false kill, so the runner fidelity marker moved to `rf22` and the first run after upgrading
+rebuilds the cache once. Other sequences add ordered
 `(module, qualified class name, operator name)` identities, including duplicates. Skipping a constructor
 that raises an exception can shift sequential gremlin IDs; the operator-identity component prevents those
 IDs from matching verdicts for a different mutation. Restoring the same sequence can reuse its own cached

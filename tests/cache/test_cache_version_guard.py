@@ -54,7 +54,7 @@ EXCLUDED_FROM_GUARD: dict[str, str] = {
 }
 
 RECORDED_CACHE_VERSION = 1
-RECORDED_RUNNER_FIDELITY_VERSION = 'rf21'
+RECORDED_RUNNER_FIDELITY_VERSION = 'rf22'
 # One entry per guarded file, sorted, one per line, with a separator comment between entries: every entry sits
 # between unchanged lines, so git merges re-records of different files, even neighbours, without a conflict.
 RECORDED_DIGESTS: dict[str, str] = {
@@ -68,7 +68,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'cache/hasher.py': 'c9dc2acff727bf1c552ddbecf312ea6b55091c1c442f8cdf0096a91e227ac2b7',  # pragma: allowlist secret
     # --
-    'cache/incremental.py': 'a711b79076280adff755e6cea4c10ffe5a879d3b6d6fed23325a07555ce4fa97',  # pragma: allowlist secret  # noqa: E501
+    'cache/incremental.py': '9c4a03018d18dbc09d8d8ea3858793935c971d6e402eba60eb0303fbc7c41fbb',  # pragma: allowlist secret  # noqa: E501
     # --
     'cache/periodic_flush.py': '20f5edde8b7f32596c6940faa3ada471eaf5333de2aacb91b14aa9345bd98417',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -170,7 +170,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': 'b1500b759c10bbc3dfedc77cd879eabf5b24aa3d227b2c6bd6d16ef8817d6ae1',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': 'f28412e10efb6112d498ec10aebcc4bd6ed045b9ee5da2ada46ac19cfb3547ed',  # pragma: allowlist secret
+    'plugin.py': '56e349588070573ecb27f40c73e369e8f89df537941e21e4589c3263e2c757e1',  # pragma: allowlist secret
     # --
     'process_tree.py': 'f48a64afd8d30e9aac97f5d7d8ed245ee4f3283b73dc293f7c0f3553cf1a433e',  # pragma: allowlist secret
     # --

@@ -52,7 +52,7 @@ _DEFAULT_OPERATOR_IDENTITIES = tuple(
 )
 
 
-RUNNER_FIDELITY_VERSION = 'rf21'
+RUNNER_FIDELITY_VERSION = 'rf22'
 """Bump when a change to how tests are executed can alter cached verdicts.
 
 This marker covers test execution and outcome-to-verdict mapping (``parallel/``, ``control_run.py``);
@@ -134,6 +134,11 @@ than reading the session's (#1023).  A nested ``pytest.ini`` the session never r
 ``xfail_strict``, ``filterwarnings`` and other settings, and a ``confcutdir`` that kept a ``conftest.py`` above it
 from loading, so a verdict could be ZAPPED by a setting the baseline never ran with.  Which sessions were affected
 depends on where their test files sit, which is not known when the cache key is built, so every key retires.
+
+``rf22`` retires verdicts cached before the key carried the active operator sequence (#789).  Gremlin ids are
+sequential per sequence, so a run with ``--gremlin-operators=boolean`` cached its ``g001`` (a boolean mutation)
+under exactly the key a default run now uses for ``g001`` (a comparison mutation), and serving that row reported a
+false kill.  Which rows came from a non-default selection is not recorded in those keys, so every key retires.
 """
 
 PYTESTER_KEY_PART = 'pytester-615'

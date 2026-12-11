@@ -353,7 +353,8 @@ so a later call can retry construction. Direct `registry.get(name)` calls still 
 
 With incremental caching enabled, non-default active sequences add the operators' module, qualified class
 name and operator name to the cache key, in order (including duplicates). The built-in operators in their
-default registry order keep their existing key. A run that skips a failed
+default registry order add no identity part. The first run after upgrading rebuilds the cache once, because
+older keys did not record the operator sequence. A run that skips a failed
 constructor therefore cannot reuse verdicts from a different active operator sequence, even if the installed
 packages have not changed. This identity does not fingerprint arbitrary mutable settings inside a custom
 operator, and does not make unowned operators or operators that cannot be imported cacheable.

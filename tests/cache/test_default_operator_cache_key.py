@@ -1,4 +1,4 @@
-"""The default built-in sequence keeps the pre-#789 cache key byte for byte."""
+"""The default built-in sequence keeps its key format: no operator part; only the marker moved to rf22."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ LEGACY_DEFAULT_KEY = (
     '0bba2ec2ece7ff84ddcaf45ee587240f8bfb569f101ff8f671884f83c10c807d'  # pragma: allowlist secret
     ':opt=0:reruns=0x0.0:rr=:v='
     '49744e9db4a64507ab454ee90720aa367c18924eb7aaef14a52bc349707d6cb5'  # pragma: allowlist secret
-    ':rf21'
+    ':rf22'
 )
 
 
@@ -44,7 +44,9 @@ def no_operator_entry_points(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.medium
 class DescribeDefaultOperatorCacheKey:
     @pytest.mark.parametrize('pytester_loaded', [False, True])
-    def it_keeps_the_exact_legacy_key_and_reads_its_verdict(self, tmp_path: Path, pytester_loaded: bool) -> None:
+    def it_keeps_the_key_format_without_an_operator_part_and_reads_its_verdict(
+        self, tmp_path: Path, pytester_loaded: bool
+    ) -> None:
         operators = get_default_registry().get_all()
         assert [operator.name for operator in operators] == [
             'comparison',
@@ -53,7 +55,7 @@ class DescribeDefaultOperatorCacheKey:
             'boundary',
             'return',
         ]
-        expected = LEGACY_DEFAULT_KEY.replace(':rf21', ':pytester-615:rf21') if pytester_loaded else LEGACY_DEFAULT_KEY
+        expected = LEGACY_DEFAULT_KEY.replace(':rf22', ':pytester-615:rf22') if pytester_loaded else LEGACY_DEFAULT_KEY
         cache_dir = tmp_path / '.gremlins_cache'
         with ResultStore(cache_dir / 'results.db') as store:
             store.put(expected, partial_entry(status='zapped'))
