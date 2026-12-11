@@ -188,16 +188,16 @@ pr-reviewer agents, check that section against the diff.
 
 ## Release Process
 
-There is one way to release: prepare the release branch, merge its PR, approve the PyPI deployment. A hand-pushed
-`v*` tag still runs `release.yml`, gated by `verify-tag`, `ci-gate`, `large-tests`, `benchmark`, `attrs-compat`,
-`verify-wheel` and the `pypi` approval. It skips the release PR version guard and the `tag_release.py` commit checks
+There is one way to release: prepare the release branch and merge its PR; `release.yml` publishes once its gates pass.
+A hand-pushed `v*` tag still runs `release.yml`, gated by `verify-tag`, `ci-gate`, `large-tests`, `benchmark`,
+`attrs-compat` and `verify-wheel`. It skips the release PR version guard and the `tag_release.py` commit checks
 (the tag on the version-changing commit, from exactly one merged pull request), so do not push release tags by hand.
 
 1. Run `scripts/prepare_release.py` (see "Preparing the release branch"). It creates `release/v<version>` with the
    version bump and a changelog entry to fill in.
 2. Fill in the entry, commit signed, push and open the PR. The `Release PR Gates` job checks it.
-3. Merge the PR. `tag-release.yml` tags the merge commit and dispatches `release.yml` (see "Tag release").
-4. Approve the `pypi` environment deployment when `release.yml` asks for it.
+3. Merge the PR. `tag-release.yml` tags the merge commit and dispatches `release.yml` (see "Tag release"), which
+   publishes to PyPI once its gates pass.
 
 Never run `cz bump` by hand: the `no-commit-to-branch` pre-commit hook blocks commits to `main` and leaves a dirty
 version bump to revert. `prepare_release.py` runs it for you with `--files-only`.
@@ -479,7 +479,7 @@ commit and dispatches `release.yml` (next paragraph).
 
 **Tag release.** `.github/workflows/tag-release.yml` runs on every push to `main` and is how a release
 starts: `scripts/prepare_release.py` -> `release/v<version>` PR (the `Release PR Gates` job checks it) -> merge ->
-`tag-release.yml` tags the merge commit and dispatches `release.yml` -> the `pypi` environment approval. The YAML is thin:
+`tag-release.yml` tags the merge commit and dispatches `release.yml` -> PyPI publish. The YAML is thin:
 it checks out two commits (`fetch-depth: 2`, `persist-credentials: false`), exports `tag_release.py` and the scripts it
 runs from the commit before the push (`git show "$BEFORE:scripts/<name>"`, `BEFORE` being `github.event.before`, into a
 fresh directory under `$RUNNER_TEMP`) and runs that copy with `/usr/bin/python3 -I` from outside the workspace. An empty,
