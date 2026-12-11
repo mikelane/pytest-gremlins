@@ -6,6 +6,7 @@ from concurrent.futures import (
     Future,
     wait,
 )
+import logging
 from pathlib import Path
 import time
 from typing import TYPE_CHECKING
@@ -57,6 +58,16 @@ def _batches(pool: PersistentWorkerPool, futures: list[Future[list[WorkerResult]
         pool.service()
         _, pending = wait(pending, timeout=0.2)
     return [future.result() for future in futures]
+
+
+def _scored_while_driving(pool: PersistentWorkerPool, future: Future[list[WorkerResult]]) -> list[str]:
+    """Drive the watchdog until the batch is done, collecting every id ``service`` reports it scored."""
+    scored: list[str] = []
+    deadline = time.monotonic() + HARD_DEADLINE_SECONDS
+    while not future.done() and time.monotonic() < deadline:
+        scored += pool.service()
+        wait([future], timeout=0.2)
+    return scored
 
 
 def _verdicts(results: list[WorkerResult]) -> list[tuple[str, GremlinResultStatus]]:
@@ -117,12 +128,31 @@ class DescribeABatchWorkerThatHangsOutsideTheTestRun:
         assert not is_alive(hung_pid)
 
     def it_names_the_hung_gremlin_when_service_scores_it(self, tmp_path: Path) -> None:
-        scored: list[str] = []
         with _pool(1) as pool:
-            future = _submit(pool, ['hung'], QUICK, tmp_path)
-            deadline = time.monotonic() + HARD_DEADLINE_SECONDS
-            while not future.done() and time.monotonic() < deadline:
-                scored += pool.service()
-                wait([future], timeout=0.2)
+            scored = _scored_while_driving(pool, _submit(pool, ['hung'], QUICK, tmp_path))
 
         assert scored == ['hung']
+
+
+@pytest.mark.small
+class DescribeServiceBeforeTheBatchPoolStarts:
+    def it_returns_no_scored_gremlins(self) -> None:
+        assert PersistentWorkerPool(max_workers=1).service() == []
+
+
+@pytest.mark.small
+class DescribeABatchWatchdogThatFails:
+    def it_logs_a_warning_and_reraises(self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+        def failing_scoring(_pool: PersistentWorkerPool) -> list[str]:
+            msg = 'scoring failed'
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr(PersistentWorkerPool, '_score_overdue_gremlins', failing_scoring)
+        pool = PersistentWorkerPool(max_workers=1)
+        pool._executor = object()  # type: ignore[assignment]
+
+        with pytest.raises(RuntimeError, match='scoring failed'):
+            pool.service()
+
+        assert [record.levelno for record in caplog.records] == [logging.WARNING]
+        assert 'batch watchdog failed' in caplog.records[0].getMessage()

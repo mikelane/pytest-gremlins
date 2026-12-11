@@ -112,15 +112,12 @@ class DescribeAHealthyWorkerCaughtInARebuild:
                 _submit(pool, ['hung'], '0', tmp_path),
                 _submit(pool, [f'slow-{n}' for n in range(12)], '0.4', tmp_path),
             ]
-            deadline = time.monotonic() + HARD_DEADLINE_SECONDS
-            while not all(future.done() for future in futures) and time.monotonic() < deadline:
-                pool.service()
-                wait(futures, timeout=0.2)
+            _drive(pool, futures)
             slow_results = futures[1].result()
 
         assert [result.gremlin_id for result in slow_results] == [f'slow-{n}' for n in range(12)]
         assert len(_child_pids(tmp_path)) > 1 + 12, 'no slow gremlin was restarted: the rebuild was not exercised'
-        assert _all_gone(_child_pids(tmp_path)), 'a test command started by a worker outlived the pool'
+        assert _all_gone(_child_pids(tmp_path)), _describe_survivors(tmp_path)
 
 
 @pytest.mark.medium
@@ -138,16 +135,29 @@ class DescribeAnInterruptDuringARebuild:
 
 def _run_one_hung_batch(rootdir: Path) -> None:
     with _watched_pool() as pool:
-        future = _submit(pool, ['hung'], '0', rootdir)
-        deadline = time.monotonic() + HARD_DEADLINE_SECONDS
-        while not future.done() and time.monotonic() < deadline:
-            pool.service()
-            wait([future], timeout=0.2)
+        _drive(pool, [_submit(pool, ['hung'], '0', rootdir)])
 
 
 def _drain_so_the_pool_can_exit(pool: PersistentWorkerPool, future: Future[list[WorkerResult]]) -> None:
-    """Read the progress reports until the batch ends, so a blocked worker cannot hang the test session."""
+    """Service the pool until the batch ends, so a blocked worker cannot hang the test session."""
+    _drive(pool, [future])
+
+
+def _drive(pool: PersistentWorkerPool, futures: list[Future[list[WorkerResult]]]) -> None:
+    """Run the pool's watchdog until every future is done or the hard deadline passes."""
     deadline = time.monotonic() + HARD_DEADLINE_SECONDS
-    while not future.done() and time.monotonic() < deadline:
+    while not all(future.done() for future in futures) and time.monotonic() < deadline:
         pool.service()
-        wait([future], timeout=0.2)
+        wait(futures, timeout=0.2)
+
+
+def _describe_survivors(rootdir: Path) -> str:
+    """Name each test command still running, with its ``ps`` line, so a failure says which attempt leaked."""
+    survivors = sorted(path.name for path in rootdir.glob('*.child') if is_alive(int(path.read_text())))
+    listing = subprocess.run(
+        ['ps', '-o', 'pid,ppid,pgid,stat,command', '-p', ','.join(name.split('.')[1] for name in survivors) or '0'],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return f'test commands outlived the pool: {survivors}\n{listing.stdout}'

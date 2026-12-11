@@ -7,6 +7,7 @@ goes too.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import wait
 import multiprocessing
 from pathlib import Path
@@ -24,6 +25,13 @@ MORE_START_REPORTS_THAN_A_PIPE_HOLDS = 3000
 SECONDS_TO_FINISH_INSTANT_GREMLINS = 15
 
 
+def _wait_until(condition: Callable[[], bool], seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return condition()
+
+
 @pytest.mark.medium
 @pytest.mark.skipif(sys.platform == 'win32', reason='writes raw POSIX bytes to the pipe fd')
 def it_keeps_draining_after_a_frame_that_does_not_unpickle() -> None:
@@ -31,10 +39,9 @@ def it_keeps_draining_after_a_frame_that_does_not_unpickle() -> None:
     try:
         payload = b'not a pickle'
         channel.sender.write_raw_bytes(struct.pack('!i', len(payload)) + payload)
-        time.sleep(0.3)
         channel.sender.send(('start', 'g0', 1, 0.0, None))
-        time.sleep(0.3)
 
+        assert _wait_until(channel.has_reports, seconds=SECONDS_TO_FINISH_INSTANT_GREMLINS)
         assert channel.take() == [('start', 'g0', 1, 0.0, None)]
     finally:
         channel.close()

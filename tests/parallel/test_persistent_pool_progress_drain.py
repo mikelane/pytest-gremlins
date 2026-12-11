@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-from concurrent.futures import wait
+from concurrent.futures import (
+    Future,
+    wait,
+)
 import multiprocessing
 from pathlib import Path
 import struct
 import sys
 import threading
 import time
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -20,6 +24,9 @@ from pytest_gremlins.parallel.persistent_pool import (
 from pytest_gremlins.parallel.pool_config import PoolConfig
 from tests.parallel.test_persistent_pool_adversarial import run_instantly
 from tests.parallel.watchdog_workers import run_hanging_when_named_hung
+
+if TYPE_CHECKING:
+    from pytest_gremlins.parallel.pool import WorkerResult
 
 DRAIN_THREAD_NAME = 'pytest-gremlins-progress-drain'
 HARD_DEADLINE_SECONDS = 40
@@ -49,13 +56,24 @@ def _report(n: int) -> _ProgressReport:
     return ('start', f'g{n}', 1, 0.0, None)
 
 
+def _send_reports(channel: _ProgressChannel, count: int) -> None:
+    for n in range(count):
+        channel.sender.send(_report(n))
+
+
+def _service_until_done(pool: PersistentWorkerPool, future: Future[list[WorkerResult]]) -> None:
+    deadline = time.monotonic() + HARD_DEADLINE_SECONDS
+    while not future.done() and time.monotonic() < deadline:
+        pool.service()
+        wait([future], timeout=0.2)
+
+
 @pytest.mark.medium
 class DescribeAProgressChannel:
     def it_keeps_every_report_sent_while_nobody_takes_them(self) -> None:
         channel = _ProgressChannel(multiprocessing.get_context())
         try:
-            for n in range(MORE_THAN_A_PIPE_HOLDS):
-                channel.sender.send(_report(n))
+            _send_reports(channel, MORE_THAN_A_PIPE_HOLDS)
             taken: list[_ProgressReport] = []
             _wait_until(lambda: len(_collect(channel, taken)) >= MORE_THAN_A_PIPE_HOLDS)
         finally:
@@ -111,9 +129,14 @@ class DescribeAProgressChannel:
         assert _wait_until(lambda: not channel.is_draining())
 
 
-def _start_methods() -> list[str]:
-    available = multiprocessing.get_all_start_methods()
-    return [method for method in ('spawn', 'forkserver', 'fork') if method in available]
+START_METHODS = [
+    pytest.param(
+        method,
+        marks=pytest.mark.skipif(method == 'fork' and sys.platform == 'darwin', reason='fork is unsafe on macOS'),
+    )
+    for method in ('spawn', 'forkserver', 'fork')
+    if method in multiprocessing.get_all_start_methods()
+]
 
 
 @pytest.mark.medium
@@ -126,10 +149,11 @@ class DescribeADrainingPool:
         assert _wait_until(lambda: len(_drain_threads()) == before)
 
     def it_replaces_the_drain_thread_when_it_replaces_the_executor(self, tmp_path: Path) -> None:
-        before = len(_drain_threads())
+        before = set(_drain_threads())
         with PersistentWorkerPool(
             max_workers=1, timeout=1, grace_seconds=0.5, worker_target=run_hanging_when_named_hung
         ) as pool:
+            (first_thread,) = set(_drain_threads()) - before
             future = pool.submit_batch(
                 gremlin_ids=['hung'],
                 test_command=['0'],
@@ -137,22 +161,18 @@ class DescribeADrainingPool:
                 instrumented_dir=None,
                 env_vars={},
             )
-            deadline = time.monotonic() + HARD_DEADLINE_SECONDS
-            while not future.done() and time.monotonic() < deadline:
-                pool.service()
-                wait([future], timeout=0.2)
+            _service_until_done(pool, future)
+            replacements = set(_drain_threads()) - before
 
-            assert future.done()
-            assert _wait_until(lambda: len(_drain_threads()) == before + 1)
+        assert future.done()
+        assert not first_thread.is_alive()
+        assert len(replacements) == 1
+        assert first_thread not in replacements
 
-        assert _wait_until(lambda: len(_drain_threads()) == before)
-
-    @pytest.mark.parametrize('start_method', _start_methods())
+    @pytest.mark.parametrize('start_method', START_METHODS)
     def it_finishes_a_large_batch_nobody_services_under_every_start_method(
         self, start_method: str, tmp_path: Path
     ) -> None:
-        if start_method == 'fork' and sys.platform == 'darwin':
-            pytest.skip('fork is unsafe on macOS')
         config = PoolConfig(max_workers=1, start_method=start_method, warmup=False)  # type: ignore[arg-type]
         gremlin_ids = [f'g{n}' for n in range(1500)]
         with PersistentWorkerPool(config=config, worker_target=run_instantly) as pool:
