@@ -1,4 +1,4 @@
-"""Helper that counts SQLite commits so tests assert behaviour instead of wall-clock time."""
+"""Helpers that record the SQL statements SQLite runs, so tests assert counts instead of wall-clock time."""
 
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ def traced_statements(store: ResultStore) -> Iterator[list[str]]:
     The one place tests reach into the store's connection, so a rename of that
     attribute breaks one helper instead of every statement-count test. Tracing
     stops on exit, whether or not the block raised. Enter the store's own ``with``
-    inside this block (``with traced_statements(store) as s, store:``) to count
+    inside this block (``with traced_statements(store) as statements, store:``) to count
     the statements ``close`` runs; a store already closed on exit is tolerated.
 
     Yields:
