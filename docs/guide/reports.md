@@ -771,6 +771,8 @@ Path('mutation-score.json').write_text(simple_json)
 - **Status reason:** `ERROR` and `TIMEOUT` mutants carry a `statusReason` of at most 500 characters.
   An `ERROR` keeps the start of the test command's output, where the exception is named. A `TIMEOUT`
   keeps the end of it, where pytest names the test that was running when the run hit the time limit.
+  `error_output` and `statusReason` can contain the tail of your tests' own stdout and stderr, so do not
+  publish reports or the cache directory from runs whose tests print secrets.
 - **Unreadable files:** a file that cannot be read exports an empty `source`, which the schema
   accepts. Its mutant columns are then the AST's byte columns plus one, because there is no text to
   convert them against.

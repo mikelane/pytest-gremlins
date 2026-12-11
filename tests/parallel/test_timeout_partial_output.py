@@ -69,7 +69,7 @@ class DescribeTimeoutOutputTail:
         assert 'LAST LINE' in message
         assert message.count('z') == TIMEOUT_OUTPUT_TAIL_CHARS - len('LAST LINE')
 
-    def it_bounds_the_size_of_both_streams_together(self) -> None:
+    def it_cuts_each_stream_to_the_tail_limit(self) -> None:
         message = describe_timeout_output(_expired(b'o' * 50_000, b'e' * 50_000))
 
         assert len(message) < 2 * TIMEOUT_OUTPUT_TAIL_CHARS + 200
@@ -93,7 +93,7 @@ class DescribeTimeoutOutputTail:
     def it_replaces_bytes_that_are_not_utf8(self) -> None:
         assert 'ok' in describe_timeout_output(_expired(b'\xff\xfe ok', None))
 
-    def it_accepts_text_output(self) -> None:
+    def it_keeps_the_tail_of_output_that_is_already_text(self) -> None:
         expired = subprocess.TimeoutExpired(['pytest'], 1, output='text out', stderr='text err')
 
         message = describe_timeout_output(expired)
