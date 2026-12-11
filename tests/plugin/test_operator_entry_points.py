@@ -173,6 +173,17 @@ class DescribeUninstantiableOperators:
         assert result.ret != 0
         assert "UserWarning: Operator 'broken-constructor'" in _output(result)
 
+    def it_warns_about_a_constructor_failure_once_under_xdist(
+        self, install_entry_point_dist: Installer, pytester: pytest.Pytester
+    ) -> None:
+        pytest.importorskip('xdist')
+        install_entry_point_dist({'broken': 'broken_ops:register'}, {'broken_ops': BROKEN_CONSTRUCTOR_MODULE})
+        _write_project(pytester)
+
+        result = _run(pytester, '-n', '2')
+
+        assert _count(result, "Operator 'broken-constructor' could not be instantiated") == 1
+
 
 @pytest.mark.medium
 @pytest.mark.usefixtures('ep_constant')
