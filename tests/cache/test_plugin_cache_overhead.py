@@ -14,6 +14,7 @@ from pytest_gremlins.cache.incremental import IncrementalCache
 from pytest_gremlins.cache.store import ResultStore
 
 from .cached_entries import partial_entry
+from .commit_counter import traced_statements
 
 
 def _write_files(directory: Path, count: int, content: str) -> list[Path]:
@@ -72,18 +73,12 @@ class DescribeSqliteCommitOverhead:
 
         Counting COMMIT statements does not depend on how slow the runner's disk is.
         """
-        commits: list[str] = []
-
-        def record_commit(statement: str) -> None:
-            if statement == 'COMMIT':
-                commits.append(statement)
-
-        with ResultStore(tmp_path / 'results.db') as store:
-            store._conn.set_trace_callback(record_commit)
+        store = ResultStore(tmp_path / 'results.db')
+        with traced_statements(store) as statements, store:
             for i in range(100):
                 store.put(f'key_{i}', partial_entry(status='zapped', test=f'test_{i}'))
 
-        assert len(commits) == 100
+        assert statements.count('COMMIT') == 100
 
 
 @pytest.mark.medium
@@ -147,10 +142,8 @@ class DescribeTotalCacheOverhead:
                 cache.cache_result(
                     gremlin_id, source_hash, test_hashes, partial_entry(status='zapped', killing_test='test_0')
                 )
-        statements: list[str] = []
-
-        with IncrementalCache(cache_dir) as cache:
-            cache._store._conn.set_trace_callback(statements.append)
+        cache = IncrementalCache(cache_dir)
+        with traced_statements(cache._store) as statements, cache:
             hits = _lookup_all(cache, gremlin_ids, source_hash, test_hashes)
 
         assert hits == len(gremlin_ids)
