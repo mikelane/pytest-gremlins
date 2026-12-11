@@ -303,5 +303,13 @@ def _wait_for_all(processes: Sequence[subprocess.Popen[bytes]], deadline: float,
 
 
 def _stop_all(processes: Sequence[subprocess.Popen[bytes]]) -> None:
+    """End every shard, then re-raise the first error, so one interrupted end cannot leave the rest running."""
+    first_error: BaseException | None = None
     for process in processes:
-        process_tree.end_registered(process)
+        try:
+            process_tree.end_registered(process)
+        except BaseException as error:  # keep ending the rest, even on KeyboardInterrupt
+            if first_error is None:
+                first_error = error
+    if first_error is not None:
+        raise first_error
