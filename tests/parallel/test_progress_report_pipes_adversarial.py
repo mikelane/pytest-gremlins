@@ -1,7 +1,8 @@
 """Adversarial QA findings on the progress-report pipes of the worker pools (#986, run 2).
 
-Both are recorded as strict xfails: neither blocks #986. The first is hardening of the new drain thread, the second
-is pre-existing on main in ``WorkerPool``. Removing the cause turns the xfail into a failure, so the marker goes too.
+The first guards the new drain thread against an undecodable frame. The second is a strict xfail: it is pre-existing
+on main in ``WorkerPool`` and tracked in #1138. Removing the cause turns the xfail into a failure, so the marker
+goes too.
 """
 
 from __future__ import annotations
@@ -25,10 +26,6 @@ SECONDS_TO_FINISH_INSTANT_GREMLINS = 15
 
 @pytest.mark.medium
 @pytest.mark.skipif(sys.platform == 'win32', reason='writes raw POSIX bytes to the pipe fd')
-@pytest.mark.xfail(
-    strict=True,
-    reason='hardening: _drain catches only EOFError and OSError, so an undecodable frame ends the thread for good',
-)
 def it_keeps_draining_after_a_frame_that_does_not_unpickle() -> None:
     channel = _ProgressChannel(multiprocessing.get_context('spawn'))
     try:
@@ -46,7 +43,7 @@ def it_keeps_draining_after_a_frame_that_does_not_unpickle() -> None:
 @pytest.mark.medium
 @pytest.mark.xfail(
     strict=True,
-    reason='pre-existing on main: WorkerPool workers block on a full start-report queue nobody services',
+    reason='pre-existing on main (#1138): WorkerPool workers block on a full start-report queue nobody services',
 )
 def it_finishes_gremlins_submitted_to_the_worker_pool_without_servicing(tmp_path: Path) -> None:
     with WorkerPool(max_workers=1, worker_target=run_instantly) as pool:

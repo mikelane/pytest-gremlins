@@ -129,6 +129,7 @@ class _ProgressChannel:
         self._thread.start()
 
     def _drain(self) -> None:
+        warned = False
         while not self._closing.is_set():
             try:
                 if not self._reader.poll(DRAIN_POLL_SECONDS):
@@ -136,6 +137,10 @@ class _ProgressChannel:
                 self._reports.append(self._reader.recv())
             except (EOFError, OSError):
                 return
+            except Exception:  # a frame that will not unpickle must not stop the drain and refill the pipe
+                if not warned:
+                    warned = True
+                    logger.warning('A progress report could not be read; dropping it and draining on.', exc_info=True)
 
     def is_draining(self) -> bool:
         return self._thread.is_alive()

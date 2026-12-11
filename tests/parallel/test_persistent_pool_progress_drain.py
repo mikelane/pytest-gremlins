@@ -79,6 +79,7 @@ class DescribeAProgressChannel:
 
         assert channel.take() == []
 
+    @pytest.mark.skipif(sys.platform == 'win32', reason='writes raw POSIX bytes to the pipe fd')
     def it_closes_without_hanging_on_a_message_cut_short_by_a_dying_worker(self) -> None:
         channel = _ProgressChannel(multiprocessing.get_context())
         channel.sender.write_raw_bytes(struct.pack('!i', 100) + b'cut short')
