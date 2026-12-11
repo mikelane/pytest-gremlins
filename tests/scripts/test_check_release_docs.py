@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from html.parser import HTMLParser
 import importlib.util
+import math
 import os
 from pathlib import Path
 import re
@@ -30,6 +31,11 @@ DOCS_URL = 'https://pytest-gremlins.readthedocs.io/en/latest'
 SITE_PAGES = {'guide/configuration': frozenset({'batch-size', 'caching'}), '': frozenset()}
 TIMING_REPEATS = 3
 TIMING_SIZE_FACTOR = 4
+# Work that takes well under a millisecond (the unclosed-quote tag scan) is mostly clock jitter on Windows, so it is
+# timed in batches of at least MIN_BATCH_SECONDS. Slower work runs once per batch, exactly as before.
+MIN_BATCH_SECONDS = 0.02
+MIN_CALL_SECONDS = 1e-7
+MAX_CALLS_PER_BATCH = 100000
 # Linear work grows by about TIMING_SIZE_FACTOR when its input does, quadratic work by the square of it (16). The bound
 # sits between them. Both timings come from one machine, so a slow or fast runner changes neither side of the ratio.
 MAX_LINEAR_GROWTH = 10
@@ -41,13 +47,23 @@ RUN_PATTERNS = [
 ]
 
 
+def _calls_filling_a_timed_batch(run: Callable[[], object]) -> int:
+    started = time.perf_counter()
+    run()
+    one_call = max(time.perf_counter() - started, MIN_CALL_SECONDS)
+    return min(MAX_CALLS_PER_BATCH, max(1, math.ceil(MIN_BATCH_SECONDS / one_call)))
+
+
 def _best_seconds(prepare: Callable[[int], Callable[[], object]], size: int) -> float:
+    """Return the best per-call time of ``prepare(size)``'s call, timed in batches that outlast clock noise."""
     run = prepare(size)
+    calls = _calls_filling_a_timed_batch(run)
     best = float('inf')
     for _ in range(TIMING_REPEATS):
         started = time.perf_counter()
-        run()
-        best = min(best, time.perf_counter() - started)
+        for _call in range(calls):
+            run()
+        best = min(best, (time.perf_counter() - started) / calls)
     return best
 
 
@@ -2464,6 +2480,16 @@ class DescribeHtmlTagsMatchTheRenderer:
     @pytest.mark.parametrize('bullet', SHOWN_BESIDE_A_TAG.values(), ids=SHOWN_BESIDE_A_TAG.keys())
     def it_renders_a_reference_beside_a_tag_where_a_reader_sees_it(self, bullet: str) -> None:
         assert _reader_sees_a_reference(bullet)
+
+
+@pytest.mark.small
+class DescribeTimingHelpers:
+    def it_times_work_shorter_than_clock_jitter_in_a_batch_of_calls(self) -> None:
+        calls: list[None] = []
+
+        _best_seconds(lambda _size: lambda: calls.append(None), 1)
+
+        assert len(calls) > TIMING_REPEATS + 1
 
 
 @pytest.mark.medium
