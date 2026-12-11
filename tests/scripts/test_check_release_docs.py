@@ -36,6 +36,11 @@ TIMING_SIZE_FACTOR = 4
 MIN_BATCH_SECONDS = 0.02
 MIN_CALL_SECONDS = 1e-7
 MAX_CALLS_PER_BATCH = 100000
+# One timed call can be cold or preempted and read thousands of times too slow, which would shrink the batch. The batch
+# is sized from the fastest of up to CALIBRATION_CALLS calls instead. Calibration stops at the first call that already
+# fills a batch, so slow work still runs once per batch plus that one call.
+CALIBRATION_CALLS = 5
+SLOW_FIRST_CALL_SECONDS = 0.001
 # Linear work grows by about TIMING_SIZE_FACTOR when its input does, quadratic work by the square of it (16). The bound
 # sits between them. Both timings come from one machine, so a slow or fast runner changes neither side of the ratio.
 MAX_LINEAR_GROWTH = 10
@@ -47,10 +52,28 @@ RUN_PATTERNS = [
 ]
 
 
+def _first_call_busy_for(seconds: float) -> Callable[[], object]:
+    """Return a call that spins for ``seconds`` the first time and is instant after, like a cold or preempted one."""
+    pending = [seconds]
+
+    def run() -> None:
+        deadline = time.perf_counter() + sum(pending)
+        pending.clear()
+        while time.perf_counter() < deadline:
+            pass
+
+    return run
+
+
 def _calls_filling_a_timed_batch(run: Callable[[], object]) -> int:
-    started = time.perf_counter()
-    run()
-    one_call = max(time.perf_counter() - started, MIN_CALL_SECONDS)
+    one_call = float('inf')
+    for _ in range(CALIBRATION_CALLS):
+        started = time.perf_counter()
+        run()
+        one_call = min(one_call, time.perf_counter() - started)
+        if one_call >= MIN_BATCH_SECONDS:
+            break
+    one_call = max(one_call, MIN_CALL_SECONDS)
     return min(MAX_CALLS_PER_BATCH, max(1, math.ceil(MIN_BATCH_SECONDS / one_call)))
 
 
@@ -2490,6 +2513,11 @@ class DescribeTimingHelpers:
         _best_seconds(lambda _size: lambda: calls.append(None), 1)
 
         assert len(calls) > 1000
+
+    def it_sizes_the_batch_from_the_fastest_call_not_from_a_slow_first_one(self) -> None:
+        run = _first_call_busy_for(SLOW_FIRST_CALL_SECONDS)
+
+        assert _calls_filling_a_timed_batch(run) > 1000
 
     def it_reports_the_time_of_one_call_not_of_the_whole_batch(self) -> None:
         calls: list[None] = []
