@@ -144,7 +144,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'operators/protocol.py': '999044b8fd477412888e1febfbc756cc8928e8f1afd0fc4ec11cca4c28437be2',  # pragma: allowlist secret  # noqa: E501
     # --
-    'operators/registry.py': '5d2fbe933255b5bcd9a0c97427877390d2cae21aead4663aeff62b6de7691e6e',  # pragma: allowlist secret  # noqa: E501
+    'operators/registry.py': 'dfb905a120dea882f8897ca510a8e7a373e8f14e093b0180d5c1a1f5060b1fe9',  # pragma: allowlist secret  # noqa: E501
     # --
     'operators/return_value.py': 'f99d68ef54470480f5c5615708e267e4812f0a9bdc32d04abcf29c30de569568',  # pragma: allowlist secret  # noqa: E501
     # --

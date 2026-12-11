@@ -121,11 +121,14 @@ class OperatorRegistry:
         operators: list[GremlinOperator] = []
         for name in self._operators if enabled is None else enabled:
             if name in self._operators:
+                operator_class = self._operators[name]
                 try:
-                    operator = self._operators[name]()
+                    operator = operator_class()
                 except Exception as failure:
+                    detail = str(failure) or repr(failure)
                     warnings.warn(
-                        f"Operator '{name}' could not be instantiated, ignoring: {type(failure).__name__}: {failure}",
+                        f"Operator '{name}' could not be instantiated, ignoring: {type(failure).__name__}: {detail}"
+                        f' (class {operator_class.__module__}.{operator_class.__qualname__})',
                         UserWarning,
                         stacklevel=2,
                     )
