@@ -110,7 +110,7 @@ def run_prescan_shards(
         finished_cleanly = _wait_for_all(processes, deadline, timeout)
         failures = _describe_failed_shards(processes, data_files, scratch_dir)
     finally:
-        _stop_all(processes)
+        _end_all_shards(processes)
     if not finished_cleanly or not all(path.is_file() for path in data_files):
         for failure in failures:
             logger.warning('pre-scan %s', failure)
@@ -302,7 +302,7 @@ def _wait_for_all(processes: Sequence[subprocess.Popen[bytes]], deadline: float,
     return True
 
 
-def _stop_all(processes: Sequence[subprocess.Popen[bytes]]) -> None:
+def _end_all_shards(processes: Sequence[subprocess.Popen[bytes]]) -> None:
     """End every shard, then re-raise the first error, so one interrupted end cannot leave the rest running."""
     first_error: BaseException | None = None
     for process in processes:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import os
 from pathlib import Path
 import signal
@@ -61,10 +62,10 @@ def _is_running(pid: int) -> bool:
     return True
 
 
-def _wait_until(condition: object) -> bool:
+def _wait_until(condition: Callable[[], bool]) -> bool:
     deadline = time.monotonic() + _WAIT_SECONDS
     while time.monotonic() < deadline:
-        if condition():  # type: ignore[operator]
+        if condition():
             return True
         time.sleep(_POLL_SECONDS)
     return False
@@ -135,20 +136,20 @@ class DescribeShardProcessTrees:
     def it_kills_the_shards_and_their_grandchildren_when_main_gets_sigterm(
         self, tmp_path: Path, pids_dir: Path
     ) -> None:
-        main = subprocess.Popen([sys.executable, '-c', _SIGTERMED_RUN, str(tmp_path), _TREE_SHARD])
+        main_process = subprocess.Popen([sys.executable, '-c', _SIGTERMED_RUN, str(tmp_path), _TREE_SHARD])
         try:
             assert _wait_until(lambda: _pids_written(pids_dir, 2))
             pids = _recorded_pids(pids_dir)
 
-            main.send_signal(signal.SIGTERM)
-            main.wait(timeout=_WAIT_SECONDS)
+            main_process.send_signal(signal.SIGTERM)
+            main_process.wait(timeout=_WAIT_SECONDS)
 
-            assert main.returncode == -signal.SIGTERM
+            assert main_process.returncode == -signal.SIGTERM
             assert _wait_until(lambda: not any(_is_running(pid) for pid in pids))
         finally:
-            if main.poll() is None:
-                main.kill()
-                main.wait()
+            if main_process.poll() is None:
+                main_process.kill()
+                main_process.wait()
             for pid in _recorded_pids(pids_dir):
                 if _is_running(pid):
                     os.kill(pid, signal.SIGKILL)
