@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from unittest import mock
 
 import pytest
 
@@ -15,12 +16,51 @@ from pytest_gremlins.coverage import sharded_prescan
 _SLEEP_FOREVER = 'import time; time.sleep(60)'
 
 
+def _fake_shards(count: int) -> list[subprocess.Popen[bytes]]:
+    return [mock.create_autospec(subprocess.Popen, instance=True) for _ in range(count)]
+
+
+@pytest.mark.small
+class DescribeStopAllErrors:
+    def it_ends_every_shard_when_ending_the_first_is_interrupted(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        shards = _fake_shards(2)
+        end_registered = mock.create_autospec(process_tree.end_registered, side_effect=[KeyboardInterrupt(), None])
+        monkeypatch.setattr(process_tree, 'end_registered', end_registered)
+
+        with pytest.raises(KeyboardInterrupt):
+            sharded_prescan._stop_all(shards)
+
+        assert end_registered.call_args_list == [mock.call(shards[0]), mock.call(shards[1])]
+
+    def it_re_raises_the_first_error_after_ending_every_shard(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        shards = _fake_shards(3)
+        first = KeyboardInterrupt()
+        end_registered = mock.create_autospec(
+            process_tree.end_registered, side_effect=[first, RuntimeError('second'), None]
+        )
+        monkeypatch.setattr(process_tree, 'end_registered', end_registered)
+
+        with pytest.raises(KeyboardInterrupt) as raised:
+            sharded_prescan._stop_all(shards)
+
+        assert (raised.value, end_registered.call_count) == (first, 3)
+
+    def it_ends_each_shard_once_without_raising_when_every_shard_ends_cleanly(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        shards = _fake_shards(2)
+        end_registered = mock.create_autospec(process_tree.end_registered, return_value=None)
+        monkeypatch.setattr(process_tree, 'end_registered', end_registered)
+
+        sharded_prescan._stop_all(shards)
+
+        assert end_registered.call_args_list == [mock.call(shards[0]), mock.call(shards[1])]
+
+
 @pytest.mark.medium
 @pytest.mark.skipif(sys.platform == 'win32', reason='shard pids and process groups are POSIX')
-class DescribeStopAll:
-    def it_ends_every_shard_even_when_ending_the_first_is_interrupted(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+class DescribeStopAllWithRealShards:
+    def it_kills_and_reaps_every_registered_shard(self, tmp_path: Path) -> None:
         shards: list[subprocess.Popen[bytes]] = []
         for index in range(2):
             with (tmp_path / f'out{index}').open('wb') as output:
@@ -29,55 +69,10 @@ class DescribeStopAll:
                         [sys.executable, '-c', _SLEEP_FOREVER], cwd=str(tmp_path), env=dict(os.environ), output=output
                     )
                 )
-        real_end_registered = process_tree.end_registered
-        calls: list[subprocess.Popen[bytes]] = []
 
-        def interrupt_the_first(process: subprocess.Popen[bytes]) -> None:
-            calls.append(process)
-            if len(calls) == 1:
-                raise KeyboardInterrupt
-            real_end_registered(process)
+        sharded_prescan._stop_all(shards)
 
-        monkeypatch.setattr(process_tree, 'end_registered', interrupt_the_first)
-        try:
-            with pytest.raises(KeyboardInterrupt):
-                sharded_prescan._stop_all(shards)
-            still_running = [shard.poll() is None for shard in shards]
-        finally:
-            for shard in shards:
-                real_end_registered(shard)
-
-        assert still_running[1] is False
-
-    def it_re_raises_the_first_error_after_ending_every_shard(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        shards: list[subprocess.Popen[bytes]] = []
-        for index in range(3):
-            with (tmp_path / f'out{index}').open('wb') as output:
-                shards.append(
-                    process_tree.start_registered(
-                        [sys.executable, '-c', _SLEEP_FOREVER], cwd=str(tmp_path), env=dict(os.environ), output=output
-                    )
-                )
-        real_end_registered = process_tree.end_registered
-        calls: list[subprocess.Popen[bytes]] = []
-
-        def fail_the_first_two(process: subprocess.Popen[bytes]) -> None:
-            calls.append(process)
-            if len(calls) == 1:
-                raise KeyboardInterrupt
-            if len(calls) == 2:
-                raise RuntimeError('second')
-            real_end_registered(process)
-
-        monkeypatch.setattr(process_tree, 'end_registered', fail_the_first_two)
-        try:
-            with pytest.raises(KeyboardInterrupt):
-                sharded_prescan._stop_all(shards)
-            ended_all = len(calls) == len(shards)
-        finally:
-            for shard in shards:
-                real_end_registered(shard)
-
-        assert ended_all is True
+        assert ([shard.returncode is not None for shard in shards], process_tree.live_command_count()) == (
+            [True, True],
+            0,
+        )
