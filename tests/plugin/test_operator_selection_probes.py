@@ -198,6 +198,20 @@ class DescribeOperatorSelectionProbes:
         assert result.ret == pytest.ExitCode.OK
         assert 'chatty uses an old api' not in _output(result)
 
+    def it_stops_the_run_when_a_working_operators_constructor_warning_is_made_an_error(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        _write_project(
+            pytester,
+            conftest_extra=WARNING_CONSTRUCTOR,
+            pyproject='[tool.pytest.ini_options]\nfilterwarnings = ["error::DeprecationWarning"]\n',
+        )
+
+        result = _run(pytester, '--gremlin-operators=chatty,comparison')
+
+        assert result.ret != pytest.ExitCode.OK
+        assert "Operator 'chatty' could not be instantiated" not in _output(result)
+
     def it_keeps_the_category_of_a_working_operators_gremlin_operator_warning_subclass(
         self, pytester: pytest.Pytester
     ) -> None:
