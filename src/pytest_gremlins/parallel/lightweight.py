@@ -19,12 +19,16 @@ from pytest_gremlins.parallel.exit_codes import REWRITE_API_BROKEN_EXIT_CODE
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+    import subprocess
 
 LIGHTWEIGHT_CANNOT_VERIFY_EXIT_CODE = 70
 """Exit code the runner uses to abstain; pytest uses 0-5 and 1 is reserved for a caught mutant."""
 
 REWRITE_API_BROKEN_PREFIX = 'pytest-gremlins: assertion rewriting is unavailable with pytest'
 """Start of the ``error_output`` of a run aborted because pytest's assertion-rewrite API changed (#617)."""
+
+TIMEOUT_OUTPUT_TAIL_CHARS = 1000
+"""Characters kept from the end of each stream (stdout, stderr) of a timed-out run (#984)."""
 
 SAFE_TESTS_FILENAME = 'lightweight_safe_tests.json'
 """Sibling of the runner script listing node IDs the runner can judge faithfully."""
@@ -57,6 +61,35 @@ def describe_runner_error(returncode: int, stderr: bytes | None) -> str:
             f'the private pytest API pytest-gremlins relies on, so the gremlin run was aborted. {detail}'
         ).rstrip()
     return detail
+
+
+def describe_timeout_output(expired: subprocess.TimeoutExpired) -> str:
+    """Build the ``error_output`` of a timed-out gremlin from the output its run printed before the kill.
+
+    The tail of each stream is the best evidence of where the run hung: the test it was in, and the
+    last thing it said. Each stream is cut to its last ``TIMEOUT_OUTPUT_TAIL_CHARS`` characters.
+
+    Args:
+        expired: The timeout raised by ``process_tree.run_bounded``, carrying the output read before the kill.
+
+    Returns:
+        The labelled tails of the non-empty streams, or an empty string when the run printed nothing.
+    """
+    streams = (('stdout', expired.output), ('stderr', expired.stderr))
+    sections = []
+    for name, captured in streams:
+        tail = _decode_tail(captured)
+        if tail:
+            sections.append(f'{name} (last {TIMEOUT_OUTPUT_TAIL_CHARS} chars at timeout):\n{tail}')
+    return '\n'.join(sections)
+
+
+def _decode_tail(captured: bytes | str | None) -> str:
+    """Return the last ``TIMEOUT_OUTPUT_TAIL_CHARS`` characters of captured output, decoded and stripped."""
+    if not captured:
+        return ''
+    text = captured if isinstance(captured, str) else captured.decode(errors='replace')
+    return text[-TIMEOUT_OUTPUT_TAIL_CHARS:].strip()
 
 
 def write_safe_tests(instrumented_dir: Path, safe_node_ids: Iterable[str]) -> None:

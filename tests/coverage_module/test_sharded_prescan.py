@@ -24,6 +24,7 @@ import coverage
 import coverage.control
 import pytest
 
+from pytest_gremlins import process_tree
 from pytest_gremlins.coverage import sharded_prescan
 from pytest_gremlins.coverage.sharded_prescan import (
     combine_shard_data,
@@ -61,16 +62,31 @@ sys.exit({'crash': 2, 'testsfail': 1}.get(behaviour, 0))
 
 @pytest.fixture
 def started_shards(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen[bytes]]:
+    # Recorded at process_tree.start_registered, not subprocess.Popen: ending a tree on Windows runs taskkill through
+    # subprocess.run, which a Popen recorder would count as a shard.
     started: list[subprocess.Popen[bytes]] = []
-    real_popen = subprocess.Popen
+    real_start_registered = process_tree.start_registered
 
-    def recording_popen(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
-        process: subprocess.Popen[bytes] = real_popen(*args, **kwargs)
+    def recording_start_registered(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
+        process = real_start_registered(*args, **kwargs)
         started.append(process)
         return process
 
-    monkeypatch.setattr(subprocess, 'Popen', recording_popen)
+    monkeypatch.setattr(process_tree, 'start_registered', recording_start_registered)
     return started
+
+
+@pytest.fixture
+def ended_shards(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen[bytes]]:
+    ended: list[subprocess.Popen[bytes]] = []
+    real_end_registered = process_tree.end_registered
+
+    def recording_end_registered(process: subprocess.Popen[bytes]) -> None:
+        ended.append(process)
+        real_end_registered(process)
+
+    monkeypatch.setattr(process_tree, 'end_registered', recording_end_registered)
+    return ended
 
 
 @pytest.fixture
@@ -306,22 +322,30 @@ class DescribeRunPrescanShards:
             _run(tmp_path, [['ok'], ['hang']], timeout=2)
 
     def it_kills_the_hung_shard_when_the_shards_outlast_the_limit(
-        self, tmp_path: Path, started_shards: list[subprocess.Popen[bytes]]
+        self,
+        tmp_path: Path,
+        started_shards: list[subprocess.Popen[bytes]],
+        ended_shards: list[subprocess.Popen[bytes]],
     ) -> None:
         with pytest.raises(subprocess.TimeoutExpired):
             _run(tmp_path, [['hang'], ['hang']], timeout=2)
 
+        assert ended_shards == started_shards
         assert [process.returncode == 0 for process in started_shards] == [False, False]
         assert [process.poll() is not None for process in started_shards] == [True, True]
 
     def it_kills_a_running_shard_when_a_later_shard_cannot_be_launched(
-        self, tmp_path: Path, started_shards: list[subprocess.Popen[bytes]]
+        self,
+        tmp_path: Path,
+        started_shards: list[subprocess.Popen[bytes]],
+        ended_shards: list[subprocess.Popen[bytes]],
     ) -> None:
         (tmp_path / 'scratch' / '1').mkdir(parents=True)
 
         with pytest.raises(FileExistsError):
             _run(tmp_path, [['hang'], ['ok']])
 
+        assert ended_shards == started_shards
         assert [process.returncode == 0 for process in started_shards] == [False]
         assert [process.poll() is not None for process in started_shards] == [True]
 

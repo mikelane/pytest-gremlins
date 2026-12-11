@@ -436,7 +436,7 @@ When the JSON report is requested, a run with no gremlins at all writes it with 
 | `operator` | string | Operator that created this gremlin |
 | `description` | string | Human-readable mutation description |
 | `killing_test` | string | Present when a killing test was recorded (normally on zapped gremlins). The test that caught the mutation when it is known; `unknown` when the gremlin run failed without naming a test. `<collection>` means the mutant stopped the suite from loading, so no test ran. If the unmutated suite cannot load in the gremlin subprocess, such load failures are reported with status `error` instead |
-| `error_output` | string | Present only when the run produced error output, usually for status `error`: the captured stderr or error message, such as a timeout that was downgraded or a crash outside a test |
+| `error_output` | string | Present only when the run produced error output: for status `error`, the captured stderr or error message, such as a timeout that was downgraded or a crash outside a test; for status `timeout`, the last 1000 characters each of stdout and stderr that the run printed before it was killed |
 | `execution_time_ms` | float | Wall-clock milliseconds for this gremlin's test run, including any pytest-rerunfailures attempts inside it. Sequential, `--gremlin-parallel` and `--gremlin-batch` runs all record it. A verdict reused from the incremental cache carries the time stored with it. Absent when no time is known: a pardoned gremlin, a gremlin that errored before its run started, or a cached verdict stored without a time |
 | `selected_tests` | list[string] | Present only when tests were selected: the pytest node ids run against this gremlin |
 
@@ -768,6 +768,11 @@ Path('mutation-score.json').write_text(simple_json)
   shifted by one, matching the string indices of the report viewer, so a character outside the Basic
   Multilingual Plane (such as an emoji) counts as two columns. A node without end information gets an
   `end` equal to its `start`.
+- **Status reason:** `ERROR` and `TIMEOUT` mutants carry a `statusReason` of at most 500 characters.
+  An `ERROR` keeps the start of the test command's output, where the exception is named. A `TIMEOUT`
+  keeps the end of it, where pytest names the test that was running when the run hit the time limit.
+  `error_output` and `statusReason` can contain the tail of your tests' own stdout and stderr, so do not
+  publish reports or the cache directory from runs whose tests print secrets.
 - **Unreadable files:** a file that cannot be read exports an empty `source`, which the schema
   accepts. Its mutant columns are then the AST's byte columns plus one, because there is no text to
   convert them against.

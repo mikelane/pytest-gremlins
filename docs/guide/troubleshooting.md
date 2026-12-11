@@ -538,6 +538,10 @@ Timeout: 5 gremlins (3%)
 
 In the JSON report these gremlins have `"status": "timeout"`.
 
+Their `error_output` field holds the last 1000 characters each of stdout and stderr that the run printed
+before it was killed. The last test it started, or the last line it printed, shows where it hung. Nothing
+is added to the console output.
+
 **Cause:** A test took longer than the configured timeout (default: 30 seconds) when running with a
 mutation active.
 
