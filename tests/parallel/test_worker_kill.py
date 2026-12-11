@@ -6,6 +6,7 @@ import logging
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 import pytest
 
@@ -144,10 +145,11 @@ class DescribeKillingAProcessThisRunMayNotSignal:
     ) -> None:
         killed: list[int] = []
 
-        def kill_refusing_101(pid: int, _signal: int) -> None:
+        def kill_refusing_101(pid: int, sent: int) -> None:
             if pid == 101:
                 raise PermissionError(pid)
-            killed.append(pid)
+            if sent == worker_kill._kill_signal():
+                killed.append(pid)
 
         monkeypatch.setattr(worker_kill, '_IS_WINDOWS', False)
         monkeypatch.setattr(worker_kill, '_children_by_parent', lambda _deadline: {100: [101, 102]})
@@ -165,10 +167,11 @@ class DescribeKillingAProcessThisRunMayNotSignal:
     ) -> None:
         killed: list[int] = []
 
-        def kill_with_101_gone(pid: int, _signal: int) -> None:
+        def kill_with_101_gone(pid: int, sent: int) -> None:
             if pid == 101:
                 raise ProcessLookupError(pid)
-            killed.append(pid)
+            if sent == worker_kill._kill_signal():
+                killed.append(pid)
 
         monkeypatch.setattr(worker_kill, '_IS_WINDOWS', False)
         monkeypatch.setattr(worker_kill, '_children_by_parent', lambda _deadline: {100: [101, 102]})
@@ -192,18 +195,56 @@ class DescribeKillingSeveralWorkers:
             events.append('list')
             return {100: [101], 200: [201]}
 
-        def record_kill(pid: int, _signal: int) -> None:
-            events.append(f'kill {pid}')
+        monkeypatch.setattr(worker_kill, '_IS_WINDOWS', False)
+        monkeypatch.setattr(worker_kill, '_children_by_parent', list_process_table)
+        monkeypatch.setattr(worker_kill, '_groups_to_signal', lambda _root, _descendants: set())
+        monkeypatch.setattr(os, 'kill', lambda pid, sent: events.append(_describe(sent, pid)))
+
+        worker_kill.kill_process_trees([100, 200])
+
+        assert sorted(events[events.index('list') + 1 :]) == ['kill 100', 'kill 101', 'kill 200', 'kill 201']
+
+    @pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no SIGSTOP')
+    def it_stops_every_worker_before_it_lists_the_process_table(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # A worker still running while the table is read can start a test command the listing misses; once its
+        # parent is killed, that command is orphaned in the run's own process group and outlives the run.
+        events: list[str] = []
+
+        def list_process_table(_deadline: float) -> dict[int, list[int]]:
+            events.append('list')
+            return {100: [101], 200: [201]}
 
         monkeypatch.setattr(worker_kill, '_IS_WINDOWS', False)
         monkeypatch.setattr(worker_kill, '_children_by_parent', list_process_table)
         monkeypatch.setattr(worker_kill, '_groups_to_signal', lambda _root, _descendants: set())
-        monkeypatch.setattr(os, 'kill', record_kill)
+        monkeypatch.setattr(os, 'kill', lambda pid, sent: events.append(_describe(sent, pid)))
 
         worker_kill.kill_process_trees([100, 200])
 
-        assert events[0] == 'list'
-        assert sorted(events[1:]) == ['kill 100', 'kill 101', 'kill 200', 'kill 201']
+        assert events[: events.index('list') + 1] == ['stop 100', 'stop 200', 'list']
+
+    @pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no SIGSTOP')
+    def it_still_lists_and_kills_when_a_worker_cannot_be_stopped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        killed: list[int] = []
+
+        def kill_with_100_gone(pid: int, sent: int) -> None:
+            if pid == 100:
+                raise ProcessLookupError(pid)
+            if sent == worker_kill._kill_signal():
+                killed.append(pid)
+
+        monkeypatch.setattr(worker_kill, '_IS_WINDOWS', False)
+        monkeypatch.setattr(worker_kill, '_children_by_parent', lambda _deadline: {100: [101], 200: [201]})
+        monkeypatch.setattr(worker_kill, '_groups_to_signal', lambda _root, _descendants: set())
+        monkeypatch.setattr(os, 'kill', kill_with_100_gone)
+
+        worker_kill.kill_process_trees([100, 200])
+
+        assert sorted(killed) == [101, 200, 201]
+
+
+def _describe(sent: int, pid: int) -> str:
+    return f'{"kill" if sent == worker_kill._kill_signal() else "stop"} {pid}'
 
 
 @pytest.mark.small

@@ -1,8 +1,9 @@
 """Kill a hung pool worker together with everything it started (#976).
 
 A worker that hangs can still own a test command, and that command can own more processes. Ending only the
-worker would leave them running, so the whole tree goes: the descendants are listed first (they are reparented
-the moment their parent dies), then their process groups and every process are killed. A process that starts
+worker would leave them running, so the whole tree goes: the workers are stopped so they cannot start another
+command, the descendants are listed (they are reparented the moment their parent dies), then their process groups
+and every process are killed. A process that starts
 its own session escapes, and so does one that left the command's group after its parent died.
 """
 
@@ -65,12 +66,15 @@ def _current_deadline() -> float:
 def kill_process_trees(root_pids: Iterable[int]) -> None:
     """SIGKILL each root, its descendants and their process groups (``taskkill /T /F`` on Windows).
 
-    Every tree is listed before any process is killed, from one snapshot of the process table that is read within
-    the shared tree-walk budget.
+    Every root is stopped (SIGSTOP) first, so no worker can start a test command after the process table is read.
+    Then every tree is listed before any process is killed, from one snapshot of the process table that is read
+    within the shared tree-walk budget. A worker that was still running when the table was read could start a
+    command the snapshot missed, and that command would outlive the run.
 
     Killing one pool worker breaks the executor, whose manager then terminates the other workers. A worker that
     dies that way is no longer the parent of its test command, so the command can be found only if the trees
-    were listed first.
+    were listed first. A stopped worker still dies from SIGKILL; if listing raises, the roots stay stopped for the
+    caller's own SIGKILL of every worker.
     """
     roots = list(root_pids)
     deadline = _current_deadline()
@@ -78,6 +82,7 @@ def kill_process_trees(root_pids: Iterable[int]) -> None:
         for root_pid in roots:
             _taskkill_tree(root_pid, deadline)
         return
+    _stop_each(roots)
     children_by_parent = _children_by_parent(deadline)
     if children_by_parent is None:
         _warn_no_process_list(roots)
@@ -111,6 +116,18 @@ def kill_children_of(root_pids: Iterable[int]) -> None:
                 exc_info=True,
                 extra=TERMINAL_NOTICE,
             )
+
+
+def _stop_each(pids: list[int]) -> None:
+    """SIGSTOP each pid so it cannot start a process; one that is gone or refuses is left to the SIGKILL after."""
+    stop_signal = getattr(signal, 'SIGSTOP', None)
+    if stop_signal is None:
+        return
+    for pid in pids:
+        try:
+            os.kill(pid, stop_signal)
+        except OSError:
+            logger.debug('Cannot stop process %s before listing its tree', pid)
 
 
 def _kill_signal() -> int:
