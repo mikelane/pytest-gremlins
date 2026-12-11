@@ -48,6 +48,7 @@ from pytest_gremlins.parallel.exit_codes import (
 from pytest_gremlins.parallel.lightweight import (
     build_lightweight_command,
     describe_runner_error,
+    describe_timeout_output,
 )
 from pytest_gremlins.parallel.pool import (
     WorkerResult,
@@ -157,13 +158,14 @@ def _run_gremlin_batch(  # pragma: no cover
                         error_output=error_output,
                     )
                 )
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as expired:
             execution_time_ms = (time.monotonic() - start_time) * 1000
             results.append(
                 WorkerResult(
                     gremlin_id=gremlin_id,
                     status=GremlinResultStatus.TIMEOUT,
                     execution_time_ms=execution_time_ms,
+                    error_output=describe_timeout_output(expired),
                 )
             )
         except Exception as exc:
