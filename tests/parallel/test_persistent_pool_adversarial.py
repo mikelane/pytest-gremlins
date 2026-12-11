@@ -116,6 +116,7 @@ class DescribeAHealthyWorkerCaughtInARebuild:
             slow_results = futures[1].result()
 
         assert [result.gremlin_id for result in slow_results] == [f'slow-{n}' for n in range(12)]
+        assert {result.status for result in slow_results} == {GremlinResultStatus.SURVIVED}
         assert len(_child_pids(tmp_path)) > 1 + 12, 'no slow gremlin was restarted: the rebuild was not exercised'
         assert _all_gone(_child_pids(tmp_path)), _describe_survivors(tmp_path)
 

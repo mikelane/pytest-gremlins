@@ -168,6 +168,7 @@ class DescribeADrainingPool:
         assert not first_thread.is_alive()
         assert len(replacements) == 1
         assert first_thread not in replacements
+        assert _wait_until(lambda: not any(thread.is_alive() for thread in replacements))
 
     @pytest.mark.parametrize('start_method', START_METHODS)
     def it_finishes_a_large_batch_nobody_services_under_every_start_method(
