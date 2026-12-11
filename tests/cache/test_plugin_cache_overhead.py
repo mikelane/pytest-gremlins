@@ -1,12 +1,11 @@
 """Tests measuring actual cache overhead in plugin usage pattern.
 
-These tests identify why the cache makes things slower instead of faster. Those that compare against a time
-limit run in the large tier (serial, not in the PR matrix where xdist workers contend for the CPU; #1022);
-the others count operations.
+These tests identify why the cache makes things slower instead of faster. They count operations (file reads,
+SQLite statements, hash calls) instead of comparing wall-clock time against a limit: a count is the same on an
+idle laptop and on a loaded CI runner, a single timing sample is not (#1130).
 """
 
 from pathlib import Path
-import time
 
 import pytest
 
@@ -17,49 +16,52 @@ from pytest_gremlins.cache.store import ResultStore
 from .cached_entries import partial_entry
 
 
-@pytest.mark.large
+def _write_files(directory: Path, count: int, content: str) -> list[Path]:
+    directory.mkdir()
+    paths = [directory / f'file_{i}.py' for i in range(count)]
+    for path in paths:
+        path.write_text(content)
+    return paths
+
+
+def _lookup_all(cache: IncrementalCache, gremlin_ids: list[str], source_hash: str, test_hashes: dict[str, str]) -> int:
+    hits = 0
+    for gremlin_id in gremlin_ids:
+        if cache.get_cached_result(gremlin_id, source_hash, test_hashes):
+            hits += 1
+    return hits
+
+
+@pytest.mark.medium
 class DescribeUpfrontHashingOverhead:
     """Tests for upfront file hashing overhead."""
 
-    def it_upfront_hashing_cost_for_typical_project(self, tmp_path: Path) -> None:
-        """Measure upfront hashing cost for a typical project.
+    def it_reads_each_file_exactly_once_when_hashing_a_typical_project(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Upfront hashing costs one read per file, however many files the project has.
 
-        Simulates the current plugin behavior where ALL source and test
-        files are hashed upfront during pytest_collection_finish.
+        The plugin hashes ALL source and test files upfront on every run, even when the cache hit rate is 100%.
+        Its cost is the number of file reads, so the count is what is guarded; wall-clock time for 50 reads
+        only measures how busy the runner is.
         """
-        # Create simulated project structure
-        src_dir = tmp_path / 'src'
-        test_dir = tmp_path / 'tests'
-        src_dir.mkdir()
-        test_dir.mkdir()
+        source_files = _write_files(tmp_path / 'src', 20, '\n'.join(f'def func_{j}(): return {j}' for j in range(100)))
+        test_files = _write_files(tmp_path / 'tests', 30, '\n'.join(f'def test_{j}(): assert True' for j in range(50)))
+        reads: list[Path] = []
+        real_read_bytes = Path.read_bytes
 
-        # 20 source files, ~100 lines each
-        for i in range(20):
-            content = '\n'.join([f'def func_{j}(): return {j}' for j in range(100)])
-            (src_dir / f'module_{i}.py').write_text(content)
+        def counting_read_bytes(path: Path) -> bytes:
+            reads.append(path)
+            return real_read_bytes(path)
 
-        # 30 test files, ~50 lines each
-        for i in range(30):
-            content = '\n'.join([f'def test_{j}(): assert True' for j in range(50)])
-            (test_dir / f'test_{i}.py').write_text(content)
+        monkeypatch.setattr(Path, 'read_bytes', counting_read_bytes)
 
-        hasher = ContentHasher()
+        hashes = ContentHasher().hash_files(source_files + test_files)
 
-        # Measure upfront hashing cost (current plugin behavior)
-        start = time.perf_counter()
-        source_hashes = {}
-        for source_file in src_dir.iterdir():
-            source_hashes[str(source_file)] = hasher.hash_file(source_file)
-        test_hashes = {}
-        for test_file in test_dir.iterdir():
-            test_hashes[str(test_file)] = hasher.hash_file(test_file)
-        upfront_time = time.perf_counter() - start
-
-        # This happens on EVERY run, even when cache hit rate is 100%
-        # For 50 files, this should be under 50ms
-        assert upfront_time < 0.05, (
-            f'Upfront hashing took {upfront_time * 1000:.1f}ms for 50 files. '
-            'This overhead occurs on every run regardless of cache hits.'
+        assert len(hashes) == 50
+        assert sorted(reads) == sorted(source_files + test_files), (
+            f'Upfront hashing made {len(reads)} file reads for 50 files. '
+            'This overhead occurs on every run regardless of cache hits, so it must stay at one read per file.'
         )
 
 
@@ -124,96 +126,34 @@ class DescribeCacheKeyComputationOverhead:
         assert len(keys) == num_gremlins
 
 
-@pytest.mark.large
+@pytest.mark.medium
 class DescribeTotalCacheOverhead:
-    """Tests measuring total cache overhead vs no-cache baseline."""
+    """Tests measuring total cache overhead of a fully warm run."""
 
-    def it_cache_overhead_stays_under_half_ms_per_gremlin(self, tmp_path: Path) -> None:
-        """Total cache overhead must be less than time saved.
+    def it_issues_one_sqlite_select_per_cache_hit(self, tmp_path: Path) -> None:
+        """A warm lookup costs one SELECT and nothing else.
 
-        For cache to be beneficial:
-        - Cache overhead < (num_hits * avg_test_time)
-
-        If we have 100 gremlins with 100% cache hits, and tests take 1s each:
-        - Time without cache: 100 * 1s = 100s
-        - Time with cache (hits): 100 * overhead
-        - Cache overhead MUST be << 1s per gremlin for this to be worthwhile
-
-        Current problem: Cache overhead per gremlin is too high.
+        Cache overhead per gremlin is what a hit costs against the test run it saves. That cost is one indexed
+        SQLite query plus one key hash, so counting statements guards it without a clock: a lookup that grew a
+        second query, or a write, would show up here on any machine.
         """
         cache_dir = tmp_path / '.gremlins_cache'
-        num_gremlins = 100
-        num_tests = 5
-
+        gremlin_ids = [f'gremlin_{i}' for i in range(100)]
         hasher = ContentHasher()
         source_hash = hasher.hash_string('def add(a, b): return a + b')
-        test_hashes = {f'test_{i}': hasher.hash_string(f'def test_{i}(): pass') for i in range(num_tests)}
-
-        # COLD RUN: Populate cache
+        test_hashes = {f'test_{i}': hasher.hash_string(f'def test_{i}(): pass') for i in range(5)}
         with IncrementalCache(cache_dir) as cache:
-            for i in range(num_gremlins):
+            for gremlin_id in gremlin_ids:
                 cache.cache_result(
-                    f'gremlin_{i}',
-                    source_hash,
-                    test_hashes,
-                    partial_entry(status='zapped', killing_test='test_0'),
+                    gremlin_id, source_hash, test_hashes, partial_entry(status='zapped', killing_test='test_0')
                 )
+        statements: list[str] = []
 
-        # WARM RUN: Measure cache hit overhead
         with IncrementalCache(cache_dir) as cache:
-            start = time.perf_counter()
-            hits = 0
-            for i in range(num_gremlins):
-                result = cache.get_cached_result(f'gremlin_{i}', source_hash, test_hashes)
-                if result:
-                    hits += 1
-            warm_time = time.perf_counter() - start
+            cache._store._conn.set_trace_callback(statements.append)
+            hits = _lookup_all(cache, gremlin_ids, source_hash, test_hashes)
 
-        assert hits == num_gremlins, f'Expected {num_gremlins} hits, got {hits}'
-
-        per_gremlin_overhead_ms = (warm_time / num_gremlins) * 1000
-
-        # Target: < 0.5ms per gremlin for cache lookup
-        # At 0.5ms per gremlin * 100 gremlins = 50ms total overhead
-        # This is acceptable if test execution saves > 50ms
-        assert per_gremlin_overhead_ms < 0.5, (
-            f'Cache overhead per gremlin: {per_gremlin_overhead_ms:.3f}ms '
-            f'(total: {warm_time * 1000:.1f}ms for {num_gremlins} gremlins). '
-            'Target: < 0.5ms per gremlin.'
-        )
-
-
-@pytest.mark.large
-class DescribeCacheWithBatchOperations:
-    """Tests demonstrating potential for batch optimization."""
-
-    def it_computes_batch_get_potential(self, tmp_path: Path) -> None:
-        """Batch get could retrieve all cached results in one query.
-
-        Current: N SQLite queries for N gremlins
-        Better: 1 SQLite query with WHERE cache_key IN (...)
-        """
-        cache_dir = tmp_path / '.gremlins_cache'
-        num_gremlins = 100
-
-        hasher = ContentHasher()
-        source_hash = hasher.hash_string('content')
-        test_hashes = {'test': hasher.hash_string('test')}
-
-        # Populate cache
-        with IncrementalCache(cache_dir) as cache:
-            for i in range(num_gremlins):
-                cache.cache_result(f'g_{i}', source_hash, test_hashes, partial_entry(status='zapped'))
-
-        # Measure individual gets (current behavior)
-        with IncrementalCache(cache_dir) as cache:
-            start = time.perf_counter()
-            for i in range(num_gremlins):
-                cache.get_cached_result(f'g_{i}', source_hash, test_hashes)
-            individual_time = time.perf_counter() - start
-
-        # Total time should be < 50ms for 100 lookups (0.5ms each)
-        assert individual_time < 0.05, (
-            f'Individual lookups took {individual_time * 1000:.1f}ms for {num_gremlins} entries. '
-            'Could be faster with batch queries.'
+        assert hits == len(gremlin_ids)
+        assert [s.split(maxsplit=1)[0] for s in statements] == ['SELECT'] * len(gremlin_ids), (
+            f'{len(gremlin_ids)} warm lookups issued {len(statements)} statements, expected one SELECT each.'
         )
