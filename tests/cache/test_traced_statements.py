@@ -24,11 +24,12 @@ class DescribeTracedStatements:
         with ResultStore(tmp_path / 'results.db') as store:
             with traced_statements(store) as statements:
                 store.get('first')
-            recorded = len(statements)
+            recorded = list(statements)
 
             store.put('later', partial_entry(status='zapped'))
 
-        assert len(statements) == recorded
+        assert recorded != []
+        assert statements == recorded
 
     def it_stops_recording_when_the_block_raises(self, tmp_path: Path) -> None:
         with ResultStore(tmp_path / 'results.db') as store:
