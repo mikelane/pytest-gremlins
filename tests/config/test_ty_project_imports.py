@@ -33,8 +33,11 @@ def _unresolved_project_imports(directory: str) -> list[str]:
         text=True,
         check=False,
     )
-    assert result.returncode in {0, 1}, result.stderr
-    assert SUMMARY.search(result.stdout + result.stderr), result.stdout + result.stderr
+    output = result.stdout + result.stderr
+    assert result.returncode in {0, 1}, f'ty check {directory} exited {result.returncode} (0 or 1 expected):\n{output}'
+    assert SUMMARY.search(output), (
+        f'ty check {directory} printed no summary line, so its output is not trusted:\n{output}'
+    )
     return sorted(
         line
         for line in result.stdout.splitlines()
@@ -46,4 +49,8 @@ def _unresolved_project_imports(directory: str) -> list[str]:
 class DescribeTyProjectImports:
     @pytest.mark.parametrize('directory', CHECKED_DIRECTORIES)
     def it_resolves_every_import_of_a_project_module(self, directory: str) -> None:
-        assert _unresolved_project_imports(directory) == []
+        unresolved = _unresolved_project_imports(directory)
+
+        assert unresolved == [], (
+            f'[tool.ty] leaves project imports unresolved in {directory}: add the root to the config'
+        )

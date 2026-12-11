@@ -146,12 +146,26 @@ jobs:
       - name: Run ty (Python 3.11)
         if: ${{ !cancelled() }}
         continue-on-error: true
-        run: uv run ty check src tests scripts benchmarks examples --python-version 3.11
+        # The job concludes success either way, so the count goes to the run summary where a reader sees it.
+        run: |
+          set +e
+          uv run ty check src tests scripts benchmarks examples --python-version 3.11 2>&1 | tee "$RUNNER_TEMP/ty.log"
+          status=${PIPESTATUS[0]}
+          summary=$(grep -E '^(Found [0-9]+ diagnostics?|All checks passed!)$' "$RUNNER_TEMP/ty.log" || echo "no summary line")
+          echo "ty (Python 3.11): $summary (exit $status)" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
       - name: Run ty (Python 3.14)
         if: ${{ !cancelled() }}
         continue-on-error: true
-        run: uv run ty check src tests scripts benchmarks examples --python-version 3.14
+        # The job concludes success either way, so the count goes to the run summary where a reader sees it.
+        run: |
+          set +e
+          uv run ty check src tests scripts benchmarks examples --python-version 3.14 2>&1 | tee "$RUNNER_TEMP/ty.log"
+          status=${PIPESTATUS[0]}
+          summary=$(grep -E '^(Found [0-9]+ diagnostics?|All checks passed!)$' "$RUNNER_TEMP/ty.log" || echo "no summary line")
+          echo "ty (Python 3.14): $summary (exit $status)" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
   # The large tier runs on ubuntu only (see large-tier.yml), so this matrix runs the small and medium tiers on every OS.
   # PRs run the full matrix because the PR run is the last gate before main, and a reduced matrix would let a failure

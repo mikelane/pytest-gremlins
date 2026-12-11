@@ -82,6 +82,10 @@ class DescribeCiMergeGroupTrigger:
     def it_lets_each_ty_step_report_diagnostics_without_failing_the_job(self) -> None:
         assert [step['continue-on-error'] for step in _ty_steps()] == [True, True]
 
+    def it_writes_each_ty_count_to_the_run_summary(self) -> None:
+        # The job concludes success either way, so the summary is where a reader sees how many diagnostics ty found.
+        assert ['$GITHUB_STEP_SUMMARY' in step['run'] for step in _ty_steps()] == [True, True]
+
     def it_runs_the_type_report_job_when_a_typed_directory_changes(self) -> None:
         assert _workflow()['jobs'][TYPE_REPORT_JOB]['if'] == f"needs.changes.outputs.{TYPED_FILTER} == 'true'"
 
