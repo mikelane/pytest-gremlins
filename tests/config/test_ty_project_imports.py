@@ -15,7 +15,7 @@ import subprocess
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CHECKED_DIRECTORIES = ['src', 'tests', 'scripts', 'benchmarks', 'examples']
+CHECKED_DIRECTORIES = ('src', 'tests', 'scripts', 'benchmarks', 'examples')
 UNRESOLVED_IMPORT = re.compile(r'error\[import-not-found\] Cannot resolve imported module `([^`.]+)')
 PROJECT_MODULES = {'pytest_gremlins', 'tests', 'scripts', 'benchmarks'} | {
     path.stem for directory in CHECKED_DIRECTORIES for path in (REPO_ROOT / directory).rglob('*.py')

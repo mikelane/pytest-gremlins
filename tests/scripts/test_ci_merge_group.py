@@ -18,8 +18,8 @@ import yaml
 CI_WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'ci.yml'
 AGGREGATE_JOB = 'all-checks'
 RELEASE_PR_JOB = 'release-pr'
-NON_BLOCKING_REPORT_JOBS = frozenset({'type-report'})
 TYPE_REPORT_JOB = 'type-report'
+NON_BLOCKING_REPORT_JOBS = frozenset({TYPE_REPORT_JOB})
 TYPED_FILTER = 'typed'
 TY_CHECKED_DIRECTORIES = ('src', 'tests', 'scripts', 'benchmarks', 'examples')
 NOT_CANCELLED = '${{ !cancelled() }}'
