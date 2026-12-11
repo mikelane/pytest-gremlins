@@ -18,8 +18,8 @@ import yaml
 CI_WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'ci.yml'
 AGGREGATE_JOB = 'all-checks'
 RELEASE_PR_JOB = 'release-pr'
-NON_BLOCKING_REPORT_JOBS = frozenset({'type-report'})
 TYPE_REPORT_JOB = 'type-report'
+NON_BLOCKING_REPORT_JOBS = frozenset({TYPE_REPORT_JOB})
 TYPED_FILTER = 'typed'
 TY_CHECKED_DIRECTORIES = ('src', 'tests', 'scripts', 'benchmarks', 'examples')
 NOT_CANCELLED = '${{ !cancelled() }}'
@@ -85,6 +85,13 @@ class DescribeCiMergeGroupTrigger:
     def it_writes_each_ty_count_to_the_run_summary(self) -> None:
         # The job concludes success either way, so the summary is where a reader sees how many diagnostics ty found.
         assert ['$GITHUB_STEP_SUMMARY' in step['run'] for step in _ty_steps()] == [True, True]
+
+    @pytest.mark.parametrize(('index', 'version'), [(0, '3.11'), (1, '3.14')])
+    def it_checks_every_ty_directory_against_the_python_version_its_step_names(self, index: int, version: str) -> None:
+        # The step names alone would pass with both steps checking one version or a directory dropped.
+        command = f'uv run ty check {" ".join(TY_CHECKED_DIRECTORIES)} --python-version {version}'
+
+        assert command in _ty_steps()[index]['run']
 
     def it_runs_the_type_report_job_when_a_typed_directory_changes(self) -> None:
         assert _workflow()['jobs'][TYPE_REPORT_JOB]['if'] == f"needs.changes.outputs.{TYPED_FILTER} == 'true'"
