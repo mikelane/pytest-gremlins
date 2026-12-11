@@ -22,6 +22,7 @@ Optimizations (PR #52):
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable
 from concurrent.futures import (
     Future,
@@ -37,9 +38,11 @@ from dataclasses import (
 from functools import partial
 import logging
 import multiprocessing
-import multiprocessing.queues
+import multiprocessing.connection
+import multiprocessing.synchronize
 import os
 import subprocess
+import threading
 import time
 from typing import Self
 
@@ -82,23 +85,97 @@ def _warmup_noop() -> bool:  # pragma: no cover
 _GremlinRunner = Callable[[str, list[str], str, dict[str, str], int], WorkerResult]
 """Runs one gremlin in a worker: ``(gremlin_id, test_command, rootdir, env_vars, timeout)``."""
 
-_ProgressReports = multiprocessing.queues.SimpleQueue[tuple[str, str, int, float, WorkerResult | None]]
-"""Queue of ``(kind, gremlin_id, worker_pid, monotonic time, result)`` reports; ``kind`` is ``start`` or ``done``."""
+_ProgressReport = tuple[str, str, int, float, WorkerResult | None]
+"""``(kind, gremlin_id, worker_pid, monotonic time, result)``; ``kind`` is ``start`` or ``done``."""
 
-_progress_reports: _ProgressReports | None = None
-"""In a worker: the queue on which it tells the parent which gremlin it started and which it finished (#986)."""
+DRAIN_THREAD_NAME = 'pytest-gremlins-progress-drain'
+DRAIN_POLL_SECONDS = 0.05
+DRAIN_JOIN_SECONDS = 2.0
 
 
-def _init_batch_worker(report_queue: _ProgressReports) -> None:  # pragma: no cover
-    """Pool worker initializer: end test commands on SIGTERM, and remember the progress-report queue."""
+@dataclass
+class _ProgressSender:
+    """The worker end of a progress channel; sending never waits for the parent to read."""
+
+    connection: multiprocessing.connection.Connection
+    lock: multiprocessing.synchronize.Lock
+
+    def send(self, report: _ProgressReport) -> None:
+        with self.lock:
+            self.connection.send(report)
+
+    def write_raw_bytes(self, data: bytes) -> None:
+        """Write bytes with no framing; only tests use it, to stand in for a worker that died mid-write."""
+        with self.lock:
+            os.write(self.connection.fileno(), data)
+
+
+class _ProgressChannel:
+    """Carries one executor generation's progress reports to the parent, drained on a daemon thread (#986).
+
+    Workers write to a pipe; a pipe holds only a few dozen KiB, so a worker would block on a full pipe when
+    nothing reads it. A caller that waits on a batch future never calls ``service``, so the channel reads on its own
+    thread and keeps the reports for ``take``. :meth:`close` stops the thread, drops what it held and never waits
+    on it for more than :data:`DRAIN_JOIN_SECONDS`, even when a killed worker left half a message in the pipe.
+    """
+
+    def __init__(self, mp_context: multiprocessing.context.BaseContext) -> None:
+        reader, writer = mp_context.Pipe(duplex=False)
+        self._reader = reader
+        self.sender = _ProgressSender(connection=writer, lock=mp_context.Lock())
+        self._reports: deque[_ProgressReport] = deque()
+        self._closing = threading.Event()
+        self._thread = threading.Thread(target=self._drain, name=DRAIN_THREAD_NAME, daemon=True)
+        self._thread.start()
+
+    def _drain(self) -> None:
+        while not self._closing.is_set():
+            try:
+                if not self._reader.poll(DRAIN_POLL_SECONDS):
+                    continue
+                self._reports.append(self._reader.recv())
+            except (EOFError, OSError):
+                return
+
+    def is_draining(self) -> bool:
+        return self._thread.is_alive()
+
+    def has_reports(self) -> bool:
+        return bool(self._reports)
+
+    def take(self) -> list[_ProgressReport]:
+        """Return the reports received since the last call, oldest first."""
+        taken: list[_ProgressReport] = []
+        while True:
+            try:
+                taken.append(self._reports.popleft())
+            except IndexError:
+                return taken
+
+    def close(self) -> None:
+        """Stop draining and discard what is left; call it once the workers that write to it are gone."""
+        self._closing.set()
+        self.sender.connection.close()  # a half-written message now ends at EOF instead of blocking the thread
+        self._thread.join(DRAIN_JOIN_SECONDS)
+        if not self._thread.is_alive():
+            self._reader.close()
+        self._reports.clear()
+
+
+_progress_sender: _ProgressSender | None = None
+"""In a worker: how it tells the parent which gremlin it started and which it finished (#986)."""
+
+
+def _init_batch_worker(sender: _ProgressSender) -> None:  # pragma: no cover
+    """Pool worker initializer: end test commands on SIGTERM, and remember how to report progress."""
     process_tree.install_worker_sigterm_cleanup()
-    global _progress_reports  # noqa: PLW0603
-    _progress_reports = report_queue
+    global _progress_sender  # noqa: PLW0603
+    _progress_sender = sender
 
 
 def _report(kind: str, gremlin_id: str, result: WorkerResult | None = None) -> None:  # pragma: no cover
-    if _progress_reports is not None:
-        _progress_reports.put((kind, gremlin_id, os.getpid(), time.monotonic(), result))
+    if _progress_sender is not None:
+        _progress_sender.send((kind, gremlin_id, os.getpid(), time.monotonic(), result))
 
 
 def _run_gremlin_batch(  # pragma: no cover
@@ -279,6 +356,10 @@ class PersistentWorkerPool:
     and the gremlins that had not started, or that were still inside their timeout on other workers, run again
     on the new executor. Only :meth:`submit_batch` is watched; do not mix :meth:`submit` into a serviced run.
 
+    The reports are read on a daemon thread the pool owns (one per executor, stopped when the executor is replaced
+    or the pool exits), so a worker never waits for them. A caller that only waits on the batch future, without
+    calling :meth:`service`, still gets its results; it just gets no deadline enforcement.
+
     Attributes:
         max_workers: Maximum number of worker processes.
         timeout: Timeout in seconds for individual gremlin tests.
@@ -330,7 +411,7 @@ class PersistentWorkerPool:
         self._worker_target = worker_target
         self._running = False
         self._executor: ProcessPoolExecutor | None = None
-        self._reports: _ProgressReports | None = None
+        self._channel: _ProgressChannel | None = None
         self._generation = 0
         self._breaking_generation = -1
         self._jobs: list[_BatchJob] = []
@@ -434,14 +515,19 @@ class PersistentWorkerPool:
             self._warmup_workers()
 
     def _start_executor(self) -> None:
-        self._reports = self._mp_context.SimpleQueue()
+        self._channel = _ProgressChannel(self._mp_context)
         self._generation += 1
         self._executor = ProcessPoolExecutor(
             max_workers=self._max_workers,
             mp_context=self._mp_context,
             initializer=_init_batch_worker,
-            initargs=(self._reports,),
+            initargs=(self._channel.sender,),
         )
+
+    def _close_channel(self) -> None:
+        channel, self._channel = self._channel, None
+        if channel is not None:
+            channel.close()
 
     def _warmup_workers(self) -> None:
         """Pre-warm workers by submitting no-op tasks.
@@ -465,6 +551,7 @@ class PersistentWorkerPool:
         if self._executor is not None:
             self._executor.shutdown(wait=True)
             self._executor = None
+        self._close_channel()
         self._running = False
         self._is_warmed_up = False
         self._warmup_completed_count = 0
@@ -612,10 +699,9 @@ class PersistentWorkerPool:
         return self._replace_executor_after_hang(jobs, now)
 
     def _read_reports(self, jobs: list[_BatchJob]) -> None:
-        assert self._reports is not None  # noqa: S101  # created with the executor, which service() checked
+        assert self._channel is not None  # noqa: S101  # created with the executor, which service() checked
         job_by_gremlin = {gremlin_id: job for job in jobs for gremlin_id in job.gremlin_ids}
-        while not self._reports.empty():
-            kind, gremlin_id, pid, reported_at, result = self._reports.get()
+        for kind, gremlin_id, pid, reported_at, result in self._channel.take():
             job = job_by_gremlin.get(gremlin_id)
             if job is None:
                 continue
@@ -639,6 +725,7 @@ class PersistentWorkerPool:
         self._breaking_generation = self._generation
         kill_process_trees(worker_pids)
         old_executor.shutdown(wait=True, cancel_futures=True)
+        self._close_channel()
         self._start_executor()
         restarted = 0
         for job in self._unsettled_jobs():
