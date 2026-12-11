@@ -53,6 +53,59 @@ BREAK_EVERY_BUILT_IN = textwrap.dedent(
     """
 )
 
+CONFTEST_WARNING_CONSTRUCTOR = textwrap.dedent(
+    """
+    import warnings
+    from pytest_gremlins.instrumentation.transformer import get_default_registry
+
+
+    class ConftestChattyOperator:
+        name = 'chatty'
+        description = 'warns from this conftest while constructing'
+
+        def __init__(self):
+            warnings.warn('chatty uses an old api', DeprecationWarning, stacklevel=1)
+
+        def can_mutate(self, node):
+            return False
+
+        def mutate(self, node):
+            return []
+
+
+    get_default_registry().register(ConftestChattyOperator, name='chatty')
+    """
+)
+
+OPERATOR_WARNING_SUBCLASS_CONSTRUCTOR = textwrap.dedent(
+    """
+    import warnings
+    from pytest_gremlins.instrumentation.transformer import get_default_registry
+    from pytest_gremlins.operators import GremlinOperatorWarning
+
+
+    class NoticeWarning(GremlinOperatorWarning):
+        pass
+
+
+    class NoticeOperator:
+        name = 'notice'
+        description = 'works, but warns a GremlinOperatorWarning subclass while constructing'
+
+        def __init__(self):
+            warnings.warn('notice operator is experimental', NoticeWarning, stacklevel=1)
+
+        def can_mutate(self, node):
+            return False
+
+        def mutate(self, node):
+            return []
+
+
+    get_default_registry().register(NoticeOperator, name='notice')
+    """
+)
+
 
 @pytest.mark.medium
 class DescribeOperatorSelectionProbes:
@@ -136,3 +189,21 @@ class DescribeOperatorSelectionProbes:
 
         assert result.ret == pytest.ExitCode.OK
         assert 'GremlinOperatorWarning' in _output(result)
+
+    def it_lets_a_module_scoped_filter_hide_an_operator_constructor_warning(self, pytester: pytest.Pytester) -> None:
+        _write_project(pytester, conftest_extra=CONFTEST_WARNING_CONSTRUCTOR)
+
+        result = _run(pytester, '--gremlin-operators=chatty,comparison', '-W', 'ignore::DeprecationWarning:conftest')
+
+        assert result.ret == pytest.ExitCode.OK
+        assert 'chatty uses an old api' not in _output(result)
+
+    def it_keeps_the_category_of_a_working_operators_gremlin_operator_warning_subclass(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        _write_project(pytester, conftest_extra=OPERATOR_WARNING_SUBCLASS_CONSTRUCTOR)
+
+        result = _run(pytester, '--gremlin-operators=notice,comparison')
+
+        assert result.ret == pytest.ExitCode.OK
+        assert 'NoticeWarning: notice operator is experimental' in _output(result)
