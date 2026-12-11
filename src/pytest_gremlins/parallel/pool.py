@@ -66,6 +66,9 @@ The worker enforces the mutant timeout itself and normally returns within a mome
 the kill and the pipe drain after that, so a healthy timeout is never overtaken by the watchdog.
 """
 
+WATCHDOG_TICK_SECONDS = 1.0
+"""How often the loop that collects results checks the pool's per-gremlin deadlines (#976, #986)."""
+
 _StartReports = multiprocessing.queues.SimpleQueue[tuple[str, int, float]]
 """Queue of ``(gremlin_id, worker_pid, monotonic start time)`` reports, from the workers to the parent."""
 

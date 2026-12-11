@@ -1,9 +1,11 @@
 """Kill a hung pool worker together with everything it started (#976).
 
 A worker that hangs can still own a test command, and that command can own more processes. Ending only the
-worker would leave them running, so the whole tree goes: the descendants are listed first (they are reparented
-the moment their parent dies), then their process groups and every process are killed. A process that starts
-its own session escapes, and so does one that left the command's group after its parent died.
+worker would leave them running, so the whole tree goes: the workers are stopped so they cannot start another
+command, the descendants are listed (they are reparented the moment their parent dies), then their process groups
+and every process are killed. A process that starts
+its own session escapes, and so does one that left the command's group after its parent died. On Windows the listed
+descendants are ended first, children before their parents, and then ``taskkill /T /F`` ends each worker's tree.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from collections.abc import (
     Callable,
     Iterable,
     Iterator,
+    Sequence,
 )
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -36,6 +39,18 @@ PROC_ROOT = Path('/proc')
 _IS_WINDOWS = sys.platform == 'win32'
 _WINERROR_INVALID_PARAMETER = 87
 """What Windows ``os.kill`` raises, as a plain OSError, for a pid that has already exited."""
+_TH32CS_SNAPPROCESS = 0x2
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_MAX_PATH = 260
+_FILETIME_FIELDS_OF_GET_PROCESS_TIMES = 4
+KERNEL32_FUNCTIONS = (
+    'CreateToolhelp32Snapshot',
+    'Process32FirstW',
+    'Process32NextW',
+    'OpenProcess',
+    'GetProcessTimes',
+    'CloseHandle',
+)
 _clock: Callable[[], float] = time.monotonic
 _deadline: ContextVar[float | None] = ContextVar('worker_kill_deadline', default=None)
 
@@ -63,26 +78,25 @@ def _current_deadline() -> float:
 
 
 def kill_process_trees(root_pids: Iterable[int]) -> None:
-    """SIGKILL each root, its descendants and their process groups (``taskkill /T /F`` on Windows).
+    """SIGKILL each root, its descendants and their process groups (on Windows, see ``_kill_windows_trees``).
 
-    Every tree is listed before any process is killed, from one snapshot of the process table that is read within
-    the shared tree-walk budget.
+    Every root is stopped (SIGSTOP) first, so no worker can start a test command after the process table is read.
+    Then every tree is listed before any process is killed, from one snapshot of the process table that is read
+    within the shared tree-walk budget. A worker that was still running when the table was read could start a
+    command the snapshot missed, and that command would outlive the run.
 
     Killing one pool worker breaks the executor, whose manager then terminates the other workers. A worker that
     dies that way is no longer the parent of its test command, so the command can be found only if the trees
-    were listed first.
+    were listed first. A stopped worker still dies from SIGKILL; if listing raises, the roots stay stopped for the
+    caller's own SIGKILL of every worker.
     """
     roots = list(root_pids)
     deadline = _current_deadline()
     if _IS_WINDOWS:
-        for root_pid in roots:
-            _taskkill_tree(root_pid, deadline)
+        _kill_windows_trees(roots, deadline)
         return
-    children_by_parent = _children_by_parent(deadline)
-    if children_by_parent is None:
-        _warn_no_process_list(roots)
-        children_by_parent = {}
-    descendants_by_root = {root_pid: _descendants_in(children_by_parent, root_pid) for root_pid in roots}
+    _stop_each(roots)
+    descendants_by_root = _descendants_by_root(roots, deadline)
     process_groups: set[int] = set()
     for root_pid, descendants in descendants_by_root.items():
         process_groups |= _groups_to_signal(root_pid, descendants)
@@ -91,6 +105,32 @@ def kill_process_trees(root_pids: Iterable[int]) -> None:
     for root_pid, descendants in descendants_by_root.items():
         for pid in [*descendants, root_pid]:
             _signal_or_warn(os.kill, pid, 'process')
+
+
+def _kill_windows_trees(roots: list[int], deadline: float) -> None:
+    """List every tree, end each listed descendant, children before parents, then ``taskkill /T /F`` each root.
+
+    ``taskkill /T`` finds a tree only from a root that is still running, and killing one worker lets the
+    executor's manager terminate the others first. Windows never reparents, so the listing taken before any kill
+    still names the test commands of a worker that died that way.
+
+    Nothing holds a handle to a listed pid, so once its process exits Windows may give the pid to an unrelated
+    process, and ``os.kill`` (TerminateProcess) would end that one. The listed descendants are therefore ended
+    before any ``taskkill`` ends a tree, and a child before its parent, whose death could make the child exit; the
+    ``taskkill`` after still catches what a worker started after the listing.
+    """
+    descendants_by_root = _descendants_by_root(roots, deadline)
+    sigkill_pids(pid for descendants in descendants_by_root.values() for pid in reversed(descendants))
+    for root_pid in roots:
+        _taskkill_tree(root_pid, deadline)
+
+
+def _descendants_by_root(roots: list[int], deadline: float) -> dict[int, list[int]]:
+    children_by_parent = _children_by_parent(deadline)
+    if children_by_parent is None:
+        _warn_no_process_list(roots)
+        children_by_parent = {}
+    return {root_pid: _descendants_in(children_by_parent, root_pid) for root_pid in roots}
 
 
 def sigkill_pids(pids: Iterable[int]) -> None:
@@ -111,6 +151,18 @@ def kill_children_of(root_pids: Iterable[int]) -> None:
                 exc_info=True,
                 extra=TERMINAL_NOTICE,
             )
+
+
+def _stop_each(pids: list[int]) -> None:
+    """SIGSTOP each pid so it cannot start a process; one that is gone or refuses is left to the SIGKILL after."""
+    stop_signal = getattr(signal, 'SIGSTOP', None)
+    if stop_signal is None:
+        return
+    for pid in pids:
+        try:
+            os.kill(pid, stop_signal)
+        except OSError:
+            logger.debug('Cannot stop process %s before listing its tree', pid)
 
 
 def _kill_signal() -> int:
@@ -153,7 +205,7 @@ def _group_of(pid: int) -> int:
 
 
 def descendants_of(root_pid: int) -> list[int]:
-    """Return every descendant pid of ``root_pid`` (POSIX), found through the parent links of the process table."""
+    """Return every descendant pid of ``root_pid``, found through the parent links of the process table."""
     children_by_parent = _children_by_parent(_current_deadline())
     if children_by_parent is None:
         _warn_no_process_list([root_pid])
@@ -163,26 +215,32 @@ def descendants_of(root_pid: int) -> list[int]:
 
 def _warn_no_process_list(root_pids: list[int]) -> None:
     logger.warning(
-        'Cannot list the descendants of worker %s: neither `ps` nor /proc gave a process list; '
-        'its test commands may outlive the run',
+        'Cannot list the descendants of worker %s: neither `ps`, /proc nor the Windows process snapshot gave a '
+        'process list; its test commands may outlive the run',
         ', '.join(str(root_pid) for root_pid in root_pids),
         extra=TERMINAL_NOTICE,
     )
 
 
 def _descendants_in(children_by_parent: dict[int, list[int]], root_pid: int) -> list[int]:
+    """Return each descendant once, every parent before its children; a cycle in the links is walked once."""
+    seen = {root_pid}
     found: list[int] = []
     frontier = [root_pid]
     while frontier:
-        children = children_by_parent.get(frontier.pop(), [])
+        children = [child for child in children_by_parent.get(frontier.pop(), []) if child not in seen]
+        seen.update(children)
         found.extend(children)
         frontier.extend(children)
     return found
 
 
 def _children_by_parent(deadline: float) -> dict[int, list[int]] | None:
-    """Map each pid to its children, from ``ps`` or, where that is missing (slim container images), from /proc."""
-    parent_links = _parent_links_from_ps(deadline) or _parent_links_from_proc()
+    """Map each pid to its children, from ``ps``, /proc where ``ps`` is missing, or a Windows process snapshot."""
+    if _IS_WINDOWS:
+        parent_links = _parent_links_from_windows_snapshot()
+    else:
+        parent_links = _parent_links_from_ps(deadline) or _parent_links_from_proc()
     if parent_links is None:
         return None
     children_by_parent: dict[int, list[int]] = {}
@@ -264,3 +322,119 @@ def _taskkill_tree(root_pid: int, deadline: float) -> None:
             exc_info=True,
             extra=TERMINAL_NOTICE,
         )
+
+
+def _parent_links_from_windows_snapshot() -> list[tuple[int, int]] | None:
+    """Read the parent links of a Windows process snapshot; ``None`` when it cannot be read, never an exception."""
+    try:
+        return _read_windows_parent_links()
+    except Exception:
+        logger.debug('Cannot read a snapshot of the Windows process table', exc_info=True)
+        return None
+
+
+def links_no_older_than_parent(
+    parent_links: Iterable[tuple[int, int]], created_at: dict[int, int]
+) -> list[tuple[int, int]]:
+    """Keep only the links whose child started no earlier than its parent, both start times known.
+
+    Windows never reparents and reuses pids, so a process whose parent died long ago can name a pid that a newer,
+    unrelated process now holds. A real child cannot be older than its parent, so such a stale link is dropped.
+    Two processes that started in the same clock tick can still name each other, so the links left may hold a
+    cycle; ``_descendants_in`` walks one only once.
+    """
+    return [
+        (pid, parent)
+        for pid, parent in parent_links
+        if pid in created_at and parent in created_at and created_at[pid] >= created_at[parent]
+    ]
+
+
+def parent_links_with_start_times(
+    parent_links: list[tuple[int, int]], start_time_of: Callable[[int], int | None]
+) -> list[tuple[int, int]] | None:
+    """Keep the links ``links_no_older_than_parent`` keeps; ``None`` when the snapshot or every start time is missing.
+
+    A protected process always refuses to give its start time, so one unknown start time is normal. No process
+    at all, or no start time at all, means the listing failed, and the caller warns that it cannot list.
+    """
+    created_at = {pid: started for pid, _ in parent_links if (started := start_time_of(pid)) is not None}
+    if not created_at:
+        return None
+    return links_no_older_than_parent(parent_links, created_at)
+
+
+def declare_kernel32_signatures(kernel32: object, process_entry_type: type) -> None:
+    """Declare the argument and result types of each kernel32 function used, so no 64-bit HANDLE is cut to 32 bits."""
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+
+    entry_pointer: object = ctypes.POINTER(process_entry_type)
+    filetime_pointers = (ctypes.POINTER(wintypes.FILETIME),) * _FILETIME_FIELDS_OF_GET_PROCESS_TIMES
+    signatures: dict[str, tuple[Sequence[object], object]] = {
+        'CreateToolhelp32Snapshot': ((wintypes.DWORD, wintypes.DWORD), wintypes.HANDLE),
+        'Process32FirstW': ((wintypes.HANDLE, entry_pointer), wintypes.BOOL),
+        'Process32NextW': ((wintypes.HANDLE, entry_pointer), wintypes.BOOL),
+        'OpenProcess': ((wintypes.DWORD, wintypes.BOOL, wintypes.DWORD), wintypes.HANDLE),
+        'GetProcessTimes': ((wintypes.HANDLE, *filetime_pointers), wintypes.BOOL),
+        'CloseHandle': ((wintypes.HANDLE,), wintypes.BOOL),
+    }
+    for name in KERNEL32_FUNCTIONS:
+        function = getattr(kernel32, name)
+        function.argtypes, function.restype = signatures[name]
+
+
+def _read_windows_parent_links() -> list[tuple[int, int]] | None:  # pragma: win32 cover
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+
+    class ProcessEntry(ctypes.Structure):
+        _fields_ = (
+            ('dwSize', wintypes.DWORD),
+            ('cntUsage', wintypes.DWORD),
+            ('th32ProcessID', wintypes.DWORD),
+            ('th32DefaultHeapID', ctypes.c_size_t),
+            ('th32ModuleID', wintypes.DWORD),
+            ('cntThreads', wintypes.DWORD),
+            ('th32ParentProcessID', wintypes.DWORD),
+            ('pcPriClassBase', wintypes.LONG),
+            ('dwFlags', wintypes.DWORD),
+            ('szExeFile', wintypes.WCHAR * _MAX_PATH),
+        )
+
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)  # type: ignore[attr-defined,unused-ignore]
+    declare_kernel32_signatures(kernel32, ProcessEntry)
+    snapshot = kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+    if snapshot in (None, ctypes.c_void_p(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined,unused-ignore]
+    links: list[tuple[int, int]] = []
+    try:
+        entry = ProcessEntry()
+        entry.dwSize = ctypes.sizeof(ProcessEntry)
+        if not kernel32.Process32FirstW(snapshot, ctypes.byref(entry)):
+            raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined,unused-ignore]
+        more = True
+        while more:
+            links.append((int(entry.th32ProcessID), int(entry.th32ParentProcessID)))
+            more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    return parent_links_with_start_times(links, lambda pid: _windows_start_time(kernel32, pid))
+
+
+def _windows_start_time(kernel32: object, pid: int) -> int | None:  # pragma: win32 cover
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+
+    handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)  # type: ignore[attr-defined]
+    if not handle:
+        return None
+    try:
+        created, exited, kernel_time, user_time = (wintypes.FILETIME() for _ in range(4))
+        if not kernel32.GetProcessTimes(  # type: ignore[attr-defined]
+            handle, ctypes.byref(created), ctypes.byref(exited), ctypes.byref(kernel_time), ctypes.byref(user_time)
+        ):
+            return None
+        return (created.dwHighDateTime << 32) | created.dwLowDateTime
+    finally:
+        kernel32.CloseHandle(handle)  # type: ignore[attr-defined]

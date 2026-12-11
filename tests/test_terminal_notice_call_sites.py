@@ -135,8 +135,8 @@ class DescribeWorkerKillWarningsAreTerminalNotices:
 
         record = _only_warning(caplog)
         assert record.getMessage() == (
-            'Cannot list the descendants of worker 4242: neither `ps` nor /proc gave a process list; '
-            'its test commands may outlive the run'
+            'Cannot list the descendants of worker 4242: neither `ps`, /proc nor the Windows process snapshot gave a '
+            'process list; its test commands may outlive the run'
         )
         assert _is_terminal_notice(record)
 
@@ -166,6 +166,7 @@ class DescribeTaskkillWarningIsTerminalNotice:
         self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(worker_kill, '_IS_WINDOWS', True)
+        monkeypatch.setattr(worker_kill, '_parent_links_from_windows_snapshot', lambda: [(4242, 1)])
         monkeypatch.setattr(subprocess, 'run', _refuse_to_launch)
         caplog.set_level(logging.WARNING, logger='pytest_gremlins.parallel.worker_kill')
 

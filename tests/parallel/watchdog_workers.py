@@ -96,3 +96,21 @@ def run_hanging_command_in_run_bounded(
         timeout=float(test_command[0]),
     )
     return WorkerResult(gremlin_id=gremlin_id, status=GremlinResultStatus.SURVIVED)
+
+
+def run_hanging_when_named_hung(
+    gremlin_id: str,
+    test_command: list[str],
+    rootdir: str,
+    env_vars: dict[str, str],  # noqa: ARG001
+    timeout: int,  # noqa: ARG001
+) -> WorkerResult:
+    """Hang outside subprocess.run when the id starts with ``hung``; else sleep ``test_command[0]`` seconds.
+
+    Every gremlin of a batch shares one test command, so the id tells the hung one apart. Each start writes
+    ``<rootdir>/<gremlin_id>.pid``.
+    """
+    Path(rootdir, f'{gremlin_id}.pid').write_text(str(os.getpid()))
+    seconds = 3600.0 if gremlin_id.startswith('hung') else float(test_command[0])
+    time.sleep(seconds)
+    return WorkerResult(gremlin_id=gremlin_id, status=GremlinResultStatus.SURVIVED, execution_time_ms=seconds * 1000)

@@ -959,7 +959,12 @@ To end the hang, the parent kills every worker in the pool and the processes bel
 anything it started), then starts a fresh pool. It also signals the process groups of those processes, so it
 still finds a grandchild whose parent died first, as long as the grandchild stays in its test command's process
 group. A process that starts its own session or detaches as a daemon is not found and keeps running. The parent
-lists the process tree with `ps`, or reads `/proc` where `ps` is missing (slim container images).
+lists the process tree with `ps`, or reads `/proc` where `ps` is missing (slim container images). On Windows it
+reads a snapshot of the process table before it kills anything, ends the listed processes below every worker
+(children before their parents), then ends each worker with `taskkill /T`, which also catches anything a worker
+started after the snapshot. A test command whose worker had already been stopped is still ended, and no listed
+process is signalled after `taskkill` has ended its tree, when Windows could have given its pid to another process.
+If the snapshot cannot be read, the parent logs a warning that it cannot list the workers' descendants.
 
 If the watchdog itself fails (for example, the process table cannot be read), it logs a warning with the
 traceback and re-raises the error. Any other error that ends a parallel or batch run early, including an interrupt, is
@@ -981,8 +986,15 @@ Gremlins still in the queue are unaffected. A gremlin's deadline restarts only w
 rebuilds the pool, and each rebuild settles at least one gremlin for good, so the run always makes progress.
 
 The deadline covers only gremlins whose worker reported the start. A worker that hangs before it can report is
-not watched. `--gremlin-batch` runs do not have this deadline yet, so a batch worker that hangs outside its test
-run still stalls the run.
+not watched.
+
+`--gremlin-batch` runs have the same deadline for each gremlin inside a batch, not for the batch as a whole. A
+batch worker reports when it starts and finishes each of its gremlins. One that hangs outside its test run is
+killed `timeout` plus the grace margin after it started that gremlin, and the gremlin counts as a timeout in the
+pooled run, then is re-run alone like any other. The gremlins that batch had already finished keep their results,
+and the ones it had not reached run again on the fresh pool, so every gremlin gets exactly one verdict. Batches
+on other workers are handled as described above: a gremlin past its mutant timeout counts as a timeout, and one
+still inside it starts again. A warning names the gremlin in the log and in the terminal summary.
 
 ### Batch Execution
 

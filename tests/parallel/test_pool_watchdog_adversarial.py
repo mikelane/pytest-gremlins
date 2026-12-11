@@ -245,6 +245,7 @@ class _NoProcessExecutor:
 
 
 @pytest.mark.medium
+@pytest.mark.usefixtures('posix_listing')
 class DescribeReadingProcWithAnUndecodableCommandName:
     def it_still_finds_the_descendants(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         # Any process on the machine can name itself with arbitrary bytes (prctl PR_SET_NAME, or an executable
