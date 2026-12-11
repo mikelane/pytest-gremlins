@@ -72,7 +72,19 @@ class DescribeWorkerPoolsInstallSigtermCleanup:
         with PersistentWorkerPool.from_config(PoolConfig(max_workers=1, warmup=False)):
             pass
 
-        assert _RecordingExecutor.created_with['initializer'] is process_tree.install_worker_sigterm_cleanup
+        assert _RecordingExecutor.created_with['initializer'] is persistent_pool._init_batch_worker
+
+    def it_keeps_the_sigterm_cleanup_when_a_batch_worker_also_reports_its_progress(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls: list[str] = []
+        monkeypatch.setattr(process_tree, 'install_worker_sigterm_cleanup', lambda: calls.append('sigterm cleanup'))
+        monkeypatch.setattr(persistent_pool, '_progress_reports', None)
+        reports = object()
+
+        persistent_pool._init_batch_worker(cast('Any', reports))
+
+        assert (calls, persistent_pool._progress_reports is reports) == (['sigterm cleanup'], True)
 
 
 @pytest.mark.small

@@ -128,7 +128,10 @@ from pytest_gremlins.parallel.exit_codes import GREMLIN_COLLECTION_FAILED_EXIT_C
 from pytest_gremlins.parallel.lightweight import (
     LIGHTWEIGHT_CANNOT_VERIFY_EXIT_CODE,
 )
-from pytest_gremlins.parallel.pool import WorkerPool
+from pytest_gremlins.parallel.pool import (
+    WATCHDOG_TICK_SECONDS,
+    WorkerPool,
+)
 from pytest_gremlins.reporting.html import (
     HtmlReporter,
     resolve_html_output_path,
@@ -4292,6 +4295,7 @@ def _run_batch_mutation_testing(  # pragma: no cover
             instrumented_dir=instrumented_dir_str,
             env_vars={},
             idle_tick_seconds=FLUSH_EVERY_SECONDS,
+            on_hung_gremlins=functools.partial(_queue_hung_worker_notices, gremlin_session=gremlin_session),
         ),
         gremlin_by_id,
         gremlin_tests,
@@ -4312,10 +4316,6 @@ def _run_batch_mutation_testing(  # pragma: no cover
         )
 
     return results
-
-
-WATCHDOG_TICK_SECONDS = 1.0
-"""How often the result loop checks the pool's per-gremlin deadlines (#976)."""
 
 
 def _run_parallel_mutation_testing(  # pragma: no cover

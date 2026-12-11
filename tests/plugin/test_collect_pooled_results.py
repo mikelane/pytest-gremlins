@@ -23,7 +23,10 @@ from pytest_gremlins.cache.periodic_flush import PeriodicFlusher
 from pytest_gremlins.instrumentation.gremlin import Gremlin
 from pytest_gremlins.parallel.aggregator import ResultAggregator
 from pytest_gremlins.parallel.exit_codes import COLLECTION_KILLING_TEST
-from pytest_gremlins.parallel.pool import WorkerResult
+from pytest_gremlins.parallel.pool import (
+    WATCHDOG_TICK_SECONDS,
+    WorkerResult,
+)
 from pytest_gremlins.plugin import (
     GremlinSession,
     _collect_batch_results,
@@ -345,7 +348,7 @@ class DescribeCollectPooledResults:
             )
 
         assert events == ['service', 'wait']
-        assert seen_kwargs[0]['timeout'] == pytest.approx(plugin.WATCHDOG_TICK_SECONDS)
+        assert seen_kwargs[0]['timeout'] == pytest.approx(WATCHDOG_TICK_SECONDS)
 
     @pytest.mark.usefixtures('cache_calls')
     def it_collects_a_verdict_the_watchdog_settles(self, gremlin_session: GremlinSession) -> None:
@@ -377,7 +380,7 @@ class DescribeCollectPooledResults:
     ) -> None:
         stuck: Future[WorkerResult] = Future()
         seen_kwargs: list[dict[str, object]] = []
-        flusher = PeriodicFlusher(lambda: None, every_seconds=plugin.WATCHDOG_TICK_SECONDS / 4)
+        flusher = PeriodicFlusher(lambda: None, every_seconds=WATCHDOG_TICK_SECONDS / 4)
 
         def scripted_wait(*_: object, **kwargs: object) -> _WaitOutcome:
             seen_kwargs.append(kwargs)
@@ -398,7 +401,7 @@ class DescribeCollectPooledResults:
                 not_run_ids=set(),
             )
 
-        assert seen_kwargs[0]['timeout'] == pytest.approx(plugin.WATCHDOG_TICK_SECONDS / 4)
+        assert seen_kwargs[0]['timeout'] == pytest.approx(WATCHDOG_TICK_SECONDS / 4)
 
 
 @pytest.mark.small

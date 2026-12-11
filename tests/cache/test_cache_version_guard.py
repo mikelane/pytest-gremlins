@@ -152,7 +152,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/aggregator.py': '1edf168a66e9a95fed83e875eeee1a5a04682312b53b17284311f4148f0796ed',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/batch_executor.py': 'e0fcf6c8fe39b76729b644a061cdb020576c3d40eb0ea011cdba0f7b509ca248',  # pragma: allowlist secret  # noqa: E501
+    'parallel/batch_executor.py': '5bb13cd9b091a2bacf9f901cdfab0dd8f8e1e5725c7e3af2a0229245542e5379',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/distribution.py': '547985ecbe111d9640a41ccbc477e1a275053b864ccf988a9402f47fc57498be',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -160,9 +160,9 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/lightweight.py': '72dd62804a24be6334d38305fdd058fe70c537e445a73329d1e11c81f22482db',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/persistent_pool.py': 'd631e9b4d42fc10b56e2cfbf4e89afead3951c8cd240e761f513f9aa010d7385',  # pragma: allowlist secret  # noqa: E501
+    'parallel/persistent_pool.py': '0cc6f14d3c9d47e6464f70f7bfa486f6a6ea5665c4c4304d0e3d27a469df3988',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/pool.py': 'b16a67ab059651b6938099457ee4885af31977d0b7b81b4a9c39bd84efe765b5',  # pragma: allowlist secret
+    'parallel/pool.py': 'ba27385396ce1510492c77fb03630aa61878604470df51c93da1003921f0ed3d',  # pragma: allowlist secret
     # --
     'parallel/pool_config.py': '92d388fc68203d1e6a15ef69ab96ade058d9c3c9f3fb8a86f444f57c8e0fd74a',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -170,7 +170,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': 'b1500b759c10bbc3dfedc77cd879eabf5b24aa3d227b2c6bd6d16ef8817d6ae1',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': '09a22c642fe8f77d5f0e91a4274a4a89c7dd04534c061962c1c61cb822c71052',  # pragma: allowlist secret
+    'plugin.py': '73946bbaca4f4fc50116d0e78c3a4a15ad7d184d96f8385689a840b124d1561d',  # pragma: allowlist secret
     # --
     'process_tree.py': 'f48a64afd8d30e9aac97f5d7d8ed245ee4f3283b73dc293f7c0f3553cf1a433e',  # pragma: allowlist secret
     # --

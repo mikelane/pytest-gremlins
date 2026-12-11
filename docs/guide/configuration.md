@@ -981,8 +981,15 @@ Gremlins still in the queue are unaffected. A gremlin's deadline restarts only w
 rebuilds the pool, and each rebuild settles at least one gremlin for good, so the run always makes progress.
 
 The deadline covers only gremlins whose worker reported the start. A worker that hangs before it can report is
-not watched. `--gremlin-batch` runs do not have this deadline yet, so a batch worker that hangs outside its test
-run still stalls the run.
+not watched.
+
+`--gremlin-batch` runs have the same deadline for each gremlin inside a batch, not for the batch as a whole. A
+batch worker reports when it starts and finishes each of its gremlins. One that hangs outside its test run is
+killed `timeout` plus the grace margin after it started that gremlin, and the gremlin counts as a timeout in the
+pooled run, then is re-run alone like any other. The gremlins that batch had already finished keep their results,
+and the ones it had not reached run again on the fresh pool, so every gremlin gets exactly one verdict. Batches
+on other workers are handled as described above: a gremlin past its mutant timeout counts as a timeout, and one
+still inside it starts again. A warning names the gremlin in the log and in the terminal summary.
 
 ### Batch Execution
 
