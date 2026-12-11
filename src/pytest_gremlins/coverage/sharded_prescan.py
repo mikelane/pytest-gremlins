@@ -50,6 +50,7 @@ from coverage.exceptions import (
     CoverageWarning,
 )
 
+from pytest_gremlins import process_tree
 from pytest_gremlins.coverage.prescan_shards import split_into_shards
 from pytest_gremlins.node_id_file import command_with_node_ids_file
 
@@ -109,7 +110,7 @@ def run_prescan_shards(
         finished_cleanly = _wait_for_all(processes, deadline, timeout)
         failures = _describe_failed_shards(processes, data_files, scratch_dir)
     finally:
-        _stop_all(processes)
+        _end_all_shards(processes)
     if not finished_cleanly or not all(path.is_file() for path in data_files):
         for failure in failures:
             logger.warning('pre-scan %s', failure)
@@ -275,12 +276,11 @@ def _start_shard(
     cache_options = ['-o', f'cache_dir={shard_dir / "cache"}']
     # pytest writes collection errors and INTERNALERROR tracebacks to stdout, so both streams go to one log.
     with (shard_dir / _SHARD_OUTPUT_NAME).open('wb') as output_file:
-        return subprocess.Popen(  # Intentional: runs a pytest pre-scan command
+        return process_tree.start_registered(
             [*command_with_node_ids_file(command, node_ids, shard_dir), *cache_options, f'--basetemp={basetemp}'],
             cwd=str(cwd),
             env=shard_env,
-            stdout=output_file,
-            stderr=subprocess.STDOUT,
+            output=output_file,
         )
 
 
@@ -302,8 +302,14 @@ def _wait_for_all(processes: Sequence[subprocess.Popen[bytes]], deadline: float,
     return True
 
 
-def _stop_all(processes: Sequence[subprocess.Popen[bytes]]) -> None:
+def _end_all_shards(processes: Sequence[subprocess.Popen[bytes]]) -> None:
+    """End every shard, then re-raise the first error, so one interrupted end cannot leave the rest running."""
+    first_error: BaseException | None = None
     for process in processes:
-        if process.poll() is None:
-            process.kill()
-        process.wait()
+        try:
+            process_tree.end_registered(process)
+        except BaseException as error:  # keep ending the rest, even on KeyboardInterrupt
+            if first_error is None:
+                first_error = error
+    if first_error is not None:
+        raise first_error

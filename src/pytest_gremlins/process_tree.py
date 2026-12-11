@@ -515,24 +515,69 @@ if hasattr(os, 'register_at_fork'):
     os.register_at_fork(after_in_child=_forget_inherited_commands)  # pragma: posix cover
 
 
-def _start(command: Sequence[str], *, cwd: str, env: Mapping[str, str]) -> subprocess.Popen[bytes]:
+def _start(
+    command: Sequence[str],
+    *,
+    cwd: str,
+    env: Mapping[str, str],
+    stdout: int | IO[bytes] = subprocess.PIPE,
+    stderr: int | IO[bytes] = subprocess.PIPE,
+) -> subprocess.Popen[bytes]:
     if sys.platform == 'win32':
         return subprocess.Popen(  # Intentional: runs pytest test commands
             command,
             cwd=cwd,
             env=dict(env),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stdout=stdout,
+            stderr=stderr,
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
         )
     return subprocess.Popen(  # Intentional: runs pytest test commands  # pragma: posix cover
         command,
         cwd=cwd,
         env=dict(env),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stdout=stdout,
+        stderr=stderr,
         start_new_session=True,
     )
+
+
+def start_registered(
+    command: Sequence[str], *, cwd: str, env: Mapping[str, str], output: IO[bytes]
+) -> subprocess.Popen[bytes]:
+    """Start ``command`` in its own process group with stdout and stderr going to ``output``, and register it.
+
+    For a caller that runs several commands at once and polls them itself, which :func:`run_bounded` cannot do. The
+    command ends with its whole tree on SIGTERM or interpreter exit like any other, and the caller must pass it to
+    :func:`end_registered` once it is done with it, whether or not it exited.
+
+    Args:
+        command: The command line to run.
+        cwd: Working directory of the command.
+        env: Environment of the command.
+        output: Binary file object that receives both streams.
+
+    Returns:
+        The running command.
+    """
+    with _interrupts_deferred() as deferral:
+        process = _start(command, cwd=cwd, env=env, stdout=output, stderr=subprocess.STDOUT)
+        try:
+            _register(process)
+            deferral.replay()
+        except BaseException:
+            end_registered(process)
+            raise
+    return process
+
+
+def end_registered(process: subprocess.Popen[bytes]) -> None:
+    """Kill the process group of a command from :func:`start_registered`, reap it and unregister it."""
+    try:
+        _kill_tree(process)
+        process.wait()
+    finally:
+        _unregister(process)
 
 
 def _terminate_tree(process: subprocess.Popen[bytes]) -> None:

@@ -100,7 +100,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'coverage/selector.py': 'b35af2f065bb47abe40ba63c83d0dc95cacc12de744e261f65aba879f149707b',  # pragma: allowlist secret  # noqa: E501
     # --
-    'coverage/sharded_prescan.py': '8895101cb7a5a550d9c7bf42209cdd49b16259402e5c56678fc81a6784919103',  # pragma: allowlist secret  # noqa: E501
+    'coverage/sharded_prescan.py': 'e68e5aeb6ad842626149c42e66466677d474ec3412f568c65c8a436480036ea5',  # pragma: allowlist secret  # noqa: E501
     # --
     'coverage/subprocess_bootstrap.py': '770df8420f40e841bc6d69f50baf311300a2de9d99745bd209615173ce8f3421',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -172,9 +172,9 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': 'b1500b759c10bbc3dfedc77cd879eabf5b24aa3d227b2c6bd6d16ef8817d6ae1',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': '09a22c642fe8f77d5f0e91a4274a4a89c7dd04534c061962c1c61cb822c71052',  # pragma: allowlist secret
+    'plugin.py': '657f6adc598099436c173365aa75ebf520d1488bd5f8245483ed3a08f4a7b9a1',  # pragma: allowlist secret
     # --
-    'process_tree.py': 'f48a64afd8d30e9aac97f5d7d8ed245ee4f3283b73dc293f7c0f3553cf1a433e',  # pragma: allowlist secret
+    'process_tree.py': '80183f59d94aea86e5a7f622921269744116840548521e04ae6973fe6553c3af',  # pragma: allowlist secret
     # --
     'reporting/__init__.py': '89554da09af979ba49dee1f14ae15bfc210a64f59b7de9f99e7fd1ab31480401',  # pragma: allowlist secret  # noqa: E501
     # --
