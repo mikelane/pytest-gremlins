@@ -50,6 +50,7 @@ from coverage.exceptions import (
     CoverageWarning,
 )
 
+from pytest_gremlins import process_tree
 from pytest_gremlins.coverage.prescan_shards import split_into_shards
 from pytest_gremlins.node_id_file import command_with_node_ids_file
 
@@ -275,12 +276,11 @@ def _start_shard(
     cache_options = ['-o', f'cache_dir={shard_dir / "cache"}']
     # pytest writes collection errors and INTERNALERROR tracebacks to stdout, so both streams go to one log.
     with (shard_dir / _SHARD_OUTPUT_NAME).open('wb') as output_file:
-        return subprocess.Popen(  # Intentional: runs a pytest pre-scan command
+        return process_tree.start_registered(
             [*command_with_node_ids_file(command, node_ids, shard_dir), *cache_options, f'--basetemp={basetemp}'],
             cwd=str(cwd),
             env=shard_env,
-            stdout=output_file,
-            stderr=subprocess.STDOUT,
+            output=output_file,
         )
 
 
@@ -304,6 +304,4 @@ def _wait_for_all(processes: Sequence[subprocess.Popen[bytes]], deadline: float,
 
 def _stop_all(processes: Sequence[subprocess.Popen[bytes]]) -> None:
     for process in processes:
-        if process.poll() is None:
-            process.kill()
-        process.wait()
+        process_tree.end_registered(process)

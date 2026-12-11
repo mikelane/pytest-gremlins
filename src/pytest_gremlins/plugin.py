@@ -2727,9 +2727,8 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
             gremlin_session.enabled = False
         return
 
-    # The control runs and the serial pre-scan start test commands in their own sessions through run_bounded, so a
-    # SIGTERM must reach them through the same cleanup as the mutation run. The sharded pre-scan starts its shards with
-    # a plain Popen, in the caller's session, and is not covered by this (#983).
+    # The control runs, the serial pre-scan and the sharded pre-scan's shards start test commands in their own
+    # sessions, so a SIGTERM must reach them through the same cleanup as the mutation run.
     with process_tree.sigterm_cleanup():
         has_run_gremlins = _collect_coverage_then_run_gremlins(session, gremlin_session, rootdir)
     if has_run_gremlins:
