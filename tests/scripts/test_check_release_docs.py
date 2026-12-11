@@ -2489,7 +2489,14 @@ class DescribeTimingHelpers:
 
         _best_seconds(lambda _size: lambda: calls.append(None), 1)
 
-        assert len(calls) > TIMING_REPEATS + 1
+        assert len(calls) > 1000
+
+    def it_reports_the_time_of_one_call_not_of_the_whole_batch(self) -> None:
+        calls: list[None] = []
+
+        best = _best_seconds(lambda _size: lambda: calls.append(None), 1)
+
+        assert best < MIN_BATCH_SECONDS / 100
 
 
 @pytest.mark.medium
