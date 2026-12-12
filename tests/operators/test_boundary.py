@@ -92,7 +92,7 @@ class DescribeBoundaryOperatorCanMutate:
 class DescribeBoundaryOperatorMutate:
     """Test the mutate method."""
 
-    def it_generates_four_mutations_for_a_comparison_with_an_integer(self) -> None:
+    def it_generates_two_mutations_for_a_comparison_with_an_integer(self) -> None:
         operator = BoundaryOperator()
         node = ast.parse('x >= 18', mode='eval').body
 

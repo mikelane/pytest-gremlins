@@ -20,6 +20,7 @@ import tempfile
 import time
 from typing import (
     IO,
+    NotRequired,
     TypedDict,
     Unpack,
     cast,
@@ -44,6 +45,7 @@ class _ShardRunOptions(TypedDict):
     timeout: float
     env: Mapping[str, str]
     scratch_dir: Path
+    basetemp_root: NotRequired[Path | None]
 
 
 # Stands in for ``coverage run -m pytest_gremlins.coverage.prescan_main``: it reads the shard's node-id file, whose
