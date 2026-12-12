@@ -115,7 +115,14 @@ jobs:
       - name: Run mypy
         run: uv run mypy
 
-  # Non-blocking report: ty is not a gate and is not in the All Checks Passed needs list (mypy stays the gate).
+      # src is clean under every ty rule (#1147). The tree has sys.version_info branches, so both ends are checked.
+      - name: Run ty on src (Python 3.11)
+        run: uv run ty check src --python-version 3.11 --color never
+
+      - name: Run ty on src (Python 3.14)
+        run: uv run ty check src --python-version 3.14 --color never
+
+  # Non-blocking report for every path. Only src is a gate, through the typecheck job (#1147); mypy stays a gate too.
   # Each ty step and the job set continue-on-error, so the check concludes success while the log shows every diagnostic.
   # Drop them when ty becomes the gate (#1150).
   # Both Python versions run so the log shows each, even when the first reports diagnostics.
