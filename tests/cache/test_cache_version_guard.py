@@ -172,11 +172,11 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/runner_eligibility.py': 'fc7e0151bb1be877e4234efcd32ec1e1a1322f2a3666f72f3d75caf4e1771423',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/worker_kill.py': 'cb2405c2f85ee7f6cfa1925201db387735f7e7b26b71703f0f7774e1d73acf7b',  # pragma: allowlist secret  # noqa: E501
+    'parallel/worker_kill.py': '01cd5d42fdc9a94e9594e8e5013788aaadfb4a1f346b0a5968148555d97e57ab',  # pragma: allowlist secret  # noqa: E501
     # --
     'plugin.py': '0cb57e9da2104c0230d6eca826640de18877ce784c861b9d7cd85d5d9f9b98dd',  # pragma: allowlist secret
     # --
-    'process_tree.py': '80183f59d94aea86e5a7f622921269744116840548521e04ae6973fe6553c3af',  # pragma: allowlist secret
+    'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
     # --
     'reporting/__init__.py': '89554da09af979ba49dee1f14ae15bfc210a64f59b7de9f99e7fd1ab31480401',  # pragma: allowlist secret  # noqa: E501
     # --
