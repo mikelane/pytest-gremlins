@@ -224,7 +224,7 @@ def _int_option(option: object, dest: str) -> int | None:
 
 def _get_rootdir(config: pytest.Config) -> Path:
     """Return the rootdir of the pytest session as a Path."""
-    return config.rootpath
+    return Path(config.rootdir)  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]  # untyped legacy attribute
 
 
 class CoverageMode(Enum):
