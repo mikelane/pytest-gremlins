@@ -24,6 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       src: ${{ steps.filter.outputs.src }}
+      typed: ${{ steps.filter.outputs.typed }}
       docs: ${{ steps.filter.outputs.docs }}
       changelog: ${{ steps.filter.outputs.changelog }}
     steps:
@@ -38,6 +39,15 @@ jobs:
               - 'tests/**'
               - 'pyproject.toml'
               - 'tox.ini'
+              - 'uv.lock'
+              - '.github/workflows/**'
+            typed:
+              - 'src/**'
+              - 'tests/**'
+              - 'scripts/**'
+              - 'benchmarks/**'
+              - 'examples/**'
+              - 'pyproject.toml'
               - 'uv.lock'
               - '.github/workflows/**'
             docs:
@@ -104,6 +114,58 @@ jobs:
 
       - name: Run mypy
         run: uv run mypy
+
+  # Non-blocking report: ty is not a gate and is not in the All Checks Passed needs list (mypy stays the gate).
+  # Each ty step and the job set continue-on-error, so the check concludes success while the log shows every diagnostic.
+  # Drop them when ty becomes the gate (#1150).
+  # Both Python versions run so the log shows each, even when the first reports diagnostics.
+  type-report:
+    name: Type check report (ty)
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.typed == 'true'
+    continue-on-error: true
+    env:
+      UV_PYTHON: '3.12'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ">=0.13.0"
+          enable-cache: true
+          prune-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Run ty (Python 3.11)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        # The job concludes success either way, so the count goes to the run summary where a reader sees it.
+        run: |
+          set +e
+          uv run ty check src tests scripts benchmarks examples --python-version 3.11 --color never 2>&1 | tee "$RUNNER_TEMP/ty.log"
+          status=${PIPESTATUS[0]}
+          summary=$(grep -E '^(Found [0-9]+ diagnostics?|All checks passed!)$' "$RUNNER_TEMP/ty.log" || echo "no summary line")
+          echo "ty (Python 3.11): $summary (exit $status)" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: Run ty (Python 3.14)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        # The job concludes success either way, so the count goes to the run summary where a reader sees it.
+        run: |
+          set +e
+          uv run ty check src tests scripts benchmarks examples --python-version 3.14 --color never 2>&1 | tee "$RUNNER_TEMP/ty.log"
+          status=${PIPESTATUS[0]}
+          summary=$(grep -E '^(Found [0-9]+ diagnostics?|All checks passed!)$' "$RUNNER_TEMP/ty.log" || echo "no summary line")
+          echo "ty (Python 3.14): $summary (exit $status)" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
   # The large tier runs on ubuntu only (see large-tier.yml), so this matrix runs the small and medium tiers on every OS.
   # PRs run the full matrix because the PR run is the last gate before main, and a reduced matrix would let a failure

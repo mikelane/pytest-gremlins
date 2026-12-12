@@ -1,7 +1,11 @@
-"""Structural tests for .github/workflows/ci.yml so GitHub's merge queue can run the required checks.
+"""Structural tests for .github/workflows/ci.yml.
 
-The merge queue tests each PR on a temporary branch and fires the ``merge_group`` event. A required check that
-does not run on that event never reports, and the queued PR times out.
+``DescribeCiMergeGroupTrigger`` pins what GitHub's merge queue needs to run the required checks. The queue tests each
+PR on a temporary branch and fires the ``merge_group`` event. A required check that does not run on that event never
+reports, and the queued PR times out.
+
+``DescribeTypeReportJob`` pins the non-blocking ty report job (#1146): which versions and directories it checks, when
+it runs, and that it can never fail the workflow.
 """
 
 from __future__ import annotations
@@ -18,12 +22,28 @@ import yaml
 CI_WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'ci.yml'
 AGGREGATE_JOB = 'all-checks'
 RELEASE_PR_JOB = 'release-pr'
+TYPE_REPORT_JOB = 'type-report'
+NON_BLOCKING_REPORT_JOBS = frozenset({TYPE_REPORT_JOB})
+TYPED_FILTER = 'typed'
+TY_CHECKED_DIRECTORIES = ('src', 'tests', 'scripts', 'benchmarks', 'examples')
+NOT_CANCELLED = '${{ !cancelled() }}'
 AGGREGATE_JOB_NAME = 'All Checks Passed'
 PR_ONLY_CONTEXTS = ('github.event.pull_request', 'github.head_ref', 'github.base_ref')
 
 
 def _workflow() -> dict[Any, Any]:
     return cast('dict[Any, Any]', yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8')))
+
+
+def _ty_steps() -> list[dict[str, Any]]:
+    steps = _workflow()['jobs'][TYPE_REPORT_JOB]['steps']
+    return [step for step in steps if step.get('name', '').startswith('Run ty')]
+
+
+def _paths_filter_patterns(filter_name: str) -> list[str]:
+    changes_steps = _workflow()['jobs']['changes']['steps']
+    filters_yaml = next(step['with']['filters'] for step in changes_steps if step.get('id') == 'filter')
+    return cast('list[str]', yaml.safe_load(filters_yaml)[filter_name])
 
 
 def _triggers() -> dict[str, Any]:
@@ -43,11 +63,11 @@ class DescribeCiMergeGroupTrigger:
         assert triggers['push'] == {'branches': ['main']}
         assert triggers['pull_request'] == {'branches': ['main']}
 
-    def it_makes_the_aggregate_job_need_every_other_job(self) -> None:
+    def it_makes_the_aggregate_job_need_every_other_job_except_the_non_blocking_reports(self) -> None:
         jobs = _workflow()['jobs']
-        other_jobs = set(jobs) - {AGGREGATE_JOB}
+        gating_jobs = set(jobs) - {AGGREGATE_JOB} - NON_BLOCKING_REPORT_JOBS
 
-        assert set(jobs[AGGREGATE_JOB]['needs']) == other_jobs
+        assert set(jobs[AGGREGATE_JOB]['needs']) == gating_jobs
 
     def it_runs_the_aggregate_job_even_when_a_needed_job_fails(self) -> None:
         assert _workflow()['jobs'][AGGREGATE_JOB]['if'] == 'always()'
@@ -80,3 +100,50 @@ class DescribeCiMergeGroupTrigger:
         cancel = _workflow()['concurrency']['cancel-in-progress']
 
         assert cancel == "${{ github.event_name == 'pull_request' }}"
+
+
+@pytest.mark.medium
+class DescribeTypeReportJob:
+    @pytest.mark.parametrize('job', sorted(NON_BLOCKING_REPORT_JOBS))
+    def it_keeps_a_non_blocking_report_job_out_of_the_aggregate_needs(self, job: str) -> None:
+        assert job not in _workflow()['jobs'][AGGREGATE_JOB]['needs']
+
+    @pytest.mark.parametrize('job', sorted(NON_BLOCKING_REPORT_JOBS))
+    def it_keeps_the_workflow_green_when_a_non_blocking_report_job_fails(self, job: str) -> None:
+        assert _workflow()['jobs'][job]['continue-on-error'] is True
+
+    def it_names_a_ty_step_for_each_python_version(self) -> None:
+        assert [step['name'] for step in _ty_steps()] == ['Run ty (Python 3.11)', 'Run ty (Python 3.14)']
+
+    def it_runs_each_ty_step_even_when_the_one_before_reported_diagnostics(self) -> None:
+        assert [step['if'] for step in _ty_steps()] == [NOT_CANCELLED, NOT_CANCELLED]
+
+    def it_lets_each_ty_step_report_diagnostics_without_failing_the_job(self) -> None:
+        assert [step['continue-on-error'] for step in _ty_steps()] == [True, True]
+
+    def it_writes_each_ty_count_to_the_run_summary(self) -> None:
+        # The job concludes success either way, so the summary is where a reader sees how many diagnostics ty found.
+        assert ['$GITHUB_STEP_SUMMARY' in step['run'] for step in _ty_steps()] == [True, True]
+
+    @pytest.mark.parametrize(('index', 'version'), [(0, '3.11'), (1, '3.14')])
+    def it_checks_every_ty_directory_against_the_python_version_its_step_names(self, index: int, version: str) -> None:
+        # The step names alone would pass with both steps checking one version or a directory dropped.
+        command = f'uv run ty check {" ".join(TY_CHECKED_DIRECTORIES)} --python-version {version}'
+
+        assert command in _ty_steps()[index]['run']
+
+    def it_runs_each_ty_step_without_colour_so_the_summary_grep_matches_under_force_color(self) -> None:
+        # ci.yml sets FORCE_COLOR workflow-wide; coloured output would hide the summary line from the anchored grep.
+        assert ['--color never' in step['run'] for step in _ty_steps()] == [True, True]
+
+    def it_runs_the_type_report_job_only_when_the_typed_filter_matches(self) -> None:
+        assert _workflow()['jobs'][TYPE_REPORT_JOB]['if'] == f"needs.changes.outputs.{TYPED_FILTER} == 'true'"
+
+    def it_exposes_the_typed_filter_as_a_changes_output(self) -> None:
+        assert (
+            _workflow()['jobs']['changes']['outputs'][TYPED_FILTER] == f'${{{{ steps.filter.outputs.{TYPED_FILTER} }}}}'
+        )
+
+    @pytest.mark.parametrize('directory', TY_CHECKED_DIRECTORIES)
+    def it_lists_every_directory_ty_checks_in_the_typed_filter(self, directory: str) -> None:
+        assert f'{directory}/**' in _paths_filter_patterns(TYPED_FILTER)

@@ -207,6 +207,9 @@ uv run ruff format --check src tests
 # Type checking
 uv run mypy
 
+# Non-blocking ty report (CI runs it as `type-report`; it does not gate merges)
+uv run ty check src tests scripts benchmarks examples
+
 # Run all checks (pre-commit runs these)
 uv run pre-commit run --all-files
 ```
