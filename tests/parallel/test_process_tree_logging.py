@@ -10,16 +10,16 @@ import sys
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
-from process_helpers import (  # type: ignore[import-not-found]
+import pytest
+
+from pytest_gremlins import process_tree
+from pytest_gremlins.process_tree import run_bounded
+from tests.process_helpers import (
     STARTUP_DEADLINE_SECONDS,
     kill_quietly,
     python,
     wait_for_file,
 )
-import pytest
-
-from pytest_gremlins import process_tree
-from pytest_gremlins.process_tree import run_bounded
 
 if TYPE_CHECKING:
     from pathlib import Path

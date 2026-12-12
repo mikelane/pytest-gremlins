@@ -169,12 +169,37 @@ line-ending = "auto"
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = [
     "D",       # No docstrings required in tests
-    "ANN",     # No type annotations required in tests
     "PLR2004", # Magic values OK in tests
     "S101",    # assert is fine in tests
     "PT004",   # Fixtures don't need leading underscore
     "PT005",   # Fixtures don't need leading underscore
 ]
+# ANN is ignored per path until each is typed (#1148); each child deletes its own entries. tests/parallel is typed.
+# Name the top-level files: ruff's `*` crosses `/`, so `tests/*.py` would also cover tests/parallel.
+"tests/conftest.py" = ["ANN"]  # Not typed yet
+"tests/cov_samples.py" = ["ANN"]  # Not typed yet
+"tests/process_helpers.py" = ["ANN"]  # Not typed yet
+"tests/process_liveness.py" = ["ANN"]  # Not typed yet
+"tests/rerun_samples.py" = ["ANN"]  # Not typed yet
+"tests/secret_env_scrub.py" = ["ANN"]  # Not typed yet
+"tests/test_addopts.py" = ["ANN"]  # Not typed yet
+"tests/test_gitignore_dedupe_qa.py" = ["ANN"]  # Not typed yet
+"tests/test_notices.py" = ["ANN"]  # Not typed yet
+"tests/test_process_helpers_kill_group.py" = ["ANN"]  # Not typed yet
+"tests/test_terminal_notice_call_sites.py" = ["ANN"]  # Not typed yet
+"tests/xdist_env.py" = ["ANN"]  # Not typed yet
+"tests/benchmark/**/*.py" = ["ANN"]  # Not typed yet
+"tests/cache/**/*.py" = ["ANN"]  # Not typed yet
+"tests/config/**/*.py" = ["ANN"]  # Not typed yet
+"tests/coverage_module/**/*.py" = ["ANN"]  # Not typed yet
+"tests/docs/**/*.py" = ["ANN"]  # Not typed yet
+"tests/fixtures/**/*.py" = ["ANN"]  # Not typed yet
+"tests/instrumentation/**/*.py" = ["ANN"]  # Not typed yet
+"tests/integration/**/*.py" = ["ANN"]  # Not typed yet
+"tests/operators/**/*.py" = ["ANN"]  # Not typed yet
+"tests/plugin/**/*.py" = ["ANN"]  # Not typed yet
+"tests/reporting/**/*.py" = ["ANN"]  # Not typed yet
+"tests/scripts/**/*.py" = ["ANN"]  # Not typed yet
 "benchmarks/**/*.py" = [
     "D",       # No docstrings required in benchmarks (already has module docs)
     "ANN",     # No type annotations required in benchmarks

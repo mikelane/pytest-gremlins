@@ -15,7 +15,9 @@ import subprocess
 import sys
 import time
 
-from process_helpers import (  # type: ignore[import-not-found]
+import pytest
+
+from tests.process_helpers import (
     REAP_DEADLINE_SECONDS,
     STARTUP_DEADLINE_SECONDS,
     is_gone,
@@ -23,7 +25,6 @@ from process_helpers import (  # type: ignore[import-not-found]
     python,
     wait_for_file,
 )
-import pytest
 
 LONG_SLEEP_SECONDS = 3600
 

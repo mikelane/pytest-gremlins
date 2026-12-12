@@ -7,18 +7,18 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
-from typing import Any
 
-from process_helpers import (  # type: ignore[import-not-found]
+import pytest
+
+from pytest_gremlins import process_tree
+from pytest_gremlins.process_tree import run_bounded
+from tests.parallel.process_start_hooks import after_start
+from tests.process_helpers import (
     environment_without_coverage_hook,
     is_gone,
     kill_quietly,
     python,
 )
-import pytest
-
-from pytest_gremlins import process_tree
-from pytest_gremlins.process_tree import run_bounded
 
 TIMEOUT_SECONDS = 2.0
 SHORT_DRAIN_SECONDS = 0.2
@@ -34,14 +34,12 @@ class DescribeRunBoundedInterruptedAsTheCommandStarts:
         started: list[subprocess.Popen[bytes]] = []
         real_start = process_tree._start
 
-        def start_then_interrupted(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
-            process = real_start(*args, **kwargs)
+        def interrupt(process: subprocess.Popen[bytes]) -> None:
             started.append(process)
             os.kill(os.getpid(), signal.SIGINT)  # a real Ctrl-C arriving as the child is created
-            return process
 
         monkeypatch.setattr(process_tree, 'PIPE_DRAIN_SECONDS', SHORT_DRAIN_SECONDS)
-        monkeypatch.setattr(process_tree, '_start', start_then_interrupted)
+        monkeypatch.setattr(process_tree, '_start', after_start(real_start, interrupt))
         try:
             with pytest.raises(KeyboardInterrupt):
                 run_bounded(
@@ -90,22 +88,20 @@ class DescribeRunBoundedInterruptedDuringTheTimeoutDrain:
         calls: list[int] = []
         real_start = process_tree._start
 
-        def start_with_interrupted_drain(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
-            process = real_start(*args, **kwargs)
+        def interrupt_the_second_drain(process: subprocess.Popen[bytes]) -> None:
             real_communicate = process.communicate
 
-            def communicate(*c_args: Any, **c_kwargs: Any) -> tuple[bytes, bytes]:
+            def communicate(input: bytes | None = None, timeout: float | None = None) -> tuple[bytes, bytes]:  # noqa: A002
                 calls.append(1)
                 if len(calls) == 2:
                     raise KeyboardInterrupt
-                return real_communicate(*c_args, **c_kwargs)
+                return real_communicate(input, timeout)
 
-            process.communicate = communicate  # type: ignore[method-assign]
+            monkeypatch.setattr(process, 'communicate', communicate)
             started.append(process)
-            return process
 
         monkeypatch.setattr(process_tree, 'PIPE_DRAIN_SECONDS', SHORT_DRAIN_SECONDS)
-        monkeypatch.setattr(process_tree, '_start', start_with_interrupted_drain)
+        monkeypatch.setattr(process_tree, '_start', after_start(real_start, interrupt_the_second_drain))
         with pytest.raises(KeyboardInterrupt):
             run_bounded(python(SLEEPER), cwd=str(tmp_path), env=environment_without_coverage_hook(), timeout=0.5)
 
@@ -153,14 +149,12 @@ class DescribeRunBoundedDeferringInterruptsWhileStarting:
         def raise_terminated(signum: int, _frame: object) -> None:
             raise SystemExit(signum)
 
-        def start_then_terminated(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
-            process = real_start(*args, **kwargs)
+        def terminate(process: subprocess.Popen[bytes]) -> None:
             started.append(process)
             os.kill(os.getpid(), signal.SIGTERM)
-            return process
 
         monkeypatch.setattr(process_tree, 'PIPE_DRAIN_SECONDS', SHORT_DRAIN_SECONDS)
-        monkeypatch.setattr(process_tree, '_start', start_then_terminated)
+        monkeypatch.setattr(process_tree, '_start', after_start(real_start, terminate))
         previous = signal.signal(signal.SIGTERM, raise_terminated)
         try:
             with pytest.raises(SystemExit) as raised:

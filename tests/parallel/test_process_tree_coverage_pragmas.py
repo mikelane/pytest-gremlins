@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import gc
 from pathlib import Path
-from typing import cast
 import warnings
 
 import coverage
@@ -43,7 +42,9 @@ def _excluded_lines(cov: coverage.Coverage) -> set[int]:
 
 
 def _exclude_list(cov: coverage.Coverage) -> list[str]:
-    return list(cast('list[str]', cov.get_option('report:exclude_also')))
+    patterns = cov.get_option('report:exclude_also')
+    assert isinstance(patterns, list)
+    return [str(pattern) for pattern in patterns]
 
 
 def _line_of(snippet: str) -> int:

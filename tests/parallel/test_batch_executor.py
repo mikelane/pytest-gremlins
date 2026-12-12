@@ -7,11 +7,9 @@ across workers, and aggregates results.
 
 from __future__ import annotations
 
+from collections.abc import Generator
 from contextlib import closing
-from typing import (
-    TYPE_CHECKING,
-    cast,
-)
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -20,7 +18,6 @@ from pytest_gremlins.parallel.pool import WorkerResult
 from pytest_gremlins.reporting.results import GremlinResultStatus
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
     from pathlib import Path
 
 
@@ -235,9 +232,8 @@ class DescribeBatchExecutorStreaming:
             idle_tick_seconds=0.05,
         )
 
-        with closing(
-            cast('Generator[list[WorkerResult], None, None]', batches)
-        ):  # closing shuts the pool down instead of leaving it to the garbage collector
+        assert isinstance(batches, Generator)
+        with closing(batches):  # closing shuts the pool down instead of leaving it to the garbage collector
             first = next(batches)
 
         assert first == []

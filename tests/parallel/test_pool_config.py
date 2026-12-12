@@ -74,6 +74,11 @@ class DescribePoolConfigCreation:
         assert config.batch_size == 10
 
 
+def _unvalidated_start_method(name: str) -> StartMethod:
+    # cast: deliberately invalid input, to test that the validation rejects it
+    return cast('StartMethod', name)
+
+
 @pytest.mark.small
 class DescribePoolConfigValidation:
     """Tests for PoolConfig validation."""
@@ -81,12 +86,12 @@ class DescribePoolConfigValidation:
     def it_raises_error_for_invalid_start_method(self) -> None:
         """Invalid start method raises ValueError."""
         with pytest.raises(ValueError, match='Invalid start method'):
-            PoolConfig(start_method='invalid')  # type: ignore[arg-type]
+            PoolConfig(start_method=_unvalidated_start_method('invalid'))
 
     @pytest.mark.parametrize('method', ['auto', 'spawn', 'fork', 'forkserver'])
-    def it_accepts_valid_start_methods(self, method: str) -> None:
+    def it_accepts_valid_start_methods(self, method: StartMethod) -> None:
         """Valid start methods are accepted."""
-        config = PoolConfig(start_method=cast('StartMethod', method))
+        config = PoolConfig(start_method=method)
         assert config.start_method == method
 
     def it_max_workers_must_be_positive(self) -> None:

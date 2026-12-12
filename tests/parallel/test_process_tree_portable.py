@@ -45,6 +45,7 @@ class FakeProcess:
 
 
 def as_popen(process: FakeProcess) -> subprocess.Popen[bytes]:
+    # cast: FakeProcess duck-types the Popen methods the code under test calls; it cannot subclass Popen
     return cast('subprocess.Popen[bytes]', process)
 
 
