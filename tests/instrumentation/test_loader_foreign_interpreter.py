@@ -18,6 +18,7 @@ import zlib
 
 import pytest
 
+from pytest_gremlins._typing_compat import override
 from pytest_gremlins.instrumentation.origin_finder import GremlinLoader
 
 SOURCE = 'def f():\n    return 1\n'
@@ -27,6 +28,7 @@ _TOO_MANY_FIELDS = 8
 class _TreeFromAnotherPython:
     """Unpickles the way a tree from a newer Python does in 3.11: its constructor rejects the field count."""
 
+    @override
     def __reduce__(self) -> tuple[object, tuple[object, ...]]:
         return (ast.FunctionDef, tuple(range(_TOO_MANY_FIELDS)))
 

@@ -6,6 +6,7 @@ for full node ID contexts instead of dynamic_context=test_function.
 
 from __future__ import annotations
 
+import importlib
 from typing import (
     TYPE_CHECKING,
     cast,
@@ -16,7 +17,6 @@ from unittest.mock import (
 )
 
 import pytest
-import xdist.plugin  # type: ignore[import-untyped]
 
 from pytest_gremlins.plugin import (
     GremlinSession,
@@ -302,10 +302,15 @@ class _RecordingParser:
         """xdist registers ini keys here; they are not command-line options."""
 
 
+def _as_pytest_parser(recording: object) -> pytest.Parser:
+    # cast: _RecordingParser duck-types the Parser calls xdist makes; it cannot subclass pytest's Parser
+    return cast('pytest.Parser', recording)
+
+
 def _installed_xdist_options() -> list[tuple[str, bool]]:
     """Return ``(option, takes_value)`` for every option the installed pytest-xdist registers."""
     parser = _RecordingParser()
-    xdist.plugin.pytest_addoption(cast('pytest.Parser', parser))
+    importlib.import_module('xdist.plugin').pytest_addoption(_as_pytest_parser(parser))
     return parser.group.recorded
 
 

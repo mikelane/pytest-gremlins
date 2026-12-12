@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import copy
-from typing import Any
 
 import pytest
 
@@ -15,6 +14,15 @@ from pytest_gremlins.instrumentation.transformer import transform_source
 DEPTH_BEYOND_RECURSION_LIMIT = 5000
 # Far more nodes than any tree copied under the cap, so only a copy that never finishes reaches it.
 NODE_COPY_CAP = 1000
+
+
+def _set_extra_attribute(node: ast.AST, name: str, value: object) -> None:
+    """Attach an attribute outside the node's fields, the way griffe and executing do."""
+    setattr(node, name, value)
+
+
+def _get_extra_attribute(node: ast.AST, name: str) -> object:
+    return getattr(node, name)
 
 
 def _left_leaning_sum(terms: int) -> ast.expr:
@@ -31,7 +39,7 @@ def capped_node_copies(monkeypatch: pytest.MonkeyPatch) -> None:
     copies_left = NODE_COPY_CAP
     real_copy = copy.copy
 
-    def capped_copy(node: Any) -> Any:
+    def capped_copy(node: object) -> object:
         nonlocal copies_left
         copies_left -= 1
         if copies_left < 0:
@@ -72,17 +80,20 @@ class DescribeCopyAst:
 
         copied = copy_ast(tree)
         copied.body.append(ast.Pass())
-        copied.body[0].value.op = ast.Sub()  # type: ignore[attr-defined]
+        assignment = copied.body[0]
+        assert isinstance(assignment, ast.Assign)
+        assert isinstance(assignment.value, ast.BinOp)
+        assignment.value.op = ast.Sub()
 
         assert ast.dump(tree) == original_dump
 
     def it_keeps_attributes_set_outside_the_node_fields(self) -> None:
         node = ast.parse('a + b', mode='eval').body
-        node.pardoned = True  # type: ignore[attr-defined]
+        _set_extra_attribute(node, 'pardoned', True)
 
         copied = copy_ast(node)
 
-        assert copied.pardoned is True  # type: ignore[attr-defined]
+        assert _get_extra_attribute(copied, 'pardoned') is True
 
     def it_copies_a_node_built_without_one_of_its_fields(self) -> None:
         name_without_a_context = ast.Name(id='x')  # Python 3.11 and 3.12 leave ``ctx`` unset altogether
@@ -106,7 +117,7 @@ class DescribeCopyAstOfLinkedNodes:
     @pytest.mark.usefixtures('capped_node_copies')
     def it_copies_a_tree_whose_child_links_back_to_its_parent(self) -> None:
         tree = ast.parse('a + b', mode='eval')
-        tree.body.parent = tree  # type: ignore[attr-defined]
+        _set_extra_attribute(tree.body, 'parent', tree)
 
         copied = copy_ast(tree)
 
@@ -115,27 +126,28 @@ class DescribeCopyAstOfLinkedNodes:
     def it_shares_a_node_held_outside_the_node_fields(self) -> None:
         node = ast.parse('a + b', mode='eval').body
         outside = ast.parse('c')
-        node.origin = outside  # type: ignore[attr-defined]
+        _set_extra_attribute(node, 'origin', outside)
 
         copied = copy_ast(node)
 
-        assert copied.origin is outside  # type: ignore[attr-defined]
+        assert _get_extra_attribute(copied, 'origin') is outside
 
     def it_shares_a_list_held_outside_the_node_fields(self) -> None:
         node = ast.parse('a + b', mode='eval').body
         siblings = [ast.parse('c')]
-        node.siblings = siblings  # type: ignore[attr-defined]
+        _set_extra_attribute(node, 'siblings', siblings)
 
         copied = copy_ast(node)
 
-        assert copied.siblings is siblings  # type: ignore[attr-defined]
+        assert _get_extra_attribute(copied, 'siblings') is siblings
 
     @pytest.mark.usefixtures('capped_node_copies')
     def it_instruments_a_return_after_the_load_node_every_parse_shares_was_linked_to_a_parent(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         foreign_name = ast.parse('value', mode='eval').body
-        monkeypatch.setattr(foreign_name.ctx, 'parent', foreign_name, raising=False)  # type: ignore[attr-defined]
+        assert isinstance(foreign_name, ast.Name)
+        monkeypatch.setattr(foreign_name.ctx, 'parent', foreign_name, raising=False)
 
         gremlins, _ = transform_source('def f(x):\n    return x + x\n', 'm.py')
 

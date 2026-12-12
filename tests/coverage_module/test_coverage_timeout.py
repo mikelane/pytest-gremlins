@@ -211,7 +211,8 @@ class DescribeCollectCoverageTimeoutWarning:
         )
         with patch('pytest_gremlins.plugin._run_tests_with_coverage', autospec=True, return_value={'t': {}}) as run:
             _collect_coverage(session, tmp_path)
-        timeout: int = run.call_args.kwargs['timeout']
+        timeout = run.call_args.kwargs['timeout']
+        assert isinstance(timeout, int)
         return timeout
 
     @pytest.mark.parametrize(('flaky_test_count', 'expected'), [(0, 19), (1, 19), (3, 33)])

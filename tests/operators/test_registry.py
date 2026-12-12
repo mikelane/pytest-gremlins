@@ -57,14 +57,14 @@ class AnotherFakeOperator:
 class DescribeOperatorRegistry:
     """Test the OperatorRegistry class."""
 
-    def it_register_adds_operator_to_registry(self):
+    def it_adds_the_operator_to_the_registry(self) -> None:
         registry = OperatorRegistry()
 
         registry.register(FakeOperator)
 
         assert 'fake' in registry.available()
 
-    def it_register_uses_explicit_name_when_provided(self):
+    def it_uses_the_explicit_name_when_provided(self) -> None:
         registry = OperatorRegistry()
 
         registry.register(FakeOperator, name='custom_name')
@@ -72,7 +72,7 @@ class DescribeOperatorRegistry:
         assert 'custom_name' in registry.available()
         assert 'fake' not in registry.available()
 
-    def it_returns_operator_instance(self):
+    def it_returns_operator_instance(self) -> None:
         registry = OperatorRegistry()
         registry.register(FakeOperator)
 
@@ -81,13 +81,13 @@ class DescribeOperatorRegistry:
         assert isinstance(operator, FakeOperator)
         assert isinstance(operator, GremlinOperator)
 
-    def it_raises_key_error_for_unknown_operator(self):
+    def it_raises_key_error_for_unknown_operator(self) -> None:
         registry = OperatorRegistry()
 
         with pytest.raises(KeyError, match='unknown'):
             registry.get('unknown')
 
-    def it_returns_all_registered_operators(self):
+    def it_returns_all_registered_operators(self) -> None:
         registry = OperatorRegistry()
         registry.register(FakeOperator)
         registry.register(AnotherFakeOperator)
@@ -217,7 +217,7 @@ class DescribeOperatorRegistry:
         with pytest.warns(UserWarning, match=r'RuntimeError: RuntimeError\(\)'):
             registry.get_all()
 
-    def it_returns_only_specified_operators_when_enabled_filter_set(self):
+    def it_returns_only_specified_operators_when_enabled_filter_set(self) -> None:
         registry = OperatorRegistry()
         registry.register(FakeOperator)
         registry.register(AnotherFakeOperator)
@@ -227,7 +227,7 @@ class DescribeOperatorRegistry:
         assert len(operators) == 1
         assert operators[0].name == 'fake'
 
-    def it_preserves_enabled_order(self):
+    def it_preserves_enabled_order(self) -> None:
         registry = OperatorRegistry()
         registry.register(FakeOperator)
         registry.register(AnotherFakeOperator)
@@ -237,7 +237,7 @@ class DescribeOperatorRegistry:
         names = [op.name for op in operators]
         assert names == ['another_fake', 'fake']
 
-    def it_ignores_unknown_operators_in_enabled_list(self):
+    def it_ignores_unknown_operators_in_enabled_list(self) -> None:
         registry = OperatorRegistry()
         registry.register(FakeOperator)
 
@@ -247,14 +247,14 @@ class DescribeOperatorRegistry:
         assert len(operators) == 1
         assert operators[0].name == 'fake'
 
-    def it_emits_warning_for_unknown_operators(self):
+    def it_emits_warning_for_unknown_operators(self) -> None:
         registry = OperatorRegistry()
         registry.register(FakeOperator)
 
         with pytest.warns(UserWarning, match="Unknown operator 'unknown_op' requested"):
             registry.get_all(enabled=['fake', 'unknown_op'])
 
-    def it_returns_list_of_registered_names(self):
+    def it_returns_list_of_registered_names(self) -> None:
         registry = OperatorRegistry()
         registry.register(FakeOperator)
         registry.register(AnotherFakeOperator)
@@ -264,12 +264,12 @@ class DescribeOperatorRegistry:
         assert 'fake' in available
         assert 'another_fake' in available
 
-    def it_returns_empty_available_from_empty_registry(self):
+    def it_returns_empty_available_from_empty_registry(self) -> None:
         registry = OperatorRegistry()
 
         assert registry.available() == []
 
-    def it_register_overwrites_existing_operator_with_same_name(self) -> None:
+    def it_overwrites_an_existing_operator_with_the_same_name(self) -> None:
         """Registering a second operator under the same name silently replaces the first."""
         registry = OperatorRegistry()
 
@@ -308,7 +308,7 @@ class DescribeOperatorRegistry:
 
         assert isinstance(registry.get('my_op'), SecondOp)
 
-    def it_register_decorator_without_explicit_name_uses_operator_name_property(self) -> None:
+    def it_uses_the_operator_name_property_when_the_decorator_has_no_explicit_name(self) -> None:
         """@registry.register_decorator() with no arg uses the operator's .name property as the key."""
         registry = OperatorRegistry()
 
@@ -331,7 +331,7 @@ class DescribeOperatorRegistry:
         assert 'from_property' in registry.available()
         assert isinstance(registry.get('from_property'), NamedOp)
 
-    def it_get_all_with_empty_enabled_list_returns_empty(self) -> None:
+    def it_returns_no_operators_for_an_empty_enabled_list(self) -> None:
         """get_all(enabled=[]) returns []."""
         registry = OperatorRegistry()
         registry.register(FakeOperator)
@@ -341,7 +341,7 @@ class DescribeOperatorRegistry:
 
         assert operators == []
 
-    def it_register_as_decorator(self):
+    def it_registers_as_a_decorator(self) -> None:
         registry = OperatorRegistry()
 
         @registry.register_decorator('decorated')

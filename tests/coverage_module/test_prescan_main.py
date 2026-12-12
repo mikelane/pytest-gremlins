@@ -38,7 +38,7 @@ def _record_pytest_main(monkeypatch: pytest.MonkeyPatch, exit_code: int = 0) -> 
         received.append(list(args))
         return exit_code
 
-    monkeypatch.setattr(prescan_main.pytest, 'main', fake_main)  # type: ignore[attr-defined]
+    monkeypatch.setattr(pytest, 'main', fake_main)
     return received
 
 
