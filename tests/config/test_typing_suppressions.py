@@ -13,6 +13,7 @@ its baseline or below it, so every change to the counts shows in the pull reques
 
 from __future__ import annotations
 
+import ast
 from collections import Counter
 from dataclasses import dataclass
 import io
@@ -34,7 +35,7 @@ TYPE_IGNORE = re.compile(r'^type:\s*ignore\b(?P<codes>\[[^\]]*\])?')
 NOQA_ANN401 = re.compile(r'^noqa:[^#]*\bANN401\b')
 ANY_MARKER = re.compile(r'^any:\s*(?P<reason>.*)$')
 CAST_MARKER = re.compile(r'^cast:\s*(?P<reason>.*)$')
-ANY_ITSELF_MARKERS = (TY_IGNORE, TYPE_IGNORE, re.compile(r'^noqa\b'))
+TOOL_DIRECTIVE = re.compile(r'^(?:noqa\b|(?:pragma|nosec|type|ty|fmt|pyright|mypy|pylint|isort|ruff)\s*:)')
 
 
 @dataclass(frozen=True)
@@ -62,7 +63,7 @@ def _segments(comment: str) -> list[str]:
 
 
 def _has_reason(segments: list[str]) -> bool:
-    reasons = [segment for segment in segments if not any(marker.match(segment) for marker in ANY_ITSELF_MARKERS)]
+    reasons = [segment for segment in segments if not TOOL_DIRECTIVE.match(segment)]
     return any(len(reason) >= MINIMUM_REASON_LENGTH for reason in reasons)
 
 
@@ -74,60 +75,122 @@ def _marked_reason(segments: list[str], marker: re.Pattern[str]) -> str | None:
     return None
 
 
-@dataclass
-class _Tokens:
-    comments: dict[int, str]
-    any_lines: set[int]
-    cast_lines: set[int]
+def _read_comments(source: str) -> dict[int, str]:
+    return {
+        token.start[0]: token.string
+        for token in tokenize.generate_tokens(io.StringIO(source).readline)
+        if token.type == tokenize.COMMENT
+    }
 
 
-def _read_tokens(source: str) -> _Tokens:
-    tokens = _Tokens(comments={}, any_lines=set(), cast_lines=set())
-    logical_line: list[tokenize.TokenInfo] = []
-    for token in tokenize.generate_tokens(io.StringIO(source).readline):
-        if token.type == tokenize.COMMENT:
-            tokens.comments[token.start[0]] = token.string
-        elif token.type in {tokenize.NEWLINE, tokenize.ENDMARKER}:
-            _collect_names(logical_line, tokens)
-            logical_line = []
-        elif token.type not in {tokenize.NL, tokenize.INDENT, tokenize.DEDENT}:
-            logical_line.append(token)
-    return tokens
+TYPING_MODULES = frozenset({'typing', 'typing_extensions'})
 
 
-def _collect_names(logical_line: list[tokenize.TokenInfo], tokens: _Tokens) -> None:
-    is_import = bool(logical_line) and logical_line[0].string in {'from', 'import'}
-    for index, token in enumerate(logical_line):
-        if token.type != tokenize.NAME:
-            continue
-        if token.string == 'Any' and not is_import:
-            tokens.any_lines.add(token.start[0])
-        followed_by_call = index + 1 < len(logical_line) and logical_line[index + 1].string == '('
-        if token.string == 'cast' and followed_by_call:
-            tokens.cast_lines.add(token.start[0])
+class _TypingNames(ast.NodeVisitor):
+    """Collects the lines that refer to ``typing.Any`` or call ``typing.cast``, under whatever name they are bound."""
+
+    def __init__(self) -> None:
+        self.any_lines: set[int] = set()
+        self.cast_lines: set[int] = set()
+        self._modules = set(TYPING_MODULES)
+        self._any_names = {'Any'}
+        self._cast_names = {'cast'}
+
+    def visit_Import(self, node: ast.Import) -> None:
+        self._modules.update(alias.asname for alias in node.names if alias.name in TYPING_MODULES and alias.asname)
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        if node.module not in TYPING_MODULES:
+            return
+        for alias in node.names:
+            if alias.name == 'Any':
+                self._any_names.add(alias.asname or 'Any')
+            elif alias.name == 'cast':
+                self._cast_names.add(alias.asname or 'cast')
+
+    def visit_Name(self, node: ast.Name) -> None:
+        if node.id in self._any_names:
+            self.any_lines.add(node.lineno)
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        if node.attr == 'Any' and self._is_typing_module(node.value):
+            self.any_lines.add(node.end_lineno or node.lineno)
+        self.generic_visit(node)
+
+    def visit_Call(self, node: ast.Call) -> None:
+        if self._is_cast(node.func):
+            self.cast_lines.add(getattr(node.func, 'end_lineno', None) or node.lineno)
+            if node.args:
+                self._visit_string_annotation(node.args[0])
+        self.generic_visit(node)
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        self._visit_string_annotation(node.annotation)
+        self.generic_visit(node)
+
+    def visit_arg(self, node: ast.arg) -> None:
+        if node.annotation is not None:
+            self._visit_string_annotation(node.annotation)
+        self.generic_visit(node)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._visit_returns(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self._visit_returns(node)
+
+    def _visit_returns(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        if node.returns is not None:
+            self._visit_string_annotation(node.returns)
+        self.generic_visit(node)
+
+    def _is_typing_module(self, node: ast.expr) -> bool:
+        return isinstance(node, ast.Name) and node.id in self._modules
+
+    def _is_cast(self, func: ast.expr) -> bool:
+        if isinstance(func, ast.Name):
+            return func.id in self._cast_names
+        return isinstance(func, ast.Attribute) and func.attr == 'cast' and self._is_typing_module(func.value)
+
+    def _visit_string_annotation(self, annotation: ast.expr) -> None:
+        for node in ast.walk(annotation):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                self._visit_string_expression(node.value, node.lineno)
+
+    def _visit_string_expression(self, text: str, line: int) -> None:
+        try:
+            parsed = ast.parse(text.strip(), mode='eval')
+        except SyntaxError:
+            return
+        inner = _TypingNames()
+        inner.share_imports_with(self)
+        inner.visit(parsed)
+        if inner.any_lines:
+            self.any_lines.add(line)
+
+    def share_imports_with(self, other: _TypingNames) -> None:
+        self._modules, self._any_names = other._modules, other._any_names
 
 
 def scan_source(source: str, path: str = '<fixture>') -> Scan:
     """Return the grammar violations and the suppression counts of ``source``."""
-    tokens = _read_tokens(source)
+    comments = _read_comments(source)
+    names = _TypingNames()
+    names.visit(ast.parse(source))
     findings: list[Finding] = []
     counts: Counter[str] = Counter()
-    for line, comment in sorted(tokens.comments.items()):
+    for line, comment in sorted(comments.items()):
         segments = _segments(comment)
         for segment in segments:
             _check_ignore_marker(segment, segments, (path, line), findings, counts)
-    for line in sorted(tokens.cast_lines):
+    for line in sorted(names.cast_lines):
         counts['cast'] += 1
-        reasons = [
-            _marked_reason(_segments(tokens.comments[at]), CAST_MARKER)
-            for at in (line, line - 1)
-            if at in tokens.comments
-        ]
+        reasons = [_marked_reason(_segments(comments[at]), CAST_MARKER) for at in (line, line - 1) if at in comments]
         if not any(reason is not None and len(reason) >= MINIMUM_REASON_LENGTH for reason in reasons):
             findings.append(Finding(path, line, 'cast() needs a "# cast: <reason>" of 15+ characters here or above'))
-    for line in sorted(tokens.any_lines):
+    for line in sorted(names.any_lines):
         counts['any'] += 1
-        reason = _marked_reason(_segments(tokens.comments.get(line, '#')), ANY_MARKER)
+        reason = _marked_reason(_segments(comments.get(line, '#')), ANY_MARKER)
         if reason is None or len(reason) < MINIMUM_REASON_LENGTH:
             findings.append(Finding(path, line, 'a line that refers to Any needs "# any: <reason>" of 15+ characters'))
     return Scan(findings, counts)
@@ -196,7 +259,7 @@ class DescribeSuppressionGrammar:
             'x = f()  # ty: ignore[invalid-assignment, unsound-assignment]  # stub returns object here',
             'x = f()  # type: ignore[attr-defined]  # typed only on Windows (#1150)',
             'x = f()  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]  # typed only on Windows',
-            'def h(a: Any) -> None:  # noqa: ANN401  # any: pytest hook signature',
+            'def h(a: Any) -> None: ...  # noqa: ANN401  # any: pytest hook signature',
             'y = cast(int, v)  # cast: sqlite returns int for this column',
             'from typing import Any',
             'from typing import (\n    Any,\n    cast,\n)',
@@ -215,7 +278,7 @@ class DescribeSuppressionGrammar:
             ('x = f()  # ty: ignore  # stub returns object here', 'needs a rule code'),
             ('x = f()  # type: ignore', 'needs a rule code'),
             ('x = f()  # type: ignore[attr-defined]', 'needs a reason'),
-            ('def h(a: Any) -> None:  # noqa: ANN401', 'needs a reason'),
+            ('def h(a: Any) -> None: ...  # noqa: ANN401', 'needs a reason'),
             ('y = cast(int, v)', 'needs a "# cast: <reason>"'),
             ('y = cast(int, v)  # cast: short', 'needs a "# cast: <reason>"'),
             ('z: Any = load()', 'needs "# any: <reason>"'),
@@ -241,7 +304,7 @@ class DescribeSuppressionGrammar:
         source = (
             'a = f()  # ty: ignore[invalid-assignment]  # stub returns object here\n'
             'b = f()  # type: ignore[attr-defined]  # typed only on Windows\n'
-            'def h(x: Any) -> None:  # noqa: ANN401  # any: pytest hook signature\n'
+            'def h(x: Any) -> None: ...  # noqa: ANN401  # any: pytest hook signature\n'
             'c = cast(int, v)  # cast: sqlite returns int for this column\n'
         )
 
@@ -252,6 +315,58 @@ class DescribeSuppressionGrammar:
             'cast': 1,
             'any': 1,
         }
+
+
+@pytest.mark.small
+class DescribeSuppressionCheckEvasion:
+    @pytest.mark.parametrize(
+        'source',
+        [
+            'import typing; value: typing.Any = load()\n',
+            "value: 'dict[str, Any]' = load()\n",
+            "def f(a: 'list[Any]') -> None: ...\n",
+            "def f() -> 'Any': ...\n",
+            "value = cast('dict[str, Any]', load())  # cast: json was validated by the schema\n",
+            'import typing as t\nvalue: t.Any = load()\n',
+            'from typing import Any as Anything\nvalue: Anything = load()\n',
+        ],
+    )
+    def it_flags_any_however_it_is_written(self, source: str) -> None:
+        assert any('refers to Any' in finding.message for finding in scan_source(source).findings)
+
+    @pytest.mark.parametrize(
+        'source',
+        [
+            'from typing import cast as narrow\nvalue = narrow(int, load())\n',
+            'import typing as t\nvalue = t.cast(int, load())\n',
+            'import typing; value = typing.cast(int, load())\n',
+        ],
+    )
+    def it_flags_a_cast_under_another_name(self, source: str) -> None:
+        assert any('cast()' in finding.message for finding in scan_source(source).findings)
+
+    @pytest.mark.parametrize(
+        'source',
+        [
+            'x = f()  # type: ignore[attr-defined]  # pragma: no branch\n',
+            'x = f()  # ty: ignore[missing-attribute]  # noqa: PLR0913 and more words\n',
+            'x = f()  # type: ignore[attr-defined]  # fmt: skip and some more words\n',
+        ],
+    )
+    def it_does_not_take_a_tool_directive_as_the_reason_for_an_ignore(self, source: str) -> None:
+        assert any('needs a reason' in finding.message for finding in scan_source(source).findings)
+
+    @pytest.mark.parametrize(
+        'source',
+        [
+            'text = "dict[str, Any]"\n',
+            '"""Docs that mention Any and cast(int, v)."""\n',
+            'value: "dict[str, int]" = load()\n',
+            'class Box:\n    def cast(self) -> int: ...\n',
+        ],
+    )
+    def it_leaves_alone_text_that_is_not_an_annotation_or_a_typing_call(self, source: str) -> None:
+        assert scan_source(source).findings == []
 
 
 @pytest.mark.small
