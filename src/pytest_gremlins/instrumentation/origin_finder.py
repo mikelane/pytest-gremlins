@@ -463,9 +463,11 @@ def install(instrumented_sources: InstrumentedSources) -> InstalledFinder:
     must serve it. A finder already installed for equal sources is moved to the front and returned; one for
     other sources is replaced.
     """
-    # cast: a finder marked is_gremlin_finder is one of ours; the marker is the only test that works across copies
     installed_finders = [
-        cast('InstalledFinder', finder) for finder in sys.meta_path if getattr(finder, 'is_gremlin_finder', False)
+        # cast: a finder marked is_gremlin_finder is one of ours; the marker is the only test that works across copies
+        cast('InstalledFinder', finder)
+        for finder in sys.meta_path
+        if getattr(finder, 'is_gremlin_finder', False)
     ]
     for installed_finder in installed_finders:
         sys.meta_path.remove(installed_finder)

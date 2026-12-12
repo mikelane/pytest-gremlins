@@ -164,10 +164,12 @@ def _read_timeout_seconds(tool_config: dict[str, object], key: str, example: int
     return raw
 
 
+TomlTable = dict[str, Any]  # any: a TOML table is read before any key or value is validated
+
 _NORMALIZED_KEYS: dict[str, str] = {key.replace('-', '_'): key for key in CONFIG_KEYS}
 
 
-def _normalize_keys(tool_config: dict[str, object], on_warning: Callable[[str], None]) -> dict[str, Any]:
+def _normalize_keys(tool_config: dict[str, object], on_warning: Callable[[str], None]) -> TomlTable:
     """Return the section keyed by underscore spelling, warning about unknown keys.
 
     Every key is accepted with hyphens or underscores. An unknown key is reported through
@@ -176,7 +178,7 @@ def _normalize_keys(tool_config: dict[str, object], on_warning: Callable[[str], 
     Raises:
         ValueError: If one key is given in both spellings.
     """
-    settings: dict[str, Any] = {}
+    settings: TomlTable = {}
     spelled_as: dict[str, str] = {}
     for key, value in tool_config.items():
         underscored = key.replace('-', '_')
@@ -256,7 +258,7 @@ def _split_cli_list(raw: str) -> list[str]:
     return [entry for entry in entries if entry] or entries
 
 
-def _read_workers(tool_config: dict[str, Any], pyproject_path: Path) -> int | str | None:
+def _read_workers(tool_config: TomlTable, pyproject_path: Path) -> int | str | None:
     """Return the raw ``workers`` value after validating it; ``"auto"`` stays a str and resolves in merge_configs."""
     workers_raw = tool_config.get('workers')
     try:
@@ -268,7 +270,7 @@ def _read_workers(tool_config: dict[str, Any], pyproject_path: Path) -> int | st
     return cast('int | str | None', workers_raw)
 
 
-def _read_batch_size(tool_config: dict[str, Any], pyproject_path: Path) -> int | None:
+def _read_batch_size(tool_config: TomlTable, pyproject_path: Path) -> int | None:
     """Return ``batch_size`` as a positive integer, or None when the key is absent.
 
     Raises:
@@ -285,7 +287,7 @@ def _read_batch_size(tool_config: dict[str, Any], pyproject_path: Path) -> int |
     return raw
 
 
-def _read_cache(tool_config: dict[str, Any], pyproject_path: Path) -> bool | None:
+def _read_cache(tool_config: TomlTable, pyproject_path: Path) -> bool | None:
     """Return ``cache`` as a boolean, or None when the key is absent.
 
     Raises:
@@ -318,7 +320,7 @@ def _split_report_formats(raw: object, pyproject_path: Path) -> list[str]:
     return [fmt.strip() for fmt in raw]
 
 
-def _read_report(tool_config: dict[str, Any], pyproject_path: Path) -> list[str] | None:
+def _read_report(tool_config: TomlTable, pyproject_path: Path) -> list[str] | None:
     """Return ``report`` as a deduplicated list of valid formats, or None when the key is absent.
 
     Raises:
@@ -339,7 +341,7 @@ def _read_report(tool_config: dict[str, Any], pyproject_path: Path) -> list[str]
     return formats
 
 
-def _read_max_pardons_pct(tool_config: dict[str, Any], pyproject_path: Path) -> float | None:
+def _read_max_pardons_pct(tool_config: TomlTable, pyproject_path: Path) -> float | None:
     """Return ``max_pardons_pct`` as a number in [0, 100], or None when the key is absent.
 
     Raises:
@@ -363,7 +365,7 @@ def _read_max_pardons_pct(tool_config: dict[str, Any], pyproject_path: Path) -> 
     return raw
 
 
-def _read_max_pardons(tool_config: dict[str, Any], pyproject_path: Path) -> int | None:
+def _read_max_pardons(tool_config: TomlTable, pyproject_path: Path) -> int | None:
     """Return ``max_pardons`` as a non-negative integer, or None when the key is absent.
 
     Raises:
@@ -384,7 +386,7 @@ def _read_max_pardons(tool_config: dict[str, Any], pyproject_path: Path) -> int 
 
 
 def _read_operators(
-    tool_config: dict[str, Any], on_warning: Callable[[str], None], *, warn_when_empty: bool
+    tool_config: TomlTable, on_warning: Callable[[str], None], *, warn_when_empty: bool
 ) -> list[str] | None:
     """Return ``operators`` as a list of registered names, or None when the key is absent.
 
@@ -404,7 +406,7 @@ def _read_operators(
     return operators
 
 
-def _read_section(pyproject_content: dict[str, Any]) -> dict[str, Any]:
+def _read_section(pyproject_content: TomlTable) -> TomlTable:
     """Return the ``[tool.pytest-gremlins]`` table, or an empty dict when it is absent.
 
     Raises:

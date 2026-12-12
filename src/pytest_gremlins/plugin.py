@@ -42,6 +42,7 @@ import tokenize
 from typing import (
     TYPE_CHECKING,
     Protocol,
+    cast,
 )
 import zlib
 
@@ -215,13 +216,15 @@ logger = logging.getLogger(__name__)
 GREMLIN_SOURCES_ENV_VAR = SOURCES_FILE_ENV_VAR
 
 
-def _get_rootdir(config: pytest.Config) -> Path:
-    """Return the rootdir of the pytest session as a Path.
+def _int_option(option: object, dest: str) -> int | None:
+    """Return the int argparse stored under ``dest``, or ``None`` when the flag was absent or holds anything else."""
+    value = getattr(option, dest, None)
+    return value if isinstance(value, int) else None
 
-    pytest.Config.rootdir is not part of the public typed API,
-    so we centralise the single type: ignore here.
-    """
-    return Path(config.rootdir)  # type: ignore[attr-defined]
+
+def _get_rootdir(config: pytest.Config) -> Path:
+    """Return the rootdir of the pytest session as a Path."""
+    return config.rootpath
 
 
 class CoverageMode(Enum):
@@ -553,10 +556,10 @@ def _read_parallel_config(config: pytest.Config, xdist_workers: int | None = Non
     Returns:
         A tuple of (parallel_enabled, parallel_workers).
     """
-    cli_workers: int | None = config.option.gremlin_workers
+    cli_workers = _int_option(config.option, 'gremlin_workers')
     if cli_workers is None and xdist_workers is not None:
         return True, xdist_workers
-    parallel_enabled: bool = config.option.gremlin_parallel or cli_workers is not None
+    parallel_enabled = bool(config.option.gremlin_parallel) or cli_workers is not None
     return parallel_enabled, cli_workers
 
 
@@ -1009,14 +1012,15 @@ def _read_validated_pardon_limits(config: pytest.Config) -> tuple[float | None, 
     Returns:
         Tuple of (max_pardons_pct, max_pardons), each None if unset.
     """
-    max_pardons_pct: float | None = getattr(config.option, 'gremlin_max_pardons_pct', None)
+    # cast: argparse stores --gremlin-max-pardons-pct as a float, or None when the flag is absent
+    max_pardons_pct = cast('float | None', getattr(config.option, 'gremlin_max_pardons_pct', None))
     if max_pardons_pct is not None and not (0 <= max_pardons_pct <= 100):  # noqa: PLR2004
         pytest.exit(
             f'--gremlin-max-pardons-pct must be between 0 and 100, got {max_pardons_pct!r}.',
             returncode=4,
         )
 
-    max_pardons: int | None = getattr(config.option, 'max_pardons', None)
+    max_pardons = _int_option(config.option, 'max_pardons')
     if max_pardons is not None and max_pardons < 0:
         pytest.exit(
             f'--max-pardons must be >= 0, got {max_pardons!r}.',
@@ -1103,7 +1107,7 @@ def _maybe_short_circuit_for_inactive_run(config: pytest.Config, config_warnings
 
 def _read_cli_prescan_workers(config: pytest.Config) -> int | None:
     """Return the count given to ``--gremlin-prescan-workers``, exiting with a usage error if it is outside 1..MAX."""
-    cli_value: int | None = getattr(config.option, 'gremlin_prescan_workers', None)
+    cli_value = _int_option(config.option, 'gremlin_prescan_workers')
     if cli_value is not None and not 0 < cli_value <= MAX_PRESCAN_WORKERS:
         pytest.exit(
             f'--gremlin-prescan-workers must be a positive integer no greater than {MAX_PRESCAN_WORKERS}, '
@@ -1116,7 +1120,7 @@ def _read_cli_prescan_workers(config: pytest.Config) -> int | None:
 def _read_cli_timeout(config: pytest.Config, flag: str) -> int | None:
     """Return the seconds given to ``flag``, exiting with a usage error if they are outside 1..MAX."""
     dest = flag.removeprefix('--').replace('-', '_')
-    cli_value: int | None = getattr(config.option, dest, None)
+    cli_value = _int_option(config.option, dest)
     if cli_value is not None and not 0 < cli_value <= MAX_TIMEOUT_SECONDS:
         pytest.exit(
             f'{flag} must be a positive integer number of seconds no greater than {MAX_TIMEOUT_SECONDS}, '
@@ -1303,7 +1307,7 @@ def pytest_configure(config: pytest.Config) -> None:
             operators=operators,
             report_formats=report_formats,
             target_paths=target_paths,
-            exclude_patterns=(merged_config.exclude or []) if isinstance(merged_config, GremlinConfig) else [],
+            exclude_patterns=(merged_config.exclude or []),
             cache_enabled=cache_enabled,
             cache=cache,
             parallel_enabled=parallel_enabled,
@@ -1356,7 +1360,7 @@ def _is_running_on_sysmon(cov: coverage.Coverage) -> bool:
         returns False so the context plugin is still attached.
     """
     try:
-        return dict(cov.sys_info()).get('core') == 'SysMonitor'
+        return bool(dict(cov.sys_info()).get('core') == 'SysMonitor')
     except (TypeError, ValueError, CoverageException):
         return False
 
@@ -1573,7 +1577,8 @@ def _test_file_patterns(gremlin_session: GremlinSession, config: pytest.Config) 
     """Return the ``python_files`` globs pytest uses to collect test files; only the cache key needs them."""
     if not gremlin_session.cache_enabled:
         return DEFAULT_TEST_FILE_PATTERNS
-    configured = config.getini('python_files')
+    # cast: python_files is an args-type ini option, which pytest parses to a list of strings
+    configured = cast('list[str]', config.getini('python_files'))
     return tuple(configured) if configured else DEFAULT_TEST_FILE_PATTERNS
 
 
@@ -1581,7 +1586,8 @@ def _pythonpath_entries(gremlin_session: GremlinSession, config: pytest.Config) 
     """Return the ini ``pythonpath`` directories, resolved against rootdir; only the cache key needs them."""
     if not gremlin_session.cache_enabled:
         return ()
-    return tuple(config.rootpath / entry for entry in config.getini('pythonpath'))
+    # cast: pythonpath is a paths-type ini option, which pytest parses to a list of strings
+    return tuple(config.rootpath / entry for entry in cast('list[str]', config.getini('pythonpath')))
 
 
 @dataclass
@@ -1781,7 +1787,7 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
             for alias in node.names:
                 targets.update(_module_files(rootdir, path, alias.name.split('.'), 0, memo))
         elif isinstance(node, ast.ImportFrom):
-            module = node.module.split('.') if node.module else []
+            module = node.module.split('.') if node.module is not None else []
             targets.update(_module_files(rootdir, path, module, node.level, memo))
             for alias in node.names:
                 targets.update(_module_files(rootdir, path, [*module, alias.name], node.level, memo))
@@ -3215,7 +3221,7 @@ def _populate_coverage_from_line_bits(
         file_path = files[file_id]
         lines = _decode_numbits(numbits)
 
-        if '::' not in test_name and name_to_node_ids:
+        if '::' not in test_name and name_to_node_ids is not None and name_to_node_ids:
             resolved_names = name_to_node_ids.get(test_name, [test_name])
         else:
             resolved_names = [test_name]
@@ -3624,7 +3630,8 @@ def _path_ini_overrides(config: pytest.Config) -> list[str]:
 
 def _session_confcutdir(config: pytest.Config) -> Path:
     """Return the session's ``confcutdir`` as an absolute path; pytest resolves a relative one from where it started."""
-    confcutdir: str = config.known_args_namespace.confcutdir
+    # cast: pytest sets confcutdir on the known args namespace as a string
+    confcutdir = cast('str', config.known_args_namespace.confcutdir)
     return config.invocation_params.dir / confcutdir
 
 
@@ -4051,7 +4058,7 @@ def _run_tests_with_coverage(
     # present, fall back to source = . and rely on post-processing filtering
     # (lines ~1698-1716) to discard non-gremlin coverage.
     has_glob_special_chars = any(ch in p for p in (coverage_include or []) for ch in '*?[]')
-    if coverage_include and not has_glob_special_chars:
+    if coverage_include is not None and coverage_include and not has_glob_special_chars:
         include_lines = '\n'.join(f'    {path}' for path in coverage_include)
         coveragerc_content = f'[run]\n{_COVERAGE_CORE_RC_LINE}\ninclude =\n{include_lines}\n'
     else:

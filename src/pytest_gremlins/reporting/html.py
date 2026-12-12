@@ -11,7 +11,7 @@ import logging
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
-    Any,
+    TypedDict,
 )
 
 from pytest_gremlins.notices import TERMINAL_NOTICE
@@ -20,6 +20,7 @@ from pytest_gremlins.reporting.diff import (
     _node_to_source,
 )
 from pytest_gremlins.reporting.history import (
+    HistoryEntry,
     HistoryReadError,
     HistoryWriteError,
     _build_operator_data,
@@ -29,6 +30,16 @@ from pytest_gremlins.reporting.history import (
 from pytest_gremlins.reporting.results import GremlinResultStatus
 
 logger = logging.getLogger(__name__)
+
+
+class ChartData(TypedDict):
+    """The series the Chart.js charts of the report draw."""
+
+    file_labels: list[str]
+    file_scores: list[float]
+    op_labels: list[str]
+    op_total: list[int]
+    op_survived: list[int]
 
 
 if TYPE_CHECKING:
@@ -90,7 +101,7 @@ class HtmlReporter:
     def to_html(
         self,
         score: MutationScore,
-        history: list[dict[str, Any]] | None = None,
+        history: list[HistoryEntry] | None = None,
         *,
         skipped_files: dict[str, str] | None = None,
     ) -> str:
@@ -171,7 +182,7 @@ class HtmlReporter:
         """
         output_path.parent.mkdir(parents=True, exist_ok=True)
         history_path = output_path.parent / 'history.json'
-        history: list[dict[str, Any]] = []
+        history: list[HistoryEntry] = []
         should_reload_history = True
         if score.total - score.pardoned > 0:
             try:
@@ -513,7 +524,7 @@ class HtmlReporter:
         })();
         """
 
-    def _get_chart_script(self, score: MutationScore, chart_data: dict[str, Any]) -> str:
+    def _get_chart_script(self, score: MutationScore, chart_data: ChartData) -> str:
         """Get the Chart.js initialisation script.
 
         Args:
@@ -702,7 +713,7 @@ class HtmlReporter:
         }
         """
 
-    def _build_chart_data(self, score: MutationScore) -> dict[str, Any]:
+    def _build_chart_data(self, score: MutationScore) -> ChartData:
         """Pre-compute all data needed for Chart.js visualisations.
 
         Args:
@@ -882,7 +893,7 @@ class HtmlReporter:
         </table>
         """
 
-    def _render_charts(self, score: MutationScore, chart_data: dict[str, Any]) -> str:
+    def _render_charts(self, score: MutationScore, chart_data: ChartData) -> str:
         """Render Chart.js visualisation canvas elements.
 
         Args:
@@ -1052,7 +1063,7 @@ class HtmlReporter:
                             </div>
                         </details>"""
 
-    def _render_history_section(self, history: list[dict[str, Any]]) -> str:
+    def _render_history_section(self, history: list[HistoryEntry]) -> str:
         """Render the historical trend section.
 
         Args:
