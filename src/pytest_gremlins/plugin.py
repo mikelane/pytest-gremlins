@@ -229,7 +229,7 @@ def _read_float_option(option: object, dest: str) -> float | None:
 
 def _get_rootdir(config: pytest.Config) -> Path:
     """Return the rootdir of the pytest session as a Path."""
-    return Path(config.rootdir)  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]  # untyped legacy attribute
+    return config.rootpath
 
 
 class CoverageMode(Enum):
