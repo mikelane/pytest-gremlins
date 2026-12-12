@@ -112,19 +112,19 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'instrumentation/__init__.py': '22aab29f2f7b08257f748738722eff5fede51bc1c5d90010a588fc38c92d42aa',  # pragma: allowlist secret  # noqa: E501
     # --
-    'instrumentation/finder.py': '66c4a9f9e100fbf0fed6bdbed6fbb38758c91c2b5d42bd0eb793ef2ced7ed2f8',  # pragma: allowlist secret  # noqa: E501
+    'instrumentation/finder.py': '8227b3c2c1a9ae6a896ee9faf922341353ffd2f59d02b939dff1e8121aaf759b',  # pragma: allowlist secret  # noqa: E501
     # --
     'instrumentation/gremlin.py': 'e395cdccebf405d826b8e699db383c1b876ade684afcd03c86cf202ccd99ad89',  # pragma: allowlist secret  # noqa: E501
     # --
     'instrumentation/origin_finder.py': '1bb8eec2dc06639b503ce318f26d6452e1058520af99ba5fce81278d7f43e2de',  # pragma: allowlist secret  # noqa: E501
     # --
-    'instrumentation/pragma.py': 'fe53352750dbf09687d29f5b89fc8cdb7c4c24310a01510ae6755212fc497c07',  # pragma: allowlist secret  # noqa: E501
+    'instrumentation/pragma.py': 'f74d1a8fe430837b97a1ded7ada3a93e724f2b0c7095a4bdc960016707ffc292',  # pragma: allowlist secret  # noqa: E501
     # --
-    'instrumentation/spawn_hook.py': '160a3d6b0bd717a1739e2d7a300067a8a2aaba6f3dcbdd343bed67d65ce57922',  # pragma: allowlist secret  # noqa: E501
+    'instrumentation/spawn_hook.py': 'b53fa843ee4038726fbc5884a75f2f8c8d72d463d63785720a4ef9c4fae38b75',  # pragma: allowlist secret  # noqa: E501
     # --
     'instrumentation/switcher.py': '602bef0ec33b9e4f0edbb24db1497f2d9fbf57952662a5f11ec51dee262cff0e',  # pragma: allowlist secret  # noqa: E501
     # --
-    'instrumentation/transformer.py': 'af1a0b515e95164c8c072b01b1db26f2d448ec214d3813abebcc444c11ca3d3b',  # pragma: allowlist secret  # noqa: E501
+    'instrumentation/transformer.py': '5cc9ebdab9026d7e233d135fee454f6e936208d02bbef73b3849da310300c63f',  # pragma: allowlist secret  # noqa: E501
     # --
     'node_id_args.py': 'd8a6f83045811ffe0c9513e74a15278966c62071db6f3722b1ebc5359c073bb9',  # pragma: allowlist secret
     # --
