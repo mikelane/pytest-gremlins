@@ -39,7 +39,7 @@ def _session_with(
         pluginmanager=SimpleNamespace(hasplugin=lambda name: name in loaded),
         option=SimpleNamespace(inifilename=None),
         invocation_params=SimpleNamespace(args=args, dir=None),
-        rootdir=Path(),
+        rootpath=Path(),
         getini=lambda name: list(addopts) if name == 'addopts' else None,
     )
 
