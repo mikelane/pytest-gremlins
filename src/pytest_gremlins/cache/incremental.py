@@ -229,6 +229,7 @@ _TIMEOUT_STATUS = 'timeout'
 def _with_timeout(result: CachedGremlinResult, mutant_timeout: int | None) -> CachedGremlinResult:
     """Return a copy of ``result`` that also records the limit it was reached under."""
     stored: dict[str, object] = {**result, _STORED_TIMEOUT_FIELD: mutant_timeout}
+    # cast: the dict was built from a CachedGremlinResult plus one bookkeeping field
     return cast('CachedGremlinResult', stored)
 
 
@@ -240,6 +241,7 @@ def _reusable_result(stored: CachedGremlinResult | None, mutant_timeout: int | N
     stored_timeout = fields.pop(_STORED_TIMEOUT_FIELD, None)
     if not _holds_at_timeout(stored['status'], stored.get('execution_time_ms'), stored_timeout, mutant_timeout):
         return None
+    # cast: the dict is the stored result without its bookkeeping field
     return cast('CachedGremlinResult', fields)
 
 

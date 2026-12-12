@@ -513,6 +513,37 @@ class DescribeGremlinLoaderResourceReader:
         assert loader.get_resource_reader('data_mod') == 'reader-for:data_mod'
 
 
+@pytest.mark.small
+class DescribeGremlinLoaderWithoutOrigin:
+    """A module spec with no origin has no file to compile under, and the error says which module (#1147)."""
+
+    def it_raises_import_error_naming_the_module_when_the_spec_has_no_origin(self) -> None:
+        module = ModuleType('originless_mod')
+        module.__spec__ = importlib.machinery.ModuleSpec('originless_mod', None, origin=None)
+        loader = GremlinLoader(_encode(INSTRUMENTED), original_loader=None, source=INSTRUMENTED)
+
+        with pytest.raises(ImportError, match='originless_mod'):
+            loader.exec_module(module)
+
+    def it_raises_import_error_naming_the_module_when_the_module_has_no_spec(self) -> None:
+        module = ModuleType('specless_mod')
+        module.__spec__ = None
+        loader = GremlinLoader(_encode(INSTRUMENTED), original_loader=None, source=INSTRUMENTED)
+
+        with pytest.raises(ImportError, match='specless_mod'):
+            loader.exec_module(module)
+
+
+@pytest.mark.small
+class DescribeGremlinLoaderShippedTreeValidation:
+    """A shipped tree that unpickles to something other than a module falls back to the shipped source (#1147)."""
+
+    def it_ignores_a_shipped_tree_that_is_not_a_module(self) -> None:
+        not_a_tree = base64.b64encode(zlib.compress(pickle.dumps('not a tree'))).decode()
+
+        assert GremlinLoader._unpickle_tree(not_a_tree) is None
+
+
 def _module_from(name: str, origin: str) -> ModuleType:
     module = ModuleType(name)
     module.__spec__ = importlib.machinery.ModuleSpec(name, None, origin=origin)

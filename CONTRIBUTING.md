@@ -207,12 +207,22 @@ uv run ruff format --check src tests
 # Type checking
 uv run mypy
 
-# Non-blocking ty report (CI runs it as `type-report`; it does not gate merges)
+# ty on src is blocking: CI's `typecheck` job runs it at Python 3.11 and 3.14 with every rule at error
+uv run ty check src --python-version 3.11
+uv run ty check src --python-version 3.14
+
+# Non-blocking ty report for every path (CI runs it as `type-report`; it does not gate merges)
 uv run ty check src tests scripts benchmarks examples
 
 # Run all checks (pre-commit runs these)
 uv run pre-commit run --all-files
 ```
+
+Every typing suppression in `src/` carries a reason of at least 15 characters: `# ty: ignore[<rule>]  # <reason>`,
+`# cast: <reason>` on or above a `cast(...)`, and `# any: <reason>` on each line that refers to `Any` outside an import.
+`tests/config/test_typing_suppressions.py` enforces this and compares the counts with
+`tests/config/typing_suppressions_baseline.json`. The check fails when a count goes up or down, so update the
+baseline file in the same pull request.
 
 ### Test Categories
 
@@ -269,7 +279,6 @@ from pytest_gremlins.operators import (
     BooleanOperator,
     ComparisonOperator,
 )
-
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

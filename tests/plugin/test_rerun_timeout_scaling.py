@@ -15,6 +15,7 @@ from pytest_gremlins.rerun_options import (
     flaky_marker_rerun_budget,
     mutant_timeout_for_items,
     mutant_timeout_with_flaky_markers,
+    rerun_cache_settings,
     scaled_mutant_timeout,
     session_rerun_backoff_factor,
     session_rerun_budget,
@@ -440,6 +441,20 @@ class DescribeFlakyMarkerRerunBudget:
 
         assert flaky_marker_rerun_budget(marker) == (2, 0.0, 1.0)
 
+    @pytest.mark.parametrize('bad', ['3', object(), [1]])
+    def it_treats_a_non_numeric_reruns_argument_as_no_reruns(self, bad: object) -> None:
+        assert flaky_marker_rerun_budget(_marker(reruns=bad)) == (0, 0.0, 1.0)
+
+    @pytest.mark.parametrize('bad', ['2', object()])
+    def it_treats_a_non_numeric_delay_argument_as_unset(self, bad: object) -> None:
+        assert flaky_marker_rerun_budget(_marker(reruns=2, reruns_delay=bad)) == (2, 0.0, 1.0)
+
+    def it_reads_list_positional_arguments(self) -> None:
+        assert flaky_marker_rerun_budget(SimpleNamespace(args=[3, 2], kwargs={})) == (3, 2.0, 1.0)
+
+    def it_ignores_arguments_that_are_not_a_sequence_or_mapping(self) -> None:
+        assert flaky_marker_rerun_budget(SimpleNamespace(args=7, kwargs=None)) == (1, 0.0, 1.0)
+
 
 @pytest.mark.small
 class DescribeMutantTimeoutWithFlakyMarkers:
@@ -543,3 +558,21 @@ class DescribeFlakyMarkerDelayEndToEnd:
         assert re.search(r'Zapped: [1-9]\d* gremlins', output), output
         assert 'Timeout:' not in output, output
         assert 'Error:' not in output, output
+
+
+def _no_ini(_name: str) -> object:
+    return None
+
+
+@pytest.mark.small
+class DescribeRerunCacheSettingsPatterns:
+    @pytest.mark.parametrize('bad', [5, 1.5, object()])
+    def it_treats_a_non_collection_pattern_value_as_no_patterns(self, bad: object) -> None:
+        option = SimpleNamespace(only_rerun=bad)
+
+        assert rerun_cache_settings(option, _no_ini) == rerun_cache_settings(SimpleNamespace(), _no_ini)
+
+    def it_sorts_and_deduplicates_a_pattern_list(self) -> None:
+        option = SimpleNamespace(only_rerun=['b', 'a', 'b'])
+
+        assert '"only_rerun": ["a", "b"]' in rerun_cache_settings(option, _no_ini)

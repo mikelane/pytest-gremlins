@@ -26,13 +26,25 @@ from types import (
     ModuleType,
 )
 from typing import (
+    TYPE_CHECKING,
     Any,
     NotRequired,
     Protocol,
     TypedDict,
+    TypeVar,
     cast,
 )
 import zlib
+
+_Method = TypeVar('_Method')
+
+if TYPE_CHECKING:
+    from typing_extensions import override
+else:
+
+    def override(method: _Method) -> _Method:
+        """Return ``method`` unchanged; this file ships verbatim in a bootstrap that cannot import the shim."""
+        return method
 
 
 class InstrumentedEntry(TypedDict):
@@ -117,6 +129,7 @@ class _SwitchIds(ast.NodeVisitor):
     def __init__(self) -> None:
         self.ids: list[str] = []
 
+    @override
     def generic_visit(self, node: ast.AST) -> None:
         gremlin_id = _switch_gremlin_id(node)
         if gremlin_id is not None and gremlin_id not in self.ids:
@@ -130,11 +143,12 @@ class _ResolveSwitches(ast.NodeTransformer):
     def __init__(self, active_id: str | None) -> None:
         self._active_id = active_id
 
+    @override
     def generic_visit(self, node: ast.AST) -> ast.AST:
         gremlin_id = _switch_gremlin_id(node)
-        if gremlin_id is not None:
-            chosen = node.body if gremlin_id == self._active_id else node.orelse  # type: ignore[attr-defined]
-            return self.visit(chosen)  # type: ignore[no-any-return]
+        if gremlin_id is not None and isinstance(node, ast.IfExp):
+            chosen = node.body if gremlin_id == self._active_id else node.orelse
+            return cast('ast.AST', self.visit(chosen))  # cast: NodeTransformer.visit is typed Any and returns a node
         return super().generic_visit(node)
 
 
@@ -164,7 +178,8 @@ def _specialize_assert(node: ast.Assert) -> ast.stmt:
 
 
 def _resolve_assert(node: ast.Assert, active_id: str | None) -> ast.Assert:
-    return _ResolveSwitches(active_id).visit(copy.deepcopy(node))  # type: ignore[no-any-return]
+    # cast: NodeTransformer.visit is typed Any; an Assert visits to an Assert
+    return cast('ast.Assert', _ResolveSwitches(active_id).visit(copy.deepcopy(node)))
 
 
 def _nested_statement_lists(node: ast.stmt) -> list[list[ast.stmt]]:
@@ -202,6 +217,15 @@ def _specialize_asserts(tree: ast.Module) -> ast.Module:
     return tree
 
 
+def _origin_of(module: ModuleType) -> str:
+    """Return the file ``module`` was located at, or raise ``ImportError`` naming the module when it has none."""
+    spec = module.__spec__
+    if spec is None or spec.origin is None:
+        msg = f'cannot execute instrumented module {module.__name__!r}: its spec has no origin file'
+        raise ImportError(msg, name=module.__name__)
+    return spec.origin
+
+
 class GremlinLoader(importlib.abc.Loader):
     """Compile the shipped instrumented tree, or its source when the tree is unusable, and execute it.
 
@@ -231,9 +255,11 @@ class GremlinLoader(importlib.abc.Loader):
         get_reader = getattr(self._original_loader, 'get_resource_reader', None)
         return None if get_reader is None else get_reader(fullname)
 
+    @override
     def create_module(self, spec: importlib.machinery.ModuleSpec) -> None:  # noqa: ARG002, D102
         return None
 
+    @override
     def exec_module(self, module: ModuleType) -> None:  # noqa: D102
         code = self._compile_tree(module)
         if code is None:
@@ -270,9 +296,8 @@ class GremlinLoader(importlib.abc.Loader):
         # Imported here, never at the top: this file is inlined into a bootstrap that must not import pytest.
         from pathlib import Path  # noqa: PLC0415
 
-        hook: Any = self._original_loader
-        spec = module.__spec__
-        origin: str = spec.origin  # type: ignore[union-attr, assignment]
+        hook: Any = self._original_loader  # any: pytest's private rewrite hook has no public type to name
+        origin = _origin_of(module)
         origin_path = Path(origin)
         specialized_tree = _specialize_asserts(tree)
         # Only pytest's private API is inside the guard: an error in our own code must not read as a pytest change.
@@ -295,10 +320,10 @@ class GremlinLoader(importlib.abc.Loader):
         try:
             # The parent wrote this tree into its own temp directory from our own transformation of the user's
             # file; it is not untrusted input.
-            tree: ast.Module = pickle.loads(zlib.decompress(base64.b64decode(encoded_tree)))  # noqa: S301  # nosec B301
+            tree = pickle.loads(zlib.decompress(base64.b64decode(encoded_tree)))  # noqa: S301  # nosec B301
         except Exception:
             return None
-        return tree
+        return tree if isinstance(tree, ast.Module) else None
 
     def _compile_tree(self, module: ModuleType) -> CodeType | None:
         """Return the shipped tree compiled under the real file, or ``None`` when it is absent or unusable."""
@@ -307,11 +332,12 @@ class GremlinLoader(importlib.abc.Loader):
         tree = self._unpickle_tree(self._encoded_tree)
         if tree is None:
             return None
+        origin = _origin_of(module)
         try:
             if self._original_loader_is_rewrite_hook():
-                with open(module.__spec__.origin, 'rb') as source_file:  # type: ignore[union-attr, arg-type]  # noqa: PTH123
+                with open(origin, 'rb') as source_file:  # noqa: PTH123
                     self._rewrite_asserts(tree, source_file.read(), module)
-            return compile(tree, module.__spec__.origin, 'exec', dont_inherit=True)  # type: ignore[union-attr, arg-type]
+            return compile(tree, origin, 'exec', dont_inherit=True)
         except RecursionError:
             # Silent on purpose: the loader falls back to the shipped source, as the class docstring explains.
             return None
@@ -361,7 +387,9 @@ class GremlinFinder(importlib.abc.MetaPathFinder):
         # A path spelling the string key does not know still names a file on disk, and the disk is the authority.
         # Used as a fallback when the path-based lookup misses (e.g., differently-named symlinks).
         self._keys_by_identity = {
-            entry['identity']: key for key, entry in instrumented_sources.items() if entry.get('identity')
+            identity: key
+            for key, entry in instrumented_sources.items()
+            if (identity := entry.get('identity')) is not None and identity != ''
         }
         self._resolving: set[tuple[int, str]] = set()
 
@@ -369,6 +397,7 @@ class GremlinFinder(importlib.abc.MetaPathFinder):
         """Return whether this finder was built for exactly ``instrumented_sources``."""
         return self._instrumented_sources == instrumented_sources
 
+    @override
     def find_spec(  # noqa: D102
         self, fullname: str, path: Sequence[str] | None = None, target: ModuleType | None = None
     ) -> importlib.machinery.ModuleSpec | None:
@@ -404,13 +433,14 @@ class GremlinFinder(importlib.abc.MetaPathFinder):
             find_spec = getattr(finder, 'find_spec', None)
             if find_spec is None:
                 continue
-            spec: importlib.machinery.ModuleSpec | None = find_spec(fullname, path, target)
+            # cast: the meta path finder protocol answers a ModuleSpec or None; getattr leaves the method untyped
+            spec = cast('importlib.machinery.ModuleSpec | None', find_spec(fullname, path, target))
             if spec is not None:
                 return spec
         return None
 
     def _instrumented_entry(self, spec: importlib.machinery.ModuleSpec | None) -> InstrumentedEntry | None:
-        if spec is None or not spec.origin or not spec.has_location:
+        if spec is None or spec.origin is None or not spec.has_location:
             return None
         basename_hit = os.path.basename(spec.origin).lower() in self._file_names  # noqa: PTH119
         if basename_hit:
@@ -421,7 +451,7 @@ class GremlinFinder(importlib.abc.MetaPathFinder):
         # Try identity-based lookup (one stat call) for differently-named symlinks/hard links.
         # Also reaches basename hits that normalize_origin missed (e.g., case-insensitive mismatches).
         identity = file_identity(spec.origin)
-        if identity:
+        if identity is not None:
             return self._instrumented_sources.get(self._keys_by_identity.get(identity, ''))
         return None
 
@@ -434,7 +464,10 @@ def install(instrumented_sources: InstrumentedSources) -> InstalledFinder:
     other sources is replaced.
     """
     installed_finders = [
-        cast('InstalledFinder', finder) for finder in sys.meta_path if getattr(finder, 'is_gremlin_finder', False)
+        # cast: a finder marked is_gremlin_finder is one of ours; the marker is the only test that works across copies
+        cast('InstalledFinder', finder)
+        for finder in sys.meta_path
+        if getattr(finder, 'is_gremlin_finder', False)
     ]
     for installed_finder in installed_finders:
         sys.meta_path.remove(installed_finder)

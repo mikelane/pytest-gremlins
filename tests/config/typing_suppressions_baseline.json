@@ -1,0 +1,9 @@
+{
+  "src": {
+    "any": 4,
+    "cast": 7,
+    "noqa_ann401": 0,
+    "ty_ignore": 3,
+    "type_ignore": 3
+  }
+}

@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from collections.abc import (
     Callable,
+    Generator,
     Iterable,
-    Iterator,
     Sequence,
 )
 from contextlib import contextmanager
@@ -25,8 +25,15 @@ import signal
 import subprocess
 import sys
 import time
+from typing import (
+    TYPE_CHECKING,
+    Protocol,
+)
 
 from pytest_gremlins.notices import TERMINAL_NOTICE
+
+if TYPE_CHECKING:
+    import ctypes
 
 logger = logging.getLogger(__name__)
 
@@ -51,12 +58,25 @@ KERNEL32_FUNCTIONS = (
     'GetProcessTimes',
     'CloseHandle',
 )
+
+
+class _Kernel32(Protocol):
+    """The kernel32 functions this module calls, as the loaded ``ctypes.WinDLL`` offers them."""
+
+    def CreateToolhelp32Snapshot(self, flags: int, pid: int) -> int: ...  # noqa: N802
+    def Process32FirstW(self, snapshot: int, entry: object) -> bool: ...  # noqa: N802
+    def Process32NextW(self, snapshot: int, entry: object) -> bool: ...  # noqa: N802
+    def OpenProcess(self, access: int, inherit: bool, pid: int) -> int: ...  # noqa: N802
+    def GetProcessTimes(self, handle: int, *times: object) -> bool: ...  # noqa: N802
+    def CloseHandle(self, handle: int) -> bool: ...  # noqa: N802
+
+
 _clock: Callable[[], float] = time.monotonic
 _deadline: ContextVar[float | None] = ContextVar('worker_kill_deadline', default=None)
 
 
 @contextmanager
-def tree_walk_budget() -> Iterator[None]:
+def tree_walk_budget() -> Generator[None, None, None]:
     """Give every process listing inside the block one shared deadline; a nested block keeps the outer one (#1094).
 
     A slow ``ps`` would otherwise cost its timeout once per worker, and again in a fallback, before the workers
@@ -167,7 +187,7 @@ def _stop_each(pids: list[int]) -> None:
 
 def _kill_signal() -> int:
     """Return SIGKILL, or SIGTERM where there is none (Windows, where it ends the process outright)."""
-    return getattr(signal, 'SIGKILL', signal.SIGTERM)
+    return int(getattr(signal, 'SIGKILL', signal.SIGTERM))
 
 
 def _signal_or_warn(send: Callable[[int, int], None], target: int, kind: str) -> None:
@@ -364,7 +384,7 @@ def parent_links_with_start_times(
     return links_no_older_than_parent(parent_links, created_at)
 
 
-def declare_kernel32_signatures(kernel32: object, process_entry_type: type) -> None:
+def declare_kernel32_signatures(kernel32: object, process_entry_type: type[ctypes.Structure]) -> None:
     """Declare the argument and result types of each kernel32 function used, so no 64-bit HANDLE is cut to 32 bits."""
     import ctypes  # noqa: PLC0415
     from ctypes import wintypes  # noqa: PLC0415
@@ -382,6 +402,12 @@ def declare_kernel32_signatures(kernel32: object, process_entry_type: type) -> N
     for name in KERNEL32_FUNCTIONS:
         function = getattr(kernel32, name)
         function.argtypes, function.restype = signatures[name]
+
+
+def _last_windows_error() -> OSError:  # pragma: win32 cover
+    import ctypes  # noqa: PLC0415
+
+    return ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined,no-any-return,unused-ignore]  # ty: ignore[missing-attribute, unsound-return]  # typed only on Windows
 
 
 def _read_windows_parent_links() -> list[tuple[int, int]] | None:  # pragma: win32 cover
@@ -402,17 +428,17 @@ def _read_windows_parent_links() -> list[tuple[int, int]] | None:  # pragma: win
             ('szExeFile', wintypes.WCHAR * _MAX_PATH),
         )
 
-    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)  # type: ignore[attr-defined,unused-ignore]
+    kernel32: _Kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)  # type: ignore[attr-defined,unused-ignore]  # ty: ignore[missing-attribute, unsound-assignment]  # typed only on Windows
     declare_kernel32_signatures(kernel32, ProcessEntry)
     snapshot = kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
     if snapshot in (None, ctypes.c_void_p(-1).value):
-        raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined,unused-ignore]
+        raise _last_windows_error()
     links: list[tuple[int, int]] = []
     try:
         entry = ProcessEntry()
         entry.dwSize = ctypes.sizeof(ProcessEntry)
         if not kernel32.Process32FirstW(snapshot, ctypes.byref(entry)):
-            raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined,unused-ignore]
+            raise _last_windows_error()
         more = True
         while more:
             links.append((int(entry.th32ProcessID), int(entry.th32ParentProcessID)))
@@ -422,19 +448,19 @@ def _read_windows_parent_links() -> list[tuple[int, int]] | None:  # pragma: win
     return parent_links_with_start_times(links, lambda pid: _windows_start_time(kernel32, pid))
 
 
-def _windows_start_time(kernel32: object, pid: int) -> int | None:  # pragma: win32 cover
+def _windows_start_time(kernel32: _Kernel32, pid: int) -> int | None:  # pragma: win32 cover
     import ctypes  # noqa: PLC0415
     from ctypes import wintypes  # noqa: PLC0415
 
-    handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)  # type: ignore[attr-defined]
+    handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not handle:
         return None
     try:
         created, exited, kernel_time, user_time = (wintypes.FILETIME() for _ in range(4))
-        if not kernel32.GetProcessTimes(  # type: ignore[attr-defined]
+        if not kernel32.GetProcessTimes(
             handle, ctypes.byref(created), ctypes.byref(exited), ctypes.byref(kernel_time), ctypes.byref(user_time)
         ):
             return None
         return (created.dwHighDateTime << 32) | created.dwLowDateTime
     finally:
-        kernel32.CloseHandle(handle)  # type: ignore[attr-defined]
+        kernel32.CloseHandle(handle)

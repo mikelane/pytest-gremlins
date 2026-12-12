@@ -48,7 +48,7 @@ def describe_runner_error(returncode: int, stderr: bytes | None) -> str:
     Returns:
         Up to 2000 characters of stderr, prefixed for those two exit codes.
     """
-    detail = stderr.decode(errors='replace')[:2000] if stderr else ''
+    detail = stderr.decode(errors='replace')[:2000] if stderr is not None else ''
     if returncode == LIGHTWEIGHT_CANNOT_VERIFY_EXIT_CODE:
         return f'lightweight runner could not verify the selected tests: {detail}'.rstrip()
     if returncode == REWRITE_API_BROKEN_EXIT_CODE:
@@ -86,7 +86,7 @@ def describe_timeout_output(expired: subprocess.TimeoutExpired) -> str:
 
 def _decode_tail(captured: bytes | str | None) -> str:
     """Return the last ``TIMEOUT_OUTPUT_TAIL_CHARS`` characters of captured output, decoded and stripped."""
-    if not captured:
+    if captured is None:
         return ''
     text = captured if isinstance(captured, str) else captured.decode(errors='replace')
     return text[-TIMEOUT_OUTPUT_TAIL_CHARS:].strip()

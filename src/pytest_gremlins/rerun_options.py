@@ -26,6 +26,7 @@ from collections.abc import (
     Callable,
     Collection,
     Iterable,
+    Mapping,
     Sequence,
 )
 from dataclasses import dataclass
@@ -33,10 +34,7 @@ import json
 import math
 from pathlib import Path
 import re
-from typing import (
-    TYPE_CHECKING,
-    cast,
-)
+from typing import TYPE_CHECKING
 
 from pytest_gremlins.argument_files import expand_argument_files
 from pytest_gremlins.config import MAX_TIMEOUT_SECONDS
@@ -132,9 +130,9 @@ def _split_option(arg: str) -> tuple[str, str | None]:
     clustered_match = _CLUSTERED_OVERRIDE_INI_PATTERN.fullmatch(arg)
     if clustered_match is not None:
         attached_value = clustered_match.group('attached')
-        if not attached_value:
+        if attached_value is None or attached_value == '':
             return _SHORT_OVERRIDE_INI, None
-        return _SHORT_OVERRIDE_INI, attached_value.removeprefix('=')
+        return _SHORT_OVERRIDE_INI, str(attached_value).removeprefix('=')
     name, has_inline_value, inline_value = arg.partition('=')
     return name, inline_value if has_inline_value else None
 
@@ -454,8 +452,10 @@ def flaky_marker_rerun_budget(marker: object) -> tuple[int, float, float]:
         >>> flaky_marker_rerun_budget(SimpleNamespace(args=(3,), kwargs={'reruns_delay': 2}))
         (3, 2.0, 1.0)
     """
-    args: tuple[object, ...] = getattr(marker, 'args', ())
-    kwargs: dict[str, object] = getattr(marker, 'kwargs', {})
+    raw_args = getattr(marker, 'args', ())
+    args = tuple(raw_args) if isinstance(raw_args, (tuple, list)) else ()
+    raw_kwargs = getattr(marker, 'kwargs', {})
+    kwargs = dict(raw_kwargs) if isinstance(raw_kwargs, Mapping) else {}
     reruns = _marker_argument(args, kwargs, 'reruns', 0, default=1)
     delay = _marker_argument(args, kwargs, 'reruns_delay', 1, default=0)
     factor = _marker_argument(args, kwargs, 'reruns_delay_backoff_factor', 2, default=_NO_BACKOFF)
@@ -473,10 +473,15 @@ def _finite_rerun_count(reruns: float) -> int:
 
 def _marker_argument(
     args: tuple[object, ...], kwargs: dict[str, object], name: str, position: int, *, default: float
-) -> float:
+) -> float | None:
+    """Return the marker argument as a number, ``None`` when it is ``None`` or not a number."""
     if name in kwargs:
-        return cast('float', kwargs[name])
-    return cast('float', args[position]) if len(args) > position else default
+        return _as_number(kwargs[name])
+    return _as_number(args[position]) if len(args) > position else default
+
+
+def _as_number(value: object) -> float | None:
+    return value if isinstance(value, (int, float)) else None
 
 
 def mutant_timeout_with_flaky_markers(base: int, *, session_timeout: int, markers: Iterable[object]) -> int:
@@ -643,13 +648,15 @@ def rerun_cache_settings(option: object, read_ini: Callable[[str], object]) -> s
 
 def _pattern_set(option: object, read_ini: Callable[[str], object] | None, name: str) -> list[str]:
     """Return the sorted distinct patterns of ``name``: the option when it has any, else the ini key."""
-    patterns = getattr(option, name, None)
+    patterns: object = getattr(option, name, None)
     if not patterns and read_ini is not None:
         try:
             patterns = read_ini(name)
         except (TypeError, ValueError):
             patterns = None
-    return sorted({str(pattern) for pattern in patterns or ()})
+    if not isinstance(patterns, Iterable):
+        return []
+    return sorted({str(pattern) for pattern in patterns})
 
 
 def _session_reruns(option: object, read_ini: Callable[[str], object]) -> int:

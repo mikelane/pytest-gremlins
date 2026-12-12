@@ -40,6 +40,11 @@ def _ty_steps() -> list[dict[str, Any]]:
     return [step for step in steps if step.get('name', '').startswith('Run ty')]
 
 
+def _typecheck_ty_steps() -> list[dict[str, Any]]:
+    steps = _workflow()['jobs']['typecheck']['steps']
+    return [step for step in steps if step.get('name', '').startswith('Run ty on src')]
+
+
 def _paths_filter_patterns(filter_name: str) -> list[str]:
     changes_steps = _workflow()['jobs']['changes']['steps']
     filters_yaml = next(step['with']['filters'] for step in changes_steps if step.get('id') == 'filter')
@@ -147,3 +152,22 @@ class DescribeTypeReportJob:
     @pytest.mark.parametrize('directory', TY_CHECKED_DIRECTORIES)
     def it_lists_every_directory_ty_checks_in_the_typed_filter(self, directory: str) -> None:
         assert f'{directory}/**' in _paths_filter_patterns(TYPED_FILTER)
+
+
+@pytest.mark.medium
+class DescribeTypecheckJobTyGate:
+    """``src`` is clean under every ty rule (#1147), so the required ``typecheck`` job runs ty on it as a gate."""
+
+    @pytest.mark.parametrize('python_version', ['3.11', '3.14'])
+    def it_runs_ty_on_src_at_each_python_version(self, python_version: str) -> None:
+        commands = [step['run'].strip() for step in _typecheck_ty_steps()]
+
+        assert f'uv run ty check src --python-version {python_version} --color never' in commands
+
+    def it_does_not_let_a_ty_step_fail_quietly(self) -> None:
+        steps = _typecheck_ty_steps()
+
+        assert [(step.get('continue-on-error', False), step.get('if')) for step in steps] == [(False, None)] * 2
+
+    def it_keeps_the_typecheck_job_required_by_the_aggregate(self) -> None:
+        assert 'typecheck' in _workflow()['jobs'][AGGREGATE_JOB]['needs']

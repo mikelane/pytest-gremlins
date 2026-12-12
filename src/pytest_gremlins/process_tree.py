@@ -38,10 +38,12 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
+from pytest_gremlins._typing_compat import override
+
 if TYPE_CHECKING:
     from collections.abc import (
         Callable,
-        Iterator,
+        Generator,
         Mapping,
         Sequence,
     )
@@ -151,7 +153,7 @@ class _InterruptDeferral:
 
 
 @contextlib.contextmanager
-def _interrupts_deferred() -> Iterator[_InterruptDeferral]:
+def _interrupts_deferred() -> Generator[_InterruptDeferral, None, None]:
     deferral = _InterruptDeferral()
     deferral.begin()
     try:
@@ -250,7 +252,7 @@ def _suppress_sigpipe_on_write(pipe: IO[bytes] | None) -> None:  # pragma: posix
 
 
 @contextlib.contextmanager
-def _sigpipe_blocked() -> Iterator[None]:  # pragma: posix cover
+def _sigpipe_blocked() -> Generator[None, None, None]:  # pragma: posix cover
     """Block SIGPIPE in this thread and consume one raised inside, restoring the mask even if interrupted.
 
     Linux delivers a pipe-write SIGPIPE to the writing thread, so blocking it there turns the signal into ``EPIPE``.
@@ -286,6 +288,7 @@ class _WatchdogProcess(subprocess.Popen[bytes]):  # pragma: posix cover
         )
         _suppress_sigpipe_on_write(self.stdin)
 
+    @override
     def __del__(self) -> None:
         if self.owner == os.getpid():
             super().__del__()
@@ -360,17 +363,15 @@ def _update_watchdog(action: str, group: int) -> tuple[int | None, OSError | Non
             died_pid = _watchdog.process.pid
             _watchdog.discard()
             _watchdog = None
-        is_new = _watchdog is None or _watchdog.owner != os.getpid()
-        if is_new:
+        current = _watchdog if _watchdog is not None and _watchdog.owner == os.getpid() else None
+        is_new = current is None
+        if current is None:
             if action == '-' and not _own_live_commands():
                 return died_pid, None
             try:
-                _watchdog = _Watchdog()
+                current = _watchdog = _Watchdog()
             except OSError as error:
                 return died_pid, error
-        current = _watchdog
-        if current is None:
-            return died_pid, None
         groups = [process.pid for process in _own_live_commands()] if is_new else [group]
         for known_group in groups:
             with contextlib.suppress(OSError, ValueError):
@@ -418,7 +419,7 @@ atexit.register(kill_live_commands)
 
 
 @contextlib.contextmanager
-def kill_live_commands_on_error() -> Iterator[None]:
+def kill_live_commands_on_error() -> Generator[None, None, None]:
     """End every running test command if the block raises, including on KeyboardInterrupt.
 
     Wrap a thread pool that runs commands: its ``with`` block waits for the threads before an interrupt
@@ -474,7 +475,7 @@ def install_worker_sigterm_cleanup() -> None:
 
 
 @contextlib.contextmanager
-def sigterm_cleanup() -> Iterator[None]:
+def sigterm_cleanup() -> Generator[None, None, None]:
     """End this process's test commands on SIGTERM, then hand the signal to the handler that was installed before.
 
     A previous handler is called; with none (or the default) the default action runs, so the exit status stays

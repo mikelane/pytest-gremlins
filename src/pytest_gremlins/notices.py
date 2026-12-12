@@ -16,6 +16,8 @@ from typing import (
     Final,
 )
 
+from pytest_gremlins._typing_compat import override
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -36,7 +38,7 @@ def neutralize_control_characters(text: str) -> str:
 
 def _describe_cause(record: logging.LogRecord) -> str:
     """Render the exception logged with ``exc_info`` as `` (Type: message)`` on one line, or ``''`` without one."""
-    cause = record.exc_info[1] if record.exc_info else None
+    cause = record.exc_info[1] if isinstance(record.exc_info, tuple) else None
     if cause is None:
         return ''
     try:
@@ -74,6 +76,7 @@ class TerminalNoticeHandler(logging.Handler):
         self._queue_notice = queue_notice
         self._is_accepting_notices = is_accepting_notices
 
+    @override
     def emit(self, record: logging.LogRecord) -> None:
         """Queue a marked record, or keep any other record as visible as it was without this handler."""
         try:
