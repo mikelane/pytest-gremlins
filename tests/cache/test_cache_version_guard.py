@@ -116,7 +116,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'instrumentation/gremlin.py': 'e395cdccebf405d826b8e699db383c1b876ade684afcd03c86cf202ccd99ad89',  # pragma: allowlist secret  # noqa: E501
     # --
-    'instrumentation/origin_finder.py': '1c5e5f295e6d6f6f5f27ab978665e7a35e939e3c9bffd71a6c4e2d6b4eaab5dc',  # pragma: allowlist secret  # noqa: E501
+    'instrumentation/origin_finder.py': '1bb8eec2dc06639b503ce318f26d6452e1058520af99ba5fce81278d7f43e2de',  # pragma: allowlist secret  # noqa: E501
     # --
     'instrumentation/pragma.py': 'fe53352750dbf09687d29f5b89fc8cdb7c4c24310a01510ae6755212fc497c07',  # pragma: allowlist secret  # noqa: E501
     # --
