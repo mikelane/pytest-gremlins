@@ -26,6 +26,7 @@ import multiprocessing.queues
 import os
 from pathlib import Path
 import subprocess
+import threading
 import time
 from typing import (
     TYPE_CHECKING,
@@ -74,6 +75,51 @@ _StartReports = multiprocessing.queues.SimpleQueue[tuple[str, int, float]]
 
 _start_reports: _StartReports | None = None
 """In a worker: the queue on which it tells the parent which gremlin it started and its own pid."""
+
+
+class _ProgressChannel:
+    """Start reports from the workers, taken off the pipe by a daemon thread (issue #1138).
+
+    A worker writes one report per gremlin into a pipe, and a pipe write blocks once the pipe is full.
+    :meth:`WorkerPool.service` reads that pipe, but a caller that only waits on its futures never services the
+    pool, so the workers blocked on the write and their gremlins never finished. The thread here is the only
+    reader, and it runs until :meth:`close`, so a worker's write always finds room; ``service()`` takes the
+    reports from a deque instead of the pipe.
+    """
+
+    def __init__(self) -> None:
+        self.queue: _StartReports = multiprocessing.get_context().SimpleQueue()
+        self._reports: deque[tuple[str, int, float]] = deque()
+        self._lock = threading.Lock()
+        self._closed = threading.Event()
+        self._thread = threading.Thread(target=self._drain, name='pytest-gremlins-start-reports', daemon=True)
+        self._thread.start()
+
+    def _drain(self) -> None:
+        while True:
+            report = self.queue.get()
+            if report is None:  # the sentinel close() sends; a report is always a tuple
+                return
+            with self._lock:
+                self._reports.append(report)
+
+    def empty(self) -> bool:
+        """Return whether no report is waiting, the same question the bare pipe answers."""
+        with self._lock:
+            return not self._reports
+
+    def get(self) -> tuple[str, int, float]:
+        """Return the oldest report; the caller checks :meth:`empty` first, as it did on the pipe."""
+        with self._lock:
+            return self._reports.popleft()
+
+    def close(self) -> None:
+        """Stop the drain thread; harmless to call twice."""
+        if self._closed.is_set():
+            return
+        self._closed.set()
+        self.queue.put(None)
+        self._thread.join(timeout=5)
 
 
 @dataclass(frozen=True)
@@ -332,7 +378,7 @@ class WorkerPool:
         self._grace_seconds = grace_seconds
         self._worker_target = worker_target if worker_target is not None else _run_gremlin_test
         self._executor: ProcessPoolExecutor | None = None
-        self._reports: _StartReports | None = None
+        self._reports: _ProgressChannel | None = None
         self._generation = 0
         self._breaking_generation = -1
         self._jobs: dict[str, _Job] = {}
@@ -386,6 +432,9 @@ class WorkerPool:
         if self._executor is not None:
             self._executor.shutdown(wait=wait, cancel_futures=not wait)
             self._executor = None
+        if self._reports is not None:
+            self._reports.close()
+            self._reports = None
 
     def submit(
         self,
@@ -471,16 +520,21 @@ class WorkerPool:
         if executor is None:
             return
         abandon_executor(executor, self._worker_pids)
+        if self._reports is not None:
+            self._reports.close()
+            self._reports = None
 
     def _start_executor(self) -> None:
         context = multiprocessing.get_context()
-        self._reports = context.SimpleQueue()
+        if self._reports is not None:
+            self._reports.close()
+        self._reports = _ProgressChannel()
         self._generation += 1
         self._executor = ProcessPoolExecutor(
             max_workers=self._max_workers,
             mp_context=context,
             initializer=_init_worker,
-            initargs=(self._reports,),
+            initargs=(self._reports.queue,),
         )
 
     def _dispatch(self, job: _Job) -> None:
