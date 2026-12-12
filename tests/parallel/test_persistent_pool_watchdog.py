@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pytest_gremlins.parallel.persistent_pool import PersistentWorkerPool
+from pytest_gremlins.parallel.pool_config import PoolConfig
 from pytest_gremlins.reporting.results import GremlinResultStatus
 from tests.parallel.watchdog_workers import run_hanging_when_named_hung
 from tests.process_liveness import is_alive
@@ -148,10 +149,11 @@ class DescribeABatchWatchdogThatFails:
             raise RuntimeError(msg)
 
         monkeypatch.setattr(PersistentWorkerPool, '_score_overdue_gremlins', failing_scoring)
-        pool = PersistentWorkerPool(max_workers=1)
-        pool._executor = object()  # type: ignore[assignment]
 
-        with pytest.raises(RuntimeError, match='scoring failed'):
+        with (
+            PersistentWorkerPool(config=PoolConfig(max_workers=1, warmup=False)) as pool,
+            pytest.raises(RuntimeError, match='scoring failed'),
+        ):
             pool.service()
 
         assert [record.levelno for record in caplog.records] == [logging.WARNING]

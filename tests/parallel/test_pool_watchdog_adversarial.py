@@ -16,6 +16,7 @@ import time
 
 import pytest
 
+from pytest_gremlins._typing_compat import override
 from pytest_gremlins.parallel.pool import (
     WorkerPool,
     WorkerResult,
@@ -23,6 +24,7 @@ from pytest_gremlins.parallel.pool import (
 )
 from pytest_gremlins.parallel.worker_kill import kill_process_trees
 from pytest_gremlins.reporting.results import GremlinResultStatus
+from tests.parallel.executor_stand_ins import StandInExecutor
 from tests.parallel.watchdog_workers import run_scripted
 from tests.process_liveness import is_alive
 
@@ -159,11 +161,16 @@ class DescribeKillingAWorkerWhenPsIsUnavailable:
         assert not alive
 
 
+class _PoolThatRunsNothing(WorkerPool):
+    @override
+    def _dispatch(self, job: _Job) -> None:  # noqa: ARG002 - the override runs no gremlin
+        return
+
+
 def _stubbed_pool(timeout: int = 30) -> WorkerPool:
     """A pool whose executor is never started: submit() records jobs, and nothing runs them."""
-    pool = WorkerPool(max_workers=1, timeout=timeout, grace_seconds=1)
-    pool._executor = object()  # type: ignore[assignment]
-    pool._dispatch = lambda _job: None  # type: ignore[method-assign,assignment]
+    pool = _PoolThatRunsNothing(max_workers=1, timeout=timeout, grace_seconds=1)
+    pool._executor = StandInExecutor()
     pool._reports = multiprocessing.get_context().SimpleQueue()
     return pool
 
@@ -219,8 +226,8 @@ class DescribeAGremlinWhoseRealVerdictLandsWhileTheWatchdogScoresIt:
         from pytest_gremlins.parallel import pool as pool_module  # noqa: PLC0415
 
         pool = _stubbed_pool(timeout=1)
-        pool._executor = _NoProcessExecutor()  # type: ignore[assignment]
-        pool._start_executor = lambda: None  # type: ignore[method-assign]
+        pool._executor = StandInExecutor()
+        monkeypatch.setattr(pool, '_start_executor', lambda: None)
         future = _submit_stub(pool, 'finishes-at-its-deadline')
         pool._jobs['finishes-at-its-deadline'].started_at = time.monotonic() - 10
         monkeypatch.setattr(pool_module, 'kill_process_trees', lambda _pids: None)
@@ -235,13 +242,6 @@ class DescribeAGremlinWhoseRealVerdictLandsWhileTheWatchdogScoresIt:
 
         assert future.result().status == GremlinResultStatus.SURVIVED
         assert scored == []
-
-
-class _NoProcessExecutor:
-    _processes: dict[int, object] = {}  # noqa: RUF012
-
-    def shutdown(self, wait: bool = True, cancel_futures: bool = False) -> None:  # noqa: ARG002
-        return
 
 
 @pytest.mark.medium
@@ -340,6 +340,7 @@ from concurrent.futures import wait
 from pathlib import Path
 from pytest_gremlins.parallel import worker_kill
 from pytest_gremlins.parallel.pool import WorkerPool
+from tests.parallel.executor_stand_ins import StandInExecutor
 from tests.parallel.watchdog_workers import run_scripted
 
 

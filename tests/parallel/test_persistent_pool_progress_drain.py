@@ -23,10 +23,14 @@ from pytest_gremlins.parallel.persistent_pool import (
 )
 from pytest_gremlins.parallel.pool_config import PoolConfig
 from tests.parallel.test_persistent_pool_adversarial import run_instantly
-from tests.parallel.watchdog_workers import run_hanging_when_named_hung
+from tests.parallel.watchdog_workers import (
+    run_hanging_when_named_hung,
+    write_raw_bytes,
+)
 
 if TYPE_CHECKING:
     from pytest_gremlins.parallel.pool import WorkerResult
+    from pytest_gremlins.parallel.pool_config import StartMethod
 
 DRAIN_THREAD_NAME = 'pytest-gremlins-progress-drain'
 HARD_DEADLINE_SECONDS = 40
@@ -92,7 +96,7 @@ class DescribeAProgressChannel:
         channel = _ProgressChannel(multiprocessing.get_context())
         caplog.set_level('WARNING', logger='pytest_gremlins.parallel.persistent_pool')
 
-        channel._reader.close()
+        channel.sender.connection.close()  # the reader reaches EOF, as when the pipe breaks
 
         assert _wait_until(lambda: not channel.is_draining())
         assert 'progress report pipe closed unexpectedly' in caplog.text
@@ -119,7 +123,7 @@ class DescribeAProgressChannel:
     @pytest.mark.skipif(sys.platform == 'win32', reason='writes raw POSIX bytes to the pipe fd')
     def it_closes_without_hanging_on_a_message_cut_short_by_a_dying_worker(self) -> None:
         channel = _ProgressChannel(multiprocessing.get_context())
-        channel.sender.write_raw_bytes(struct.pack('!i', 100) + b'cut short')
+        write_raw_bytes(channel.sender, struct.pack('!i', 100) + b'cut short')
         time.sleep(0.2)
 
         started = time.monotonic()
@@ -172,9 +176,9 @@ class DescribeADrainingPool:
 
     @pytest.mark.parametrize('start_method', START_METHODS)
     def it_finishes_a_large_batch_nobody_services_under_every_start_method(
-        self, start_method: str, tmp_path: Path
+        self, start_method: StartMethod, tmp_path: Path
     ) -> None:
-        config = PoolConfig(max_workers=1, start_method=start_method, warmup=False)  # type: ignore[arg-type]
+        config = PoolConfig(max_workers=1, start_method=start_method, warmup=False)
         gremlin_ids = [f'g{n}' for n in range(1500)]
         with PersistentWorkerPool(config=config, worker_target=run_instantly) as pool:
             future = pool.submit_batch(

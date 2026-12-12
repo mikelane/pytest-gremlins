@@ -10,7 +10,11 @@ import sys
 import threading
 import time
 
-from process_helpers import (  # type: ignore[import-not-found]
+import pytest
+
+from pytest_gremlins import process_tree
+from pytest_gremlins.process_tree import run_bounded
+from tests.process_helpers import (
     POLL_SECONDS,
     REAP_DEADLINE_SECONDS,
     STARTUP_DEADLINE_SECONDS,
@@ -20,10 +24,6 @@ from process_helpers import (  # type: ignore[import-not-found]
     survives_for,
     wait_for_file,
 )
-import pytest
-
-from pytest_gremlins import process_tree
-from pytest_gremlins.process_tree import run_bounded
 
 LONG_SLEEP_SECONDS = 3600
 SHORT_TIMEOUT_SECONDS = 1.0

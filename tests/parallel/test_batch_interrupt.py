@@ -13,14 +13,15 @@ import subprocess
 import sys
 import time
 
-from process_helpers import (  # type: ignore[import-not-found]
+import pytest
+
+from tests.process_helpers import (
     STARTUP_DEADLINE_SECONDS,
     kill_all_quietly,
     kill_process_group,
     pids_with_env_marker,
     wait_until_no_process_has_env_marker,
 )
-import pytest
 
 STARTUP_LIMIT_SECONDS = 120
 """How long the run may take to reach its first gremlin (collection, coverage and the baseline run come first)."""

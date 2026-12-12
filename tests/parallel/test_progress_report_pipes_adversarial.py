@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import wait
+import contextlib
 import multiprocessing
 from pathlib import Path
 import struct
@@ -21,9 +22,14 @@ import pytest
 from pytest_gremlins.parallel.persistent_pool import _ProgressChannel
 from pytest_gremlins.parallel.pool import WorkerPool
 from tests.parallel.test_persistent_pool_adversarial import run_instantly
+from tests.parallel.watchdog_workers import write_raw_bytes
 
 MORE_START_REPORTS_THAN_A_PIPE_HOLDS = 3000
 SECONDS_TO_FINISH_INSTANT_GREMLINS = 15
+
+
+class _StopWaiting(Exception):  # noqa: N818 - a signal to leave the pool on an error, not a failure
+    pass
 
 
 def _wait_until(condition: Callable[[], bool], seconds: float) -> bool:
@@ -39,7 +45,7 @@ def it_keeps_draining_after_a_frame_that_does_not_unpickle() -> None:
     channel = _ProgressChannel(multiprocessing.get_context('spawn'))
     try:
         payload = b'not a pickle'
-        channel.sender.write_raw_bytes(struct.pack('!i', len(payload)) + payload)
+        write_raw_bytes(channel.sender, struct.pack('!i', len(payload)) + payload)
         channel.sender.send(('start', 'g0', 1, 0.0, None))
 
         assert _wait_until(channel.has_reports, seconds=SECONDS_TO_FINISH_INSTANT_GREMLINS)
@@ -58,7 +64,7 @@ def it_keeps_draining_after_a_frame_whose_pickle_ends_early() -> None:
     channel = _ProgressChannel(multiprocessing.get_context('spawn'))
     try:
         payload = b'\x80\x05'
-        channel.sender.write_raw_bytes(struct.pack('!i', len(payload)) + payload)
+        write_raw_bytes(channel.sender, struct.pack('!i', len(payload)) + payload)
         channel.sender.send(('start', 'g0', 1, 0.0, None))
 
         assert _wait_until(channel.has_reports, seconds=SECONDS_TO_FINISH_INSTANT_GREMLINS)
@@ -73,13 +79,14 @@ def it_keeps_draining_after_a_frame_whose_pickle_ends_early() -> None:
     reason='pre-existing on main (#1138): WorkerPool workers block on a full start-report queue nobody services',
 )
 def it_finishes_gremlins_submitted_to_the_worker_pool_without_servicing(tmp_path: Path) -> None:
-    with WorkerPool(max_workers=1, worker_target=run_instantly) as pool:
+    finished_count = 0
+    with contextlib.suppress(_StopWaiting), WorkerPool(max_workers=1, worker_target=run_instantly) as pool:
         futures = [
             pool.submit(f'g{n}', ['unused'], str(tmp_path), None, {})
             for n in range(MORE_START_REPORTS_THAN_A_PIPE_HOLDS)
         ]
         done, _ = wait(futures, timeout=SECONDS_TO_FINISH_INSTANT_GREMLINS)
-        finished = len(done)
-        pool._abandon_workers()
+        finished_count = len(done)
+        raise _StopWaiting  # leaving the pool on an error abandons its workers, which would never finish
 
-    assert finished == MORE_START_REPORTS_THAN_A_PIPE_HOLDS
+    assert finished_count == MORE_START_REPORTS_THAN_A_PIPE_HOLDS

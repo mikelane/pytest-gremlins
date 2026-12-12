@@ -50,7 +50,7 @@ class DescribeDescribeRunnerError:
     def it_truncates_long_stderr(self) -> None:
         assert len(describe_runner_error(2, b'x' * 5000)) == 2000
 
-    def it_handles_empty_stderr(self) -> None:
+    def it_prefixes_an_empty_stderr_with_the_lightweight_runner_message(self) -> None:
         assert describe_runner_error(LIGHTWEIGHT_CANNOT_VERIFY_EXIT_CODE, b'').startswith('lightweight runner')
 
 
@@ -60,8 +60,8 @@ def sample_gremlin() -> Gremlin:
         gremlin_id='g001',
         file_path='/path/to/source.py',
         line_number=42,
-        original_node=ast.parse('x > 0').body[0].value,  # type: ignore[attr-defined]
-        mutated_node=ast.parse('x >= 0').body[0].value,  # type: ignore[attr-defined]
+        original_node=ast.parse('x > 0', mode='eval').body,
+        mutated_node=ast.parse('x >= 0', mode='eval').body,
         operator_name='ComparisonOperatorSwap',
         description='> to >=',
     )

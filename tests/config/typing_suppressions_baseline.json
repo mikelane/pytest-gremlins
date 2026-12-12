@@ -5,5 +5,12 @@
     "noqa_ann401": 0,
     "ty_ignore": 3,
     "type_ignore": 3
+  },
+  "tests/parallel": {
+    "any": 0,
+    "cast": 3,
+    "noqa_ann401": 0,
+    "ty_ignore": 0,
+    "type_ignore": 0
   }
 }

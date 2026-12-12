@@ -6,14 +6,15 @@ from pathlib import Path
 import subprocess
 import sys
 
-from process_helpers import (  # type: ignore[import-not-found]
+import pytest
+
+from tests.process_helpers import (
     STARTUP_DEADLINE_SECONDS,
     is_gone,
     kill_quietly,
     python,
     wait_for_file,
 )
-import pytest
 
 LONG_SLEEP_SECONDS = 3600
 

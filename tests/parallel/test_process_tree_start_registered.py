@@ -7,14 +7,15 @@ from pathlib import Path
 import subprocess
 import sys
 
-from process_helpers import (  # type: ignore[import-not-found]
+import pytest
+
+from pytest_gremlins import process_tree
+from tests.parallel.process_start_hooks import after_start
+from tests.process_helpers import (
     environment_without_coverage_hook,
     is_gone,
     python,
 )
-import pytest
-
-from pytest_gremlins import process_tree
 
 SLEEPER = 'import time\ntime.sleep(3600)\n'
 BOTH_STREAMS = 'import sys\nprint("to-out")\nprint("to-err", file=sys.stderr)\n'
@@ -51,15 +52,10 @@ class DescribeStartRegistered:
         started: list[subprocess.Popen[bytes]] = []
         real_start = process_tree._start
 
-        def record_start(*args: object, **kwargs: object) -> subprocess.Popen[bytes]:
-            process = real_start(*args, **kwargs)  # type: ignore[arg-type]
-            started.append(process)
-            return process
-
         def interrupted(_process: subprocess.Popen[bytes]) -> None:
             raise KeyboardInterrupt
 
-        monkeypatch.setattr(process_tree, '_start', record_start)
+        monkeypatch.setattr(process_tree, '_start', after_start(real_start, started.append))
         monkeypatch.setattr(process_tree, '_register', interrupted)
 
         with (tmp_path / 'log').open('wb') as output, pytest.raises(KeyboardInterrupt):
