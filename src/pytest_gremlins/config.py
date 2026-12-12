@@ -18,7 +18,10 @@ from pathlib import Path
 import re
 import tomllib
 from tomllib import TOMLDecodeError
-from typing import Any
+from typing import (
+    Any,
+    cast,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -261,7 +264,8 @@ def _read_workers(tool_config: dict[str, Any], pyproject_path: Path) -> int | st
     except ValueError:
         logger.warning('Invalid workers in %s: got %r', pyproject_path, workers_raw)
         raise
-    return workers_raw
+    # cast: _resolve_workers above accepted this value, so it is an int, a str or None
+    return cast('int | str | None', workers_raw)
 
 
 def _read_batch_size(tool_config: dict[str, Any], pyproject_path: Path) -> int | None:
@@ -775,14 +779,14 @@ def merge_configs(
         ValueError: If ``cli_operators`` names an unregistered operator.
     """
     operators: list[str] | None = None
-    if cli_operators and cli_operators.strip():
+    if cli_operators is not None and cli_operators.strip():
         operators = _split_cli_list(cli_operators)
         _check_operator_names([name for name in operators if name], '--gremlin-operators')
     elif file_config.operators is not None:
         operators = file_config.operators
 
     paths: list[str] | None = None
-    if cli_targets and cli_targets.strip():
+    if cli_targets is not None and cli_targets.strip():
         paths = _split_cli_list(cli_targets)
     elif file_config.paths is not None:
         paths = file_config.paths

@@ -779,7 +779,7 @@ class HtmlReporter:
 
     def _render_skipped_section(self, skipped_files: dict[str, str] | None) -> str:
         """Render escaped paths and reasons for files that could not be instrumented."""
-        if not skipped_files:
+        if skipped_files is None or not skipped_files:
             return ''
         rows = ''.join(
             f'<li>{self._escape_html(path)}: {self._escape_html(reason)}</li>' for path, reason in skipped_files.items()
@@ -998,7 +998,7 @@ class HtmlReporter:
             comma-separated, HTML-escaped list of selected test node IDs;
             an em dash when neither is available.
         """
-        if result.killing_test:
+        if result.killing_test is not None and result.killing_test != '':
             return self._escape_html(result.killing_test)
         if result.selected_tests:
             return self._escape_html(', '.join(result.selected_tests))
