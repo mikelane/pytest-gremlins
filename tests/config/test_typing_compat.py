@@ -12,7 +12,13 @@ from pytest_gremlins._typing_compat import override
 
 @pytest.mark.small
 class DescribeOverrideShim:
-    def it_returns_the_decorated_method_unchanged(self) -> None:
+    def it_returns_the_decorated_method_itself(self) -> None:
+        def run() -> int:
+            return 2
+
+        assert override(run) is run
+
+    def it_keeps_the_overriding_method_in_effect_on_the_subclass(self) -> None:
         class Base:
             def run(self) -> int:
                 return 1
@@ -23,7 +29,6 @@ class DescribeOverrideShim:
                 return 2
 
         assert Child().run() == 2
-        assert Child.run.__name__ == 'run'
 
 
 @pytest.mark.medium

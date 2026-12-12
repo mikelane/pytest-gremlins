@@ -215,13 +215,13 @@ logger = logging.getLogger(__name__)
 GREMLIN_SOURCES_ENV_VAR = SOURCES_FILE_ENV_VAR
 
 
-def _int_option(option: object, dest: str) -> int | None:
+def _read_int_option(option: object, dest: str) -> int | None:
     """Return the int argparse stored under ``dest``, or ``None`` when the flag was absent or holds anything else."""
     value = getattr(option, dest, None)
     return value if isinstance(value, int) else None
 
 
-def _float_option(option: object, dest: str) -> float | None:
+def _read_float_option(option: object, dest: str) -> float | None:
     """Return the number argparse stored under ``dest``, or ``None`` when the flag was absent or holds anything else."""
     value = getattr(option, dest, None)
     return value if isinstance(value, (int, float)) else None
@@ -561,7 +561,7 @@ def _read_parallel_config(config: pytest.Config, xdist_workers: int | None = Non
     Returns:
         A tuple of (parallel_enabled, parallel_workers).
     """
-    cli_workers = _int_option(config.option, 'gremlin_workers')
+    cli_workers = _read_int_option(config.option, 'gremlin_workers')
     if cli_workers is None and xdist_workers is not None:
         return True, xdist_workers
     parallel_enabled = bool(config.option.gremlin_parallel) or cli_workers is not None
@@ -1017,14 +1017,14 @@ def _read_validated_pardon_limits(config: pytest.Config) -> tuple[float | None, 
     Returns:
         Tuple of (max_pardons_pct, max_pardons), each None if unset.
     """
-    max_pardons_pct = _float_option(config.option, 'gremlin_max_pardons_pct')
+    max_pardons_pct = _read_float_option(config.option, 'gremlin_max_pardons_pct')
     if max_pardons_pct is not None and not (0 <= max_pardons_pct <= 100):  # noqa: PLR2004
         pytest.exit(
             f'--gremlin-max-pardons-pct must be between 0 and 100, got {max_pardons_pct!r}.',
             returncode=4,
         )
 
-    max_pardons = _int_option(config.option, 'max_pardons')
+    max_pardons = _read_int_option(config.option, 'max_pardons')
     if max_pardons is not None and max_pardons < 0:
         pytest.exit(
             f'--max-pardons must be >= 0, got {max_pardons!r}.',
@@ -1111,7 +1111,7 @@ def _maybe_short_circuit_for_inactive_run(config: pytest.Config, config_warnings
 
 def _read_cli_prescan_workers(config: pytest.Config) -> int | None:
     """Return the count given to ``--gremlin-prescan-workers``, exiting with a usage error if it is outside 1..MAX."""
-    cli_value = _int_option(config.option, 'gremlin_prescan_workers')
+    cli_value = _read_int_option(config.option, 'gremlin_prescan_workers')
     if cli_value is not None and not 0 < cli_value <= MAX_PRESCAN_WORKERS:
         pytest.exit(
             f'--gremlin-prescan-workers must be a positive integer no greater than {MAX_PRESCAN_WORKERS}, '
@@ -1124,7 +1124,7 @@ def _read_cli_prescan_workers(config: pytest.Config) -> int | None:
 def _read_cli_timeout(config: pytest.Config, flag: str) -> int | None:
     """Return the seconds given to ``flag``, exiting with a usage error if they are outside 1..MAX."""
     dest = flag.removeprefix('--').replace('-', '_')
-    cli_value = _int_option(config.option, dest)
+    cli_value = _read_int_option(config.option, dest)
     if cli_value is not None and not 0 < cli_value <= MAX_TIMEOUT_SECONDS:
         pytest.exit(
             f'{flag} must be a positive integer number of seconds no greater than {MAX_TIMEOUT_SECONDS}, '

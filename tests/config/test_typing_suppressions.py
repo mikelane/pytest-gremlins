@@ -290,7 +290,7 @@ def scan_directory(directory: str, root: Path = REPO_ROOT) -> Scan:
     return Scan(findings, counts)
 
 
-def count_differences(actual: dict[str, dict[str, int]], baseline: dict[str, dict[str, int]]) -> list[str]:
+def describe_baseline_differences(actual: dict[str, dict[str, int]], baseline: dict[str, dict[str, int]]) -> list[str]:
     """Name every directory and kind whose count differs from the baseline, in either direction."""
     differences = []
     for directory in sorted(actual.keys() | baseline.keys()):
@@ -359,7 +359,7 @@ class DescribeSuppressionGrammar:
     def it_does_not_accept_a_cast_reason_two_lines_above(self) -> None:
         source = '# cast: sqlite returns int for this column\n\ny = cast(int, v)\n'
 
-        assert len(scan_source(source).findings) == 1
+        assert [finding.line for finding in scan_source(source).findings] == [3]
 
     def it_counts_each_kind_of_suppression(self) -> None:
         source = (
@@ -475,17 +475,17 @@ class DescribeBaselineTightness:
         baseline = {'src': {'ty_ignore': 4, 'type_ignore': 0, 'noqa_ann401': 0, 'cast': 2, 'any': 7}}
         actual = {'src': {**baseline['src'], 'cast': 2 + delta}}
 
-        assert count_differences(actual, baseline) == [f'src cast: {2 + delta} now, 2 in the baseline']
+        assert describe_baseline_differences(actual, baseline) == [f'src cast: {2 + delta} now, 2 in the baseline']
 
     def it_reports_nothing_when_the_counts_match(self) -> None:
         counts = {'src': {'ty_ignore': 4, 'type_ignore': 0, 'noqa_ann401': 0, 'cast': 2, 'any': 7}}
 
-        assert count_differences(counts, counts) == []
+        assert describe_baseline_differences(counts, counts) == []
 
     def it_reports_a_directory_missing_from_the_baseline(self) -> None:
         actual = {'tests': {'ty_ignore': 1, 'type_ignore': 0, 'noqa_ann401': 0, 'cast': 0, 'any': 0}}
 
-        assert count_differences(actual, {}) == ['tests ty_ignore: 1 now, 0 in the baseline']
+        assert describe_baseline_differences(actual, {}) == ['tests ty_ignore: 1 now, 0 in the baseline']
 
 
 @pytest.mark.medium
@@ -499,7 +499,7 @@ class DescribeTypingSuppressionsInTheRepository:
     def it_matches_the_counts_in_the_baseline_file_in_both_directions(self) -> None:
         actual = {directory: _counts_of(scan_directory(directory)) for directory in SCANNED_DIRECTORIES}
 
-        differences = count_differences(actual, _load_baseline())
+        differences = describe_baseline_differences(actual, _load_baseline())
 
         assert differences == [], (
             'Suppression counts changed. Write the counts below to tests/config/typing_suppressions_baseline.json '

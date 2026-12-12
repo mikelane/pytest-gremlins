@@ -14,12 +14,12 @@ import pytest
 from pytest_gremlins import plugin
 from pytest_gremlins.plugin import (
     DEFAULT_TEST_FILE_PATTERNS,
-    _float_option,
+    _read_float_option,
 )
 
 
-def _session(*, cache_enabled: bool = True) -> plugin.GremlinSession:
-    return plugin.GremlinSession(enabled=True, cache_enabled=cache_enabled)
+def _session() -> plugin.GremlinSession:
+    return plugin.GremlinSession(enabled=True, cache_enabled=True)
 
 
 def _config(tmp_path: Path, ini: dict[str, object], confcutdir: object = '.') -> SimpleNamespace:
@@ -35,14 +35,14 @@ def _config(tmp_path: Path, ini: dict[str, object], confcutdir: object = '.') ->
 class DescribeFloatOptionReading:
     @pytest.mark.parametrize(('stored', 'expected'), [(12.5, 12.5), (40, 40)])
     def it_returns_the_number_the_option_holds(self, stored: object, expected: float) -> None:
-        assert _float_option(SimpleNamespace(pct=stored), 'pct') == expected
+        assert _read_float_option(SimpleNamespace(pct=stored), 'pct') == expected
 
     @pytest.mark.parametrize('stored', [None, 'half', [1.0]])
     def it_returns_none_for_a_value_that_is_not_a_number(self, stored: object) -> None:
-        assert _float_option(SimpleNamespace(pct=stored), 'pct') is None
+        assert _read_float_option(SimpleNamespace(pct=stored), 'pct') is None
 
     def it_returns_none_for_an_option_that_was_never_registered(self) -> None:
-        assert _float_option(SimpleNamespace(), 'pct') is None
+        assert _read_float_option(SimpleNamespace(), 'pct') is None
 
 
 @pytest.mark.small
