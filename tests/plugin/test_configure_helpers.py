@@ -203,3 +203,17 @@ class DescribeConfigureUnderCollectOnly:
         assert session.enabled is False
         assert not (tmp_path / '.gremlins_cache').exists()
         assert 'skipping mutation testing' in capsys.readouterr().err
+
+
+@dataclass
+class _FakeRootpathConfig:
+    rootpath: Path
+
+
+@pytest.mark.small
+class DescribeGetRootdir:
+    def it_returns_the_session_rootpath(self) -> None:
+        session_root = Path('project') / 'root'
+        config = cast('pytest.Config', _FakeRootpathConfig(rootpath=session_root))
+
+        assert plugin._get_rootdir(config) == session_root
