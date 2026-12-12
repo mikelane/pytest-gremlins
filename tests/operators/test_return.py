@@ -23,11 +23,11 @@ class DescribeReturnOperatorProtocol:
         operator = ReturnOperator()
         assert isinstance(operator, GremlinOperator)
 
-    def it_name_is_return(self) -> None:
+    def it_is_named_return(self) -> None:
         operator = ReturnOperator()
         assert operator.name == 'return'
 
-    def it_description_describes_the_operator(self) -> None:
+    def it_describes_the_operator(self) -> None:
         operator = ReturnOperator()
         assert 'return' in operator.description.lower()
 
@@ -99,7 +99,7 @@ def foo():
 class DescribeReturnOperatorMutate:
     """Test the mutate method."""
 
-    def it_return_expression_mutates_only_to_none(self) -> None:
+    def it_mutates_a_return_expression_only_to_none(self) -> None:
         """For return x + y, mutate() returns exactly 1 mutation (return None), not a boolean flip."""
         operator = ReturnOperator()
         source = """

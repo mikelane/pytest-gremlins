@@ -18,11 +18,11 @@ class DescribeBoundaryOperatorProtocol:
         operator = BoundaryOperator()
         assert isinstance(operator, GremlinOperator)
 
-    def it_name_is_boundary(self) -> None:
+    def it_is_named_boundary(self) -> None:
         operator = BoundaryOperator()
         assert operator.name == 'boundary'
 
-    def it_description_describes_the_operator(self) -> None:
+    def it_describes_the_operator(self) -> None:
         operator = BoundaryOperator()
         assert 'boundary' in operator.description.lower()
 
@@ -92,7 +92,7 @@ class DescribeBoundaryOperatorCanMutate:
 class DescribeBoundaryOperatorMutate:
     """Test the mutate method."""
 
-    def it_integer_generates_two_mutations(self) -> None:
+    def it_generates_four_mutations_for_a_comparison_with_an_integer(self) -> None:
         operator = BoundaryOperator()
         node = ast.parse('x >= 18', mode='eval').body
 
@@ -176,7 +176,7 @@ class DescribeBoundaryOperatorMutate:
         # Should have 4 mutations: 0->-1, 0->1, 10->9, 10->11
         assert len(mutations) == 4
 
-    def it_mutate_chained_comparison_with_non_integer_comparator(self) -> None:
+    def it_mutates_a_chained_comparison_with_a_non_integer_comparator(self) -> None:
         operator = BoundaryOperator()
         # 10 < x < y - only left side integer constant
         node = ast.parse('10 < x < y', mode='eval').body

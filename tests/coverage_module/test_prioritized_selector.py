@@ -57,7 +57,7 @@ def coverage_map_with_specificity() -> CoverageMap:
 class DescribePrioritizedSelectorCreation:
     """Test PrioritizedSelector initialization."""
 
-    def it_prioritized_selector_stores_coverage_map(self, coverage_map_with_specificity: CoverageMap) -> None:
+    def it_stores_the_coverage_map(self, coverage_map_with_specificity: CoverageMap) -> None:
         selector = PrioritizedSelector(coverage_map_with_specificity)
         assert selector.coverage_map is coverage_map_with_specificity
 
@@ -66,7 +66,7 @@ class DescribePrioritizedSelectorCreation:
 class DescribePrioritizedSelectorSelectTests:
     """Test selecting tests in priority order."""
 
-    def it_select_tests_returns_tests_ordered_by_specificity(
+    def it_orders_selected_tests_by_specificity(
         self,
         coverage_map_with_specificity: CoverageMap,
         sample_gremlin: Gremlin,
@@ -86,7 +86,7 @@ class DescribePrioritizedSelectorSelectTests:
         # test_broad covers 10 lines -> lowest priority
         assert result[2] == 'test_broad'
 
-    def it_select_tests_returns_empty_for_uncovered_gremlin(
+    def it_returns_no_tests_for_an_uncovered_gremlin(
         self,
         coverage_map_with_specificity: CoverageMap,
     ) -> None:
@@ -103,7 +103,7 @@ class DescribePrioritizedSelectorSelectTests:
         result = selector.select_tests_prioritized(gremlin)
         assert result == []
 
-    def it_select_tests_maintains_order_stability_for_equal_specificity(
+    def it_keeps_a_stable_order_for_equal_specificity(
         self,
     ) -> None:
         """Tests with equal specificity maintain consistent ordering."""
@@ -165,14 +165,14 @@ class DescribeTestSpecificityComputation:
 class DescribePrioritizedSelectorEdgeCases:
     """Test edge cases in prioritized selection."""
 
-    def it_compute_specificity_returns_empty_dict_for_empty_map(self) -> None:
+    def it_computes_no_specificity_for_an_empty_map(self) -> None:
         """Empty CoverageMap -> get_test_specificity() returns {}."""
         cm = CoverageMap()
         selector = PrioritizedSelector(cm)
 
         assert selector.get_test_specificity() == {}
 
-    def it_select_tests_for_location_prioritized_returns_empty_for_unknown(self) -> None:
+    def it_returns_no_tests_for_an_unknown_location(self) -> None:
         """Unknown location returns []."""
         cm = CoverageMap()
         cm.add('src/auth.py', 42, 'test_something')
@@ -196,7 +196,7 @@ class DescribePrioritizedSelectorEdgeCases:
 class DescribePrioritizedSelectorStats:
     """Test statistics from prioritized selection."""
 
-    def it_stats_include_specificity_info(
+    def it_includes_specificity_info_in_stats(
         self,
         coverage_map_with_specificity: CoverageMap,
         sample_gremlin: Gremlin,
@@ -212,7 +212,7 @@ class DescribePrioritizedSelectorStats:
         assert 'specificity_range' in stats
         assert stats['specificity_range'] == (1, 10)  # min, max lines covered
 
-    def it_stats_for_uncovered_gremlin_has_none_values(self) -> None:
+    def it_reports_none_values_in_stats_for_an_uncovered_gremlin(self) -> None:
         cm = CoverageMap()
         cm.add('src/auth.py', 42, 'test_something')  # Different file
 

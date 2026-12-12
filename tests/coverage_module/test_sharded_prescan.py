@@ -131,16 +131,16 @@ def _last_basetemp(data_file: Path) -> str:
     return [argument for argument in argv if argument.startswith('--basetemp=')][-1]
 
 
-class _Recorded(TypedDict):
+class _FakeShardRecord(TypedDict):
     ids: list[str]
     cwd: str
     argv: list[str]
     dont_write_bytecode: str | None
 
 
-def _recorded(data_file: Path) -> _Recorded:
+def _recorded(data_file: Path) -> _FakeShardRecord:
     # cast: json.loads returns Any; the fake shard writes exactly these four fields
-    return cast('_Recorded', json.loads(data_file.read_text(encoding='utf-8')))
+    return cast('_FakeShardRecord', json.loads(data_file.read_text(encoding='utf-8')))
 
 
 @pytest.mark.medium

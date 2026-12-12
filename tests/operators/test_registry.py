@@ -57,14 +57,14 @@ class AnotherFakeOperator:
 class DescribeOperatorRegistry:
     """Test the OperatorRegistry class."""
 
-    def it_register_adds_operator_to_registry(self) -> None:
+    def it_adds_the_operator_to_the_registry(self) -> None:
         registry = OperatorRegistry()
 
         registry.register(FakeOperator)
 
         assert 'fake' in registry.available()
 
-    def it_register_uses_explicit_name_when_provided(self) -> None:
+    def it_uses_the_explicit_name_when_provided(self) -> None:
         registry = OperatorRegistry()
 
         registry.register(FakeOperator, name='custom_name')
@@ -269,7 +269,7 @@ class DescribeOperatorRegistry:
 
         assert registry.available() == []
 
-    def it_register_overwrites_existing_operator_with_same_name(self) -> None:
+    def it_overwrites_an_existing_operator_with_the_same_name(self) -> None:
         """Registering a second operator under the same name silently replaces the first."""
         registry = OperatorRegistry()
 
@@ -308,7 +308,7 @@ class DescribeOperatorRegistry:
 
         assert isinstance(registry.get('my_op'), SecondOp)
 
-    def it_register_decorator_without_explicit_name_uses_operator_name_property(self) -> None:
+    def it_uses_the_operator_name_property_when_the_decorator_has_no_explicit_name(self) -> None:
         """@registry.register_decorator() with no arg uses the operator's .name property as the key."""
         registry = OperatorRegistry()
 
@@ -331,7 +331,7 @@ class DescribeOperatorRegistry:
         assert 'from_property' in registry.available()
         assert isinstance(registry.get('from_property'), NamedOp)
 
-    def it_get_all_with_empty_enabled_list_returns_empty(self) -> None:
+    def it_returns_no_operators_for_an_empty_enabled_list(self) -> None:
         """get_all(enabled=[]) returns []."""
         registry = OperatorRegistry()
         registry.register(FakeOperator)
@@ -341,7 +341,7 @@ class DescribeOperatorRegistry:
 
         assert operators == []
 
-    def it_register_as_decorator(self) -> None:
+    def it_registers_as_a_decorator(self) -> None:
         registry = OperatorRegistry()
 
         @registry.register_decorator('decorated')

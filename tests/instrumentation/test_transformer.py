@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 class DescribeMutationGenerator:
     """Test generating mutations for comparison operators."""
 
-    def it_generate_mutations_for_less_than(self) -> None:
+    def it_generates_mutations_for_less_than(self) -> None:
         source = 'x < 10'
         tree = ast.parse(source, mode='eval')
         compare_node = tree.body
@@ -55,7 +55,7 @@ class DescribeMutationGenerator:
             ('x != 10', ['Eq']),
         ],
     )
-    def it_generate_mutations_for_comparison_operators(self, source: str, expected_ops: list[str]) -> None:
+    def it_generates_mutations_for_comparison_operators(self, source: str, expected_ops: list[str]) -> None:
         tree = ast.parse(source, mode='eval')
         compare_node = tree.body
         assert isinstance(compare_node, ast.Compare)
@@ -81,7 +81,7 @@ class DescribeMutationGenerator:
 class DescribeCollectGremlins:
     """Test collecting gremlins from source code."""
 
-    def it_collect_gremlins_returns_gremlins(self) -> None:
+    def it_collects_gremlins_with_their_file_path_and_operator_name(self) -> None:
         source = """
 def is_adult(age):
     return age >= 18
@@ -92,7 +92,7 @@ def is_adult(age):
         assert all(g.file_path == 'example.py' for g in gremlins)
         assert all(g.operator_name == 'comparison' for g in gremlins)
 
-    def it_collect_gremlins_returns_original_ast(self) -> None:
+    def it_returns_the_original_ast_alongside_the_gremlins(self) -> None:
         source = """
 def is_adult(age):
     return age >= 18
@@ -106,7 +106,7 @@ def is_adult(age):
 class DescribeBuildSwitchingCode:
     """Test building AST code that implements mutation switching."""
 
-    def it_build_switching_expression_returns_if_expression(self) -> None:
+    def it_builds_a_switching_if_expression(self) -> None:
         source = """
 def is_adult(age):
     return age >= 18
@@ -123,7 +123,7 @@ def is_adult(age):
 
         assert isinstance(switching_expr, ast.IfExp)
 
-    def it_switching_expression_executes_original_when_no_gremlin_active(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def it_executes_the_original_when_no_gremlin_is_active(self, monkeypatch: pytest.MonkeyPatch) -> None:
         source = 'age >= 18'
         gremlins, tree = collect_gremlins(source, 'example.py')
         expr_stmt = tree.body[0]
@@ -141,7 +141,7 @@ def is_adult(age):
 
         assert result is True
 
-    def it_switching_expression_executes_mutation_when_gremlin_active(self) -> None:
+    def it_executes_the_mutation_when_a_gremlin_is_active(self) -> None:
         source = 'age >= 18'
         gremlins, tree = collect_gremlins(source, 'example.py')
         expr_stmt = tree.body[0]
@@ -165,7 +165,7 @@ def is_adult(age):
 class DescribeMutationSwitchingTransformer:
     """Test the full AST transformer that embeds mutation switching."""
 
-    def it_transform_source_replaces_comparisons_with_switches(self) -> None:
+    def it_replaces_comparisons_with_switches(self) -> None:
         source = """
 def is_adult(age):
     return age >= 18
@@ -180,7 +180,7 @@ def is_adult(age):
         function_body = func_def.body[0]
         assert isinstance(function_body, ast.If)
 
-    def it_transformed_code_returns_original_result_with_no_gremlin(self) -> None:
+    def it_returns_the_original_result_when_no_gremlin_is_active(self) -> None:
         source = """
 def is_adult(age):
     return age >= 18
@@ -201,7 +201,7 @@ def is_adult(age):
         assert is_adult(18) is True
         assert is_adult(17) is False
 
-    def it_transformed_code_executes_mutation_when_gremlin_active(self) -> None:
+    def it_executes_the_mutation_of_transformed_code_when_a_gremlin_is_active(self) -> None:
         source = """
 def is_adult(age):
     return age >= 18
@@ -224,7 +224,7 @@ def is_adult(age):
 class DescribeMultiOperatorTransformer:
     """Test transformer with multiple operators."""
 
-    def it_transform_source_generates_gremlins_for_arithmetic_operations(self) -> None:
+    def it_generates_gremlins_for_arithmetic_operations(self) -> None:
         source = """
 def calculate(x, y):
     return x + y
@@ -233,7 +233,7 @@ def calculate(x, y):
 
         assert any(g.operator_name == 'arithmetic' for g in gremlins)
 
-    def it_transform_source_generates_gremlins_for_boolean_operations(self) -> None:
+    def it_generates_gremlins_for_boolean_operations(self) -> None:
         source = """
 def check(a, b):
     return a and b
@@ -242,7 +242,7 @@ def check(a, b):
 
         assert any(g.operator_name == 'boolean' for g in gremlins)
 
-    def it_transform_source_generates_gremlins_for_boundary_conditions(self) -> None:
+    def it_generates_gremlins_for_boundary_conditions(self) -> None:
         source = """
 def is_adult(age):
     return age >= 18
@@ -252,7 +252,7 @@ def is_adult(age):
         boundary_gremlins = [g for g in gremlins if g.operator_name == 'boundary']
         assert len(boundary_gremlins) == 2
 
-    def it_transform_source_generates_gremlins_for_return_statements(self) -> None:
+    def it_generates_gremlins_for_return_statements(self) -> None:
         source = """
 def get_value():
     return 42
@@ -262,7 +262,7 @@ def get_value():
         return_gremlins = [g for g in gremlins if g.operator_name == 'return']
         assert len(return_gremlins) == 1
 
-    def it_transform_source_uses_all_five_operators(self) -> None:
+    def it_uses_all_five_operators(self) -> None:
         source = """
 def complex_function(x, y):
     if x >= 10:
@@ -280,7 +280,7 @@ def complex_function(x, y):
         assert 'boundary' in operator_names
         assert 'return' in operator_names
 
-    def it_transform_source_generates_gremlins_for_not_operator(self) -> None:
+    def it_generates_gremlins_for_not_operator(self) -> None:
         source = """
 def negate(x):
     return not x
@@ -290,7 +290,7 @@ def negate(x):
         assert any(g.operator_name == 'boolean' for g in gremlins)
         assert any('not' in g.description.lower() for g in gremlins)
 
-    def it_transform_source_produces_boolean_gremlins_for_return_true(self) -> None:
+    def it_produces_boolean_gremlins_for_return_true(self) -> None:
         source = """
 def check():
     return True
@@ -301,7 +301,7 @@ def check():
         boolean_gremlins = [g for g in gremlins if g.operator_name == 'boolean']
         assert any('True' in g.description or 'False' in g.description for g in boolean_gremlins)
 
-    def it_transform_source_skips_arithmetic_gremlins_for_unsupported_binop(self) -> None:
+    def it_skips_arithmetic_gremlins_for_unsupported_binop(self) -> None:
         source = """
 def bitwise(x, y):
     return x & y
@@ -313,7 +313,7 @@ def bitwise(x, y):
         return_gremlins = [g for g in gremlins if g.operator_name == 'return']
         assert len(return_gremlins) == 1
 
-    def it_transform_source_produces_return_gremlins_for_plain_return(self) -> None:
+    def it_produces_return_gremlins_for_plain_return(self) -> None:
         source = """
 def check(x):
     return x
@@ -329,7 +329,7 @@ def check(x):
 class DescribeTransformerEdgeCases:
     """Test edge cases in the transformer."""
 
-    def it_transform_source_excludes_bitwise_binop_from_arithmetic_gremlins(self) -> None:
+    def it_excludes_bitwise_binop_from_arithmetic_gremlins(self) -> None:
         """BitAnd is a BinOp but not mutated by arithmetic operator."""
         source = """
 def bitwise(x, y):
@@ -342,7 +342,7 @@ def bitwise(x, y):
         arithmetic_gremlins = [g for g in gremlins if g.operator_name == 'arithmetic']
         assert len(arithmetic_gremlins) == 0  # & is not an arithmetic operator
 
-    def it_transform_source_excludes_unary_minus_from_boolean_gremlins(self) -> None:
+    def it_excludes_unary_minus_from_boolean_gremlins(self) -> None:
         """Unary minus is a UnaryOp but not mutated by boolean operator."""
         source = """
 def negate(x):
@@ -354,7 +354,7 @@ def negate(x):
         boolean_gremlins = [g for g in gremlins if g.operator_name == 'boolean']
         assert len(boolean_gremlins) == 0  # -x is not a boolean operator
 
-    def it_transform_source_excludes_is_none_from_comparison_gremlins(self) -> None:
+    def it_excludes_is_none_from_comparison_gremlins(self) -> None:
         """Is/IsNot comparisons are not mutated."""
         source = """
 def check(x):
@@ -366,7 +366,7 @@ def check(x):
         comparison_gremlins = [g for g in gremlins if g.operator_name == 'comparison']
         assert len(comparison_gremlins) == 0
 
-    def it_transform_source_excludes_integer_constants_from_boolean_gremlins(self) -> None:
+    def it_excludes_integer_constants_from_boolean_gremlins(self) -> None:
         """Non-boolean constants are not mutated by boolean operator."""
         source = """
 def get_value():
@@ -406,7 +406,7 @@ class DescribeCreateGremlinsForNode:
 class DescribeGremlinIdUniquenessAcrossFiles:
     """Test that gremlin IDs are globally unique across different files."""
 
-    def it_gremlins_from_different_files_have_disjoint_ids(self) -> None:
+    def it_gives_gremlins_from_different_files_disjoint_ids(self) -> None:
         source = 'x = 1 + 2'
         gremlins_a, _ = transform_source(source, 'file_a.py')
         gremlins_b, _ = transform_source(source, 'file_b.py')
@@ -484,7 +484,7 @@ class _SingleYieldCallOperator(_GeneratorCallOperator):
         yield copy.deepcopy(node)
 
 
-def _generator_operators(operator: _GeneratorCallOperator | _GeneratorReturnOperator) -> list[GremlinOperator]:
+def _as_gremlin_operators(operator: _GeneratorCallOperator | _GeneratorReturnOperator) -> list[GremlinOperator]:
     # cast: these operators yield their variants where the protocol says mutate returns a list
     return [cast('GremlinOperator', operator)]
 
@@ -495,21 +495,21 @@ class DescribeGeneratorMutateResults:
 
     def it_creates_one_gremlin_per_yielded_call_variant(self) -> None:
         gremlins, _ = transform_source(
-            'qs.filter(x)\n', 'm.py', operators=_generator_operators(_GeneratorCallOperator())
+            'qs.filter(x)\n', 'm.py', operators=_as_gremlin_operators(_GeneratorCallOperator())
         )
 
         assert [g.description for g in gremlins] == ['filter to exclude', 'filter to get']
 
     def it_instruments_a_call_whose_operator_yields_one_variant(self) -> None:
         gremlins, _ = transform_source(
-            'qs.filter(x).first()\n', 'm.py', operators=_generator_operators(_SingleYieldCallOperator())
+            'qs.filter(x).first()\n', 'm.py', operators=_as_gremlin_operators(_SingleYieldCallOperator())
         )
 
         assert len(gremlins) == 1
 
     def it_instruments_a_return_whose_operator_yields_its_variants(self) -> None:
         gremlins, _ = transform_source(
-            'def f(x):\n    return x\n', 'm.py', operators=_generator_operators(_GeneratorReturnOperator())
+            'def f(x):\n    return x\n', 'm.py', operators=_as_gremlin_operators(_GeneratorReturnOperator())
         )
 
         assert len(gremlins) == 1

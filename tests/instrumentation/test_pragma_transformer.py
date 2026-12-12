@@ -38,7 +38,7 @@ class DescribeTransformSourcePragmaDetection:
             transform_source(source, 'example.py')
         assert any('dead' in msg.lower() or 'no gremlin' in msg.lower() for msg in caplog.messages)
 
-    def it_pardon_reason_includes_reason_code_and_justification(self) -> None:
+    def it_includes_reason_code_and_justification_in_the_pardon_reason(self) -> None:
         source = 'x = a < b  # gremlin: pardon[untestable] cannot observe mutation\n'
         gremlins, _ = transform_source(source, 'example.py')
         assert all(g.pardon_reason == 'untestable: cannot observe mutation' for g in gremlins)

@@ -9,7 +9,7 @@ import pytest
 from pytest_gremlins.instrumentation.gremlin import Gremlin
 
 
-def _assign(target: object, name: str, value: object) -> None:
+def _set_attribute(target: object, name: str, value: object) -> None:
     setattr(target, name, value)
 
 
@@ -67,4 +67,4 @@ class DescribeGremlinPardonedFields:
             description='< to <=',
         )
         with pytest.raises(AttributeError):
-            _assign(g, 'pardoned', True)
+            _set_attribute(g, 'pardoned', True)

@@ -21,7 +21,7 @@ def _set_extra_attribute(node: ast.AST, name: str, value: object) -> None:
     setattr(node, name, value)
 
 
-def _extra_attribute(node: ast.AST, name: str) -> object:
+def _get_extra_attribute(node: ast.AST, name: str) -> object:
     return getattr(node, name)
 
 
@@ -93,7 +93,7 @@ class DescribeCopyAst:
 
         copied = copy_ast(node)
 
-        assert _extra_attribute(copied, 'pardoned') is True
+        assert _get_extra_attribute(copied, 'pardoned') is True
 
     def it_copies_a_node_built_without_one_of_its_fields(self) -> None:
         name_without_a_context = ast.Name(id='x')  # Python 3.11 and 3.12 leave ``ctx`` unset altogether
@@ -130,7 +130,7 @@ class DescribeCopyAstOfLinkedNodes:
 
         copied = copy_ast(node)
 
-        assert _extra_attribute(copied, 'origin') is outside
+        assert _get_extra_attribute(copied, 'origin') is outside
 
     def it_shares_a_list_held_outside_the_node_fields(self) -> None:
         node = ast.parse('a + b', mode='eval').body
@@ -139,7 +139,7 @@ class DescribeCopyAstOfLinkedNodes:
 
         copied = copy_ast(node)
 
-        assert _extra_attribute(copied, 'siblings') is siblings
+        assert _get_extra_attribute(copied, 'siblings') is siblings
 
     @pytest.mark.usefixtures('capped_node_copies')
     def it_instruments_a_return_after_the_load_node_every_parse_shares_was_linked_to_a_parent(

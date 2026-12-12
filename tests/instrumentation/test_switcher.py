@@ -34,6 +34,6 @@ class DescribeActiveGremlin:
 class DescribeActiveGremlinEnvVar:
     """Test the ACTIVE_GREMLIN_ENV_VAR constant."""
 
-    def it_env_var_name_is_active_gremlin(self) -> None:
+    def it_names_the_env_var_active_gremlin(self) -> None:
         """Verifies the expected environment variable name."""
         assert ACTIVE_GREMLIN_ENV_VAR == 'ACTIVE_GREMLIN'

@@ -18,11 +18,11 @@ class DescribeComparisonOperatorProtocol:
         operator = ComparisonOperator()
         assert isinstance(operator, GremlinOperator)
 
-    def it_name_is_comparison(self) -> None:
+    def it_is_named_comparison(self) -> None:
         operator = ComparisonOperator()
         assert operator.name == 'comparison'
 
-    def it_description_describes_the_operator(self) -> None:
+    def it_describes_the_operator(self) -> None:
         operator = ComparisonOperator()
         assert 'comparison' in operator.description.lower()
 
@@ -77,7 +77,7 @@ class DescribeComparisonOperatorCanMutate:
 class DescribeComparisonOperatorMutate:
     """Test the mutate method."""
 
-    def it_less_than_generates_two_mutations(self) -> None:
+    def it_generates_two_mutations_for_less_than(self) -> None:
         operator = ComparisonOperator()
         node = ast.parse('x < 10', mode='eval').body
 
@@ -85,7 +85,7 @@ class DescribeComparisonOperatorMutate:
 
         assert len(mutations) == 2
 
-    def it_less_than_mutates_to_less_than_or_equal_and_greater_than(self) -> None:
+    def it_mutates_less_than_to_less_than_or_equal_and_greater_than(self) -> None:
         operator = ComparisonOperator()
         node = ast.parse('x < 10', mode='eval').body
 
@@ -139,7 +139,7 @@ class DescribeComparisonOperatorMutate:
 
         assert mutations == []
 
-    def it_chained_comparison_generates_mutations_for_each_operator(self) -> None:
+    def it_generates_mutations_for_each_operator_in_a_chained_comparison(self) -> None:
         operator = ComparisonOperator()
         node = ast.parse('0 < x < 10', mode='eval').body
 
@@ -147,7 +147,7 @@ class DescribeComparisonOperatorMutate:
 
         assert len(mutations) == 4
 
-    def it_mutate_skips_unsupported_operators_in_chain(self) -> None:
+    def it_skips_unsupported_operators_in_a_chain(self) -> None:
         operator = ComparisonOperator()
         # x is None has an Is operator which we don't mutate
         # But we construct a chained comparison with both < and is

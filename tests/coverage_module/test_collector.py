@@ -57,7 +57,7 @@ class DescribeCoverageCollectorRecording:
 class DescribeCoverageCollectorMerging:
     """Test that duplicate recordings are merged correctly."""
 
-    def it_record_coverage_same_test_twice_merges_lines(self) -> None:
+    def it_merges_lines_when_the_same_test_is_recorded_twice(self) -> None:
         """Recording the same test name twice merges lines, doesn't duplicate."""
         collector = CoverageCollector()
         collector.record_test_coverage('test_login', {'src/auth.py': [10, 11]})
@@ -73,7 +73,7 @@ class DescribeCoverageCollectorMerging:
 class DescribeCoverageCollectorFromCoveragePy:
     """Test converting coverage.py data format to our format."""
 
-    def it_extract_from_coverage_data_with_no_measured_files(self) -> None:
+    def it_extracts_nothing_when_no_files_were_measured(self) -> None:
         """measured_files() returns [] results in an empty dict."""
         collector = CoverageCollector()
         mock_coverage_data = MagicMock(spec=coverage.CoverageData)

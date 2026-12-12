@@ -22,7 +22,7 @@ def sample_gremlin() -> Gremlin:
     )
 
 
-def _assign(target: object, name: str, value: object) -> None:
+def _set_attribute(target: object, name: str, value: object) -> None:
     setattr(target, name, value)
 
 
@@ -45,6 +45,6 @@ class DescribeGremlinCreation:
     def it_stores_description(self, sample_gremlin: Gremlin) -> None:
         assert sample_gremlin.description == '< to <='
 
-    def it_gremlin_is_immutable(self, sample_gremlin: Gremlin) -> None:
+    def it_rejects_assignment_to_a_field(self, sample_gremlin: Gremlin) -> None:
         with pytest.raises(AttributeError):
-            _assign(sample_gremlin, 'gremlin_id', 'g002')
+            _set_attribute(sample_gremlin, 'gremlin_id', 'g002')

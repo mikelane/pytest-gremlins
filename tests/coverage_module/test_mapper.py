@@ -44,7 +44,7 @@ class DescribeCoverageMapAddCoverage:
 class DescribeCoverageMapIdempotency:
     """Test idempotency of add operations."""
 
-    def it_add_same_test_twice_to_same_location_is_idempotent(self, coverage_map: CoverageMap) -> None:
+    def it_is_idempotent_when_adding_the_same_test_twice_to_a_location(self, coverage_map: CoverageMap) -> None:
         """Adding ('src/auth.py', 42, 'test_login') twice still results in 1 test at that location."""
         coverage_map.add('src/auth.py', 42, 'test_login')
         coverage_map.add('src/auth.py', 42, 'test_login')
@@ -126,10 +126,10 @@ class DescribeCoverageMapIncidentallyTested:
 class DescribeCoverageMapContains:
     """Test checking if a location is in the map."""
 
-    def it_contains_returns_false_for_unknown_location(self, coverage_map: CoverageMap) -> None:
+    def it_does_not_contain_an_unknown_location(self, coverage_map: CoverageMap) -> None:
         assert ('nonexistent.py', 1) not in coverage_map
 
-    def it_contains_returns_true_for_known_location(self, coverage_map: CoverageMap) -> None:
+    def it_contains_a_known_location(self, coverage_map: CoverageMap) -> None:
         coverage_map.add('src/auth.py', 42, 'test_login')
         assert ('src/auth.py', 42) in coverage_map
 
@@ -138,10 +138,10 @@ class DescribeCoverageMapContains:
 class DescribeCoverageMapLocations:
     """Test iterating over all locations in the map."""
 
-    def it_locations_returns_empty_for_empty_map(self, coverage_map: CoverageMap) -> None:
+    def it_has_no_locations_when_empty(self, coverage_map: CoverageMap) -> None:
         assert list(coverage_map.locations()) == []
 
-    def it_locations_returns_all_locations(self, coverage_map: CoverageMap) -> None:
+    def it_lists_all_locations(self, coverage_map: CoverageMap) -> None:
         coverage_map.add('src/auth.py', 42, 'test_login')
         coverage_map.add('src/shipping.py', 17, 'test_ship')
         result = list(coverage_map.locations())

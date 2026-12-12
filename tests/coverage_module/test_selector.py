@@ -46,7 +46,7 @@ def selector(coverage_map: CoverageMap) -> Selector:
 class DescribeSelectorCreation:
     """Test Selector initialization."""
 
-    def it_selector_stores_coverage_map(self, coverage_map: CoverageMap) -> None:
+    def it_stores_the_coverage_map(self, coverage_map: CoverageMap) -> None:
         selector = Selector(coverage_map)
         assert selector.coverage_map is coverage_map
 
@@ -55,11 +55,11 @@ class DescribeSelectorCreation:
 class DescribeSelectorSelectTests:
     """Test selecting tests for a gremlin."""
 
-    def it_select_tests_returns_matching_tests(self, selector: Selector, sample_gremlin: Gremlin) -> None:
+    def it_returns_matching_tests(self, selector: Selector, sample_gremlin: Gremlin) -> None:
         result = selector.select_tests(sample_gremlin)
         assert result == {'test_login_success', 'test_login_failure'}
 
-    def it_select_tests_returns_empty_for_uncovered_gremlin(self, selector: Selector) -> None:
+    def it_returns_no_tests_for_an_uncovered_gremlin(self, selector: Selector) -> None:
         gremlin = Gremlin(
             gremlin_id='g999',
             file_path='src/unknown.py',
@@ -72,7 +72,7 @@ class DescribeSelectorSelectTests:
         result = selector.select_tests(gremlin)
         assert result == set()
 
-    def it_select_tests_uses_file_path_and_line_from_gremlin(self, coverage_map: CoverageMap) -> None:
+    def it_uses_the_file_path_and_line_of_the_gremlin(self, coverage_map: CoverageMap) -> None:
         selector = Selector(coverage_map)
         gremlin = Gremlin(
             gremlin_id='g002',
@@ -91,11 +91,11 @@ class DescribeSelectorSelectTests:
 class DescribeSelectorSelectTestsForLocation:
     """Test selecting tests using file path and line number directly."""
 
-    def it_select_tests_for_location_returns_matching_tests(self, selector: Selector) -> None:
+    def it_returns_matching_tests_for_a_location(self, selector: Selector) -> None:
         result = selector.select_tests_for_location('src/auth.py', 42)
         assert result == {'test_login_success', 'test_login_failure'}
 
-    def it_select_tests_for_location_returns_empty_for_unknown(self, selector: Selector) -> None:
+    def it_returns_no_tests_for_an_unknown_location(self, selector: Selector) -> None:
         result = selector.select_tests_for_location('unknown.py', 999)
         assert result == set()
 
@@ -104,7 +104,7 @@ class DescribeSelectorSelectTestsForLocation:
 class DescribeSelectorBatchSelectionEmpty:
     """Test batch selection with empty input."""
 
-    def it_select_tests_for_gremlins_with_empty_list_returns_empty_set(self, selector: Selector) -> None:
+    def it_returns_an_empty_set_for_an_empty_gremlin_list(self, selector: Selector) -> None:
         """select_tests_for_gremlins([]) returns set()."""
         result = selector.select_tests_for_gremlins([])
 
@@ -115,7 +115,7 @@ class DescribeSelectorBatchSelectionEmpty:
 class DescribeSelectorBatchSelection:
     """Test selecting tests for multiple gremlins."""
 
-    def it_select_tests_for_gremlins_returns_all_matching_tests(self, selector: Selector) -> None:
+    def it_returns_all_matching_tests_for_several_gremlins(self, selector: Selector) -> None:
         gremlins = [
             Gremlin(
                 gremlin_id='g001',
@@ -143,7 +143,7 @@ class DescribeSelectorBatchSelection:
             'test_calculate_shipping',
         }
 
-    def it_select_tests_for_gremlins_deduplicates(self, selector: Selector) -> None:
+    def it_deduplicates_tests_shared_by_several_gremlins(self, selector: Selector) -> None:
         gremlins = [
             Gremlin(
                 gremlin_id='g001',

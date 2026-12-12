@@ -18,11 +18,11 @@ class DescribeBooleanOperatorProtocol:
         operator = BooleanOperator()
         assert isinstance(operator, GremlinOperator)
 
-    def it_name_is_boolean(self) -> None:
+    def it_is_named_boolean(self) -> None:
         operator = BooleanOperator()
         assert operator.name == 'boolean'
 
-    def it_description_describes_the_operator(self) -> None:
+    def it_describes_the_operator(self) -> None:
         operator = BooleanOperator()
         assert 'boolean' in operator.description.lower()
 
@@ -122,7 +122,7 @@ class DescribeBooleanOperatorMutate:
         assert isinstance(mutations[0], ast.Name)
         assert mutations[0].id == 'x'
 
-    def it_true_mutates_to_false(self) -> None:
+    def it_mutates_true_to_false(self) -> None:
         operator = BooleanOperator()
         node = ast.parse('True', mode='eval').body
 
@@ -132,7 +132,7 @@ class DescribeBooleanOperatorMutate:
         assert isinstance(mutations[0], ast.Constant)
         assert mutations[0].value is False
 
-    def it_false_mutates_to_true(self) -> None:
+    def it_mutates_false_to_true(self) -> None:
         operator = BooleanOperator()
         node = ast.parse('False', mode='eval').body
 

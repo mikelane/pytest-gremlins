@@ -131,7 +131,7 @@ class Addr:
         instance = Addr()
         assert instance.last is True
 
-    def it_true_default_flips_to_false_when_gremlin_active(self) -> None:
+    def it_flips_a_true_default_to_false_when_gremlin_active(self) -> None:
         source = """
 from dataclasses import dataclass
 

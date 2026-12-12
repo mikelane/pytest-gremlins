@@ -46,7 +46,7 @@ class DescribePrioritizedSelectorCompatibility:
             description='< to <=',
         )
 
-    def it_prioritized_selector_provides_ordered_list_for_command_building(
+    def it_provides_an_ordered_list_for_command_building(
         self,
         coverage_map: CoverageMap,
         sample_gremlin: Gremlin,
@@ -60,7 +60,7 @@ class DescribePrioritizedSelectorCompatibility:
         # First test should be most specific
         assert result[0] == 'test_specific'
 
-    def it_prioritized_selector_result_can_be_used_for_node_id_lookup(
+    def it_yields_a_result_usable_for_node_id_lookup(
         self,
         coverage_map: CoverageMap,
         sample_gremlin: Gremlin,

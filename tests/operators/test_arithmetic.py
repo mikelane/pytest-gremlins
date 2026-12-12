@@ -18,11 +18,11 @@ class DescribeArithmeticOperatorProtocol:
         operator = ArithmeticOperator()
         assert isinstance(operator, GremlinOperator)
 
-    def it_name_is_arithmetic(self) -> None:
+    def it_is_named_arithmetic(self) -> None:
         operator = ArithmeticOperator()
         assert operator.name == 'arithmetic'
 
-    def it_description_describes_the_operator(self) -> None:
+    def it_describes_the_operator(self) -> None:
         operator = ArithmeticOperator()
         assert 'arithmetic' in operator.description.lower()
 
