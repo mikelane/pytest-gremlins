@@ -484,7 +484,7 @@ class _SingleYieldCallOperator(_GeneratorCallOperator):
         yield copy.deepcopy(node)
 
 
-def _generator_operators(operator: object) -> list[GremlinOperator]:
+def _generator_operators(operator: _GeneratorCallOperator | _GeneratorReturnOperator) -> list[GremlinOperator]:
     # cast: these operators yield their variants where the protocol says mutate returns a list
     return [cast('GremlinOperator', operator)]
 

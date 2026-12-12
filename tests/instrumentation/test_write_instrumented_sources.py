@@ -52,7 +52,9 @@ def _shipped_entry(tmp_path: Path, source: str, name: str = 'mymod.py') -> Instr
 def _import_shipped(entry: InstrumentedEntry, *, source: str = '') -> types.ModuleType:
     """Run ``entry`` through the loader's public ``exec_module`` as a child process imports it."""
     origin = entry['origin']
-    loader = GremlinLoader(entry.get('tree'), source=source)
+    tree = entry.get('tree')
+    assert tree is not None, 'sources.json shipped no tree, so the loader would compile the fallback source instead'
+    loader = GremlinLoader(tree, source=source)
     module = types.ModuleType('mymod')
     module.__spec__ = importlib.machinery.ModuleSpec('mymod', loader, origin=origin)
     loader.exec_module(module)
