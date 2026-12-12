@@ -17,10 +17,10 @@ if TYPE_CHECKING:
     from pytest_gremlins.parallel.persistent_pool import _ProgressSender
 
 
-def write_raw_bytes(sender: _ProgressSender, data: bytes) -> None:
+def write_raw_bytes(sender: _ProgressSender, payload: bytes) -> None:
     """Write bytes to the sender's pipe with no framing, to stand in for a worker that died mid-write."""
     with sender.lock:
-        os.write(sender.connection.fileno(), data)
+        os.write(sender.connection.fileno(), payload)
 
 
 def run_scripted(

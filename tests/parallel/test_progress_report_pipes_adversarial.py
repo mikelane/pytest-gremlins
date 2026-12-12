@@ -79,14 +79,14 @@ def it_keeps_draining_after_a_frame_whose_pickle_ends_early() -> None:
     reason='pre-existing on main (#1138): WorkerPool workers block on a full start-report queue nobody services',
 )
 def it_finishes_gremlins_submitted_to_the_worker_pool_without_servicing(tmp_path: Path) -> None:
-    finished = 0
+    finished_count = 0
     with contextlib.suppress(_StopWaiting), WorkerPool(max_workers=1, worker_target=run_instantly) as pool:
         futures = [
             pool.submit(f'g{n}', ['unused'], str(tmp_path), None, {})
             for n in range(MORE_START_REPORTS_THAN_A_PIPE_HOLDS)
         ]
         done, _ = wait(futures, timeout=SECONDS_TO_FINISH_INSTANT_GREMLINS)
-        finished = len(done)
+        finished_count = len(done)
         raise _StopWaiting  # leaving the pool on an error abandons its workers, which would never finish
 
-    assert finished == MORE_START_REPORTS_THAN_A_PIPE_HOLDS
+    assert finished_count == MORE_START_REPORTS_THAN_A_PIPE_HOLDS

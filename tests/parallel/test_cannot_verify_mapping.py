@@ -50,7 +50,7 @@ class DescribeDescribeRunnerError:
     def it_truncates_long_stderr(self) -> None:
         assert len(describe_runner_error(2, b'x' * 5000)) == 2000
 
-    def it_handles_empty_stderr(self) -> None:
+    def it_prefixes_an_empty_stderr_with_the_lightweight_runner_message(self) -> None:
         assert describe_runner_error(LIGHTWEIGHT_CANNOT_VERIFY_EXIT_CODE, b'').startswith('lightweight runner')
 
 
