@@ -105,11 +105,6 @@ class _ProgressSender:
         with self.lock:
             self.connection.send(report)
 
-    def write_raw_bytes(self, data: bytes) -> None:
-        """Write bytes with no framing; only tests use it, to stand in for a worker that died mid-write."""
-        with self.lock:
-            os.write(self.connection.fileno(), data)
-
 
 class _ProgressChannel:
     """Carries one executor generation's progress reports to the parent, drained on a daemon thread (#986).
