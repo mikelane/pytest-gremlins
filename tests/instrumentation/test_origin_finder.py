@@ -74,8 +74,8 @@ def _encode(source: str) -> str:
 
 
 def _sources_for(origin: Path, source: str = INSTRUMENTED) -> Sources:
-    entry = {'tree': _encode(source), 'source': source, 'origin': str(origin)}
-    return {normalize_origin(str(origin)): cast('InstrumentedEntry', entry)}
+    entry = InstrumentedEntry(tree=_encode(source), source=source, origin=str(origin))
+    return {normalize_origin(str(origin)): entry}
 
 
 def _sources_for_with_identity(origin: Path, source: str = INSTRUMENTED) -> Sources:
@@ -93,6 +93,7 @@ def install_finder(monkeypatch: pytest.MonkeyPatch) -> Install:
     """Install the finder at the front of ``sys.meta_path``; restore the import state afterwards."""
     monkeypatch.setattr(sys, 'meta_path', list(sys.meta_path))
     monkeypatch.setattr(sys, 'modules', dict(sys.modules))
+    # cast: the fixture gives `install` the call shape tests use, which `install`'s own signature cannot express
     return cast('Install', install)
 
 
@@ -158,7 +159,8 @@ class DescribeGremlinFinderServesByOrigin:
 
         module = _import('located_mod')
 
-        assert (module.__file__, module.__spec__.origin) == (str(origin), str(origin))  # type: ignore[union-attr]
+        assert module.__spec__ is not None
+        assert (module.__file__, module.__spec__.origin) == (str(origin), str(origin))
 
     def it_serves_a_package_init_as_a_package_whose_other_modules_still_import(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, install_finder: Install
@@ -579,14 +581,29 @@ class DescribeGremlinLoaderCompilesShippedTree:
         assert module.f.__code__.co_flags & __future__.annotations.compiler_flag == 0
 
 
+def _construct_without_source(loader_class: Callable[..., object]) -> object:
+    return loader_class(None)
+
+
 _real_compile = compile
 
 
-def compile_tree_too_deep(source: object, *args: object, **kwargs: object) -> object:
+def compile_tree_too_deep(
+    source: str | ast.AST,
+    filename: str,
+    mode: str,
+    flags: int = 0,
+    *,
+    dont_inherit: bool = False,
+    optimize: int = -1,
+    _feature_version: int = -1,
+) -> object:
     """Stand in for ``compile``: a tree is too deep for the stack, text compiles as usual."""
     if isinstance(source, ast.AST):
         raise RecursionError
-    return _real_compile(source, *args, **kwargs)  # type: ignore[call-overload]
+    return _real_compile(
+        source, filename, mode, flags, dont_inherit=dont_inherit, optimize=optimize, _feature_version=_feature_version
+    )
 
 
 @pytest.mark.small
@@ -618,7 +635,7 @@ class DescribeGremlinLoaderDeepTreeFallback:
 
     def it_requires_the_source_to_fall_back_to(self) -> None:
         with pytest.raises(TypeError, match='source'):
-            GremlinLoader(None)  # type: ignore[call-arg]
+            _construct_without_source(GremlinLoader)
 
     def it_compiles_the_source_when_no_tree_was_shipped(self) -> None:
         module = _module_from('no_tree_mod', 'no_tree_mod.py')

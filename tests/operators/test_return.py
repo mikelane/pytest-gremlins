@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-from typing import cast
 
 import pytest
 
@@ -11,19 +10,24 @@ from pytest_gremlins.operators.protocol import GremlinOperator
 from pytest_gremlins.operators.return_value import ReturnOperator
 
 
+def _returned_constants(mutations: list[ast.AST]) -> set[object]:
+    returns = [m for m in mutations if isinstance(m, ast.Return)]
+    return {m.value.value if isinstance(m.value, ast.Constant) else None for m in returns}
+
+
 @pytest.mark.small
 class DescribeReturnOperatorProtocol:
     """Test that ReturnOperator implements the GremlinOperator protocol."""
 
-    def it_implements_gremlin_operator_protocol(self):
+    def it_implements_gremlin_operator_protocol(self) -> None:
         operator = ReturnOperator()
         assert isinstance(operator, GremlinOperator)
 
-    def it_name_is_return(self):
+    def it_name_is_return(self) -> None:
         operator = ReturnOperator()
         assert operator.name == 'return'
 
-    def it_description_describes_the_operator(self):
+    def it_description_describes_the_operator(self) -> None:
         operator = ReturnOperator()
         assert 'return' in operator.description.lower()
 
@@ -32,7 +36,7 @@ class DescribeReturnOperatorProtocol:
 class DescribeReturnOperatorCanMutate:
     """Test the can_mutate method."""
 
-    def it_returns_true_for_return_with_value(self):
+    def it_returns_true_for_return_with_value(self) -> None:
         operator = ReturnOperator()
         source = """
 def foo():
@@ -45,7 +49,7 @@ def foo():
 
         assert operator.can_mutate(return_node) is True
 
-    def it_returns_true_for_return_with_expression(self):
+    def it_returns_true_for_return_with_expression(self) -> None:
         operator = ReturnOperator()
         source = """
 def foo():
@@ -58,7 +62,7 @@ def foo():
 
         assert operator.can_mutate(return_node) is True
 
-    def it_returns_false_for_bare_return(self):
+    def it_returns_false_for_bare_return(self) -> None:
         operator = ReturnOperator()
         source = """
 def foo():
@@ -71,7 +75,7 @@ def foo():
 
         assert operator.can_mutate(return_node) is False
 
-    def it_returns_false_for_return_none(self):
+    def it_returns_false_for_return_none(self) -> None:
         operator = ReturnOperator()
         source = """
 def foo():
@@ -84,7 +88,7 @@ def foo():
 
         assert operator.can_mutate(return_node) is False
 
-    def it_returns_false_for_non_return_node(self):
+    def it_returns_false_for_non_return_node(self) -> None:
         operator = ReturnOperator()
         node = ast.parse('x + 10', mode='eval').body
 
@@ -95,7 +99,7 @@ def foo():
 class DescribeReturnOperatorMutate:
     """Test the mutate method."""
 
-    def it_return_expression_mutates_only_to_none(self):
+    def it_return_expression_mutates_only_to_none(self) -> None:
         """For return x + y, mutate() returns exactly 1 mutation (return None), not a boolean flip."""
         operator = ReturnOperator()
         source = """
@@ -113,7 +117,7 @@ def foo():
         assert isinstance(mutations[0], ast.Return)
         assert mutations[0].value is None
 
-    def it_mutates_return_value_to_none(self):
+    def it_mutates_return_value_to_none(self) -> None:
         operator = ReturnOperator()
         source = """
 def foo():
@@ -130,7 +134,7 @@ def foo():
         assert isinstance(mutations[0], ast.Return)
         assert mutations[0].value is None
 
-    def it_mutates_return_true_to_false(self):
+    def it_mutates_return_true_to_false(self) -> None:
         operator = ReturnOperator()
         source = """
 def foo():
@@ -145,13 +149,11 @@ def foo():
 
         assert len(mutations) == 2
         assert all(isinstance(m, ast.Return) for m in mutations)
-        mutation_values = {
-            m.value.value if isinstance(m.value, ast.Constant) else None for m in cast('list[ast.Return]', mutations)
-        }
+        mutation_values = _returned_constants(mutations)
         assert None in mutation_values
         assert False in mutation_values
 
-    def it_mutates_return_false_to_true(self):
+    def it_mutates_return_false_to_true(self) -> None:
         operator = ReturnOperator()
         source = """
 def foo():
@@ -165,13 +167,11 @@ def foo():
         mutations = operator.mutate(return_node)
 
         assert all(isinstance(m, ast.Return) for m in mutations)
-        mutation_values = {
-            m.value.value if isinstance(m.value, ast.Constant) else None for m in cast('list[ast.Return]', mutations)
-        }
+        mutation_values = _returned_constants(mutations)
         assert None in mutation_values
         assert True in mutation_values
 
-    def it_does_not_modify_the_original_node(self):
+    def it_does_not_modify_the_original_node(self) -> None:
         operator = ReturnOperator()
         source = """
 def foo():
@@ -190,7 +190,7 @@ def foo():
         assert isinstance(return_node.value, ast.Constant)
         assert return_node.value.value == original_value
 
-    def it_returns_empty_list_for_unsupported_node(self):
+    def it_returns_empty_list_for_unsupported_node(self) -> None:
         operator = ReturnOperator()
         node = ast.parse('x + 10', mode='eval').body
 
@@ -198,7 +198,7 @@ def foo():
 
         assert mutations == []
 
-    def it_returns_empty_list_for_bare_return(self):
+    def it_returns_empty_list_for_bare_return(self) -> None:
         operator = ReturnOperator()
         source = """
 def foo():
@@ -213,7 +213,7 @@ def foo():
 
         assert mutations == []
 
-    def it_returns_empty_list_for_return_none(self):
+    def it_returns_empty_list_for_return_none(self) -> None:
         operator = ReturnOperator()
         source = """
 def foo():
@@ -228,7 +228,7 @@ def foo():
 
         assert mutations == []
 
-    def it_mutates_return_empty_list_to_list_with_none(self):
+    def it_mutates_return_empty_list_to_list_with_none(self) -> None:
         operator = ReturnOperator()
         source = """
 def foo():

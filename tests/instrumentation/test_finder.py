@@ -13,7 +13,7 @@ from pytest_gremlins.instrumentation.finder import find_mutation_points
 class DescribeMutationPointFinder:
     """Test finding mutation points in AST."""
 
-    def it_find_comparison_operators_in_simple_expression(self):
+    def it_find_comparison_operators_in_simple_expression(self) -> None:
         source = 'x < 10'
         tree = ast.parse(source, mode='eval')
 
@@ -22,7 +22,7 @@ class DescribeMutationPointFinder:
         assert len(points) == 1
         assert isinstance(points[0], ast.Compare)
 
-    def it_find_multiple_comparison_operators(self):
+    def it_find_multiple_comparison_operators(self) -> None:
         source = """
 def check(x, y):
     return x < 10 and y > 5
@@ -33,7 +33,7 @@ def check(x, y):
 
         assert len(points) == 2
 
-    def it_find_no_mutation_points_in_simple_assignment(self):
+    def it_find_no_mutation_points_in_simple_assignment(self) -> None:
         source = 'x = 10'
         tree = ast.parse(source)
 
@@ -41,7 +41,7 @@ def check(x, y):
 
         assert len(points) == 0
 
-    def it_find_comparison_in_function_body(self):
+    def it_find_comparison_in_function_body(self) -> None:
         source = """
 def is_adult(age):
     return age >= 18

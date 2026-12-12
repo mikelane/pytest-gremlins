@@ -16,7 +16,6 @@ from itertools import (
 )
 from pathlib import Path
 import time
-from typing import Any
 
 import pytest
 
@@ -44,11 +43,13 @@ def _gremlin_metadata(source: str) -> list[tuple[str, str, int, int, str]]:
     return [(g.gremlin_id, g.operator_name, g.line_number, g.original_node.col_offset, g.description) for g in gremlins]
 
 
-def _call_with_active_gremlin(source: str, active_gremlin_id: str, *args: Any) -> Any:
+def _call_with_active_gremlin(source: str, active_gremlin_id: str, *args: int) -> object:
     _, tree = transform_source(source, 'm.py')
-    namespace: dict[str, Any] = {'__gremlin_active__': active_gremlin_id}
+    namespace: dict[str, object] = {'__gremlin_active__': active_gremlin_id}
     exec(compile(ast.fix_missing_locations(tree), 'm.py', 'exec'), namespace)  # noqa: S102
-    return namespace['f'](*args)
+    function = namespace['f']
+    assert callable(function)
+    return function(*args)
 
 
 @pytest.mark.small
@@ -216,7 +217,7 @@ class DescribeOperandsKeepTheirOwnSwitches:
             pytest.param('[y + 1 for y in range(x)] + [True and x > 1]', 7, [1, 2, 3, True], id='boolop-and-to-or'),
         ],
     )
-    def it_matches_the_hand_mutated_result(self, body: str, gremlin_number: int, expected: Any) -> None:
+    def it_matches_the_hand_mutated_result(self, body: str, gremlin_number: int, expected: object) -> None:
         source = f'def f(x):\n    return {body}\n'
 
         assert _call_with_active_gremlin(source, f'm_f6f7_g{gremlin_number:03d}', 3) == expected

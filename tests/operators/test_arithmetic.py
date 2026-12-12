@@ -14,15 +14,15 @@ from pytest_gremlins.operators.protocol import GremlinOperator
 class DescribeArithmeticOperatorProtocol:
     """Test that ArithmeticOperator implements the GremlinOperator protocol."""
 
-    def it_implements_gremlin_operator_protocol(self):
+    def it_implements_gremlin_operator_protocol(self) -> None:
         operator = ArithmeticOperator()
         assert isinstance(operator, GremlinOperator)
 
-    def it_name_is_arithmetic(self):
+    def it_name_is_arithmetic(self) -> None:
         operator = ArithmeticOperator()
         assert operator.name == 'arithmetic'
 
-    def it_description_describes_the_operator(self):
+    def it_description_describes_the_operator(self) -> None:
         operator = ArithmeticOperator()
         assert 'arithmetic' in operator.description.lower()
 
@@ -31,7 +31,7 @@ class DescribeArithmeticOperatorProtocol:
 class DescribeArithmeticOperatorCanMutate:
     """Test the can_mutate method."""
 
-    def it_returns_true_for_binop_add(self):
+    def it_returns_true_for_binop_add(self) -> None:
         operator = ArithmeticOperator()
         node = ast.parse('x + 10', mode='eval').body
 
@@ -49,19 +49,19 @@ class DescribeArithmeticOperatorCanMutate:
             'x ** y',
         ],
     )
-    def it_returns_true_for_all_supported_operations(self, source):
+    def it_returns_true_for_all_supported_operations(self, source: str) -> None:
         operator = ArithmeticOperator()
         node = ast.parse(source, mode='eval').body
 
         assert operator.can_mutate(node) is True
 
-    def it_returns_false_for_comparison_node(self):
+    def it_returns_false_for_comparison_node(self) -> None:
         operator = ArithmeticOperator()
         node = ast.parse('x < 10', mode='eval').body
 
         assert operator.can_mutate(node) is False
 
-    def it_returns_false_for_bitwise_operations(self):
+    def it_returns_false_for_bitwise_operations(self) -> None:
         operator = ArithmeticOperator()
         node = ast.parse('x & y', mode='eval').body
 
@@ -72,7 +72,7 @@ class DescribeArithmeticOperatorCanMutate:
 class DescribeArithmeticOperatorMutate:
     """Test the mutate method."""
 
-    def it_generates_one_mutation_for_add(self):
+    def it_generates_one_mutation_for_add(self) -> None:
         operator = ArithmeticOperator()
         node = ast.parse('x + 10', mode='eval').body
 
@@ -80,7 +80,7 @@ class DescribeArithmeticOperatorMutate:
 
         assert len(mutations) == 1
 
-    def it_mutates_add_to_subtract(self):
+    def it_mutates_add_to_subtract(self) -> None:
         operator = ArithmeticOperator()
         node = ast.parse('x + 10', mode='eval').body
 
@@ -102,7 +102,7 @@ class DescribeArithmeticOperatorMutate:
             ('x ** y', [ast.Mult]),
         ],
     )
-    def it_generates_all_arithmetic_mutations(self, source, expected_ops):
+    def it_generates_all_arithmetic_mutations(self, source: str, expected_ops: list[type[ast.operator]]) -> None:
         operator = ArithmeticOperator()
         node = ast.parse(source, mode='eval').body
 
@@ -114,7 +114,7 @@ class DescribeArithmeticOperatorMutate:
             actual_ops.append(type(m.op))
         assert actual_ops == expected_ops
 
-    def it_does_not_modify_the_original_node(self):
+    def it_does_not_modify_the_original_node(self) -> None:
         operator = ArithmeticOperator()
         node = ast.parse('x + 10', mode='eval').body
         assert isinstance(node, ast.BinOp)
@@ -124,7 +124,7 @@ class DescribeArithmeticOperatorMutate:
 
         assert isinstance(node.op, original_op_type)
 
-    def it_returns_empty_list_for_unsupported_node(self):
+    def it_returns_empty_list_for_unsupported_node(self) -> None:
         operator = ArithmeticOperator()
         node = ast.parse('x < 10', mode='eval').body
 
@@ -132,7 +132,7 @@ class DescribeArithmeticOperatorMutate:
 
         assert mutations == []
 
-    def it_returns_empty_list_for_binop_with_unsupported_operator(self):
+    def it_returns_empty_list_for_binop_with_unsupported_operator(self) -> None:
         operator = ArithmeticOperator()
         # BitAnd (&) is a BinOp but not an arithmetic operator we mutate
         node = ast.parse('x & y', mode='eval').body
@@ -148,7 +148,7 @@ class DescribeArithmeticOperatorMutate:
 class DescribeArithmeticOperatorSymbols:
     """Test the operator symbol mapping."""
 
-    def it_returns_symbol_for_all_supported_ops(self):
+    def it_returns_symbol_for_all_supported_ops(self) -> None:
         operator = ArithmeticOperator()
 
         assert operator.get_symbol(ast.Add()) == '+'
@@ -159,7 +159,7 @@ class DescribeArithmeticOperatorSymbols:
         assert operator.get_symbol(ast.Mod()) == '%'
         assert operator.get_symbol(ast.Pow()) == '**'
 
-    def it_returns_question_mark_for_unknown_op(self):
+    def it_returns_question_mark_for_unknown_op(self) -> None:
         operator = ArithmeticOperator()
 
         assert operator.get_symbol(ast.BitAnd()) == '?'

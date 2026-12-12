@@ -11,11 +11,13 @@ from pathlib import Path
 import pickle
 import traceback
 import types
+from typing import cast
 
 import pytest
 
 from pytest_gremlins.instrumentation.origin_finder import (
     GremlinLoader,
+    InstrumentedEntry,
     InstrumentedSources,
     file_identity,
     normalize_origin,
@@ -35,17 +37,22 @@ def _injected_body(source: str) -> list[ast.stmt]:
     return _inject_gremlin_active(ast.parse(source)).body
 
 
-def _shipped_entry(tmp_path: Path, source: str, name: str = 'mymod.py') -> dict[str, object]:
+def _sources_json(result_dir: Path) -> InstrumentedSources:
+    # cast: json.loads returns Any; _write_instrumented_sources writes exactly this shape
+    return cast('InstrumentedSources', json.loads((result_dir / 'sources.json').read_text()))
+
+
+def _shipped_entry(tmp_path: Path, source: str, name: str = 'mymod.py') -> InstrumentedEntry:
     """Instrument ``source`` as ``name`` and return the ``sources.json`` entry the parent ships for it."""
     original_path = str(tmp_path / name)
     result_dir = _write_instrumented_sources({original_path: ast.parse(source)}, tmp_path)
-    return json.loads((result_dir / 'sources.json').read_text())[normalize_origin(original_path)]  # type: ignore[no-any-return]
+    return _sources_json(result_dir)[normalize_origin(original_path)]
 
 
-def _import_shipped(entry: dict[str, object], *, source: str = '') -> types.ModuleType:
+def _import_shipped(entry: InstrumentedEntry, *, source: str = '') -> types.ModuleType:
     """Run ``entry`` through the loader's public ``exec_module`` as a child process imports it."""
-    origin = str(entry['origin'])
-    loader = GremlinLoader(entry['tree'], source=source)  # type: ignore[arg-type]
+    origin = entry['origin']
+    loader = GremlinLoader(entry.get('tree'), source=source)
     module = types.ModuleType('mymod')
     module.__spec__ = importlib.machinery.ModuleSpec('mymod', loader, origin=origin)
     loader.exec_module(module)
@@ -201,8 +208,7 @@ def _written_entries(tmp_path: Path, relative_paths: list[str]) -> InstrumentedS
     """Instrument a trivial module at each relative path and return the sources.json entries by key."""
     asts = {str(tmp_path / relative): ast.parse('x = 1\n') for relative in relative_paths}
     result_dir = _write_instrumented_sources(asts, tmp_path)
-    entries: InstrumentedSources = json.loads((result_dir / 'sources.json').read_text())
-    return entries
+    return _sources_json(result_dir)
 
 
 @pytest.mark.medium
