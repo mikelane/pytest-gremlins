@@ -42,7 +42,6 @@ import tokenize
 from typing import (
     TYPE_CHECKING,
     Protocol,
-    cast,
 )
 import zlib
 
@@ -220,6 +219,12 @@ def _int_option(option: object, dest: str) -> int | None:
     """Return the int argparse stored under ``dest``, or ``None`` when the flag was absent or holds anything else."""
     value = getattr(option, dest, None)
     return value if isinstance(value, int) else None
+
+
+def _float_option(option: object, dest: str) -> float | None:
+    """Return the number argparse stored under ``dest``, or ``None`` when the flag was absent or holds anything else."""
+    value = getattr(option, dest, None)
+    return value if isinstance(value, (int, float)) else None
 
 
 def _get_rootdir(config: pytest.Config) -> Path:
@@ -1012,8 +1017,7 @@ def _read_validated_pardon_limits(config: pytest.Config) -> tuple[float | None, 
     Returns:
         Tuple of (max_pardons_pct, max_pardons), each None if unset.
     """
-    # cast: argparse stores --gremlin-max-pardons-pct as a float, or None when the flag is absent
-    max_pardons_pct = cast('float | None', getattr(config.option, 'gremlin_max_pardons_pct', None))
+    max_pardons_pct = _float_option(config.option, 'gremlin_max_pardons_pct')
     if max_pardons_pct is not None and not (0 <= max_pardons_pct <= 100):  # noqa: PLR2004
         pytest.exit(
             f'--gremlin-max-pardons-pct must be between 0 and 100, got {max_pardons_pct!r}.',
@@ -1577,17 +1581,20 @@ def _test_file_patterns(gremlin_session: GremlinSession, config: pytest.Config) 
     """Return the ``python_files`` globs pytest uses to collect test files; only the cache key needs them."""
     if not gremlin_session.cache_enabled:
         return DEFAULT_TEST_FILE_PATTERNS
-    # cast: python_files is an args-type ini option, which pytest parses to a list of strings
-    configured = cast('list[str]', config.getini('python_files'))
-    return tuple(configured) if configured else DEFAULT_TEST_FILE_PATTERNS
+    configured = config.getini('python_files')
+    if not isinstance(configured, list) or not configured:
+        return DEFAULT_TEST_FILE_PATTERNS
+    return tuple(str(pattern) for pattern in configured)
 
 
 def _pythonpath_entries(gremlin_session: GremlinSession, config: pytest.Config) -> tuple[Path, ...]:
     """Return the ini ``pythonpath`` directories, resolved against rootdir; only the cache key needs them."""
     if not gremlin_session.cache_enabled:
         return ()
-    # cast: pythonpath is a paths-type ini option, which pytest parses to a list of strings
-    return tuple(config.rootpath / entry for entry in cast('list[str]', config.getini('pythonpath')))
+    entries = config.getini('pythonpath')
+    if not isinstance(entries, list):
+        return ()
+    return tuple(config.rootpath / str(entry) for entry in entries)
 
 
 @dataclass
@@ -3630,8 +3637,9 @@ def _path_ini_overrides(config: pytest.Config) -> list[str]:
 
 def _session_confcutdir(config: pytest.Config) -> Path:
     """Return the session's ``confcutdir`` as an absolute path; pytest resolves a relative one from where it started."""
-    # cast: pytest sets confcutdir on the known args namespace as a string
-    confcutdir = cast('str', config.known_args_namespace.confcutdir)
+    confcutdir = config.known_args_namespace.confcutdir
+    if not isinstance(confcutdir, str):
+        return config.rootpath
     return config.invocation_params.dir / confcutdir
 
 

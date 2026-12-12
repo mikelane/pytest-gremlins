@@ -20,7 +20,6 @@ import tomllib
 from tomllib import TOMLDecodeError
 from typing import (
     Any,
-    cast,
 )
 
 logger = logging.getLogger(__name__)
@@ -266,8 +265,7 @@ def _read_workers(tool_config: TomlTable, pyproject_path: Path) -> int | str | N
     except ValueError:
         logger.warning('Invalid workers in %s: got %r', pyproject_path, workers_raw)
         raise
-    # cast: _resolve_workers above accepted this value, so it is an int, a str or None
-    return cast('int | str | None', workers_raw)
+    return workers_raw if isinstance(workers_raw, (int, str)) else None
 
 
 def _read_batch_size(tool_config: TomlTable, pyproject_path: Path) -> int | None:

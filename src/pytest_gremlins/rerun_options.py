@@ -26,6 +26,7 @@ from collections.abc import (
     Callable,
     Collection,
     Iterable,
+    Mapping,
     Sequence,
 )
 from dataclasses import dataclass
@@ -33,10 +34,7 @@ import json
 import math
 from pathlib import Path
 import re
-from typing import (
-    TYPE_CHECKING,
-    cast,
-)
+from typing import TYPE_CHECKING
 
 from pytest_gremlins.argument_files import expand_argument_files
 from pytest_gremlins.config import MAX_TIMEOUT_SECONDS
@@ -454,10 +452,10 @@ def flaky_marker_rerun_budget(marker: object) -> tuple[int, float, float]:
         >>> flaky_marker_rerun_budget(SimpleNamespace(args=(3,), kwargs={'reruns_delay': 2}))
         (3, 2.0, 1.0)
     """
-    # cast: a pytest.Mark carries its positional arguments as a tuple
-    args = cast('tuple[object, ...]', getattr(marker, 'args', ()))
-    # cast: a pytest.Mark carries its keyword arguments as a dict
-    kwargs = cast('dict[str, object]', getattr(marker, 'kwargs', {}))
+    raw_args = getattr(marker, 'args', ())
+    args = tuple(raw_args) if isinstance(raw_args, (tuple, list)) else ()
+    raw_kwargs = getattr(marker, 'kwargs', {})
+    kwargs = dict(raw_kwargs) if isinstance(raw_kwargs, Mapping) else {}
     reruns = _marker_argument(args, kwargs, 'reruns', 0, default=1)
     delay = _marker_argument(args, kwargs, 'reruns_delay', 1, default=0)
     factor = _marker_argument(args, kwargs, 'reruns_delay_backoff_factor', 2, default=_NO_BACKOFF)
@@ -476,11 +474,14 @@ def _finite_rerun_count(reruns: float) -> int:
 def _marker_argument(
     args: tuple[object, ...], kwargs: dict[str, object], name: str, position: int, *, default: float
 ) -> float | None:
+    """Return the marker argument as a number, ``None`` when it is ``None`` or not a number."""
     if name in kwargs:
-        # cast: pytest-rerunfailures reads a marker argument unvalidated, so it is a number or None
-        return cast('float | None', kwargs[name])
-    # cast: pytest-rerunfailures reads a marker argument unvalidated, so it is a number or None
-    return cast('float | None', args[position]) if len(args) > position else default
+        return _as_number(kwargs[name])
+    return _as_number(args[position]) if len(args) > position else default
+
+
+def _as_number(value: object) -> float | None:
+    return value if isinstance(value, (int, float)) else None
 
 
 def mutant_timeout_with_flaky_markers(base: int, *, session_timeout: int, markers: Iterable[object]) -> int:
@@ -653,8 +654,9 @@ def _pattern_set(option: object, read_ini: Callable[[str], object] | None, name:
             patterns = read_ini(name)
         except (TypeError, ValueError):
             patterns = None
-    # cast: a pattern option or ini key is a list or tuple of strings
-    return sorted({str(pattern) for pattern in cast('Iterable[object]', patterns or ())})
+    if not isinstance(patterns, Iterable):
+        return []
+    return sorted({str(pattern) for pattern in patterns})
 
 
 def _session_reruns(option: object, read_ini: Callable[[str], object]) -> int:

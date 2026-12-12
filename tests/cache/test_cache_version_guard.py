@@ -80,7 +80,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'cache/versions.py': 'e76c8c93ddefbaaf7df0d15b553a0edc9b02a9e2673103d02a95a3f04be09cfd',  # pragma: allowlist secret
     # --
-    'config.py': '18ae2b150b52b9b86f3ad8df0ca4e178856a2e798680fd4bbd8889cb5b61cdc0',  # pragma: allowlist secret
+    'config.py': 'cea98c487d4b446a6bda616e454f6be3a669b115890e6e2eebc1b5082b9c6e4e',  # pragma: allowlist secret
     # --
     'control_run.py': 'dfb60aabe94cc7967f9253882296be631b862991cddae5b2bd5cfd7155df7ddc',  # pragma: allowlist secret
     # --
@@ -174,7 +174,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': '01cd5d42fdc9a94e9594e8e5013788aaadfb4a1f346b0a5968148555d97e57ab',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': '255b51285500534f1293cd26fb14a5b3fcb8632e3315253b28cb9b468977e766',  # pragma: allowlist secret
+    'plugin.py': '70f4d12b8a0a1fece6e64c697f4f5dc421458610f4614c7400b9678bf98a562b',  # pragma: allowlist secret
     # --
     'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
     # --
@@ -186,7 +186,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'reporting/types.py': 'f732c4d57c6173836ac0244f4176fded3e86da043c768d9b55386f42a57d0492',  # pragma: allowlist secret  # noqa: E501
     # --
-    'rerun_options.py': '4b2e138ebea85d4b6f4693e0a80da6b008b5a3043edaff73236ae924d93bd721',  # pragma: allowlist secret
+    'rerun_options.py': 'bd00eecb62b7770a97f879df408839df8825c3f6d9363a69538273771beefd5d',  # pragma: allowlist secret
     # --
     'rootdir_mismatch.py': 'da1d561f97b692fbc303589b14f7434584bebbbfdf3174b62d0998b1be2af6c4',  # pragma: allowlist secret  # noqa: E501
     # --
