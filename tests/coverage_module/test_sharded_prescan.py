@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import (
     Iterator,
+    Mapping,
     Sequence,
 )
 import gc
@@ -17,7 +18,12 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import Any
+from typing import (
+    IO,
+    TypedDict,
+    Unpack,
+    cast,
+)
 import warnings
 
 import coverage
@@ -31,6 +37,14 @@ from pytest_gremlins.coverage.sharded_prescan import (
     run_prescan_shards,
     run_sharded_prescan,
 )
+
+
+class _ShardRunOptions(TypedDict):
+    cwd: Path
+    timeout: float
+    env: Mapping[str, str]
+    scratch_dir: Path
+
 
 # Stands in for ``coverage run -m pytest_gremlins.coverage.prescan_main``: it reads the shard's node-id file, whose
 # first id names the behaviour, and writes a data file where COVERAGE_FILE says.
@@ -67,8 +81,10 @@ def started_shards(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen[byt
     started: list[subprocess.Popen[bytes]] = []
     real_start_registered = process_tree.start_registered
 
-    def recording_start_registered(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
-        process = real_start_registered(*args, **kwargs)
+    def recording_start_registered(
+        command: Sequence[str], *, cwd: str, env: Mapping[str, str], output: IO[bytes]
+    ) -> subprocess.Popen[bytes]:
+        process = real_start_registered(command, cwd=cwd, env=env, output=output)
         started.append(process)
         return process
 
@@ -111,13 +127,20 @@ def _run(tmp_path: Path, shards: list[list[str]], *, timeout: int = 30) -> list[
 
 
 def _last_basetemp(data_file: Path) -> str:
-    argv: list[str] = json.loads(data_file.read_text(encoding='utf-8'))['argv']
+    argv = _recorded(data_file)['argv']
     return [argument for argument in argv if argument.startswith('--basetemp=')][-1]
 
 
-def _recorded(data_file: Path) -> dict[str, Any]:
-    recorded: dict[str, Any] = json.loads(data_file.read_text(encoding='utf-8'))
-    return recorded
+class _Recorded(TypedDict):
+    ids: list[str]
+    cwd: str
+    argv: list[str]
+    dont_write_bytecode: str | None
+
+
+def _recorded(data_file: Path) -> _Recorded:
+    # cast: json.loads returns Any; the fake shard writes exactly these four fields
+    return cast('_Recorded', json.loads(data_file.read_text(encoding='utf-8')))
 
 
 @pytest.mark.medium
@@ -151,7 +174,9 @@ class DescribeRunPrescanShards:
         real_run = sharded_prescan.run_prescan_shards
         basetemps: list[str] = []
 
-        def run_fake_shards(_command: Sequence[str], shards: Sequence[Sequence[str]], **kwargs: Any) -> None:
+        def run_fake_shards(
+            _command: Sequence[str], shards: Sequence[Sequence[str]], **kwargs: Unpack[_ShardRunOptions]
+        ) -> None:
             data_files = real_run([sys.executable, '-c', _FAKE_SHARD], shards, **kwargs)
             assert data_files is not None
             basetemps.extend(_last_basetemp(path).removeprefix('--basetemp=') for path in data_files)
@@ -175,12 +200,14 @@ class DescribeRunPrescanShards:
         assert max(len(path) for path in basetemps) <= len(str(pytest_default))
 
     def _shard_basetemps(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env: dict[str, str], **options: Any
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env: dict[str, str], user_basetemp: Path | None = None
     ) -> list[str]:
         real_run = sharded_prescan.run_prescan_shards
         basetemps: list[str] = []
 
-        def run_fake_shards(_command: Sequence[str], shards: Sequence[Sequence[str]], **kwargs: Any) -> None:
+        def run_fake_shards(
+            _command: Sequence[str], shards: Sequence[Sequence[str]], **kwargs: Unpack[_ShardRunOptions]
+        ) -> None:
             data_files = real_run([sys.executable, '-c', _FAKE_SHARD], shards, **kwargs)
             assert data_files is not None
             basetemps.extend(_last_basetemp(path).removeprefix('--basetemp=') for path in data_files)
@@ -195,7 +222,7 @@ class DescribeRunPrescanShards:
             timeout=30,
             env=env,
             combined=tmp_path / 'combined',
-            **options,
+            user_basetemp=user_basetemp,
         )
         return basetemps
 
@@ -453,9 +480,11 @@ class DescribeRunShardedPrescan:
     ) -> None:
         real_warn = coverage.control.Coverage._warn
 
-        def warn_after_a_collection(instance: Any, *args: Any, **kwargs: Any) -> None:
+        def warn_after_a_collection(
+            instance: coverage.control.Coverage, msg: str, slug: str | None = None, once: bool = False
+        ) -> None:
             gc.collect()
-            real_warn(instance, *args, **kwargs)
+            real_warn(instance, msg, slug, once)
 
         monkeypatch.setattr(coverage.control.Coverage, '_warn', warn_after_a_collection)
 
@@ -467,9 +496,9 @@ class DescribeRunShardedPrescan:
     ) -> None:
         real_combine = sharded_prescan.combine_shard_data
 
-        def combine_after_an_automatic_collection(*args: Any, **kwargs: Any) -> None:
+        def combine_after_an_automatic_collection(data_files: Sequence[Path], combined: Path) -> None:
             gc.collect()
-            real_combine(*args, **kwargs)
+            real_combine(data_files, combined)
 
         monkeypatch.setattr(sharded_prescan, 'combine_shard_data', combine_after_an_automatic_collection)
         earlier_test_leak: list[object] = [sqlite3.connect(':memory:')]

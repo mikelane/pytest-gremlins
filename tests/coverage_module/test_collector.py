@@ -15,7 +15,7 @@ from pytest_gremlins.coverage.mapper import CoverageMap
 class DescribeCoverageCollectorCreation:
     """Test CoverageCollector initialization."""
 
-    def it_creates_empty_coverage_map(self):
+    def it_creates_empty_coverage_map(self) -> None:
         collector = CoverageCollector()
         assert isinstance(collector.coverage_map, CoverageMap)
         assert len(collector.coverage_map) == 0
@@ -25,7 +25,7 @@ class DescribeCoverageCollectorCreation:
 class DescribeCoverageCollectorRecording:
     """Test recording coverage data for a test."""
 
-    def it_adds_lines_to_coverage_map(self):
+    def it_adds_lines_to_coverage_map(self) -> None:
         collector = CoverageCollector()
         coverage_data = {
             'src/auth.py': [10, 11, 12],
@@ -38,7 +38,7 @@ class DescribeCoverageCollectorRecording:
         assert collector.coverage_map.get_tests('src/auth.py', 12) == {'test_login'}
         assert collector.coverage_map.get_tests('src/utils.py', 5) == {'test_login'}
 
-    def it_records_coverage_for_multiple_tests_on_same_file(self):
+    def it_records_coverage_for_multiple_tests_on_same_file(self) -> None:
         collector = CoverageCollector()
         collector.record_test_coverage('test_login', {'src/auth.py': [10, 11]})
         collector.record_test_coverage('test_logout', {'src/auth.py': [10, 20]})
@@ -47,7 +47,7 @@ class DescribeCoverageCollectorRecording:
         assert collector.coverage_map.get_tests('src/auth.py', 11) == {'test_login'}
         assert collector.coverage_map.get_tests('src/auth.py', 20) == {'test_logout'}
 
-    def it_records_no_coverage_for_empty_coverage_data(self):
+    def it_records_no_coverage_for_empty_coverage_data(self) -> None:
         collector = CoverageCollector()
         collector.record_test_coverage('test_noop', {})
         assert len(collector.coverage_map) == 0
@@ -83,7 +83,7 @@ class DescribeCoverageCollectorFromCoveragePy:
 
         assert result == {}
 
-    def it_extracts_from_coverage_data(self):
+    def it_extracts_from_coverage_data(self) -> None:
         collector = CoverageCollector()
 
         # Mimic coverage.py's CoverageData structure
@@ -101,7 +101,7 @@ class DescribeCoverageCollectorFromCoveragePy:
             'src/utils.py': [5, 6],
         }
 
-    def it_excludes_files_with_none_lines_when_extracting(self):
+    def it_excludes_files_with_none_lines_when_extracting(self) -> None:
         collector = CoverageCollector()
 
         # Mimic coverage.py's CoverageData structure where a file has no lines
@@ -119,7 +119,7 @@ class DescribeCoverageCollectorFromCoveragePy:
             # src/empty.py is excluded because lines() returned None
         }
 
-    def it_excludes_files_with_empty_lines_when_extracting(self):
+    def it_excludes_files_with_empty_lines_when_extracting(self) -> None:
         collector = CoverageCollector()
 
         mock_coverage_data = MagicMock(spec=coverage.CoverageData)
@@ -141,11 +141,11 @@ class DescribeCoverageCollectorFromCoveragePy:
 class DescribeCoverageCollectorTestTracking:
     """Test tracking which tests have been recorded."""
 
-    def it_returns_empty_recorded_tests_initially(self):
+    def it_returns_empty_recorded_tests_initially(self) -> None:
         collector = CoverageCollector()
         assert collector.recorded_tests == set()
 
-    def it_tracks_recorded_tests(self):
+    def it_tracks_recorded_tests(self) -> None:
         collector = CoverageCollector()
         collector.record_test_coverage('test_login', {'src/auth.py': [10]})
         collector.record_test_coverage('test_logout', {'src/auth.py': [20]})
@@ -156,14 +156,14 @@ class DescribeCoverageCollectorTestTracking:
 class DescribeCoverageCollectorStats:
     """Test coverage collection statistics."""
 
-    def it_returns_zero_stats_for_empty_collector(self):
+    def it_returns_zero_stats_for_empty_collector(self) -> None:
         collector = CoverageCollector()
         stats = collector.get_stats()
         assert stats['total_tests'] == 0
         assert stats['total_locations'] == 0
         assert stats['total_mappings'] == 0
 
-    def it_counts_tests_locations_and_mappings_in_stats(self):
+    def it_counts_tests_locations_and_mappings_in_stats(self) -> None:
         collector = CoverageCollector()
         collector.record_test_coverage('test_login', {'src/auth.py': [10, 11]})
         collector.record_test_coverage('test_logout', {'src/auth.py': [10, 20]})

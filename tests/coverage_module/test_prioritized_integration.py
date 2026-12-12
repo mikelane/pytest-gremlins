@@ -20,7 +20,7 @@ class DescribePrioritizedSelectorCompatibility:
     """Test that PrioritizedSelector can replace TestSelector in plugin usage."""
 
     @pytest.fixture
-    def coverage_map(self):
+    def coverage_map(self) -> CoverageMap:
         """Create a coverage map with tests of varying specificity."""
         cm = CoverageMap()
         # test_specific covers only line 42
@@ -34,7 +34,7 @@ class DescribePrioritizedSelectorCompatibility:
         return cm
 
     @pytest.fixture
-    def sample_gremlin(self):
+    def sample_gremlin(self) -> Gremlin:
         """Create a sample gremlin at line 42."""
         return Gremlin(
             gremlin_id='g001',
@@ -48,9 +48,9 @@ class DescribePrioritizedSelectorCompatibility:
 
     def it_prioritized_selector_provides_ordered_list_for_command_building(
         self,
-        coverage_map,
-        sample_gremlin,
-    ):
+        coverage_map: CoverageMap,
+        sample_gremlin: Gremlin,
+    ) -> None:
         """Verify prioritized selection returns a list (not set) for command ordering."""
         selector = PrioritizedSelector(coverage_map)
         result = selector.select_tests_prioritized(sample_gremlin)
@@ -62,9 +62,9 @@ class DescribePrioritizedSelectorCompatibility:
 
     def it_prioritized_selector_result_can_be_used_for_node_id_lookup(
         self,
-        coverage_map,
-        sample_gremlin,
-    ):
+        coverage_map: CoverageMap,
+        sample_gremlin: Gremlin,
+    ) -> None:
         """Verify result can be used to look up node IDs (like plugin does)."""
         selector = PrioritizedSelector(coverage_map)
         result = selector.select_tests_prioritized(sample_gremlin)
