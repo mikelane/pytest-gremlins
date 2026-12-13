@@ -30,9 +30,13 @@ def _statements_without_docstring(node: ast.FunctionDef) -> list[ast.stmt]:
     ]
 
 
-def _is_widening_identity(node: ast.FunctionDef) -> bool:
+def _is_static(node: ast.FunctionDef) -> bool:
+    return any(isinstance(decorator, ast.Name) and decorator.id == 'staticmethod' for decorator in node.decorator_list)
+
+
+def _is_widening_identity(node: ast.FunctionDef, *, is_method: bool = False) -> bool:
     parameters = [*node.args.posonlyargs, *node.args.args]
-    if parameters and parameters[0].arg in ('self', 'cls'):
+    if is_method and not _is_static(node) and parameters:
         parameters = parameters[1:]
     body = _statements_without_docstring(node)
     return (
@@ -50,10 +54,17 @@ def _widening_helpers(directory: str) -> list[str]:
     found: list[str] = []
     for path in sorted((REPO_ROOT / directory).rglob('*.py')):
         tree = ast.parse(path.read_text(encoding='utf-8'))
+        methods = {
+            id(member)
+            for owner in ast.walk(tree)
+            if isinstance(owner, ast.ClassDef)
+            for member in owner.body
+            if isinstance(member, ast.FunctionDef)
+        }
         found.extend(
             f'{path.relative_to(REPO_ROOT)}:{node.lineno} {node.name}'
             for node in ast.walk(tree)
-            if isinstance(node, ast.FunctionDef) and _is_widening_identity(node)
+            if isinstance(node, ast.FunctionDef) and _is_widening_identity(node, is_method=id(node) in methods)
         )
     return found
 
@@ -88,7 +99,16 @@ class DescribeWideningIdentityHelpers:
         function = method.body[0]
         assert isinstance(function, ast.FunctionDef)
 
-        assert _is_widening_identity(function) is True
+        assert _is_widening_identity(function, is_method=True) is True
+
+    def it_detects_a_static_method_whose_object_parameter_is_named_like_a_receiver(self) -> None:
+        source = 'class Holder:\n    @staticmethod\n    def widen(self: object) -> object:\n        return self\n'
+        method = ast.parse(source).body[0]
+        assert isinstance(method, ast.ClassDef)
+        function = method.body[0]
+        assert isinstance(function, ast.FunctionDef)
+
+        assert _is_widening_identity(function, is_method=True) is True
 
     def it_ignores_an_object_returning_helper_that_checks_its_argument_first(self) -> None:
         source = 'def check(value: object) -> object:\n    assert value is not None\n    return value\n'
@@ -96,6 +116,13 @@ class DescribeWideningIdentityHelpers:
         assert isinstance(function, ast.FunctionDef)
 
         assert _is_widening_identity(function) is False
+
+    @pytest.mark.parametrize('name', ['self', 'cls'])
+    def it_detects_a_module_level_helper_whose_object_parameter_is_named_like_a_receiver(self, name: str) -> None:
+        function = ast.parse(f'def widen({name}: object) -> object:\n    return {name}\n').body[0]
+        assert isinstance(function, ast.FunctionDef)
+
+        assert _is_widening_identity(function) is True
 
 
 @pytest.mark.medium
