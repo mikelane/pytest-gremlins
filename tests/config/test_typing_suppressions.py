@@ -7,8 +7,9 @@ The grammar, from the typing standards of #1145. ``<reason>`` is at least ``MINI
 - ``cast(...)`` with ``# cast: <reason>`` on its line or the line directly above;
 - every line that refers to ``Any``, outside an import, with ``# any: <reason>`` on that line.
 
-The baseline file records how many of each kind exist per top-level directory. The check fails when a count is above
-its baseline or below it, so every change to the counts shows in the pull request that makes it.
+The baseline file records how many of each kind exist per scanned directory; a key ending in ``/*.py`` covers only
+the files directly in that directory, so ``tests/*.py`` holds the top-level test helpers. The check fails when a
+count is above its baseline or below it, so every change to the counts shows in the pull request that makes it.
 """
 
 from __future__ import annotations
@@ -310,13 +311,21 @@ def _check_ignore_marker(
             findings.append(Finding(path, line, '"noqa: ANN401" needs a reason of 15+ characters after it'))
 
 
+TOP_LEVEL_SUFFIX = '/*.py'
+
+
+def scanned_files(key: str, root: Path = REPO_ROOT) -> list[Path]:
+    """Return the Python files a baseline key names: ``<dir>/*.py`` is the top level of ``dir``, else the whole tree."""
+    if key.endswith(TOP_LEVEL_SUFFIX):
+        return sorted((root / key.removesuffix(TOP_LEVEL_SUFFIX)).glob('*.py'))
+    return sorted(path for path in (root / key).rglob('*.py') if '__pycache__' not in path.parts)
+
+
 def scan_directory(directory: str, root: Path = REPO_ROOT) -> Scan:
-    """Scan every Python file under ``root / directory``."""
+    """Scan every Python file that the baseline key ``directory`` names under ``root``."""
     findings: list[Finding] = []
     counts: Counter[str] = Counter()
-    for source_file in sorted((root / directory).rglob('*.py')):
-        if '__pycache__' in source_file.parts:
-            continue
+    for source_file in scanned_files(directory, root):
         scan = scan_source(source_file.read_text(encoding='utf-8'), source_file.relative_to(root).as_posix())
         findings.extend(scan.findings)
         counts.update(scan.counts)
@@ -557,3 +566,20 @@ class DescribeTypingSuppressionsInTheRepository:
         assert [str(finding) for finding in scan.findings] == [
             'pkg/mod.py:1: cast() needs a "# cast: <reason>" of 15+ characters here or above'
         ]
+
+    def it_scans_only_the_top_level_files_for_a_star_key(self, tmp_path: Path) -> None:
+        (tmp_path / 'pkg' / 'sub').mkdir(parents=True)
+        (tmp_path / 'pkg' / 'top.py').write_text('y = cast(int, v)\n', encoding='utf-8')
+        (tmp_path / 'pkg' / 'sub' / 'nested.py').write_text('y = cast(int, v)\n', encoding='utf-8')
+
+        scan = scan_directory('pkg/*.py', root=tmp_path)
+
+        assert [str(finding) for finding in scan.findings] == [
+            'pkg/top.py:1: cast() needs a "# cast: <reason>" of 15+ characters here or above'
+        ]
+
+    @pytest.mark.parametrize('key', ['missing', 'missing/*.py'])
+    def it_counts_nothing_for_a_directory_that_holds_no_python_files_yet(self, tmp_path: Path, key: str) -> None:
+        scan = scan_directory(key, root=tmp_path)
+
+        assert (scan.findings, _counts_of(scan)) == ([], dict.fromkeys(KINDS, 0))
