@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 
-from .json_documents import (
+from tests.json_documents import (
     json_object,
     json_object_map,
     json_objects,
@@ -29,7 +29,7 @@ from .json_documents import (
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from .json_documents import JsonObject
+    from tests.json_documents import JsonObject
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CI_WORKFLOW = REPO_ROOT / '.github' / 'workflows' / 'ci.yml'

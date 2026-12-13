@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 
-from .json_documents import (
+from tests.json_documents import (
     json_object,
     json_object_map,
     json_objects,
@@ -23,7 +23,7 @@ from .json_documents import (
 )
 
 if TYPE_CHECKING:
-    from .json_documents import JsonObject
+    from tests.json_documents import JsonObject
 
 CI_WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'ci.yml'
 AGGREGATE_JOB = 'all-checks'

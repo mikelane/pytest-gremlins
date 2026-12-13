@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from .json_documents import (
+from tests.json_documents import (
     json_list,
     json_text,
 )

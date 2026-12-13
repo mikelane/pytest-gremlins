@@ -27,11 +27,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pytest_gremlins._typing_compat import override
-
-from .json_documents import json_object_map
+from tests.json_documents import json_object_map
 
 if TYPE_CHECKING:
-    from .json_documents import JsonObject
+    from tests.json_documents import JsonObject
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_PATH = Path(__file__).with_name('typing_suppressions_baseline.json')

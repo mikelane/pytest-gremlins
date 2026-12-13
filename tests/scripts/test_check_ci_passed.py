@@ -20,18 +20,19 @@ import urllib.request
 import pytest
 import yaml
 
-from .bytes_response import BytesResponse
-from .json_documents import (
+from tests.json_documents import (
     json_list,
     json_object,
     json_object_map,
 )
 
+from .bytes_response import BytesResponse
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from types import ModuleType
 
-    from .json_documents import (
+    from tests.json_documents import (
         JsonObject,
     )
 

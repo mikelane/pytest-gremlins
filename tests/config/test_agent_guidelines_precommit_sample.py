@@ -11,13 +11,13 @@ from typing import (
 import pytest
 import yaml
 
-from .json_documents import (
+from tests.json_documents import (
     json_objects,
     json_text,
 )
 
 if TYPE_CHECKING:
-    from .json_documents import JsonObject
+    from tests.json_documents import JsonObject
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 GUIDELINES_PATH = REPO_ROOT / 'docs' / 'design' / 'AGENT_GUIDELINES.md'

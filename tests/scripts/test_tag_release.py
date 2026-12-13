@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from .json_documents import (
+from tests.json_documents import (
     json_list,
     json_object,
     json_text,
@@ -38,7 +38,7 @@ from .json_documents import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from .json_documents import (
+    from tests.json_documents import (
         JsonObject,
     )
 
