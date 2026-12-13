@@ -106,17 +106,15 @@ class _RecordingParser(_RecordingGroup):
         return _RecordingGroup(self._recorded)
 
 
-def _widened_to_object(value: object) -> object:
-    """Return ``value`` typed as ``object``, so a cast to a final class does not see the narrower type."""
-    return value
+def _as_pytest_parser(recording: object) -> pytest.Parser:
+    # cast: _RecordingParser duck-types the Parser calls the hook makes; it cannot subclass pytest's final Parser
+    return cast('pytest.Parser', recording)
 
 
 def _registered_parser_options() -> list[_RecordedOption]:
     """Return every option the plugin's hook registers, whichever group (or none) it adds them to."""
     recorded: list[_RecordedOption] = []
-    recorder = _widened_to_object(_RecordingParser(recorded))
-    # cast: pytest.Parser is final, so the recorder stands in for it through ``object``
-    pytest_addoption(cast('pytest.Parser', recorder))
+    pytest_addoption(_as_pytest_parser(_RecordingParser(recorded)))
     return recorded
 
 
