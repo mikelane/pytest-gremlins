@@ -21,6 +21,8 @@ import pytest
 from pytest_gremlins.cache.versions import installed_versions_fingerprint
 from pytest_gremlins.operators.comparison import ComparisonOperator
 
+from .dynamic_operators import instantiate_operator
+
 if TYPE_CHECKING:
     from pytest_gremlins.operators.protocol import GremlinOperator
 
@@ -38,8 +40,7 @@ def _load_operator(
     module = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, module_name, module)
     spec.loader.exec_module(module)
-    operator: GremlinOperator = module.HelperOperator()
-    return operator
+    return instantiate_operator(module, 'HelperOperator')
 
 
 @pytest.mark.medium
@@ -118,7 +119,8 @@ class DescribeLocalOperatorHelperInFingerprint:
 
 
 def _always_misses(operator: object, root: Path) -> bool:
-    operators = cast('list[GremlinOperator]', [operator])
+    # cast: one case hands in a plain object that no distribution installs, to show it still keys stably
+    operators = [cast('GremlinOperator', operator)]
     return installed_versions_fingerprint(operators, root) != installed_versions_fingerprint(operators, root)
 
 
@@ -198,5 +200,4 @@ def _load_operator_unregistered(path: Path, module_name: str) -> GremlinOperator
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    operator: GremlinOperator = module.HelperOperator()
-    return operator
+    return instantiate_operator(module, 'HelperOperator')

@@ -11,6 +11,8 @@ import pytest
 from pytest_gremlins.cache import versions
 from pytest_gremlins.cache.versions import installed_versions_fingerprint
 
+from .dynamic_operators import instantiate_operator
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -39,8 +41,7 @@ def operator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GremlinOperator
     module.__file__ = str(conftest)
     monkeypatch.setitem(sys.modules, 'conftest', module)
     exec(compile(OPERATOR_SOURCE, str(conftest), 'exec'), module.__dict__)  # noqa: S102
-    local: GremlinOperator = module.Local()
-    return local
+    return instantiate_operator(module, 'Local')
 
 
 def _fingerprint_label(operator: GremlinOperator, tmp_path: Path, project_root: Path | None = None) -> str:

@@ -9,8 +9,10 @@ from contextlib import (
 import sqlite3
 from typing import TYPE_CHECKING
 
+from .loose_calls import forwardable
+
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
     import pytest
 
@@ -29,16 +31,16 @@ def record_commits(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         A list that grows by one entry per commit.
     """
     commits: list[str] = []
-    real_connect = sqlite3.connect
+    real_connect = forwardable(sqlite3.connect)
 
     def record(statement: str) -> None:
         if statement.strip().upper() == 'COMMIT':
             commits.append(statement)
 
     def connect_and_record(*args: object, **kwargs: object) -> sqlite3.Connection:
-        connection = real_connect(*args, **kwargs)  # type: ignore[call-overload]
+        connection = real_connect(*args, **kwargs)
         connection.set_trace_callback(record)
-        return connection  # type: ignore[no-any-return]
+        return connection
 
     monkeypatch.setattr(sqlite3, 'connect', connect_and_record)
     return commits
@@ -54,19 +56,19 @@ def record_statements(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         A list that grows by one entry per statement.
     """
     statements: list[str] = []
-    real_connect = sqlite3.connect
+    real_connect = forwardable(sqlite3.connect)
 
     def connect_and_record(*args: object, **kwargs: object) -> sqlite3.Connection:
-        connection = real_connect(*args, **kwargs)  # type: ignore[call-overload]
+        connection = real_connect(*args, **kwargs)
         connection.set_trace_callback(statements.append)
-        return connection  # type: ignore[no-any-return]
+        return connection
 
     monkeypatch.setattr(sqlite3, 'connect', connect_and_record)
     return statements
 
 
 @contextmanager
-def traced_statements(store: ResultStore) -> Iterator[list[str]]:
+def traced_statements(store: ResultStore) -> Generator[list[str]]:
     """Record every SQL statement an already-open store runs inside the ``with`` block.
 
     The one place tests reach into the store's connection, so a rename of that

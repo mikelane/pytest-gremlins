@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
+import importlib
 import math
 from typing import TYPE_CHECKING
 
 import pytest
-from rerun_samples import (  # type: ignore[import-not-found]
-    GREMLIN_ARGS,
-    SAMPLE,
-    verdicts,
-)
 
 from pytest_gremlins import plugin
 from pytest_gremlins.cache.incremental import (
@@ -23,6 +19,15 @@ from pytest_gremlins.plugin import (
     _check_cache_for_gremlin,
 )
 from pytest_gremlins.reporting.results import GremlinResultStatus
+
+_RERUN_SAMPLES = importlib.import_module('rerun_samples')
+SAMPLE = str(_RERUN_SAMPLES.SAMPLE)
+GREMLIN_ARGS = tuple(str(argument) for argument in _RERUN_SAMPLES.GREMLIN_ARGS)
+
+
+def verdicts(output: str) -> dict[str, int]:
+    return {str(label): int(count) for label, count in _RERUN_SAMPLES.verdicts(output).items()}
+
 
 if TYPE_CHECKING:
     from pathlib import Path

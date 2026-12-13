@@ -53,7 +53,7 @@ def _promised_swaps(docstring: str) -> list[tuple[str, str]]:
     for bullet in PROMISE_BULLET.finditer(docstring):
         shape = PROMISE_SHAPE.match(bullet.group('line'))
         assert shape is not None, f'unparseable promise: {bullet.group("line")!r}'
-        swaps.append((shape.group('source'), shape.group('target')))
+        swaps.append((str(shape.group('source')), str(shape.group('target'))))
     return swaps
 
 

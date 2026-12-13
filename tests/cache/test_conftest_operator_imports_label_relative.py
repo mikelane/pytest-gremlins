@@ -8,7 +8,7 @@ import sys
 import types
 from typing import (
     TYPE_CHECKING,
-    Any,
+    cast,
 )
 
 import pytest
@@ -16,6 +16,7 @@ import pytest
 from pytest_gremlins.cache.versions import installed_versions_fingerprint
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from pytest_gremlins.operators.protocol import GremlinOperator
@@ -41,8 +42,8 @@ def _operator_from(conftest: Path, module_name: str, monkeypatch: pytest.MonkeyP
     module.__file__ = str(conftest)
     monkeypatch.setitem(sys.modules, module_name, module)
     exec(compile(OPERATOR_SOURCE, str(conftest), 'exec'), module.__dict__)  # noqa: S102
-    local: GremlinOperator = module.Local()
-    return local
+    # cast: the class was written into the module at run time, so its type is unknown to the checker
+    return cast('GremlinOperator', module.Local())
 
 
 def _lbl(op: GremlinOperator, root: Path, conftest: Path) -> str:
@@ -167,12 +168,12 @@ class DescribeRelativeImportsInConftestOperatorLabel:
         conftest.write_text('from . import m0\n')
         op = _operator_from(conftest, 'conftest', monkeypatch)
         parsed: Counter[str] = Counter()
-        real_parse = ast.parse
+        # cast: this wrapper forwards whatever arguments its caller passed to the real parser
+        real_parse = cast('Callable[..., object]', ast.parse)
 
-        def counting_parse(source: bytes, filename: str = '<unknown>', *args: Any, **kwargs: Any) -> ast.Module:
+        def counting_parse(source: bytes, filename: str = '<unknown>', *args: object, **kwargs: object) -> object:
             parsed[filename] += 1
-            module: ast.Module = real_parse(source, filename, *args, **kwargs)
-            return module
+            return real_parse(source, filename, *args, **kwargs)
 
         monkeypatch.setattr(ast, 'parse', counting_parse)
 

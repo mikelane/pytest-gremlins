@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 from typing import (
     TYPE_CHECKING,
-    Any,
 )
 
 import pytest
@@ -217,7 +216,7 @@ class TestIsSmall:
 
         return pytester_with_markers
 
-    def _run_with_json_report(self, pytester: pytest.Pytester) -> tuple[pytest.RunResult, list[dict[str, Any]]]:
+    def _run_with_json_report(self, pytester: pytest.Pytester) -> tuple[pytest.RunResult, list[dict[str, object]]]:
         report_path = pytester.path.joinpath(*_REPORT_RELATIVE_PATH)
         report_path.unlink(missing_ok=True)
         result = pytester.runpytest(*_GREMLIN_ARGS)

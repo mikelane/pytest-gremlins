@@ -17,18 +17,21 @@ for the same source and tests:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 import hashlib
 from pathlib import Path
 import re
 import shutil
 import subprocess
+from typing import TYPE_CHECKING
 
 import pytest
 
 from pytest_gremlins.cache.incremental import RUNNER_FIDELITY_VERSION
 from pytest_gremlins.cache.versions import CACHE_VERSION
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 ALLOWLIST_PRAGMA = '# pragma: allowlist secret'
 NOQA_E501 = '# noqa: E501'

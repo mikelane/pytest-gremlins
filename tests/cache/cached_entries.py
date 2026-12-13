@@ -16,4 +16,5 @@ if TYPE_CHECKING:
 
 
 def partial_entry(**fields: object) -> CachedGremlinResult:
+    # cast: the helper exists to hand the type checker a payload that is smaller than the full result shape
     return cast('CachedGremlinResult', dict(fields))

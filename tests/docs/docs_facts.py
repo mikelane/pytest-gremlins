@@ -7,13 +7,15 @@ the docs describe.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterable
 from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
 import tomllib
-from typing import Any
+from typing import (
+    TYPE_CHECKING,
+    cast,
+)
 
 from pytest_gremlins.config import (
     CONFIG_KEYS,
@@ -22,6 +24,11 @@ from pytest_gremlins.config import (
 from pytest_gremlins.plugin import pytest_addoption
 
 from .emitted_messages import MESSAGE_PREFIX
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCS_ROOT = REPO_ROOT / 'docs'
@@ -59,21 +66,21 @@ class RegisteredOption:
 class _RecordedOption:
     """One ``addoption`` call: its flag names and keyword arguments, as the plugin passed them."""
 
-    def __init__(self, names: tuple[str, ...], attrs: dict[str, Any]) -> None:
+    def __init__(self, names: tuple[str, ...], attrs: dict[str, object]) -> None:
         self._names = names
         self._attrs = attrs
 
     def names(self) -> list[str]:
         return list(self._names)
 
-    def attrs(self) -> dict[str, Any]:
+    def attrs(self) -> dict[str, object]:
         return self._attrs
 
     @property
     def default(self) -> object:
         if 'default' in self._attrs:
             return self._attrs['default']
-        return {'store_true': False, 'store_false': True}.get(self._attrs.get('action', ''))
+        return {'store_true': False, 'store_false': True}.get(str(self._attrs.get('action', '')))
 
 
 class _RecordingGroup:
@@ -82,7 +89,7 @@ class _RecordingGroup:
     def __init__(self, recorded: list[_RecordedOption]) -> None:
         self._recorded = recorded
 
-    def addoption(self, *names: str, **attrs: Any) -> None:
+    def addoption(self, *names: str, **attrs: object) -> None:
         self._recorded.append(_RecordedOption(names, attrs))
 
 
@@ -97,10 +104,17 @@ class _RecordingParser(_RecordingGroup):
         return _RecordingGroup(self._recorded)
 
 
-def _registered_parser_options() -> list[Any]:
+def _opaque(value: object) -> object:
+    """Return ``value`` typed as ``object``, so a cast to a final class does not see the narrower type."""
+    return value
+
+
+def _registered_parser_options() -> list[_RecordedOption]:
     """Return every option the plugin's hook registers, whichever group (or none) it adds them to."""
     recorded: list[_RecordedOption] = []
-    pytest_addoption(_RecordingParser(recorded))  # type: ignore[arg-type]
+    recorder = _opaque(_RecordingParser(recorded))
+    # cast: pytest.Parser is final, so the recorder stands in for it through ``object``
+    pytest_addoption(cast('pytest.Parser', recorder))
     return recorded
 
 
@@ -121,9 +135,9 @@ def registered_help_defaults() -> dict[str, str]:
     """Map each flag whose help text states ``(default: X...)`` to that ``X``."""
     stated: dict[str, str] = {}
     for option in _registered_parser_options():
-        match = _HELP_DEFAULT.search(option.attrs().get('help') or '')
+        match = _HELP_DEFAULT.search(str(option.attrs().get('help') or ''))
         if match:
-            stated.update(dict.fromkeys(option.names(), match.group(1)))
+            stated.update(dict.fromkeys(option.names(), str(match.group(1))))
     return stated
 
 
@@ -168,7 +182,9 @@ def fenced_blocks(page: Path) -> list[tuple[str, list[tuple[int, str]]]]:
     for number, line in enumerate(page.read_text(encoding='utf-8').splitlines(), start=1):
         fence = _FENCE.match(line)
         if fence and opening_marker is None:
-            opening_marker, language, lines = fence.group(1), _language(fence.group(2)), []
+            opening_marker = str(fence.group(1))
+            language = _language(str(fence.group(2)))
+            lines = []
         elif fence and _closes(opening_marker, fence.group(1), fence.group(2)):
             blocks.append((language, lines))
             opening_marker = None
@@ -179,7 +195,7 @@ def fenced_blocks(page: Path) -> list[tuple[str, list[tuple[int, str]]]]:
 
 def _language(info_string: str) -> str:
     """Return the leading language tag of an opening fence's info string, lowercased."""
-    return re.split(r'\W', info_string.strip(), maxsplit=1)[0].lower()
+    return str(re.split(r'\W', info_string.strip(), maxsplit=1)[0]).lower()
 
 
 def _closes(opening_marker: str | None, marker: str, trailing_text: str) -> bool:

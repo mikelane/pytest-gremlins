@@ -10,12 +10,14 @@ from pathlib import Path
 import sys
 from typing import (
     TYPE_CHECKING,
-    Any,
 )
 
 import pytest
 
 from pytest_gremlins.cache.versions import installed_versions_fingerprint
+
+from .dynamic_operators import instantiate_operator
+from .loose_calls import forwardable
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -37,8 +39,7 @@ MODULES = (
 
 
 def _operator_from(module: str) -> GremlinOperator:
-    operator: GremlinOperator = importlib.import_module(module).OwnedOperator()
-    return operator
+    return instantiate_operator(importlib.import_module(module), 'OwnedOperator')
 
 
 def _dist_info(site: Path, name: str, record: str) -> Path:
@@ -88,9 +89,9 @@ class DescribeOperatorOwnerLookupGaps:
         (site / '_pth_dist.pth').write_text(f'{src}\n')
         importlib.invalidate_caches()
         read_paths: list[str] = []
-        original = Path.read_text
+        original = forwardable(Path.read_text)
 
-        def recording_read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+        def recording_read_text(self: Path, *args: object, **kwargs: object) -> str:
             read_paths.append(self.name)
             return original(self, *args, **kwargs)
 

@@ -13,11 +13,13 @@ from pytest_gremlins.instrumentation.transformer import (
     gremlin_file_prefix,
 )
 
+from .cached_entries import partial_entry
+
 if TYPE_CHECKING:
     from pathlib import Path
 
 SOURCE = 'def f(a, b):\n    return a < b\n'
-RESULT = {'status': 'zapped'}
+RESULT = partial_entry(status='zapped')
 
 
 @pytest.mark.medium
@@ -27,10 +29,10 @@ class DescribePruneAgainstRealKeyProducers:
         gremlin_id = collect_gremlins(SOURCE, file_path)[0][0].gremlin_id
         old_hash, current_hash = 'old-hash', ContentHasher().hash_string(SOURCE)
         with IncrementalCache(tmp_path / '.gremlins_cache') as cache:
-            cache.cache_result(gremlin_id, old_hash, {'t.py': 'h'}, RESULT)  # type: ignore[arg-type]
-            cache.cache_result(gremlin_id, current_hash, {'t.py': 'h'}, RESULT)  # type: ignore[arg-type]
+            cache.cache_result(gremlin_id, old_hash, {'t.py': 'h'}, RESULT)
+            cache.cache_result(gremlin_id, current_hash, {'t.py': 'h'}, RESULT)
 
             cache.prune_stale_sources({gremlin_file_prefix(file_path): {current_hash}})
 
             assert cache.get_cached_result(gremlin_id, old_hash, {'t.py': 'h'}) is None
-            assert cache.get_cached_result(gremlin_id, current_hash, {'t.py': 'h'}) == RESULT  # type: ignore[comparison-overlap]
+            assert cache.get_cached_result(gremlin_id, current_hash, {'t.py': 'h'}) == RESULT

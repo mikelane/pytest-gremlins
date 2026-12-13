@@ -7,11 +7,9 @@ same run differ.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 import importlib
 import importlib.util
 import json
-from pathlib import Path
 import sys
 from typing import TYPE_CHECKING
 
@@ -19,7 +17,12 @@ import pytest
 
 from pytest_gremlins.cache.versions import installed_versions_fingerprint
 
+from .dynamic_operators import instantiate_operator
+
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
     from pytest_gremlins.operators.protocol import GremlinOperator
 
 OPERATOR_SOURCE = 'class HelperOperator:\n    name = "helper"\n    description = "v1"\n'
@@ -118,8 +121,7 @@ def _load_conftest_operator(conftest: Path) -> GremlinOperator:
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
-    operator: GremlinOperator = module.HelperOperator()
-    return operator
+    return instantiate_operator(module, 'HelperOperator')
 
 
 @pytest.mark.medium

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from typing import (
     Any,
-    cast,
 )
 
 import pytest
@@ -28,21 +27,22 @@ _MkdocsLoader.add_multi_constructor('tag:yaml.org,2002:python/', lambda _loader,
 _MkdocsLoader.add_constructor('!ENV', lambda _loader, _node: None)
 
 
-def _mkdocs_config() -> dict[str, Any]:
+def _mkdocs_config() -> dict[str, Any]:  # any: the parsed mkdocs.yml has no schema the checker can see
     config = yaml.load((REPO_ROOT / 'mkdocs.yml').read_text(encoding='utf-8'), Loader=_MkdocsLoader)  # noqa: S506
-    return cast('dict[str, Any]', config)
+    assert isinstance(config, dict)
+    return config
 
 
 @pytest.mark.medium
 class DescribeNavCoverage:
     """mkdocs.yml makes an orphan page a strict-build failure."""
 
-    def it_warns_about_pages_that_are_not_in_the_nav(self):
+    def it_warns_about_pages_that_are_not_in_the_nav(self) -> None:
         omitted_files = _mkdocs_config().get('validation', {}).get('nav', {}).get('omitted_files')
 
         assert omitted_files == 'warn'
 
-    def it_lists_only_pages_that_exist_as_left_out_of_the_nav_on_purpose(self):
+    def it_lists_only_pages_that_exist_as_left_out_of_the_nav_on_purpose(self) -> None:
         listed = _mkdocs_config().get('not_in_nav', '').split()
 
         missing = [page for page in listed if not (DOCS_ROOT / page).is_file()]

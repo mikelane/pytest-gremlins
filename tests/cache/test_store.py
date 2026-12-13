@@ -18,7 +18,7 @@ from .cached_entries import partial_entry
 class DescribeResultStore:
     """Tests for ResultStore class."""
 
-    def it_creates_database_file(self, tmp_path):
+    def it_creates_database_file(self, tmp_path: Path) -> None:
         """Store creates SQLite database at specified path."""
         db_path = tmp_path / '.gremlins_cache' / 'results.db'
 
@@ -27,7 +27,7 @@ class DescribeResultStore:
 
         assert db_path.exists()
 
-    def it_creates_parent_directories(self, tmp_path):
+    def it_creates_parent_directories(self, tmp_path: Path) -> None:
         """Store creates parent directories if they don't exist."""
         db_path = tmp_path / 'nested' / 'deep' / 'results.db'
 
@@ -36,14 +36,14 @@ class DescribeResultStore:
 
         assert db_path.exists()
 
-    def it_returns_none_for_unknown_key(self, tmp_path):
+    def it_returns_none_for_unknown_key(self, tmp_path: Path) -> None:
         """get returns None for cache miss."""
         with ResultStore(tmp_path / 'results.db') as store:
             result = store.get('nonexistent_key')
 
         assert result is None
 
-    def it_put_and_get_retrieves_stored_result(self, tmp_path):
+    def it_put_and_get_retrieves_stored_result(self, tmp_path: Path) -> None:
         """put stores result that can be retrieved with get."""
         cache_key = 'abc123'
         result = partial_entry(gremlin_id='g001', status=GremlinResultStatus.ZAPPED.value, killing_test='test_foo')
@@ -54,7 +54,7 @@ class DescribeResultStore:
 
         assert retrieved == result
 
-    def it_put_overwrites_existing_entry(self, tmp_path):
+    def it_put_overwrites_existing_entry(self, tmp_path: Path) -> None:
         """put replaces existing entry with same key."""
         cache_key = 'abc123'
         original = partial_entry(gremlin_id='g001', status='zapped')
@@ -67,7 +67,7 @@ class DescribeResultStore:
 
         assert retrieved == updated
 
-    def it_persists_across_instances(self, tmp_path):
+    def it_persists_across_instances(self, tmp_path: Path) -> None:
         """Data persists when store is reopened."""
         db_path = tmp_path / 'results.db'
         cache_key = 'persistent_key'
@@ -81,7 +81,7 @@ class DescribeResultStore:
 
         assert retrieved == result
 
-    def it_delete_removes_entry(self, tmp_path):
+    def it_delete_removes_entry(self, tmp_path: Path) -> None:
         """delete removes entry from cache."""
         cache_key = 'to_delete'
         result = partial_entry(gremlin_id='g001', status='zapped')
@@ -93,12 +93,12 @@ class DescribeResultStore:
 
         assert retrieved is None
 
-    def it_ignores_deletion_of_nonexistent_keys(self, tmp_path):
+    def it_ignores_deletion_of_nonexistent_keys(self, tmp_path: Path) -> None:
         """delete on missing key does nothing (no error)."""
         with ResultStore(tmp_path / 'results.db') as store:
             store.delete('nonexistent')  # No exception raised
 
-    def it_clear_removes_all_entries(self, tmp_path):
+    def it_clear_removes_all_entries(self, tmp_path: Path) -> None:
         """clear removes all cached entries."""
         with ResultStore(tmp_path / 'results.db') as store:
             store.put('key1', partial_entry(status='zapped'))
@@ -110,7 +110,7 @@ class DescribeResultStore:
         assert result1 is None
         assert result2 is None
 
-    def it_has_returns_true_for_existing_key(self, tmp_path):
+    def it_has_returns_true_for_existing_key(self, tmp_path: Path) -> None:
         """has returns True when key exists in cache."""
         with ResultStore(tmp_path / 'results.db') as store:
             store.put('exists', partial_entry(status='zapped'))
@@ -118,14 +118,14 @@ class DescribeResultStore:
 
         assert result is True
 
-    def it_has_returns_false_for_missing_key(self, tmp_path):
+    def it_has_returns_false_for_missing_key(self, tmp_path: Path) -> None:
         """has returns False when key not in cache."""
         with ResultStore(tmp_path / 'results.db') as store:
             result = store.has('missing')
 
         assert result is False
 
-    def it_keys_returns_all_cache_keys(self, tmp_path):
+    def it_keys_returns_all_cache_keys(self, tmp_path: Path) -> None:
         """keys returns list of all cached keys."""
         with ResultStore(tmp_path / 'results.db') as store:
             store.put('alpha', partial_entry(status='zapped'))
@@ -135,14 +135,14 @@ class DescribeResultStore:
 
         assert set(keys) == {'alpha', 'beta', 'gamma'}
 
-    def it_keys_returns_empty_list_when_empty(self, tmp_path):
+    def it_keys_returns_empty_list_when_empty(self, tmp_path: Path) -> None:
         """keys returns empty list for empty cache."""
         with ResultStore(tmp_path / 'results.db') as store:
             keys = store.keys()
 
         assert keys == []
 
-    def it_returns_number_of_entries(self, tmp_path):
+    def it_returns_number_of_entries(self, tmp_path: Path) -> None:
         """count returns total number of cached entries."""
         with ResultStore(tmp_path / 'results.db') as store:
             store.put('key1', partial_entry(status='zapped'))
@@ -151,14 +151,14 @@ class DescribeResultStore:
 
         assert count == 2
 
-    def it_returns_zero_when_empty(self, tmp_path):
+    def it_returns_zero_when_empty(self, tmp_path: Path) -> None:
         """count returns 0 for empty cache."""
         with ResultStore(tmp_path / 'results.db') as store:
             count = store.count()
 
         assert count == 0
 
-    def it_context_manager_closes_connection(self, tmp_path):
+    def it_context_manager_closes_connection(self, tmp_path: Path) -> None:
         """Store can be used as context manager."""
         db_path = tmp_path / 'results.db'
 
@@ -171,7 +171,7 @@ class DescribeResultStore:
 
         assert result == partial_entry(status='zapped')
 
-    def it_stores_complex_nested_data(self, tmp_path):
+    def it_stores_complex_nested_data(self, tmp_path: Path) -> None:
         """Store handles complex nested data structures."""
         complex_result = partial_entry(
             gremlin_id='g001',
@@ -192,7 +192,7 @@ class DescribeResultStore:
 
         assert retrieved == complex_result
 
-    def it_delete_by_prefix_removes_matching_keys(self, tmp_path):
+    def it_delete_by_prefix_removes_matching_keys(self, tmp_path: Path) -> None:
         """delete_by_prefix removes all keys with given prefix."""
         with ResultStore(tmp_path / 'results.db') as store:
             store.put('file1:g001', partial_entry(status='zapped'))
@@ -233,7 +233,7 @@ class DescribeResultStore:
 
             assert store.count() == 0
 
-    def it_recreates_database_when_corrupted(self, tmp_path, caplog):
+    def it_recreates_database_when_corrupted(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
         """Corrupted database file is deleted and recreated with warning."""
         db_path = tmp_path / 'results.db'
         db_path.write_bytes(b'not a valid sqlite database')

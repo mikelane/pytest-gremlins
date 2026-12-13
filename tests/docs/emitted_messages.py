@@ -7,17 +7,15 @@ Placeholders in it (f-string fields, ``%s``-style and ``{}``-style format fields
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 import re
-from typing import TypeGuard
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 MESSAGE_PREFIX = 'pytest-gremlins:'
 VALIDATION_MODULE = 'config.py'
 """The module whose ``ValueError`` messages the plugin re-raises as ``pytest.UsageError``."""
-
-
-class _ValueErrorRaise(ast.Raise):
-    exc: ast.Call
 
 
 _WILDCARD = '\x00'
@@ -49,8 +47,9 @@ def wrapped_validation_templates(source: str) -> list[str]:
     """
     templates: list[str] = []
     for node in ast.walk(ast.parse(source)):
-        if _is_value_error_raise(node):
-            text = _template_text(node.exc.args[0])
+        message = _value_error_message(node)
+        if message is not None:
+            text = _template_text(message)
             if text is not None:
                 templates.append(f'{MESSAGE_PREFIX} {text}')
     return [template for template in templates if _has_stable_phrase(template)]
@@ -82,14 +81,17 @@ def line_is_emittable(doc_line: str, templates: list[str], *, continues: bool) -
     return any(re.fullmatch(_pattern(template), text) for template in templates)
 
 
-def _is_value_error_raise(node: ast.AST) -> TypeGuard[_ValueErrorRaise]:
-    return (
+def _value_error_message(node: ast.AST) -> ast.expr | None:
+    """Return the message argument of a ``raise ValueError(message)`` node, or ``None`` for any other node."""
+    if (
         isinstance(node, ast.Raise)
         and isinstance(node.exc, ast.Call)
         and isinstance(node.exc.func, ast.Name)
         and node.exc.func.id == 'ValueError'
         and len(node.exc.args) == 1
-    )
+    ):
+        return node.exc.args[0]
+    return None
 
 
 def _docstring_nodes(tree: ast.AST) -> set[int]:

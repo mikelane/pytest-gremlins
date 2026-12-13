@@ -15,7 +15,7 @@ GUIDE_DIR = DOCS_DIR / 'guide'
 def _section(text: str, heading: str) -> str:
     match = re.search(rf'^## {re.escape(heading)}\n(.*?)(?=^## |\Z)', text, re.S | re.M)
     assert match is not None
-    return match.group(1)
+    return str(match.group(1))
 
 
 @pytest.mark.medium

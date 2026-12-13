@@ -16,6 +16,8 @@ import pytest
 
 from pytest_gremlins.cache.versions import installed_versions_fingerprint
 
+from .dynamic_operators import instantiate_operator
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -98,8 +100,7 @@ def _path_load_operator(path: Path, source: str, module_name: str = 'path_loaded
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    operator: GremlinOperator = module.HelperOperator()
-    return operator
+    return instantiate_operator(module, 'HelperOperator')
 
 
 @pytest.fixture

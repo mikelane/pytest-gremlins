@@ -8,15 +8,13 @@ from __future__ import annotations
 import ast
 import collections
 from pathlib import Path
-from typing import (
-    Any,
-    cast,
-)
 
 import pytest
 
 from pytest_gremlins import plugin
 from pytest_gremlins.cache.hasher import ContentHasher
+
+from .loose_calls import forwardable
 
 FILE_COUNT = 200
 IMPORTS = (
@@ -67,12 +65,12 @@ class DescribeTestFileHashingCost:
         node_ids = [f'tests/test_m{index}.py::test_x' for index in range(FILE_COUNT)]
         parses: collections.Counter[bytes] = collections.Counter()
         hashes: collections.Counter[Path] = collections.Counter()
-        real_parse: Any = ast.parse
+        real_parse = forwardable(ast.parse)
         real_hash_file = ContentHasher.hash_file
 
-        def counting_parse(source: bytes, *args: object, **kwargs: object) -> ast.Module:
+        def counting_parse(source: bytes, *args: object, **kwargs: object) -> object:
             parses[source] += 1
-            return cast('ast.Module', real_parse(source, *args, **kwargs))
+            return real_parse(source, *args, **kwargs)
 
         def counting_hash_file(self: ContentHasher, path: Path) -> str:
             hashes[path] += 1

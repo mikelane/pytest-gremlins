@@ -10,6 +10,12 @@ from .cached_entries import partial_entry
 from .commit_counter import traced_statements
 
 
+def _raise_while_tracing(store: ResultStore, traced: list[list[str]]) -> None:
+    with traced_statements(store) as statements:
+        traced.append(statements)
+        raise RuntimeError('boom')
+
+
 @pytest.mark.medium
 class DescribeTracedStatements:
     """Tests for recording the statements a store runs."""
@@ -32,12 +38,13 @@ class DescribeTracedStatements:
         assert statements == recorded
 
     def it_stops_recording_when_the_block_raises(self, tmp_path: Path) -> None:
+        traced: list[list[str]] = []
         with ResultStore(tmp_path / 'results.db') as store:
-            with pytest.raises(RuntimeError), traced_statements(store) as statements:
-                raise RuntimeError('boom')
+            with pytest.raises(RuntimeError):
+                _raise_while_tracing(store, traced)
             store.get('after')
 
-        assert statements == []
+        assert traced == [[]]
 
     def it_keeps_recording_until_the_store_closes(self, tmp_path: Path) -> None:
         store = ResultStore(tmp_path / 'results.db')
