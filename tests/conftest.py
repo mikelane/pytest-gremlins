@@ -12,13 +12,17 @@ from pathlib import Path
 import sys
 from typing import (
     TYPE_CHECKING,
-    Any,
 )
 from unittest.mock import MagicMock
 
 import pytest
-from secret_env_scrub import scrub_secret_env  # type: ignore[import-not-found]
-from xdist_env import hide_outer_xdist_worker_env  # type: ignore[import-not-found]  # noqa: F401
+
+# A test copies this conftest beside these two modules into a bare directory (tests/plugin/test_secret_env_scrub.py),
+# so they are imported by bare name. ty finds them through its tests extra-path; mypy has no such root.
+from secret_env_scrub import scrub_secret_env  # type: ignore[import-not-found]  # copied with conftest
+from xdist_env import (  # type: ignore[import-not-found]  # noqa: F401  # copied with conftest
+    hide_outer_xdist_worker_env,
+)
 
 from pytest_gremlins import plugin
 from pytest_gremlins.instrumentation.transformer import get_default_registry
@@ -99,8 +103,8 @@ def hooks_read_global_session(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def make_pytest_config() -> Callable[..., Any]:
-    """Factory fixture for building minimal mock pytest.Config objects.
+def make_pytest_config() -> Callable[..., StandInConfig]:
+    """Factory fixture for building minimal stand-in pytest.Config objects.
 
     Covers the full union of option attributes used across plugin integration
     and config tests. All options default to falsy/None so TOML values flow
@@ -110,7 +114,7 @@ def make_pytest_config() -> Callable[..., Any]:
 
         def it_something(self, tmp_path, make_pytest_config):
             cfg = make_pytest_config(tmp_path, gremlin_operators='boolean')
-            plugin.pytest_configure(cfg)  # type: ignore[arg-type]
+            plugin.pytest_configure(cfg)
     """
 
     def _factory(
@@ -132,26 +136,24 @@ def make_pytest_config() -> Callable[..., Any]:
         max_pardons: int | None = None,
         pluginmanager: MagicMock | None = None,
         addopts: list[str] | None = None,
-    ) -> object:
-        class _Option:
-            pass
-
-        option = _Option()
-        option.gremlins = gremlins  # type: ignore[attr-defined]
-        option.gremlin_operators = gremlin_operators  # type: ignore[attr-defined]
-        option.gremlin_targets = gremlin_targets  # type: ignore[attr-defined]
-        option.gremlin_report = gremlin_report  # type: ignore[attr-defined]
-        option.gremlin_cache = gremlin_cache  # type: ignore[attr-defined]
-        option.gremlin_clear_cache = gremlin_clear_cache  # type: ignore[attr-defined]
-        option.gremlin_parallel = gremlin_parallel  # type: ignore[attr-defined]
-        option.gremlin_workers = gremlin_workers  # type: ignore[attr-defined]
-        option.gremlin_batch = gremlin_batch  # type: ignore[attr-defined]
-        option.gremlin_batch_size = gremlin_batch_size  # type: ignore[attr-defined]
-        option.strict_pardons = strict_pardons  # type: ignore[attr-defined]
-        option.gremlin_audit_pardons = gremlin_audit_pardons  # type: ignore[attr-defined]
-        option.gremlin_max_pardons_pct = gremlin_max_pardons_pct  # type: ignore[attr-defined]
-        option.max_pardons = max_pardons  # type: ignore[attr-defined]
-        option.gremlin_exclude = None  # type: ignore[attr-defined]
+    ) -> StandInConfig:
+        option = argparse.Namespace(
+            gremlins=gremlins,
+            gremlin_operators=gremlin_operators,
+            gremlin_targets=gremlin_targets,
+            gremlin_report=gremlin_report,
+            gremlin_cache=gremlin_cache,
+            gremlin_clear_cache=gremlin_clear_cache,
+            gremlin_parallel=gremlin_parallel,
+            gremlin_workers=gremlin_workers,
+            gremlin_batch=gremlin_batch,
+            gremlin_batch_size=gremlin_batch_size,
+            strict_pardons=strict_pardons,
+            gremlin_audit_pardons=gremlin_audit_pardons,
+            gremlin_max_pardons_pct=gremlin_max_pardons_pct,
+            max_pardons=max_pardons,
+            gremlin_exclude=None,
+        )
 
         if pluginmanager is None:
             pm: MagicMock = MagicMock()  # PytestPluginManager: sets attrs dynamically; bare-mock: ok
@@ -160,33 +162,39 @@ def make_pytest_config() -> Callable[..., Any]:
         else:
             pm = pluginmanager
 
-        ini_values = {'addopts': addopts if addopts is not None else []}
-
-        class _InvocationParams:
-            args: tuple[str, ...] = ()
-            dir = Path()
-
-        class _Config:
-            invocation_params = _InvocationParams()
-
-            def getini(self, name: str) -> object:
-                # Mirror real pytest: an unregistered ini name raises rather than
-                # silently returning a falsy default that could mask a config read.
-                if name not in ini_values:
-                    raise ValueError(f'unknown ini option: {name!r}')
-                return ini_values[name]
-
-        cfg = _Config()
-        cfg.option = option  # type: ignore[attr-defined]
-        cfg.rootdir = rootdir  # type: ignore[attr-defined]
-        cfg.rootpath = Path(rootdir)  # type: ignore[attr-defined]
-        cfg.inipath = None  # type: ignore[attr-defined]
-        cfg.known_args_namespace = argparse.Namespace(confcutdir=str(rootdir))  # type: ignore[attr-defined]
-        cfg.pluginmanager = pm  # type: ignore[attr-defined]
-        cfg.stash = pytest.Stash()  # type: ignore[attr-defined]
-        return cfg
+        return StandInConfig(rootdir, option, pm, {'addopts': addopts if addopts is not None else []})
 
     return _factory
+
+
+class StandInInvocationParams:
+    """The ``invocation_params`` fields the plugin reads: no command-line arguments, started from the current dir."""
+
+    args: tuple[str, ...] = ()
+    dir = Path()
+
+
+class StandInConfig:
+    """The ``pytest.Config`` attributes the plugin reads, without starting a pytest session."""
+
+    def __init__(
+        self, rootdir: Path, option: argparse.Namespace, pluginmanager: MagicMock, ini_values: dict[str, list[str]]
+    ) -> None:
+        self.invocation_params = StandInInvocationParams()
+        self.option = option
+        self.rootdir = rootdir
+        self.rootpath = Path(rootdir)
+        self.inipath: Path | None = None
+        self.known_args_namespace = argparse.Namespace(confcutdir=str(rootdir))
+        self.pluginmanager = pluginmanager
+        self.stash = pytest.Stash()
+        self._ini_values = ini_values
+
+    def getini(self, name: str) -> list[str]:
+        """Mirror real pytest: an unregistered ini name raises instead of returning a falsy default."""
+        if name not in self._ini_values:
+            raise ValueError(f'unknown ini option: {name!r}')
+        return self._ini_values[name]
 
 
 @pytest.fixture

@@ -6,8 +6,9 @@ import os
 import signal
 import sys
 
-from process_helpers import kill_process_group  # type: ignore[import-not-found]
 import pytest
+
+from tests.process_helpers import kill_process_group
 
 LEADER_PID = 4242
 

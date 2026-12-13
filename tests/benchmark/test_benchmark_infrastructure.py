@@ -28,7 +28,7 @@ from benchmarks.run_benchmarks import (  # noqa: E402
 
 @pytest.mark.small
 class DescribeBenchmarkResult:
-    def it_stores_all_fields_with_error_defaulting_to_none(self):
+    def it_stores_all_fields_with_error_defaulting_to_none(self) -> None:
         result = BenchmarkResult(
             tool='gremlins',
             project='synthetic',
@@ -45,7 +45,7 @@ class DescribeBenchmarkResult:
         assert result.mutations_killed == 80
         assert result.error is None
 
-    def it_stores_error_message_when_error_field_is_provided(self):
+    def it_stores_error_message_when_error_field_is_provided(self) -> None:
         result = BenchmarkResult(
             tool='mutmut',
             project='synthetic',
@@ -59,7 +59,7 @@ class DescribeBenchmarkResult:
 
 @pytest.mark.small
 class DescribeBenchmarkSummary:
-    def it_stores_timing_statistics_and_run_count(self):
+    def it_stores_timing_statistics_and_run_count(self) -> None:
         summary = BenchmarkSummary(
             tool='gremlins',
             project='synthetic',
@@ -80,7 +80,7 @@ class DescribeBenchmarkSummary:
 
 @pytest.mark.small
 class DescribeEnvironmentInfo:
-    def it_stores_platform_info_with_tool_versions_defaulting_to_unknown(self):
+    def it_stores_platform_info_with_tool_versions_defaulting_to_unknown(self) -> None:
         info = EnvironmentInfo(
             timestamp='2024-01-15T12:00:00',
             platform='Darwin 24.0.0',
@@ -97,7 +97,7 @@ class DescribeEnvironmentInfo:
 
 @pytest.mark.small
 class DescribeComputeSummaries:
-    def it_computes_summary_for_single_config(self):
+    def it_computes_summary_for_single_config(self) -> None:
         results = [
             BenchmarkResult(
                 tool='gremlins',
@@ -139,7 +139,7 @@ class DescribeComputeSummaries:
         assert summary.max_time == 12.0
         assert summary.runs == 3
 
-    def it_computes_summaries_for_multiple_configs(self):
+    def it_computes_summaries_for_multiple_configs(self) -> None:
         results = [
             BenchmarkResult(
                 tool='gremlins',
@@ -173,7 +173,7 @@ class DescribeComputeSummaries:
         tools = {s.tool for s in summaries}
         assert tools == {'gremlins', 'mutmut'}
 
-    def it_skips_errors_when_computing_summaries(self):
+    def it_skips_errors_when_computing_summaries(self) -> None:
         results = [
             BenchmarkResult(
                 tool='gremlins',
@@ -200,7 +200,7 @@ class DescribeComputeSummaries:
 
 @pytest.mark.small
 class DescribeGenerateMarkdownReport:
-    def it_generate_report_includes_environment(self):
+    def it_includes_the_environment_in_the_report(self) -> None:
         env_info = EnvironmentInfo(
             timestamp='2024-01-15T12:00:00',
             platform='Darwin 24.0.0',
@@ -223,7 +223,7 @@ class DescribeGenerateMarkdownReport:
         assert '2.4.5' in report
         assert '0.1.0' in report
 
-    def it_generate_report_includes_summary_table(self):
+    def it_includes_the_summary_table_in_the_report(self) -> None:
         env_info = EnvironmentInfo(
             timestamp='2024-01-15T12:00:00',
             platform='Darwin',
@@ -255,7 +255,7 @@ class DescribeGenerateMarkdownReport:
         assert 'sequential' in report
         assert '10.00s' in report
 
-    def it_generate_report_includes_speedup_analysis(self):
+    def it_includes_the_speedup_analysis_in_the_report(self) -> None:
         env_info = EnvironmentInfo(
             timestamp='2024-01-15T12:00:00',
             platform='Darwin',
@@ -301,7 +301,7 @@ class DescribeGenerateMarkdownReport:
 
 @pytest.mark.medium
 class DescribeCreateSyntheticProject:
-    def it_create_synthetic_project_structure(self):
+    def it_creates_the_synthetic_project_structure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             work_dir = Path(tmp_dir)
             project_dir = create_synthetic_project(work_dir)
@@ -312,7 +312,7 @@ class DescribeCreateSyntheticProject:
             assert (project_dir / 'tests').is_dir()
             assert (project_dir / 'pyproject.toml').is_file()
 
-    def it_create_synthetic_project_source_files(self):
+    def it_creates_the_synthetic_project_source_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             work_dir = Path(tmp_dir)
             project_dir = create_synthetic_project(work_dir)
@@ -323,7 +323,7 @@ class DescribeCreateSyntheticProject:
             assert (src_dir / 'validator.py').is_file()
             assert (src_dir / 'processor.py').is_file()
 
-    def it_create_synthetic_project_test_files(self):
+    def it_creates_the_synthetic_project_test_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             work_dir = Path(tmp_dir)
             project_dir = create_synthetic_project(work_dir)
@@ -333,7 +333,7 @@ class DescribeCreateSyntheticProject:
             assert (test_dir / 'test_validator.py').is_file()
             assert (test_dir / 'test_processor.py').is_file()
 
-    def it_synthetic_project_source_is_valid_python(self):
+    def it_writes_synthetic_sources_that_are_valid_python(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             work_dir = Path(tmp_dir)
             project_dir = create_synthetic_project(work_dir)
@@ -344,7 +344,7 @@ class DescribeCreateSyntheticProject:
                 # This will raise SyntaxError if invalid
                 compile(source, str(py_file), 'exec')
 
-    def it_synthetic_project_tests_are_valid_python(self):
+    def it_writes_synthetic_tests_that_are_valid_python(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             work_dir = Path(tmp_dir)
             project_dir = create_synthetic_project(work_dir)

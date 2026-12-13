@@ -13,7 +13,7 @@ from typing import (
 import pytest
 import yaml
 
-from .json_documents import (
+from tests.json_documents import (
     json_objects,
     json_text,
 )
@@ -21,7 +21,7 @@ from .json_documents import (
 if TYPE_CHECKING:
     from types import ModuleType
 
-    from .json_documents import JsonObject
+    from tests.json_documents import JsonObject
 
 SCRIPTS = Path(__file__).resolve().parents[2] / 'scripts'
 

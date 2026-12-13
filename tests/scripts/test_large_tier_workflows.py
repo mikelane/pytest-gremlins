@@ -10,13 +10,13 @@ from typing import (
 import pytest
 import yaml
 
-from .json_documents import (
+from tests.json_documents import (
     json_object_map,
     yaml_mapping,
 )
 
 if TYPE_CHECKING:
-    from .json_documents import JsonObject
+    from tests.json_documents import JsonObject
 
 WORKFLOWS_DIR = Path(__file__).resolve().parents[2] / '.github' / 'workflows'
 

@@ -19,8 +19,7 @@ import pytest
 import yaml
 
 from pytest_gremlins._typing_compat import override
-
-from .json_documents import (
+from tests.json_documents import (
     json_list,
     json_object,
     json_object_map,
@@ -33,7 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from types import ModuleType
 
-    from .json_documents import JsonObject
+    from tests.json_documents import JsonObject
 
 SCRIPT = Path(__file__).resolve().parents[2] / 'scripts' / 'check_release_docs.py'
 WORKFLOWS = Path(__file__).resolve().parents[2] / '.github' / 'workflows'

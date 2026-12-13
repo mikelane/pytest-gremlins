@@ -23,10 +23,12 @@ def is_alive(pid: int) -> bool:
 
 def _windows_process_is_running(pid: int) -> bool:  # pragma: no cover
     """Open the process and read its exit code: ``os.kill(pid, 0)`` is a console event on Windows, not a probe."""
+    if sys.platform != 'win32':
+        raise OSError('kernel32 exists only on Windows; is_alive calls this only there')
     import ctypes  # noqa: PLC0415
     from ctypes import wintypes  # noqa: PLC0415
 
-    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)  # type: ignore[attr-defined,unused-ignore]
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
     kernel32.OpenProcess.restype = wintypes.HANDLE
     handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not handle:

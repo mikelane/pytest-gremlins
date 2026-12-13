@@ -22,7 +22,7 @@ from pre_commit.hook import Hook
 from pre_commit.prefix import Prefix
 import pytest
 
-from .json_documents import (
+from tests.json_documents import (
     json_list,
     json_object,
     json_objects,
@@ -32,7 +32,7 @@ from .json_documents import (
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from .json_documents import (
+    from tests.json_documents import (
         JsonObject,
     )
 

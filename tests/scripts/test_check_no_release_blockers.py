@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     )
     from types import ModuleType
 
-    from .json_documents import (
+    from tests.json_documents import (
         JsonObject,
     )
 

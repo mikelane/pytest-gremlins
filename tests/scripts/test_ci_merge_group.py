@@ -18,7 +18,7 @@ from typing import (
 import pytest
 import yaml
 
-from .json_documents import (
+from tests.json_documents import (
     json_list,
     json_object,
     json_object_map,
@@ -28,7 +28,7 @@ from .json_documents import (
 )
 
 if TYPE_CHECKING:
-    from .json_documents import (
+    from tests.json_documents import (
         JsonObject,
     )
 

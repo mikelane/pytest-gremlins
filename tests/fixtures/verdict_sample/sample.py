@@ -13,31 +13,31 @@ Keep this file stable: a change here changes the verdicts the job compares.
 LEVELS = (1 + 1,)
 
 
-def is_adult(age):
+def is_adult(age: int) -> bool:
     return age >= 18
 
 
-def both(first, second):
+def both(first: bool, second: bool) -> bool:
     return first and second
 
 
-def total(price, quantity):
+def total(price: int, quantity: int) -> int:
     return price * quantity
 
 
-def is_smaller(first, second):
+def is_smaller(first: int, second: int) -> bool:
     return first < second
 
 
-def count_down(steps):
+def count_down(steps: int) -> int:
     while steps > 0:
         steps = steps - 1
     return steps
 
 
-def double(level):
+def double(level: int) -> int:
     return level * 2
 
 
-def is_retry_safe(attempts):
+def is_retry_safe(attempts: int) -> bool:
     return attempts <= 3

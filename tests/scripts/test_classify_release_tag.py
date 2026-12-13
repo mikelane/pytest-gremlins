@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 
-from .json_documents import (
+from tests.json_documents import (
     json_object,
     json_text,
 )
@@ -19,7 +19,7 @@ from .json_documents import (
 if TYPE_CHECKING:
     from types import ModuleType
 
-    from .json_documents import JsonObject
+    from tests.json_documents import JsonObject
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'scripts' / 'classify_release_tag.py'
