@@ -13,7 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from .test_typing_suppressions import SCANNED_DIRECTORIES
+from .test_typing_suppressions import (
+    SCANNED_DIRECTORIES,
+    scanned_files,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -50,9 +53,9 @@ def _is_widening_identity(node: ast.FunctionDef, *, is_method: bool = False) -> 
     )
 
 
-def _widening_helpers(directory: str) -> list[str]:
+def _widening_helpers(directory: str, root: Path = REPO_ROOT) -> list[str]:
     found: list[str] = []
-    for path in sorted((REPO_ROOT / directory).rglob('*.py')):
+    for path in scanned_files(directory, root):
         tree = ast.parse(path.read_text(encoding='utf-8'))
         methods = {
             id(member)
@@ -62,7 +65,7 @@ def _widening_helpers(directory: str) -> list[str]:
             if isinstance(member, ast.FunctionDef)
         }
         found.extend(
-            f'{path.relative_to(REPO_ROOT)}:{node.lineno} {node.name}'
+            f'{path.relative_to(root)}:{node.lineno} {node.name}'
             for node in ast.walk(tree)
             if isinstance(node, ast.FunctionDef) and _is_widening_identity(node, is_method=id(node) in methods)
         )
@@ -123,6 +126,23 @@ class DescribeWideningIdentityHelpers:
         assert isinstance(function, ast.FunctionDef)
 
         assert _is_widening_identity(function) is True
+
+
+@pytest.mark.medium
+class DescribeWideningHelperScanScope:
+    WIDENING = 'def widen(value: object) -> object:\n    return value\n'
+
+    def it_finds_a_widening_helper_in_a_top_level_file_under_a_top_level_key(self, tmp_path: Path) -> None:
+        (tmp_path / 'pkg').mkdir()
+        (tmp_path / 'pkg' / 'mod.py').write_text(self.WIDENING, encoding='utf-8')
+
+        assert _widening_helpers('pkg/*.py', tmp_path) == ['pkg/mod.py:1 widen']
+
+    def it_skips_nested_files_under_a_top_level_key(self, tmp_path: Path) -> None:
+        (tmp_path / 'pkg' / 'sub').mkdir(parents=True)
+        (tmp_path / 'pkg' / 'sub' / 'mod.py').write_text(self.WIDENING, encoding='utf-8')
+
+        assert _widening_helpers('pkg/*.py', tmp_path) == []
 
 
 @pytest.mark.medium
