@@ -276,6 +276,9 @@ show_error_codes = true
 show_column_numbers = true
 pretty = true
 files = ["src/pytest_gremlins", "tests"]
+# verdict_sample is its own project with its own import root (see [tool.ty.src] below), so `import sample` resolves
+# only when pytest runs inside it.
+exclude = ["^tests/fixtures/verdict_sample/"]
 explicit_package_bases = true
 mypy_path = ["$MYPY_CONFIG_FILE_DIR", "$MYPY_CONFIG_FILE_DIR/src", "$MYPY_CONFIG_FILE_DIR/scripts"]
 
