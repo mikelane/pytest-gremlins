@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from pytest_gremlins import plugin
 from pytest_gremlins.cache.hasher import ContentHasher
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 TEST_FILE = 'tests/test_a.py'
 

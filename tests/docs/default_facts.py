@@ -58,7 +58,7 @@ def as_text(value: object) -> str:
     if isinstance(value, bool):
         return str(value).lower()
     if isinstance(value, list | tuple):
-        return ','.join(value)
+        return ','.join(map(str, value))
     return str(value)
 
 

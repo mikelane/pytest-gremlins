@@ -10,8 +10,8 @@ link text as the new version, reports the version as unchanged and passes, so th
 
 from __future__ import annotations
 
-from pathlib import Path
 import sys
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -25,6 +25,9 @@ from tests.scripts.test_ci_release_pr_guard_from_default_branch import (
     _run_step,
     _write,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 FUTURE = '9.9.9'
 PYPROJECT_LINK = f'project.version="{FUTURE}"'

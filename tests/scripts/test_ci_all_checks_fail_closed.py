@@ -9,10 +9,21 @@ from __future__ import annotations
 from pathlib import Path
 import subprocess
 import sys
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
+
+from .json_documents import (
+    json_object,
+    json_object_map,
+    json_objects,
+    json_text,
+    yaml_mapping,
+)
+
+if TYPE_CHECKING:
+    from .json_documents import JsonObject
 
 CI_WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'ci.yml'
 AGGREGATE_JOB = 'all-checks'
@@ -32,10 +43,10 @@ CHECK_RESULT_VARIABLES = (
 )
 
 
-def _verify_step() -> dict[str, Any]:
-    workflow = yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8'))
-    steps = workflow['jobs'][AGGREGATE_JOB]['steps']
-    return next(step for step in steps if step['name'] == 'Verify all jobs succeeded')
+def _verify_step() -> JsonObject:
+    workflow = yaml_mapping(yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8')))
+    steps = json_objects(json_object_map(workflow['jobs'])[AGGREGATE_JOB]['steps'])
+    return next(step for step in steps if json_text(step['name']) == 'Verify all jobs succeeded')
 
 
 def _run_verify_script(
@@ -56,7 +67,7 @@ def _run_verify_script(
         **dict.fromkeys(CHECK_RESULT_VARIABLES, check_result),
     }
     completed = subprocess.run(
-        ['bash', '-c', _verify_step()['run']],  # noqa: S607
+        ['bash', '-c', json_text(_verify_step()['run'])],  # noqa: S607
         env=environment,
         capture_output=True,
         text=True,
@@ -69,7 +80,7 @@ def _run_verify_script(
 @POSIX_ONLY
 class DescribeAllChecksFailClosed:
     def it_passes_the_changes_result_to_the_script(self) -> None:
-        assert _verify_step()['env']['CHANGES_RESULT'] == '${{ needs.changes.result }}'
+        assert json_object(_verify_step()['env'])['CHANGES_RESULT'] == '${{ needs.changes.result }}'
 
     @pytest.mark.parametrize('changes_result', ['failure', 'cancelled', 'skipped'])
     def it_fails_when_detect_changes_did_not_succeed(self, changes_result: str) -> None:
@@ -131,19 +142,19 @@ class DescribeAllChecksFailClosed:
         assert exit_code == 0
 
     def it_passes_the_event_name_and_release_pr_result_to_the_script(self) -> None:
-        env = _verify_step()['env']
+        env = json_object(_verify_step()['env'])
 
         assert env['EVENT_NAME'] == '${{ github.event_name }}'
         assert env['RELEASE_PR_RESULT'] == '${{ needs.release-pr.result }}'
 
 
-def _release_pr_job() -> dict[str, Any]:
-    job: dict[str, Any] = yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8'))['jobs']['release-pr']
-    return job
+def _release_pr_job() -> JsonObject:
+    workflow = yaml_mapping(yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8')))
+    return json_object_map(workflow['jobs'])['release-pr']
 
 
-def _release_pr_step(fragment: str) -> dict[str, Any]:
-    return next(step for step in _release_pr_job()['steps'] if fragment in step.get('run', ''))
+def _release_pr_step(fragment: str) -> JsonObject:
+    return next(step for step in json_objects(_release_pr_job()['steps']) if fragment in json_text(step.get('run', '')))
 
 
 @pytest.mark.medium
@@ -151,32 +162,40 @@ class DescribeReleasePrJob:
     def it_runs_only_on_pull_requests_with_no_changes_filter(self) -> None:
         job = _release_pr_job()
 
-        assert job['if'] == "github.event_name == 'pull_request'"
+        assert json_text(job['if']) == "github.event_name == 'pull_request'"
         assert 'needs' not in job
 
     def it_is_needed_by_the_aggregate_job(self) -> None:
         assert 'release-pr' in yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8'))['jobs'][AGGREGATE_JOB]['needs']
 
     def it_grants_the_job_read_only_permissions_because_it_runs_pull_request_code(self) -> None:
-        assert _release_pr_job()['permissions'] == {'contents': 'read'}
+        assert json_object(_release_pr_job()['permissions']) == {'contents': 'read'}
 
     def it_checks_out_full_history_for_the_cache_gate(self) -> None:
-        checkout = next(step for step in _release_pr_job()['steps'] if 'actions/checkout' in step.get('uses', ''))
+        checkout = next(
+            step
+            for step in json_objects(_release_pr_job()['steps'])
+            if 'actions/checkout' in json_text(step.get('uses', ''))
+        )
 
-        assert checkout['with']['fetch-depth'] == 0
+        assert json_object(checkout['with'])['fetch-depth'] == 0
 
     def it_does_not_persist_the_checkout_token(self) -> None:
-        checkout = next(step for step in _release_pr_job()['steps'] if 'actions/checkout' in step.get('uses', ''))
+        checkout = next(
+            step
+            for step in json_objects(_release_pr_job()['steps'])
+            if 'actions/checkout' in json_text(step.get('uses', ''))
+        )
 
-        assert checkout['with']['persist-credentials'] is False
+        assert json_object(checkout['with'])['persist-credentials'] is False
 
     def it_never_interpolates_expressions_into_shell_scripts(self) -> None:
-        run_scripts = [step['run'] for step in _release_pr_job()['steps'] if 'run' in step]
+        run_scripts = [json_text(step['run']) for step in json_objects(_release_pr_job()['steps']) if 'run' in step]
 
         assert [script for script in run_scripts if '${{' in script] == []
 
     def it_passes_the_branch_and_default_branch_through_the_environment(self) -> None:
-        env = _release_pr_step('check_version_change.py')['env']
+        env = json_object(_release_pr_step('check_version_change.py')['env'])
 
         assert env['HEAD_REF'] == '${{ github.head_ref }}'
         assert env['DEFAULT_BRANCH'] == '${{ github.event.repository.default_branch }}'
@@ -188,11 +207,11 @@ class DescribeReleasePrJob:
         # Without --github-output or id: guard, version_changed is never 'true' and every gate silently skips.
         guard_step = _release_pr_step('check_version_change.py')
 
-        assert guard_step['id'] == 'guard'
-        assert '--github-output "$GITHUB_OUTPUT"' in guard_step['run']
+        assert json_text(guard_step['id']) == 'guard'
+        assert '--github-output "$GITHUB_OUTPUT"' in json_text(guard_step['run'])
 
     def it_takes_the_merge_base_with_the_remote_default_branch(self) -> None:
-        assert '--base-ref "origin/$DEFAULT_BRANCH"' in _release_pr_step('check_version_change.py')['run']
+        assert '--base-ref "origin/$DEFAULT_BRANCH"' in json_text(_release_pr_step('check_version_change.py')['run'])
 
     @pytest.mark.parametrize(
         'script',
@@ -205,17 +224,21 @@ class DescribeReleasePrJob:
         ],
     )
     def it_runs_the_release_gates_only_when_the_version_changed(self, script: str) -> None:
-        assert _release_pr_step(script)['if'] == "steps.guard.outputs.version_changed == 'true'"
+        assert json_text(_release_pr_step(script)['if']) == "steps.guard.outputs.version_changed == 'true'"
 
     @pytest.mark.parametrize('script', ['scripts/check_release_docs.py', 'check_cache_kept.py', 'check_cache_bump.py'])
     def it_passes_the_version_to_the_gates_through_the_environment(self, script: str) -> None:
         step = _release_pr_step(script)
 
-        assert step['env']['VERSION'] == '${{ steps.guard.outputs.version }}'
-        assert '"$VERSION"' in step['run']
+        assert json_object(step['env'])['VERSION'] == '${{ steps.guard.outputs.version }}'
+        assert '"$VERSION"' in json_text(step['run'])
 
     def it_runs_the_gates_cheapest_first(self) -> None:
-        commands = [step['run'] for step in _release_pr_job()['steps'] if 'check_' in step.get('run', '')]
+        commands = [
+            json_text(step['run'])
+            for step in json_objects(_release_pr_job()['steps'])
+            if 'check_' in json_text(step.get('run', ''))
+        ]
         gate_order = [
             next(
                 name for name in ('version_change', 'release_docs', 'cache_kept', 'cache_bump', 'no_wip') if name in run

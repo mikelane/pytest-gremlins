@@ -174,7 +174,7 @@ line-ending = "auto"
     "PT004",   # Fixtures don't need leading underscore
     "PT005",   # Fixtures don't need leading underscore
 ]
-# ANN is ignored per path until each is typed (#1148); each child deletes its own entries. tests/parallel, tests/coverage_module, tests/instrumentation and tests/operators are typed.
+# ANN is ignored per path until each is typed (#1148); each child deletes its own entries. tests/parallel, tests/coverage_module, tests/instrumentation, tests/operators, tests/cache, tests/config, tests/docs and tests/scripts are typed.
 # Name the top-level files: ruff's `*` crosses `/`, so `tests/*.py` would also cover tests/parallel.
 "tests/conftest.py" = ["ANN"]  # Not typed yet
 "tests/cov_samples.py" = ["ANN"]  # Not typed yet
@@ -189,14 +189,10 @@ line-ending = "auto"
 "tests/test_terminal_notice_call_sites.py" = ["ANN"]  # Not typed yet
 "tests/xdist_env.py" = ["ANN"]  # Not typed yet
 "tests/benchmark/**/*.py" = ["ANN"]  # Not typed yet
-"tests/cache/**/*.py" = ["ANN"]  # Not typed yet
-"tests/config/**/*.py" = ["ANN"]  # Not typed yet
-"tests/docs/**/*.py" = ["ANN"]  # Not typed yet
 "tests/fixtures/**/*.py" = ["ANN"]  # Not typed yet
 "tests/integration/**/*.py" = ["ANN"]  # Not typed yet
 "tests/plugin/**/*.py" = ["ANN"]  # Not typed yet
 "tests/reporting/**/*.py" = ["ANN"]  # Not typed yet
-"tests/scripts/**/*.py" = ["ANN"]  # Not typed yet
 "benchmarks/**/*.py" = [
     "D",       # No docstrings required in benchmarks (already has module docs)
     "ANN",     # No type annotations required in benchmarks
@@ -281,12 +277,19 @@ show_column_numbers = true
 pretty = true
 files = ["src/pytest_gremlins", "tests"]
 explicit_package_bases = true
-mypy_path = ["$MYPY_CONFIG_FILE_DIR", "$MYPY_CONFIG_FILE_DIR/src"]
+mypy_path = ["$MYPY_CONFIG_FILE_DIR", "$MYPY_CONFIG_FILE_DIR/src", "$MYPY_CONFIG_FILE_DIR/scripts"]
 
 [[tool.mypy.overrides]]
 module = "tests.*"
 disallow_untyped_defs = false
 disallow_untyped_decorators = false
+
+# pre-commit ships no type stubs and tests/config/test_precommit_hook_file_selection.py imports its classifier.
+# The section matches every tests.config module, so a mypy run on any one of them uses it (the unused-section
+# check in tests/config/test_mypy_tests_override.py stays satisfied).
+[[tool.mypy.overrides]]
+module = "tests.config.*"
+disable_error_code = ["import-untyped"]
 
 # =============================================================================
 # ty (non-blocking report in CI; mypy remains the gate)

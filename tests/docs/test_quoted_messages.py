@@ -22,7 +22,7 @@ SCAN_SANITY_FLOOR = 10
 class DescribeQuotedMessages:
     """Messages quoted in fenced docs blocks match the messages in the source."""
 
-    def it_quotes_only_messages_the_plugin_can_emit(self):
+    def it_quotes_only_messages_the_plugin_can_emit(self) -> None:
         templates = message_templates_under(SOURCE_ROOT)
 
         invented = [
@@ -33,8 +33,8 @@ class DescribeQuotedMessages:
 
         assert not invented, 'Docs quote messages the plugin never prints:\n' + '\n'.join(invented)
 
-    def it_finds_the_messages_the_docs_quote(self):
+    def it_finds_the_messages_the_docs_quote(self) -> None:
         assert len(quoted_messages()) >= SCAN_SANITY_FLOOR
 
-    def it_finds_message_templates_in_the_source(self):
+    def it_finds_message_templates_in_the_source(self) -> None:
         assert len(message_templates_under(SOURCE_ROOT)) >= SCAN_SANITY_FLOOR

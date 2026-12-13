@@ -7,6 +7,8 @@ import re
 
 import pytest
 
+from .regex_groups import group_text
+
 DOCS_DIR = Path(__file__).resolve().parents[2] / 'docs'
 ARCHITECTURE_PAGE = DOCS_DIR / 'architecture' / 'coverage-guidance.md'
 GUIDE_DIR = DOCS_DIR / 'guide'
@@ -15,7 +17,7 @@ GUIDE_DIR = DOCS_DIR / 'guide'
 def _section(text: str, heading: str) -> str:
     match = re.search(rf'^## {re.escape(heading)}\n(.*?)(?=^## |\Z)', text, re.S | re.M)
     assert match is not None
-    return match.group(1)
+    return group_text(match, 1)
 
 
 @pytest.mark.medium

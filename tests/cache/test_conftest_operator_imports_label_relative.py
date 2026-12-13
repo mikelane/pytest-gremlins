@@ -8,7 +8,8 @@ import sys
 import types
 from typing import (
     TYPE_CHECKING,
-    Any,
+    Literal,
+    cast,
 )
 
 import pytest
@@ -41,8 +42,8 @@ def _operator_from(conftest: Path, module_name: str, monkeypatch: pytest.MonkeyP
     module.__file__ = str(conftest)
     monkeypatch.setitem(sys.modules, module_name, module)
     exec(compile(OPERATOR_SOURCE, str(conftest), 'exec'), module.__dict__)  # noqa: S102
-    local: GremlinOperator = module.Local()
-    return local
+    # cast: the class was written into the module at run time, so its type is unknown to the checker
+    return cast('GremlinOperator', module.Local())
 
 
 def _lbl(op: GremlinOperator, root: Path, conftest: Path) -> str:
@@ -169,10 +170,9 @@ class DescribeRelativeImportsInConftestOperatorLabel:
         parsed: Counter[str] = Counter()
         real_parse = ast.parse
 
-        def counting_parse(source: bytes, filename: str = '<unknown>', *args: Any, **kwargs: Any) -> ast.Module:
+        def counting_parse(source: bytes, filename: str = '<unknown>', mode: Literal['exec'] = 'exec') -> ast.Module:
             parsed[filename] += 1
-            module: ast.Module = real_parse(source, filename, *args, **kwargs)
-            return module
+            return real_parse(source, filename, mode)
 
         monkeypatch.setattr(ast, 'parse', counting_parse)
 

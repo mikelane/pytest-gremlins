@@ -13,16 +13,27 @@ import sys
 import time
 from typing import (
     TYPE_CHECKING,
-    Any,
-    cast,
 )
 
 import pytest
 import yaml
 
+from pytest_gremlins._typing_compat import override
+
+from .json_documents import (
+    json_list,
+    json_object,
+    json_object_map,
+    json_objects,
+    json_text,
+    yaml_mapping,
+)
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from types import ModuleType
+
+    from .json_documents import JsonObject
 
 SCRIPT = Path(__file__).resolve().parents[2] / 'scripts' / 'check_release_docs.py'
 WORKFLOWS = Path(__file__).resolve().parents[2] / '.github' / 'workflows'
@@ -417,7 +428,7 @@ def _problems_of(body: str) -> str:
     """Return every problem the checker reports for a ``v2.0.0`` entry made of ``body``, one per line."""
     checker = _load_checker()
     changelog = f'# Changelog\n\n## v2.0.0 (2026-11-01)\n\n{body}\n\n## v1.9.0 (2026-10-01)\n\n### Internal\n\n- x\n'
-    return '\n'.join(checker.find_problems(changelog, '2.0.0', SITE))
+    return '\n'.join(json_text(problem) for problem in json_list(checker.find_problems(changelog, '2.0.0', SITE)))
 
 
 LINKED = f'[docs]({DOCS_URL}/guide/configuration/)'
@@ -972,26 +983,24 @@ class DescribeCommandLine:
         assert result.returncode == 1
 
 
-def _jobs(workflow: str) -> dict[str, Any]:
-    document = yaml.safe_load((WORKFLOWS / workflow).read_text(encoding='utf-8'))
-    jobs: dict[str, Any] = document['jobs']
-    return jobs
+def _jobs(workflow: str) -> dict[str, JsonObject]:
+    document = yaml_mapping(yaml.safe_load((WORKFLOWS / workflow).read_text(encoding='utf-8')))
+    return json_object_map(document['jobs'])
 
 
-def _steps(workflow: str, job_id: str) -> list[dict[str, Any]]:
-    steps: list[dict[str, Any]] = _jobs(workflow)[job_id]['steps']
-    return steps
+def _steps(workflow: str, job_id: str) -> list[JsonObject]:
+    return json_objects(_jobs(workflow)[job_id]['steps'])
 
 
 def _step_index(workflow: str, job_id: str, command: str) -> int:
-    matches = [i for i, step in enumerate(_steps(workflow, job_id)) if command in step.get('run', '')]
+    matches = [i for i, step in enumerate(_steps(workflow, job_id)) if command in json_text(step.get('run', ''))]
     assert len(matches) == 1, f'expected exactly one step running {command!r} in {workflow}:{job_id}'
     return matches[0]
 
 
-def _ancestors(jobs: dict[str, Any], job_id: str) -> set[str]:
+def _ancestors(jobs: dict[str, JsonObject], job_id: str) -> set[str]:
     needs = jobs[job_id].get('needs', [])
-    direct = {needs} if isinstance(needs, str) else set(needs)
+    direct: set[str] = {needs} if isinstance(needs, str) else {json_text(need) for need in json_list(needs)}
     return direct.union(*(_ancestors(jobs, parent) for parent in direct))
 
 
@@ -1044,9 +1053,9 @@ class DescribeReleasePullRequestWorkflowGate:
     def it_runs_the_check_only_when_the_version_changed_with_the_version_from_the_guard(self) -> None:
         step = _steps('ci.yml', 'release-pr')[_step_index('ci.yml', 'release-pr', RELEASE_PR_GATE_COMMAND)]
 
-        assert step['if'] == "steps.guard.outputs.version_changed == 'true'"
-        assert step['env'] == {'VERSION': '${{ steps.guard.outputs.version }}'}
-        assert '"$VERSION"' in step['run']
+        assert json_text(step['if']) == "steps.guard.outputs.version_changed == 'true'"
+        assert json_object(step['env']) == {'VERSION': '${{ steps.guard.outputs.version }}'}
+        assert '"$VERSION"' in json_text(step['run'])
 
     def it_never_tolerates_failure_of_the_check(self) -> None:
         step = _steps('ci.yml', 'release-pr')[_step_index('ci.yml', 'release-pr', RELEASE_PR_GATE_COMMAND)]
@@ -1064,7 +1073,7 @@ class DescribePullRequestWorkflowGate:
     def it_runs_the_check_when_the_changelog_changes(self) -> None:
         step = _steps('ci.yml', 'docs')[_step_index('ci.yml', 'docs', GATE_COMMAND)]
 
-        assert step['if'] == "needs.changes.outputs.changelog == 'true'"
+        assert json_text(step['if']) == "needs.changes.outputs.changelog == 'true'"
 
     def it_checks_the_topmost_changelog_entry_against_a_strict_docs_build(self) -> None:
         gate = _step_index('ci.yml', 'docs', GATE_COMMAND)
@@ -1080,8 +1089,8 @@ class DescribePullRequestWorkflowGate:
     def it_selects_the_version_with_the_newest_mode_not_with_shell_text_processing(self) -> None:
         step = _steps('ci.yml', 'docs')[_step_index('ci.yml', 'docs', GATE_COMMAND)]
 
-        assert '--newest' in step['run']
-        assert 'sed' not in step['run']
+        assert '--newest' in json_text(step['run'])
+        assert 'sed' not in json_text(step['run'])
 
 
 LINKED_BULLET = '- **Fixed A.** [docs](guide/configuration.md#batch-size)'
@@ -1095,7 +1104,7 @@ def _v2_problems(entry_body: str) -> list[str]:
     checker = _load_checker()
     changelog = f'# Changelog\n\n## v2.0.0 (2026-11-01)\n\n{entry_body}\n{OLDER_ENTRY}'
 
-    return cast('list[str]', checker.find_problems(changelog, '2.0.0', SITE))
+    return [json_text(problem) for problem in json_list(checker.find_problems(changelog, '2.0.0', SITE))]
 
 
 @pytest.mark.small
@@ -1246,7 +1255,7 @@ def _section_body(section: str, content: str, *, before: str | None = None) -> s
     """Return ``content`` in ``section``, or in the preamble with a linked ``### Fix`` section after it."""
     if not section:
         return f'{content}\n\n### Fix\n\n{LINKED_BULLET}\n'
-    prefix = f'{before}\n\n' if before else ''
+    prefix = f'{before}\n\n' if before is not None and before else ''
     return f'### {section}\n\n{prefix}{content}\n'
 
 
@@ -2248,18 +2257,23 @@ def _gate_section_of_sentinel(changelog: str) -> str:
     problems = '\n'.join(_load_checker().find_problems(changelog, '1.0.0', SITE))
     match = re.search(rf'bullet under "### ([^"]+)" at line \d+ \({SENTINEL}', problems)
     assert match is not None, problems
-    return match.group(1)
+    heading = match.group(1)
+    assert isinstance(heading, str)
+    return heading
 
 
 def _mkdocs_markdown_extension_names() -> set[str]:
     """Return the extension names in ``mkdocs.yml``; composing the YAML never runs its ``!!python`` tags."""
-    root = cast('yaml.MappingNode', yaml.compose(MKDOCS_CONFIG.read_text(encoding='utf-8'), Loader=yaml.SafeLoader))
+    root = yaml.compose(MKDOCS_CONFIG.read_text(encoding='utf-8'), Loader=yaml.SafeLoader)
+    assert isinstance(root, yaml.MappingNode)
     extensions = next(value for key, value in root.value if key.value == 'markdown_extensions')
     return {_extension_name(item) for item in extensions.value}
 
 
 def _extension_name(item: yaml.Node) -> str:
-    return cast('str', item.value if isinstance(item, yaml.ScalarNode) else item.value[0][0].value)
+    name = item.value if isinstance(item, yaml.ScalarNode) else item.value[0][0].value
+    assert isinstance(name, str)
+    return name
 
 
 @pytest.mark.small
@@ -2313,11 +2327,10 @@ class DescribeRendererOracle:
     def _render(cls, text: str) -> str:
         markdown = pytest.importorskip('markdown', reason='the docs group renders the oracle samples')
         pytest.importorskip('pymdownx', reason='the docs group provides the pymdownx extensions')
-        return cast(
-            'str',
+        return str(
             markdown.markdown(
                 text, extensions=list(cls.MARKDOWN_EXTENSIONS), extension_configs={'toc': {'toc_depth': 3}}
-            ),
+            )
         )
 
     def it_renders_with_the_extensions_mkdocs_uses(self) -> None:
@@ -2465,9 +2478,11 @@ class _ReaderView(HTMLParser):
         self.hrefs: list[str] = []
         self.feed(html)
 
+    @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.hrefs.extend(value or '' for name, value in attrs if tag == 'a' and name == 'href')
 
+    @override
     def handle_data(self, data: str) -> None:
         self.text.append(data)
 
@@ -2847,30 +2862,30 @@ class DescribeBacktickInComment:
 @pytest.mark.medium
 class DescribeReleaseNotesStep:
     @staticmethod
-    def _notes_step() -> dict[str, Any]:
+    def _notes_step() -> JsonObject:
         steps = [
             step
             for job in _jobs('release.yml').values()
-            for step in job.get('steps', [])
+            for step in json_objects(job.get('steps', []))
             if step.get('id') == 'changelog'
         ]
         assert len(steps) == 1
-        return cast('dict[str, Any]', steps[0])
+        return json_object(steps[0])
 
     def it_takes_the_release_notes_from_the_checker(self) -> None:
-        run = self._notes_step()['run']
+        run = json_text(self._notes_step()['run'])
 
         assert GATE_COMMAND in run
         assert '--notes-out' in run
 
     def it_does_not_extract_the_notes_with_a_second_parser(self) -> None:
-        run = self._notes_step()['run']
+        run = json_text(self._notes_step()['run'])
 
         assert 'awk' not in run
         assert 'sed' not in run
 
     def it_fails_the_step_when_the_notes_are_missing_or_empty(self) -> None:
-        run = self._notes_step()['run']
+        run = json_text(self._notes_step()['run'])
 
         assert '[ ! -s release_notes.md ]' in run
         assert 'exit 1' in run

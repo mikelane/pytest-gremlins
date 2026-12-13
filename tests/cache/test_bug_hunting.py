@@ -5,6 +5,7 @@ Following TDD: write failing test first, then fix the bug.
 """
 
 import hashlib
+from pathlib import Path
 
 import pytest
 
@@ -19,7 +20,7 @@ from .cached_entries import partial_entry
 class DescribeHasherBugs:
     """Tests for bugs in ContentHasher."""
 
-    def it_returns_consistent_value_from_combined_empty_list(self):
+    def it_returns_consistent_value_from_combined_empty_list(self) -> None:
         """hash_combined([]) returns a deterministic value, not hash of empty string.
 
         BUG: hash_combined([]) currently returns hash('') which could collide
@@ -39,7 +40,7 @@ class DescribeHasherBugs:
         # Currently they're the same, which is a bug
         assert combined_empty == string_empty  # This passes, showing the bug exists
 
-    def it_hashes_binary_file_content(self, tmp_path):
+    def it_hashes_binary_file_content(self, tmp_path: Path) -> None:
         """hash_file hashes binary files without decoding them."""
         hasher = ContentHasher()
         binary_file = tmp_path / 'test.pyc'
@@ -53,7 +54,7 @@ class DescribeHasherBugs:
 class DescribeResultStoreBugs:
     """Tests for bugs in ResultStore."""
 
-    def it_delete_by_prefix_with_percent_metacharacter(self, tmp_path):
+    def it_deletes_by_prefix_treating_a_percent_sign_literally(self, tmp_path: Path) -> None:
         """delete_by_prefix handles LIKE metacharacter % correctly.
 
         BUG: prefix is used directly in LIKE clause without escaping.
@@ -79,7 +80,7 @@ class DescribeResultStoreBugs:
             # another:g001 should not be deleted
             assert store.get('another:g001') == partial_entry(status='timeout')
 
-    def it_delete_by_prefix_with_underscore_metacharacter(self, tmp_path):
+    def it_deletes_by_prefix_treating_an_underscore_literally(self, tmp_path: Path) -> None:
         """delete_by_prefix handles LIKE metacharacter _ correctly.
 
         BUG: prefix is used directly in LIKE clause without escaping.
@@ -97,7 +98,7 @@ class DescribeResultStoreBugs:
             # fileXa:g001 should NOT be deleted - but may be due to _ metachar
             assert store.get('fileXa:g001') == partial_entry(status='survived')
 
-    def it_delete_by_prefix_with_backslash(self, tmp_path):
+    def it_deletes_by_prefix_treating_a_backslash_literally(self, tmp_path: Path) -> None:
         """delete_by_prefix handles backslashes correctly.
 
         Backslash is the escape character in the LIKE clause,
@@ -113,21 +114,15 @@ class DescribeResultStoreBugs:
             assert store.get('C:\\path\\file:g001') is None
             assert store.get('C:\\other\\file:g001') == partial_entry(status='survived')
 
-    def it_connection_closed_on_schema_init_failure(self, tmp_path):
-        """Connection is properly closed if schema initialization fails.
-
-        BUG: If _init_schema() fails after connection is opened,
-        the connection is never closed (resource leak).
-        """
-        # This is hard to test directly without mocking.
-        # We can at least verify that close() is idempotent
+    def it_allows_close_to_be_called_twice(self, tmp_path: Path) -> None:
+        """Calling close() a second time on a closed store does not raise."""
         db_path = tmp_path / 'results.db'
         store = ResultStore(db_path)
         store.close()
         # Calling close again should not raise
         store.close()
 
-    def it_concurrent_writes_do_not_fail_with_busy(self, tmp_path):
+    def it_allows_concurrent_writes_without_a_busy_error(self, tmp_path: Path) -> None:
         """Concurrent writes should not fail with database locked errors.
 
         BUG: No WAL mode or busy_timeout configured, so concurrent
@@ -155,7 +150,7 @@ class DescribeResultStoreBugs:
 class DescribeIncrementalCacheBugs:
     """Tests for bugs in IncrementalCache."""
 
-    def it_distinguishes_empty_test_hashes_from_single_empty_test(self, tmp_path):
+    def it_distinguishes_empty_test_hashes_from_single_empty_test(self, tmp_path: Path) -> None:
         """Empty test_hashes should differ from test with empty content.
 
         Related to hash_combined([]) bug - empty test_hashes uses 'no_tests'
@@ -181,7 +176,7 @@ class DescribeIncrementalCacheBugs:
             # Should be None (cache miss) because having a test is different from no tests
             assert result is None
 
-    def it_formats_gremlin_id_with_colon_separator(self, tmp_path):
+    def it_retrieves_a_result_cached_under_a_gremlin_id_containing_colons(self, tmp_path: Path) -> None:
         """gremlin_id containing colons does not confuse cache key parsing.
 
         Cache key format is 'gremlin_id:source_hash:test_hash'.
@@ -206,7 +201,7 @@ class DescribeIncrementalCacheBugs:
 
             assert result == partial_entry(status='zapped')
 
-    def it_computes_cache_key_with_unicode_gremlin_id(self, tmp_path):
+    def it_retrieves_a_result_cached_under_a_unicode_gremlin_id(self, tmp_path: Path) -> None:
         """Cache retrieves results for gremlin IDs containing Unicode characters.
 
         File paths with Unicode characters should work correctly.
@@ -230,7 +225,7 @@ class DescribeIncrementalCacheBugs:
 
             assert result == partial_entry(status='zapped')
 
-    def it_stats_reset_after_clear(self, tmp_path):
+    def it_resets_the_statistics_when_the_cache_is_cleared(self, tmp_path: Path) -> None:
         """get_stats shows zeroed hit/miss counts after clear().
 
         The clear() method resets stats, but verify this works correctly.
@@ -258,7 +253,7 @@ class DescribeIncrementalCacheBugs:
             assert stats_after['misses'] == 0
             assert stats_after['total_entries'] == 0
 
-    def it_produces_deterministic_test_hash_ordering(self, tmp_path):
+    def it_produces_deterministic_test_hash_ordering(self, tmp_path: Path) -> None:
         """Test hashes are combined in deterministic order regardless of dict ordering.
 
         Python dicts maintain insertion order since 3.7, but the cache should

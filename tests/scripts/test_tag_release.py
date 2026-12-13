@@ -7,7 +7,6 @@ recorders here.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import (
     dataclass,
     field,
@@ -26,9 +25,22 @@ from types import (
     ModuleType,
     SimpleNamespace,
 )
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
+
+from .json_documents import (
+    json_list,
+    json_object,
+    json_text,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from .json_documents import (
+        JsonObject,
+    )
 
 SCRIPT = Path(__file__).resolve().parents[2] / 'scripts' / 'tag_release.py'
 
@@ -561,7 +573,7 @@ TAG_OBJECT_SHA = '1' * 40
 @dataclass
 class SubprocessCall:
     command: list[str]
-    kwargs: dict[str, Any]
+    kwargs: JsonObject
 
     @property
     def gh_args(self) -> tuple[str, ...]:
@@ -570,7 +582,10 @@ class SubprocessCall:
     @property
     def stdin(self) -> str | None:
         payload = self.kwargs.get('input')
-        return None if payload is None else bytes(payload).decode('utf-8')
+        if payload is None:
+            return None
+        assert isinstance(payload, bytes)
+        return payload.decode('utf-8')
 
 
 class FakeSubprocess:
@@ -596,7 +611,7 @@ class FakeSubprocess:
         self.git_stdout = git_stdout
         self.raw_output = raw_output
 
-    def run(self, command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+    def run(self, command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
         self.calls.append(SubprocessCall(command, kwargs))
         joined = ' '.join(command)
         if command[0] not in {'git', 'gh'}:
@@ -856,9 +871,11 @@ def _commit_release_files(clone: Path, version: str, extra_file: str | None = No
     return _git(clone, 'rev-parse', 'HEAD')
 
 
-def _run_exported(
-    tmp_path: Path, extra_file: str | None
-) -> tuple[subprocess.CompletedProcess[str], list[dict[str, Any]]]:
+def _argv(call: JsonObject) -> list[str]:
+    return [json_text(argument) for argument in json_list(call['argv'])]
+
+
+def _run_exported(tmp_path: Path, extra_file: str | None) -> tuple[subprocess.CompletedProcess[str], list[JsonObject]]:
     """Run the script as the workflow does: exported scripts, ``-I``, another directory, a fake ``gh`` on PATH."""
     origin = tmp_path / 'origin.git'
     _git(tmp_path, 'init', '--quiet', '--bare', str(origin))
@@ -886,7 +903,7 @@ def _run_exported(
     command = [sys.executable, '-I', str(exported / 'tag_release.py'), '--sha', sha, '--before', before]
     command += ['--repo', str(clone), '--github-repository', 'o/r']
     completed = subprocess.run(command, cwd=elsewhere, env=env, capture_output=True, text=True, check=False)
-    calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    calls = [json_object(json.loads(line)) for line in log.read_text().splitlines()] if log.exists() else []
     return completed, calls
 
 
@@ -897,16 +914,16 @@ class DescribeTheScriptRunAsTheWorkflowRunsIt:
         completed, calls = _run_exported(tmp_path, extra_file=None)
 
         assert completed.returncode == 0, completed.stderr + completed.stdout
-        assert [call['argv'][0] for call in calls] == ['api', 'BLOCKER_GATE', 'api', 'api', 'workflow']
-        assert '/pulls' in calls[0]['argv'][1]
-        assert json.loads(calls[3]['stdin']) == {'ref': 'refs/tags/v1.15.0', 'sha': TAG_OBJECT_SHA}
-        assert calls[4]['argv'][-4:] == ['--ref', 'main', '-f', 'tag=v1.15.0']
+        assert [_argv(call)[0] for call in calls] == ['api', 'BLOCKER_GATE', 'api', 'api', 'workflow']
+        assert '/pulls' in _argv(calls[0])[1]
+        assert json.loads(json_text(calls[3]['stdin'])) == {'ref': 'refs/tags/v1.15.0', 'sha': TAG_OBJECT_SHA}
+        assert _argv(calls[4])[-4:] == ['--ref', 'main', '-f', 'tag=v1.15.0']
 
     def it_refuses_with_exit_one_and_posts_nothing_when_the_guard_fails(self, tmp_path: Path) -> None:
         completed, calls = _run_exported(tmp_path, extra_file='unrelated.py')
 
         assert completed.returncode == 1, completed.stderr
-        assert not any('POST' in call['argv'] or 'workflow' in call['argv'] for call in calls)
+        assert not any('POST' in _argv(call) or 'workflow' in _argv(call) for call in calls)
 
     def it_logs_each_action_on_stderr_and_keeps_stdout_to_the_result_line(self, tmp_path: Path) -> None:
         completed, _ = _run_exported(tmp_path, extra_file=None)
@@ -1049,7 +1066,7 @@ class DescribeTheTokensInTheGateEnvironments:
 
         _run_gate('guard')
 
-        assert not set(self.TOKENS) & set(fake.calls[0].kwargs['env'])
+        assert not set(self.TOKENS) & set(json_object(fake.calls[0].kwargs['env']))
 
     def it_runs_the_blocker_gate_with_the_inherited_environment_that_holds_the_tokens(
         self, monkeypatch: pytest.MonkeyPatch

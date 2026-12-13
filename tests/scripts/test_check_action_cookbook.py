@@ -6,9 +6,12 @@ import importlib.util
 from pathlib import Path
 import subprocess
 import sys
-from types import ModuleType
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:
+    from types import ModuleType
 
 SCRIPT = Path(__file__).resolve().parents[2] / 'scripts' / 'check_action_cookbook.py'
 

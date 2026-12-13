@@ -7,7 +7,7 @@ other session keeps the key it had.
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -17,6 +17,9 @@ from pytest_gremlins.cache.incremental import (
     IncrementalCache,
 )
 from pytest_gremlins.cache.types import CachedGremlinResult
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 TESTS = {'test_sample.py::test_weak': 'h'}
 ZAPPED = CachedGremlinResult(status='zapped', killing_test='test_sample.py::test_weak', execution_time_ms=5.0)

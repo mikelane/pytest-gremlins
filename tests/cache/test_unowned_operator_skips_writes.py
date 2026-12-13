@@ -10,7 +10,6 @@ import importlib.util
 import sqlite3
 from typing import (
     TYPE_CHECKING,
-    cast,
 )
 
 import pytest
@@ -20,6 +19,7 @@ from pytest_gremlins.cache.versions import versions_fingerprint
 from pytest_gremlins.operators.comparison import ComparisonOperator
 
 from .cached_entries import partial_entry
+from .dynamic_operators import instantiate_operator
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -37,7 +37,7 @@ def _unowned_operator(project_root: Path, module_name: str = 'path_loaded_unowne
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return cast('GremlinOperator', module.HelperOperator())
+    return instantiate_operator(module, 'HelperOperator')
 
 
 def _row_count(cache_dir: Path) -> int:

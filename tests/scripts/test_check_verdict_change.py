@@ -8,9 +8,17 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+)
 
 import pytest
+
+from .json_documents import (
+    json_object,
+    json_objects,
+    json_text,
+)
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -544,7 +552,8 @@ def sample_run(tmp_path_factory: pytest.TempPathFactory) -> tuple[dict[str, str]
     out = workdir.parent / 'run.json'
     assert checker.main(['run', '--out', str(out), '--workdir', str(workdir)]) == 0
     report = json.loads((workdir / checker.REPORT_PATH).read_text(encoding='utf-8'))
-    return json.loads(out.read_text(encoding='utf-8'))['verdicts'], report['results']
+    verdicts = json_object(json.loads(out.read_text(encoding='utf-8'))['verdicts'])
+    return {name: json_text(verdict) for name, verdict in verdicts.items()}, json_objects(report['results'])
 
 
 SampleRun = tuple[dict[str, str], list[dict[str, object]]]

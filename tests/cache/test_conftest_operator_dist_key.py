@@ -17,6 +17,8 @@ from pytest_gremlins.cache.versions import (
 )
 from pytest_gremlins.operators import ComparisonOperator
 
+from .dynamic_operators import instantiate_operator
+
 if TYPE_CHECKING:
     import ast
     from collections.abc import Iterator
@@ -46,8 +48,7 @@ def _uninstall_package(site: Path, dist_name: str, version: str) -> None:
 
 
 def _supplied_operator() -> GremlinOperator:
-    operator: GremlinOperator = importlib.import_module('supplied_ops').SuppliedOperator()
-    return operator
+    return instantiate_operator(importlib.import_module('supplied_ops'), 'SuppliedOperator')
 
 
 @pytest.fixture
@@ -63,10 +64,12 @@ class LocalOperator:
     name = 'local'
     description = 'Operator defined in the test module itself'
 
-    def can_mutate(self, _node: ast.AST) -> bool:
+    def can_mutate(self, node: ast.AST) -> bool:
+        del node
         return False
 
-    def mutate(self, _node: ast.AST) -> list[ast.AST]:
+    def mutate(self, node: ast.AST) -> list[ast.AST]:
+        del node
         return []
 
 
@@ -116,7 +119,7 @@ class DescribeFingerprintNamesOperatorOwners:
         other_module = importlib.util.module_from_spec(spec)
         monkeypatch.setitem(sys.modules, 'supplied_ops.other', other_module)
         spec.loader.exec_module(other_module)
-        operator: GremlinOperator = other_module.SuppliedOperator()
+        operator = instantiate_operator(other_module, 'SuppliedOperator')
         assert type(operator).__module__ == 'supplied_ops.other'
 
         fingerprint = installed_versions_fingerprint([operator])

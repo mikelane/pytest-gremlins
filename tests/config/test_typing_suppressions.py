@@ -21,17 +21,29 @@ import json
 from pathlib import Path
 import re
 import tokenize
+from typing import TYPE_CHECKING
 
 import pytest
+
+from pytest_gremlins._typing_compat import override
+
+from .json_documents import json_object_map
+
+if TYPE_CHECKING:
+    from .json_documents import JsonObject
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_PATH = Path(__file__).with_name('typing_suppressions_baseline.json')
 SCANNED_DIRECTORIES = (
     'src',
+    'tests/cache',
+    'tests/config',
     'tests/coverage_module',
+    'tests/docs',
     'tests/instrumentation',
     'tests/operators',
     'tests/parallel',
+    'tests/scripts',
 )
 MINIMUM_REASON_LENGTH = 15
 KINDS = ('ty_ignore', 'type_ignore', 'noqa_ann401', 'cast', 'any')
@@ -57,6 +69,7 @@ class Finding:
     line: int
     message: str
 
+    @override
     def __str__(self) -> str:
         return f'{self.path}:{self.line}: {self.message}'
 
@@ -82,7 +95,9 @@ def _marked_reason(segments: list[str], marker: re.Pattern[str]) -> str | None:
     for segment in segments:
         match = marker.match(segment)
         if match is not None:
-            return match.group('reason').strip()
+            reason = match.group('reason')
+            assert isinstance(reason, str)
+            return reason.strip()
     return None
 
 
@@ -107,9 +122,13 @@ class _TypingNames(ast.NodeVisitor):
         self._any_names = {'Any'}
         self._cast_names = {'cast'}
 
+    @override
     def visit_Import(self, node: ast.Import) -> None:
-        self._modules.update(alias.asname for alias in node.names if alias.name in TYPING_MODULES and alias.asname)
+        self._modules.update(
+            alias.asname for alias in node.names if alias.name in TYPING_MODULES and alias.asname is not None
+        )
 
+    @override
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         if node.module not in TYPING_MODULES:
             return
@@ -119,15 +138,18 @@ class _TypingNames(ast.NodeVisitor):
             elif alias.name == 'cast':
                 self._cast_names.add(alias.asname or 'cast')
 
+    @override
     def visit_Name(self, node: ast.Name) -> None:
         if node.id in self._any_names:
             self.any_lines.add(node.lineno)
 
+    @override
     def visit_Attribute(self, node: ast.Attribute) -> None:
         if node.attr == 'Any' and self._is_typing_module(node.value):
             self.any_lines.add(node.end_lineno or node.lineno)
         self.generic_visit(node)
 
+    @override
     def visit_Call(self, node: ast.Call) -> None:
         if self._is_cast(node.func):
             self.cast_lines.append(getattr(node.func, 'end_lineno', None) or node.lineno)
@@ -138,10 +160,12 @@ class _TypingNames(ast.NodeVisitor):
                 self._visit_string_annotation(bound)
         self.generic_visit(node)
 
+    @override
     def visit_Assign(self, node: ast.Assign) -> None:
         self.generic_visit(node)
         self._bind_aliases(node.targets, node.value)
 
+    @override
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         self._visit_string_annotation(node.annotation)
         if node.value is not None and _is_type_alias(node.annotation):
@@ -149,14 +173,17 @@ class _TypingNames(ast.NodeVisitor):
         self.generic_visit(node)
         self._bind_aliases([node.target], node.value)
 
+    @override
     def visit_arg(self, node: ast.arg) -> None:
         if node.annotation is not None:
             self._visit_string_annotation(node.annotation)
         self.generic_visit(node)
 
+    @override
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self._visit_returns(node)
 
+    @override
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
         self._visit_returns(node)
 
@@ -312,9 +339,14 @@ def _counts_of(scan: Scan) -> dict[str, int]:
     return {kind: scan.counts[kind] for kind in KINDS}
 
 
+def _kind_counts(counts: JsonObject) -> dict[str, int]:
+    assert all(isinstance(count, int) for count in counts.values()), f'expected integer counts, got {counts!r}'
+    return {kind: count for kind, count in counts.items() if isinstance(count, int)}
+
+
 def _load_baseline() -> dict[str, dict[str, int]]:
-    baseline: dict[str, dict[str, int]] = json.loads(BASELINE_PATH.read_text(encoding='utf-8'))
-    return baseline
+    document = json_object_map(json.loads(BASELINE_PATH.read_text(encoding='utf-8')))
+    return {directory: _kind_counts(counts) for directory, counts in document.items()}
 
 
 @pytest.mark.small

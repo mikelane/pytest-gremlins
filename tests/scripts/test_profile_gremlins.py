@@ -6,9 +6,12 @@ import ast
 import importlib.util
 from pathlib import Path
 import sys
-from types import ModuleType
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:
+    from types import ModuleType
 
 SCRIPT = Path(__file__).resolve().parents[2] / 'scripts' / 'profile_gremlins.py'
 

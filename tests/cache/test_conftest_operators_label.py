@@ -13,6 +13,8 @@ import pytest
 from pytest_gremlins.cache.versions import installed_versions_fingerprint
 from pytest_gremlins.operators.comparison import ComparisonOperator
 
+from .dynamic_operators import instantiate_operator
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
@@ -32,8 +34,7 @@ def _operator_in_module(
     module.__file__ = str(module_file)
     monkeypatch.setitem(sys.modules, module_name, module)
     exec(compile(source, str(module_file), 'exec'), module.__dict__)  # noqa: S102
-    operator: GremlinOperator = module.Local()
-    return operator
+    return instantiate_operator(module, 'Local')
 
 
 def _operator_borrowing_conftest_function(monkeypatch: pytest.MonkeyPatch, conftest: Path) -> GremlinOperator:
@@ -47,8 +48,7 @@ def _operator_borrowing_conftest_function(monkeypatch: pytest.MonkeyPatch, conft
         module.__dict__,
     )
     module.Local.mutate = scope['mutate']
-    operator: GremlinOperator = module.Local()
-    return operator
+    return instantiate_operator(module, 'Local')
 
 
 def _label(fingerprint: str) -> str:
@@ -189,7 +189,7 @@ def installed_conftest_operator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     for name in ('instpkg_r3', 'instpkg_r3.conftest'):
         monkeypatch.delitem(sys.modules, name, raising=False)
     importlib.invalidate_caches()
-    operator: GremlinOperator = importlib.import_module('instpkg_r3.conftest').Op()
+    operator = instantiate_operator(importlib.import_module('instpkg_r3.conftest'), 'Op')
     yield operator
     for name in ('instpkg_r3', 'instpkg_r3.conftest'):
         sys.modules.pop(name, None)
@@ -250,7 +250,7 @@ def plugin_conftest_operator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     for name in names:
         monkeypatch.delitem(sys.modules, name, raising=False)
     importlib.invalidate_caches()
-    operator: GremlinOperator = importlib.import_module('instpkg_r4.conftest').Op()
+    operator = instantiate_operator(importlib.import_module('instpkg_r4.conftest'), 'Op')
     yield operator
     for name in names:
         sys.modules.pop(name, None)

@@ -20,7 +20,10 @@ TEST_SOURCE = 'from src_module import add\n\n\ndef test_add():\n    assert add(1
 
 def _stored_keys(project: Path) -> list[str]:
     with sqlite3.connect(project / '.gremlins_cache' / 'results.db') as conn:
-        keys = [row[0] for row in conn.execute('SELECT cache_key FROM results')]
+        keys: list[str] = []
+        for (key,) in conn.execute('SELECT cache_key FROM results'):
+            assert isinstance(key, str)
+            keys.append(key)
     conn.close()
     return keys
 

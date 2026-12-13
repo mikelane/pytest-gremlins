@@ -10,10 +10,23 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 import re
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
+
+from .json_documents import (
+    json_object,
+    json_object_map,
+    json_objects,
+    json_text,
+    yaml_mapping,
+)
+
+if TYPE_CHECKING:
+    from .json_documents import (
+        JsonObject,
+    )
 
 WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'tag-release.yml'
 CHECKOUT_PIN = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -36,36 +49,40 @@ FORBIDDEN_COMMANDS = (
 )
 
 
-def _workflow() -> dict[Any, Any]:
-    return dict(yaml.safe_load(WORKFLOW.read_text()))
+def _workflow() -> dict[object, object]:
+    return yaml_mapping(yaml.safe_load(WORKFLOW.read_text()))
 
 
-def _triggers() -> Any:
+def _triggers() -> JsonObject:
     # PyYAML (YAML 1.1) loads the bare key ``on`` as the boolean True.
     workflow = _workflow()
-    return workflow['on'] if 'on' in workflow else workflow[True]
+    return json_object(workflow['on'] if 'on' in workflow else workflow[True])
 
 
-def _jobs() -> dict[str, Any]:
-    return dict(_workflow()['jobs'])
+def _jobs() -> dict[str, JsonObject]:
+    return json_object_map(_workflow()['jobs'])
 
 
-def _steps() -> list[dict[str, Any]]:
-    return [step for job in _jobs().values() for step in job['steps']]
+def _steps() -> list[JsonObject]:
+    return [step for job in _jobs().values() for step in json_objects(job['steps'])]
 
 
-def _checkout() -> dict[str, Any]:
-    return next(step for step in _steps() if str(step.get('uses', '')).startswith('actions/checkout'))
+def _checkout() -> JsonObject:
+    return next(step for step in _steps() if json_text(step.get('uses', '')).startswith('actions/checkout'))
 
 
-def _script_step() -> dict[str, Any]:
-    return next(step for step in _steps() if 'SCRIPTS_DIR/tag_release.py' in str(step.get('run', '')))
+def _script_step() -> JsonObject:
+    return next(step for step in _steps() if 'SCRIPTS_DIR/tag_release.py' in json_text(step.get('run', '')))
 
 
 def _local_imports(script: Path) -> set[str]:
     tree = ast.parse(script.read_text())
     names = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
-    names |= {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
+    names |= {
+        node.module
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module is not None and node.module
+    }
     return {f'{name}.py' for name in names if (SCRIPTS / f'{name}.py').is_file()}
 
 
@@ -88,7 +105,7 @@ def _join_continuations(script: str) -> str:
 
 
 def _run_blocks() -> list[str]:
-    return [_join_continuations(str(step['run'])) for step in _steps() if 'run' in step]
+    return [_join_continuations(json_text(step['run'])) for step in _steps() if 'run' in step]
 
 
 def _is_forbidden(script: str) -> bool:
@@ -111,8 +128,9 @@ class DescribeTheTrigger:
         assert 'inputs' not in text
 
     def it_has_no_paths_filter(self) -> None:
-        assert 'paths' not in _triggers()['push']
-        assert 'paths-ignore' not in _triggers()['push']
+        push = json_object(_triggers()['push'])
+        assert 'paths' not in push
+        assert 'paths-ignore' not in push
 
 
 @pytest.mark.medium
@@ -128,10 +146,10 @@ class DescribeTheRetiredDryRun:
 @pytest.mark.medium
 class DescribeThePrivileges:
     def it_grants_only_contents_read_at_the_workflow_level(self) -> None:
-        assert _workflow()['permissions'] == {'contents': 'read'}
+        assert json_object(_workflow()['permissions']) == {'contents': 'read'}
 
     def it_grants_the_job_exactly_what_tagging_and_dispatching_need(self) -> None:
-        assert [job['permissions'] for job in _jobs().values()] == [JOB_PERMISSIONS]
+        assert [json_object(job['permissions']) for job in _jobs().values()] == [JOB_PERMISSIONS]
 
     def it_has_one_job(self) -> None:
         assert len(_jobs()) == 1
@@ -140,51 +158,53 @@ class DescribeThePrivileges:
         assert 'secrets.' not in WORKFLOW.read_text()
 
     def it_does_not_persist_checkout_credentials(self) -> None:
-        assert _checkout()['with']['persist-credentials'] is False
+        assert json_object(_checkout()['with'])['persist-credentials'] is False
 
     def it_gives_the_workflow_token_only_to_the_script_step(self) -> None:
         token_carrying_steps = [
-            step for step in _steps() if 'GH_TOKEN' in step.get('env', {}) or 'GITHUB_TOKEN' in step.get('env', {})
+            step
+            for step in _steps()
+            if 'GH_TOKEN' in json_object(step.get('env', {})) or 'GITHUB_TOKEN' in json_object(step.get('env', {}))
         ]
 
         assert token_carrying_steps == [_script_step()]
-        assert _script_step()['env']['GH_TOKEN'] == '${{ github.token }}'  # noqa: S105
-        assert _script_step()['env']['GITHUB_TOKEN'] == '${{ github.token }}'  # noqa: S105
+        assert json_object(_script_step()['env'])['GH_TOKEN'] == '${{ github.token }}'  # noqa: S105
+        assert json_object(_script_step()['env'])['GITHUB_TOKEN'] == '${{ github.token }}'  # noqa: S105
 
 
 @pytest.mark.medium
 class DescribeTheScriptStep:
     def it_fetches_the_pushed_commit_and_its_parent(self) -> None:
-        assert _checkout()['with']['fetch-depth'] == 2
+        assert json_object(_checkout()['with'])['fetch-depth'] == 2
 
     def it_passes_the_pushed_commit_through_the_environment(self) -> None:
-        assert _script_step()['env']['SHA'] == '${{ github.sha }}'
-        assert '--sha "$SHA"' in _script_step()['run']
+        assert json_object(_script_step()['env'])['SHA'] == '${{ github.sha }}'
+        assert '--sha "$SHA"' in json_text(_script_step()['run'])
 
     def it_runs_the_exported_script_with_the_system_python_from_outside_the_workspace(self) -> None:
-        run = _script_step()['run']
+        run = json_text(_script_step()['run'])
 
         assert re.search(r'^cd "\$RUNNER_TEMP"$', run, re.MULTILINE)
         assert '/usr/bin/python3 -I "$SCRIPTS_DIR/tag_release.py"' in run
 
     def it_exports_the_scripts_it_runs_from_the_parent_commit_in_an_earlier_step(self) -> None:
         steps = _steps()
-        export = next(step for step in steps if 'git show' in str(step.get('run', '')))
+        export = next(step for step in steps if 'git show' in json_text(step.get('run', '')))
 
         assert steps.index(export) < steps.index(_script_step())
-        assert export['env']['BEFORE'] == '${{ github.event.before }}'
-        assert [script for script in EXPORTED_SCRIPTS if script not in export['run']] == []
-        assert '"$BEFORE:scripts/$script"' in export['run']
-        assert 'exit 2' in export['run']
-        assert export['id'] == 'export'
-        assert _script_step()['env']['SCRIPTS_DIR'] == '${{ steps.export.outputs.dir }}'
+        assert json_object(export['env'])['BEFORE'] == '${{ github.event.before }}'
+        assert [script for script in EXPORTED_SCRIPTS if script not in json_text(export['run'])] == []
+        assert '"$BEFORE:scripts/$script"' in json_text(export['run'])
+        assert 'exit 2' in json_text(export['run'])
+        assert json_text(export['id']) == 'export'
+        assert json_object(_script_step()['env'])['SCRIPTS_DIR'] == '${{ steps.export.outputs.dir }}'
 
     def it_exports_exactly_the_scripts_tag_release_runs_and_their_local_imports(self) -> None:
         # A gate that gains a sibling import would otherwise fail with ImportError on the first real release.
         assert set(EXPORTED_SCRIPTS) == _script_closure()
 
     def it_fails_closed_unless_before_is_a_commit_in_the_checkout(self) -> None:
-        run = next(step for step in _steps() if step.get('id') == 'export')['run']
+        run = json_text(next(step for step in _steps() if step.get('id') == 'export')['run'])
 
         assert '[ -z "$BEFORE" ]' in run
         assert '0000000000000000000000000000000000000000' in run
@@ -192,8 +212,8 @@ class DescribeTheScriptStep:
         assert run.count('exit 2') >= 3
 
     def it_passes_before_to_the_script(self) -> None:
-        assert _script_step()['env']['BEFORE'] == '${{ github.event.before }}'
-        assert '--before "$BEFORE"' in _script_step()['run']
+        assert json_object(_script_step()['env'])['BEFORE'] == '${{ github.event.before }}'
+        assert '--before "$BEFORE"' in json_text(_script_step()['run'])
 
     def it_runs_no_script_from_the_workspace(self) -> None:
         # The pushed commit may have edited anything under scripts/; only the parent's copies may run.
@@ -205,7 +225,8 @@ class DescribeTheScriptStep:
 
     def it_does_not_install_python_or_uv(self) -> None:
         assert not any(
-            'uv' in str(step.get('uses', '')) or 'uv python' in str(step.get('run', '')) for step in _steps()
+            'uv' in json_text(step.get('uses', '')) or 'uv python' in json_text(step.get('run', ''))
+            for step in _steps()
         )
 
 
@@ -216,7 +237,7 @@ class DescribeAThinWorkflow:
         assert not any(command.search(script) for script in _run_blocks())
 
     def it_interpolates_no_expression_into_a_shell_script(self) -> None:
-        assert not any('${{' in str(step['run']) for step in _steps() if 'run' in step)
+        assert not any('${{' in json_text(step['run']) for step in _steps() if 'run' in step)
 
     def it_does_not_read_the_version_with_grep(self) -> None:
         assert not any(re.search(r'\b(?:grep|sed|awk)\b', script) for script in _run_blocks())
@@ -225,7 +246,7 @@ class DescribeAThinWorkflow:
 @pytest.mark.medium
 class DescribeTheConcurrencyGroup:
     def it_serializes_runs_without_cancelling_one_in_progress(self) -> None:
-        concurrency = _workflow()['concurrency']
+        concurrency = json_object(_workflow()['concurrency'])
 
         assert concurrency['cancel-in-progress'] is False
         assert concurrency['group'] == 'tag-release'
@@ -234,11 +255,11 @@ class DescribeTheConcurrencyGroup:
 @pytest.mark.medium
 class DescribeActionPins:
     def it_pins_checkout_to_the_same_sha_as_the_release_workflow(self) -> None:
-        assert _checkout()['uses'] == CHECKOUT_PIN
+        assert json_text(_checkout()['uses']) == CHECKOUT_PIN
         assert CHECKOUT_PIN in RELEASE_WORKFLOW.read_text()
 
     def it_pins_every_action_to_a_full_commit_sha(self) -> None:
-        action_references = [str(step['uses']) for step in _steps() if 'uses' in step]
+        action_references = [json_text(step['uses']) for step in _steps() if 'uses' in step]
 
         assert action_references
         assert all(re.search(r'@[0-9a-f]{40}$', reference) for reference in action_references)

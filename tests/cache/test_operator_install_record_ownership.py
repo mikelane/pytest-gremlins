@@ -3,23 +3,28 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterator
 import importlib
 from importlib.metadata import (
     Distribution,
     PathDistribution,
 )
 import json
-import os
 from pathlib import Path
 import sys
-from typing import Any
+from typing import TYPE_CHECKING
 import zipfile
 
 import pytest
 
+from pytest_gremlins._typing_compat import override
 from pytest_gremlins.cache import versions
 from pytest_gremlins.cache.versions import installed_versions_fingerprint
+
+from .call_spies import observing_calls
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    import os
 
 OPERATOR_SOURCE = 'class HelperOperator:\n    name = "helper"\n    description = "v1"\n'
 OVERSIZED_FIELD = 'x' * 200_000
@@ -55,10 +60,12 @@ class _PathlessDistribution(Distribution):
         self._directory = directory
         self._root = root
 
+    @override
     def read_text(self, filename: str) -> str | None:
         target = self._directory / filename
         return target.read_text() if target.is_file() else None
 
+    @override
     def locate_file(self, path: str | os.PathLike[str]) -> Path:
         return self._root / path
 
@@ -132,13 +139,11 @@ class DescribeInstallRecordOwnership:
         monkeypatch.syspath_prepend(str(checkout / 'src'))
         operator = importlib.import_module('pthpkg_s3.ops').HelperOperator()
         opened: list[str] = []
-        original = Path.read_text
 
-        def recording_read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+        def record_opened(self: Path, *_args: object, **_kwargs: object) -> None:
             opened.append(self.name)
-            return original(self, *args, **kwargs)
 
-        monkeypatch.setattr(Path, 'read_text', recording_read_text)
+        monkeypatch.setattr(Path, 'read_text', observing_calls(Path.read_text, record_opened))
 
         installed_versions_fingerprint([operator], rootdir)
 

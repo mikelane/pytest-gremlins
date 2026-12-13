@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from pytest_gremlins import plugin
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 GREMLIN_ARGS = ('--gremlins', '--gremlin-targets=target.py', '--gremlin-operators=comparison', '--gremlin-cache')
 COLD = 'Cache: 0 hits, 2 misses (0% hit rate)'
