@@ -25,7 +25,7 @@ from benchmarks.check_regression import (  # noqa: E402
 
 @pytest.mark.small
 class DescribeRegressionDetail:
-    def it_stores_config_and_timing_fields(self):
+    def it_stores_config_and_timing_fields(self) -> None:
         detail = RegressionDetail(
             config='gremlins_sequential',
             baseline_time=10.0,
@@ -37,7 +37,7 @@ class DescribeRegressionDetail:
         assert detail.current_time == 12.0
         assert detail.change_percent == 20.0
 
-    def it_regression_detail_str_positive_change(self):
+    def it_shows_a_positive_change_with_a_plus_sign(self) -> None:
         detail = RegressionDetail(
             config='gremlins_parallel',
             baseline_time=5.0,
@@ -50,7 +50,7 @@ class DescribeRegressionDetail:
         assert '6.00s' in result
         assert '+20.0%' in result
 
-    def it_regression_detail_str_negative_change(self):
+    def it_shows_a_negative_change_with_a_minus_sign(self) -> None:
         detail = RegressionDetail(
             config='gremlins_full',
             baseline_time=10.0,
@@ -63,7 +63,7 @@ class DescribeRegressionDetail:
 
 @pytest.mark.small
 class DescribeRegressionCheckResult:
-    def it_reports_no_regressions(self):
+    def it_reports_no_regressions(self) -> None:
         result = RegressionCheckResult(
             has_regressions=False,
             regressions=[],
@@ -74,7 +74,7 @@ class DescribeRegressionCheckResult:
         assert result.regressions == []
         assert result.threshold_percent == 10.0
 
-    def it_reports_regressions(self):
+    def it_reports_regressions(self) -> None:
         regression = RegressionDetail(
             config='gremlins_sequential',
             baseline_time=10.0,
@@ -90,7 +90,7 @@ class DescribeRegressionCheckResult:
         assert result.has_regressions
         assert len(result.regressions) == 1
 
-    def it_reports_improvements(self):
+    def it_reports_improvements(self) -> None:
         improvement = RegressionDetail(
             config='gremlins_parallel',
             baseline_time=10.0,
@@ -109,7 +109,7 @@ class DescribeRegressionCheckResult:
 
 @pytest.mark.small
 class DescribeCheckRegression:
-    def it_finds_no_regression_within_threshold(self):
+    def it_finds_no_regression_within_threshold(self) -> None:
         baseline = {
             'gremlins_sequential': 45.63,
             'gremlins_parallel': 10.36,
@@ -124,7 +124,7 @@ class DescribeCheckRegression:
         assert not result.has_regressions
         assert result.regressions == []
 
-    def it_regression_exceeds_threshold(self):
+    def it_reports_a_regression_that_exceeds_the_threshold(self) -> None:
         baseline = {
             'gremlins_sequential': 45.63,
             'gremlins_parallel': 10.36,
@@ -138,7 +138,7 @@ class DescribeCheckRegression:
         assert len(result.regressions) == 1
         assert result.regressions[0].config == 'gremlins_sequential'
 
-    def it_reports_multiple_regressions(self):
+    def it_reports_multiple_regressions(self) -> None:
         baseline = {
             'gremlins_sequential': 45.63,
             'gremlins_parallel': 10.36,
@@ -155,7 +155,7 @@ class DescribeCheckRegression:
         configs = {r.config for r in result.regressions}
         assert configs == {'gremlins_sequential', 'gremlins_parallel'}
 
-    def it_improvement_detected(self):
+    def it_detects_an_improvement(self) -> None:
         baseline = {
             'gremlins_sequential': 45.63,
             'gremlins_parallel': 10.36,
@@ -170,7 +170,7 @@ class DescribeCheckRegression:
         assert result.improvements[0].config == 'gremlins_sequential'
         assert result.improvements[0].change_percent < 0
 
-    def it_missing_config_in_current_ignored(self):
+    def it_ignores_a_config_missing_from_the_current_results(self) -> None:
         baseline = {
             'gremlins_sequential': 45.63,
             'gremlins_parallel': 10.36,
@@ -184,7 +184,7 @@ class DescribeCheckRegression:
         result = check_regression(baseline, current, threshold_percent=10.0)
         assert not result.has_regressions
 
-    def it_extra_config_in_current_ignored(self):
+    def it_ignores_a_config_missing_from_the_baseline(self) -> None:
         baseline = {
             'gremlins_sequential': 45.63,
         }
@@ -195,7 +195,7 @@ class DescribeCheckRegression:
         result = check_regression(baseline, current, threshold_percent=10.0)
         assert not result.has_regressions
 
-    def it_exact_threshold_not_regression(self):
+    def it_does_not_report_a_change_exactly_at_the_threshold(self) -> None:
         baseline = {
             'gremlins_sequential': 100.0,
         }
@@ -206,7 +206,7 @@ class DescribeCheckRegression:
         # Exactly at threshold should NOT be a regression (> not >=)
         assert not result.has_regressions
 
-    def it_just_over_threshold_is_regression(self):
+    def it_reports_a_change_just_over_the_threshold(self) -> None:
         baseline = {
             'gremlins_sequential': 100.0,
         }
@@ -216,7 +216,7 @@ class DescribeCheckRegression:
         result = check_regression(baseline, current, threshold_percent=10.0)
         assert result.has_regressions
 
-    def it_custom_threshold(self):
+    def it_applies_a_custom_threshold(self) -> None:
         baseline = {
             'gremlins_sequential': 100.0,
         }
@@ -234,14 +234,14 @@ class DescribeCheckRegression:
 
 @pytest.mark.small
 class DescribeLoadBenchmarkResults:
-    def it_load_missing_file_raises(self):
+    def it_raises_for_a_missing_file(self) -> None:
         with pytest.raises(FileNotFoundError):
             load_benchmark_results(Path('/nonexistent/path.json'))
 
 
 @pytest.mark.medium
 class DescribeLoadBenchmarkResultsFileIO:
-    def it_load_valid_json_file(self):
+    def it_loads_a_valid_json_file(self) -> None:
         with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
             f.write('{"gremlins_sequential": 45.63, "gremlins_parallel": 10.36}')
             f.flush()
@@ -252,7 +252,7 @@ class DescribeLoadBenchmarkResultsFileIO:
                 'gremlins_parallel': 10.36,
             }
 
-    def it_load_invalid_json_raises(self):
+    def it_raises_for_invalid_json(self) -> None:
         with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
             f.write('not valid json {')
             f.flush()
@@ -260,7 +260,7 @@ class DescribeLoadBenchmarkResultsFileIO:
             with pytest.raises(ValueError, match='Invalid JSON'):
                 load_benchmark_results(Path(f.name))
 
-    def it_load_from_full_results_format(self):
+    def it_loads_the_full_results_format(self) -> None:
         # The benchmark runner outputs a more complex format with summaries
         # We need to extract just the timing data
         with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
@@ -286,7 +286,7 @@ class DescribeLoadBenchmarkResultsFileIO:
                 'mutmut_default': 37.22,
             }
 
-    def it_load_from_simple_format(self):
+    def it_loads_the_simple_format(self) -> None:
         # Simple key-value format for baseline.json
         with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
             f.write('{"gremlins_sequential": 45.63}')
