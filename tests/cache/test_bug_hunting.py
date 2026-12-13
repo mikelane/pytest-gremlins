@@ -115,13 +115,7 @@ class DescribeResultStoreBugs:
             assert store.get('C:\\other\\file:g001') == partial_entry(status='survived')
 
     def it_allows_close_to_be_called_twice(self, tmp_path: Path) -> None:
-        """Connection is properly closed if schema initialization fails.
-
-        BUG: If _init_schema() fails after connection is opened,
-        the connection is never closed (resource leak).
-        """
-        # This is hard to test directly without mocking.
-        # We can at least verify that close() is idempotent
+        """Calling close() a second time on a closed store does not raise."""
         db_path = tmp_path / 'results.db'
         store = ResultStore(db_path)
         store.close()
@@ -182,7 +176,7 @@ class DescribeIncrementalCacheBugs:
             # Should be None (cache miss) because having a test is different from no tests
             assert result is None
 
-    def it_formats_gremlin_id_with_colon_separator(self, tmp_path: Path) -> None:
+    def it_retrieves_a_result_cached_under_a_gremlin_id_containing_colons(self, tmp_path: Path) -> None:
         """gremlin_id containing colons does not confuse cache key parsing.
 
         Cache key format is 'gremlin_id:source_hash:test_hash'.
@@ -207,7 +201,7 @@ class DescribeIncrementalCacheBugs:
 
             assert result == partial_entry(status='zapped')
 
-    def it_computes_cache_key_with_unicode_gremlin_id(self, tmp_path: Path) -> None:
+    def it_retrieves_a_result_cached_under_a_unicode_gremlin_id(self, tmp_path: Path) -> None:
         """Cache retrieves results for gremlin IDs containing Unicode characters.
 
         File paths with Unicode characters should work correctly.

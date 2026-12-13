@@ -120,7 +120,7 @@ class DescribeDiscoverSourcePaths:
 
         assert result == [Path('lib')]
 
-    def it_handles_empty_setuptools_section(self, tmp_path: Path) -> None:
+    def it_returns_an_empty_list_for_an_empty_setuptools_section(self, tmp_path: Path) -> None:
         """Returns empty list when [tool.setuptools] is empty."""
         pyproject = tmp_path / 'pyproject.toml'
         pyproject.write_text('[tool.setuptools]\n')

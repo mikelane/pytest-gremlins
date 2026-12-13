@@ -158,7 +158,7 @@ class DescribeResultStore:
 
         assert count == 0
 
-    def it_closes_the_connection_when_the_context_manager_exits(self, tmp_path: Path) -> None:
+    def it_reads_an_entry_back_after_the_context_manager_exits(self, tmp_path: Path) -> None:
         """Store can be used as context manager."""
         db_path = tmp_path / 'results.db'
 

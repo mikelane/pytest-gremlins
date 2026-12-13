@@ -106,7 +106,7 @@ class _RecordingParser(_RecordingGroup):
         return _RecordingGroup(self._recorded)
 
 
-def _opaque(value: object) -> object:
+def _widened_to_object(value: object) -> object:
     """Return ``value`` typed as ``object``, so a cast to a final class does not see the narrower type."""
     return value
 
@@ -114,14 +114,14 @@ def _opaque(value: object) -> object:
 def _registered_parser_options() -> list[_RecordedOption]:
     """Return every option the plugin's hook registers, whichever group (or none) it adds them to."""
     recorded: list[_RecordedOption] = []
-    recorder = _opaque(_RecordingParser(recorded))
+    recorder = _widened_to_object(_RecordingParser(recorded))
     # cast: pytest.Parser is final, so the recorder stands in for it through ``object``
     pytest_addoption(cast('pytest.Parser', recorder))
     return recorded
 
 
 def registered_options() -> list[RegisteredOption]:
-    """Return every option the plugin registers, read from the real parser."""
+    """Return every option the plugin registers, read from the recording stand-in for the parser."""
     return [
         RegisteredOption(
             flag=flag,

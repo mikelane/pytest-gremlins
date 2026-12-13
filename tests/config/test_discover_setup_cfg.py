@@ -39,7 +39,7 @@ class DescribeDiscoverBySetupCfg:
 
         assert result == []
 
-    def it_handles_malformed_setup_cfg_gracefully(self, tmp_path: Path) -> None:
+    def it_returns_an_empty_list_for_a_malformed_setup_cfg(self, tmp_path: Path) -> None:
         (tmp_path / 'setup.cfg').write_text('\x00\x01\x02invalid\x00')
 
         result = discover_by_setup_cfg(tmp_path)

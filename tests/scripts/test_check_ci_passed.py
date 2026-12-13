@@ -450,7 +450,7 @@ class DescribeExpectedTestJobs:
 
         assert {'include', 'exclude'}.isdisjoint(matrix)
 
-    def it_has_no_duplicates(self) -> None:
+    def it_lists_each_expected_test_job_once(self) -> None:
         assert len(set(ci.EXPECTED_TEST_JOBS)) == len(ci.EXPECTED_TEST_JOBS)
 
     def it_pins_the_job_name_templates_in_ci_yml(self) -> None:
