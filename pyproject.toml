@@ -277,12 +277,19 @@ show_column_numbers = true
 pretty = true
 files = ["src/pytest_gremlins", "tests"]
 explicit_package_bases = true
-mypy_path = ["$MYPY_CONFIG_FILE_DIR", "$MYPY_CONFIG_FILE_DIR/src"]
+mypy_path = ["$MYPY_CONFIG_FILE_DIR", "$MYPY_CONFIG_FILE_DIR/src", "$MYPY_CONFIG_FILE_DIR/scripts"]
 
 [[tool.mypy.overrides]]
 module = "tests.*"
 disallow_untyped_defs = false
 disallow_untyped_decorators = false
+
+# pre-commit ships no type stubs and tests/config/test_precommit_hook_file_selection.py imports its classifier.
+# The section matches every tests.config module, so a mypy run on any one of them uses it (the unused-section
+# check in tests/config/test_mypy_tests_override.py stays satisfied).
+[[tool.mypy.overrides]]
+module = "tests.config.*"
+disable_error_code = ["import-untyped"]
 
 # =============================================================================
 # ty (non-blocking report in CI; mypy remains the gate)

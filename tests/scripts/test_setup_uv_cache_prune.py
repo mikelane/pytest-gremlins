@@ -18,20 +18,28 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 
+from .json_documents import (
+    json_object,
+    json_object_map,
+    json_objects,
+    json_text,
+    yaml_mapping,
+)
+
 if TYPE_CHECKING:
-    from .dynamic_types import JsonObject
+    from .json_documents import JsonObject
 
 WORKFLOWS_DIR = Path(__file__).resolve().parents[2] / '.github' / 'workflows'
 
 
 def _caching_setup_uv_steps() -> list[tuple[str, JsonObject]]:
-    found = []
+    found: list[tuple[str, JsonObject]] = []
     for workflow_path in sorted(WORKFLOWS_DIR.glob('*.yml')):
-        workflow = yaml.safe_load(workflow_path.read_text(encoding='utf-8'))
-        for job_id, job in workflow.get('jobs', {}).items():
-            for index, step in enumerate(job.get('steps', [])):
-                uses = step.get('uses', '')
-                inputs = step.get('with') or {}
+        workflow = yaml_mapping(yaml.safe_load(workflow_path.read_text(encoding='utf-8')))
+        for job_id, job in json_object_map(workflow.get('jobs', {})).items():
+            for index, step in enumerate(json_objects(job.get('steps', []))):
+                uses = json_text(step.get('uses', ''))
+                inputs = json_object(step.get('with') or {})
                 if uses.startswith('astral-sh/setup-uv@') and inputs.get('enable-cache') is not False:
                     found.append((f'{workflow_path.name}:{job_id}:{index}', inputs))
     return found

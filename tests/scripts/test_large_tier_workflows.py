@@ -10,16 +10,21 @@ from typing import (
 import pytest
 import yaml
 
-from .dynamic_types import json_object
+from .json_documents import (
+    json_object_map,
+    yaml_mapping,
+)
 
 if TYPE_CHECKING:
-    from .dynamic_types import JsonObject
+    from .json_documents import JsonObject
 
 WORKFLOWS_DIR = Path(__file__).resolve().parents[2] / '.github' / 'workflows'
 
 
-def _jobs(workflow_name: str) -> JsonObject:
-    return json_object(yaml.safe_load((WORKFLOWS_DIR / workflow_name).read_text(encoding='utf-8'))['jobs'])
+def _jobs(workflow_name: str) -> dict[str, JsonObject]:
+    return json_object_map(
+        yaml_mapping(yaml.safe_load((WORKFLOWS_DIR / workflow_name).read_text(encoding='utf-8')))['jobs']
+    )
 
 
 @pytest.mark.medium

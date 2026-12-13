@@ -8,6 +8,7 @@ import sys
 import types
 from typing import (
     TYPE_CHECKING,
+    Literal,
     cast,
 )
 
@@ -16,7 +17,6 @@ import pytest
 from pytest_gremlins.cache.versions import installed_versions_fingerprint
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
 
     from pytest_gremlins.operators.protocol import GremlinOperator
@@ -168,12 +168,11 @@ class DescribeRelativeImportsInConftestOperatorLabel:
         conftest.write_text('from . import m0\n')
         op = _operator_from(conftest, 'conftest', monkeypatch)
         parsed: Counter[str] = Counter()
-        # cast: this wrapper forwards whatever arguments its caller passed to the real parser
-        real_parse = cast('Callable[..., object]', ast.parse)
+        real_parse = ast.parse
 
-        def counting_parse(source: bytes, filename: str = '<unknown>', *args: object, **kwargs: object) -> object:
+        def counting_parse(source: bytes, filename: str = '<unknown>', mode: Literal['exec'] = 'exec') -> ast.Module:
             parsed[filename] += 1
-            return real_parse(source, filename, *args, **kwargs)
+            return real_parse(source, filename, mode)
 
         monkeypatch.setattr(ast, 'parse', counting_parse)
 

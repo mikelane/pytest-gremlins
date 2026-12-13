@@ -11,25 +11,30 @@ Third-party imports here must stay covered by test_tox_testenv_provides_test_imp
 
 from __future__ import annotations
 
-import importlib
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+# These imports couple the test to pre-commit internals (it has no public file-classification API);
+# tox pins pre-commit below 5 so a major release cannot break tox runs unnoticed.
+from pre_commit.clientlib import load_config
+from pre_commit.commands.run import Classifier
+from pre_commit.hook import Hook
+from pre_commit.prefix import Prefix
 import pytest
 
+from .json_documents import (
+    json_list,
+    json_object,
+    json_objects,
+    json_text,
+)
+
 if TYPE_CHECKING:
-    from .dynamic_types import (
-        Dynamic,
+    from collections.abc import Mapping
+
+    from .json_documents import (
         JsonObject,
     )
-
-# These imports couple the test to pre-commit internals (it has no public file-classification API);
-# tox pins pre-commit below 5 so a major release cannot break tox runs unnoticed. pre-commit ships no type stubs,
-# so the modules are imported by name and their attributes are untyped.
-load_config = importlib.import_module('pre_commit.clientlib').load_config
-Classifier = importlib.import_module('pre_commit.commands.run').Classifier
-Hook = importlib.import_module('pre_commit.hook').Hook
-Prefix = importlib.import_module('pre_commit.prefix').Prefix
 
 PRE_COMMIT_CONFIG_PATH = Path(__file__).resolve().parents[2] / '.pre-commit-config.yaml'
 
@@ -37,10 +42,15 @@ RUFF_HOOK_IDS = ['ruff-check-commit', 'ruff-format-commit']
 ALL_COMMIT_HOOK_IDS = [*RUFF_HOOK_IDS, 'mypy-commit']
 
 
-def _find_hook_by_id(hook_id: str) -> Dynamic:
-    config = load_config(str(PRE_COMMIT_CONFIG_PATH))
+def _find_hook_by_id(hook_id: str) -> Hook:
+    config = json_object(load_config(str(PRE_COMMIT_CONFIG_PATH)))
     hook_config: JsonObject | None = next(
-        (hook for repo in config['repos'] for hook in repo['hooks'] if hook['id'] == hook_id),
+        (
+            hook
+            for repo in json_objects(config['repos'])
+            for hook in json_objects(repo['hooks'])
+            if hook['id'] == hook_id
+        ),
         None,
     )
     assert hook_config is not None, f'hook {hook_id!r} missing from .pre-commit-config.yaml'
@@ -48,13 +58,16 @@ def _find_hook_by_id(hook_id: str) -> Dynamic:
 
 
 def _hook_configs() -> list[JsonObject]:
-    config = load_config(str(PRE_COMMIT_CONFIG_PATH))
-    return [hook for repo in config['repos'] for hook in repo['hooks']]
+    config = json_object(load_config(str(PRE_COMMIT_CONFIG_PATH)))
+    return [hook for repo in json_objects(config['repos']) for hook in json_objects(repo['hooks'])]
 
 
-def _stale_ci_skip_ids(config: JsonObject) -> list[str]:
-    defined_ids = {hook['id'] for repo in config['repos'] for hook in repo['hooks']}
-    return [hook_id for hook_id in config.get('ci', {}).get('skip', []) if hook_id not in defined_ids]
+def _stale_ci_skip_ids(config: Mapping[str, object]) -> list[str]:
+    defined_ids = {
+        json_text(hook['id']) for repo in json_objects(config['repos']) for hook in json_objects(repo['hooks'])
+    }
+    skipped_ids = [json_text(hook_id) for hook_id in json_list(json_object(config.get('ci', {})).get('skip', []))]
+    return [hook_id for hook_id in skipped_ids if hook_id not in defined_ids]
 
 
 def _selected_filenames(hook_id: str, filename: str, workdir: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -99,7 +112,7 @@ class DescribeCommitStageUvHooks:
 
     @pytest.mark.parametrize('hook_id', ALL_COMMIT_HOOK_IDS)
     def it_runs_commit_hooks_through_the_locked_uv_environment(self, hook_id: str) -> None:
-        entry = next(hook['entry'] for hook in _hook_configs() if hook['id'] == hook_id)
+        entry = json_text(next(hook['entry'] for hook in _hook_configs() if hook['id'] == hook_id))
 
         assert entry.startswith('uv run --frozen '), f'{hook_id} must run its tool from uv.lock, got {entry!r}'
 

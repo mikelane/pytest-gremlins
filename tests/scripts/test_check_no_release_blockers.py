@@ -23,8 +23,7 @@ if TYPE_CHECKING:
     )
     from types import ModuleType
 
-    from .dynamic_types import (
-        Dynamic,
+    from .json_documents import (
         JsonObject,
     )
 
@@ -92,7 +91,7 @@ class FakeGitHub:
         self._label_path = f'/repos/{repo}/labels/release-blocker'
         self.paths: list[str] = []
 
-    def __call__(self, path: str) -> Dynamic:
+    def __call__(self, path: str) -> object:
         self.paths.append(path)
         if path == self._label_path:
             if self._label_error is not None:
@@ -183,7 +182,7 @@ class DescribeFindBlockers:
 
 @pytest.mark.small
 class DescribeMain:
-    def _main(self, monkeypatch: pytest.MonkeyPatch, fetch: Callable[[str], Dynamic], *argv: str) -> int:
+    def _main(self, monkeypatch: pytest.MonkeyPatch, fetch: Callable[[str], object], *argv: str) -> int:
         monkeypatch.setattr(gate, 'github_fetcher', lambda _token: fetch)
         monkeypatch.setenv('GITHUB_TOKEN', 'token')
         monkeypatch.setenv('GITHUB_REPOSITORY', REPO)
@@ -193,7 +192,7 @@ class DescribeMain:
     def it_exits_two_when_the_check_fails_in_an_unexpected_way(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        def explode(_path: str) -> Dynamic:
+        def explode(_path: str) -> object:
             raise RuntimeError('boom')
 
         code = self._main(monkeypatch, explode)
@@ -304,7 +303,7 @@ class DescribeMain:
     ) -> None:
         error = _transport_error(failure_kind, http_error)
 
-        def fetch(path: str) -> Dynamic:
+        def fetch(path: str) -> object:
             if path == LABEL_PATH:
                 return {'name': 'release-blocker'}
             raise error

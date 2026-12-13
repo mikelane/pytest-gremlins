@@ -14,9 +14,10 @@ from typing import (
 
 import pytest
 
-from .dynamic_types import (
+from .json_documents import (
     json_object,
     json_objects,
+    json_text,
 )
 
 if TYPE_CHECKING:
@@ -552,9 +553,7 @@ def sample_run(tmp_path_factory: pytest.TempPathFactory) -> tuple[dict[str, str]
     assert checker.main(['run', '--out', str(out), '--workdir', str(workdir)]) == 0
     report = json.loads((workdir / checker.REPORT_PATH).read_text(encoding='utf-8'))
     verdicts = json_object(json.loads(out.read_text(encoding='utf-8'))['verdicts'])
-    return {str(name): str(verdict) for name, verdict in verdicts.items()}, [
-        {str(key): value for key, value in result.items()} for result in json_objects(report['results'])
-    ]
+    return {name: json_text(verdict) for name, verdict in verdicts.items()}, json_objects(report['results'])
 
 
 SampleRun = tuple[dict[str, str], list[dict[str, object]]]

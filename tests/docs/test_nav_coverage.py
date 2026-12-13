@@ -6,10 +6,6 @@ setting from being switched off and keep the list of pages left out on purpose f
 
 from __future__ import annotations
 
-from typing import (
-    Any,
-)
-
 import pytest
 import yaml
 
@@ -27,10 +23,18 @@ _MkdocsLoader.add_multi_constructor('tag:yaml.org,2002:python/', lambda _loader,
 _MkdocsLoader.add_constructor('!ENV', lambda _loader, _node: None)
 
 
-def _mkdocs_config() -> dict[str, Any]:  # any: the parsed mkdocs.yml has no schema the checker can see
+def _mapping(value: object) -> dict[str, object]:
+    assert isinstance(value, dict), f'expected a mapping, got {type(value).__name__}'
+    mapping: dict[str, object] = {}
+    for key, item in value.items():
+        assert isinstance(key, str), f'expected a string key, got {key!r}'
+        mapping[key] = item
+    return mapping
+
+
+def _mkdocs_config() -> dict[str, object]:
     config = yaml.load((REPO_ROOT / 'mkdocs.yml').read_text(encoding='utf-8'), Loader=_MkdocsLoader)  # noqa: S506
-    assert isinstance(config, dict)
-    return config
+    return _mapping(config)
 
 
 @pytest.mark.medium
@@ -38,12 +42,15 @@ class DescribeNavCoverage:
     """mkdocs.yml makes an orphan page a strict-build failure."""
 
     def it_warns_about_pages_that_are_not_in_the_nav(self) -> None:
-        omitted_files = _mkdocs_config().get('validation', {}).get('nav', {}).get('omitted_files')
+        validation = _mapping(_mkdocs_config().get('validation', {}))
+        omitted_files = _mapping(validation.get('nav', {})).get('omitted_files')
 
         assert omitted_files == 'warn'
 
     def it_lists_only_pages_that_exist_as_left_out_of_the_nav_on_purpose(self) -> None:
-        listed = _mkdocs_config().get('not_in_nav', '').split()
+        not_in_nav = _mkdocs_config().get('not_in_nav', '')
+        assert isinstance(not_in_nav, str)
+        listed = not_in_nav.split()
 
         missing = [page for page in listed if not (DOCS_ROOT / page).is_file()]
 

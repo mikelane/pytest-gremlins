@@ -11,6 +11,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from .json_documents import (
+    json_list,
+    json_text,
+)
+
 if TYPE_CHECKING:
     from types import ModuleType
 
@@ -70,7 +75,7 @@ def _check(
         changed_files=RELEASE_FILES if files is None else files,
         changelog=_changelog(head) if changelog is None else changelog,
     )
-    return [str(problem) for problem in problems]
+    return [json_text(problem) for problem in json_list(problems)]
 
 
 @pytest.mark.small
@@ -276,10 +281,10 @@ class _FakeGit:
 
     def _base_pyproject_version(self) -> str:
         try:
-            version = str(guard.project_version(self.base_pyproject))
+            version = guard.project_version(self.base_pyproject)
         except guard.CannotCheckError:
             return '1.14.3'
-        return version
+        return json_text(version)
 
     def _answer_git(self, repo: Path, *args: str) -> bytes:
         self.calls.append(args)
@@ -326,7 +331,9 @@ def head_files(tmp_path: Path) -> Path:
 
 
 def _run(root: Path, *extra_args: str, branch: str = 'release/v1.15.0') -> int:
-    return int(guard.main(['--repo', str(root), '--branch', branch, '--base-ref', 'origin/main', *extra_args]))
+    exit_code = guard.main(['--repo', str(root), '--branch', branch, '--base-ref', 'origin/main', *extra_args])
+    assert isinstance(exit_code, int)
+    return exit_code
 
 
 @pytest.mark.medium

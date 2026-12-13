@@ -20,7 +20,7 @@ from pytest_gremlins._typing_compat import override
 from pytest_gremlins.cache import versions
 from pytest_gremlins.cache.versions import installed_versions_fingerprint
 
-from .loose_calls import forwardable
+from .call_spies import observing_calls
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -139,13 +139,11 @@ class DescribeInstallRecordOwnership:
         monkeypatch.syspath_prepend(str(checkout / 'src'))
         operator = importlib.import_module('pthpkg_s3.ops').HelperOperator()
         opened: list[str] = []
-        original = forwardable(Path.read_text)
 
-        def recording_read_text(self: Path, *args: object, **kwargs: object) -> str:
+        def record_opened(self: Path, *_args: object, **_kwargs: object) -> None:
             opened.append(self.name)
-            return original(self, *args, **kwargs)
 
-        monkeypatch.setattr(Path, 'read_text', recording_read_text)
+        monkeypatch.setattr(Path, 'read_text', observing_calls(Path.read_text, record_opened))
 
         installed_versions_fingerprint([operator], rootdir)
 

@@ -329,7 +329,7 @@ class DescribeLoadConfigNewFields:
 class DescribeMergeConfigsNewFields:
     """merge_configs merges workers, cache, report, batch_size with CLI-beats-TOML precedence."""
 
-    def it_cli_workers_overrides_toml_workers(self) -> None:
+    def it_prefers_the_cli_workers_over_the_toml_workers(self) -> None:
         file_config = GremlinConfig(workers=2)
 
         merged_config = merge_configs(file_config, cli_workers=8)
@@ -350,7 +350,7 @@ class DescribeMergeConfigsNewFields:
 
         assert merged_config.workers == (os.cpu_count() or 4)
 
-    def it_cli_cache_overrides_toml_cache(self) -> None:
+    def it_prefers_the_cli_cache_flag_over_the_toml_cache(self) -> None:
         file_config = GremlinConfig(cache=False)
 
         merged_config = merge_configs(file_config, cli_cache=True)
@@ -364,7 +364,7 @@ class DescribeMergeConfigsNewFields:
 
         assert merged_config.cache is True
 
-    def it_cli_report_overrides_toml_report(self) -> None:
+    def it_prefers_the_cli_report_over_the_toml_report(self) -> None:
         file_config = GremlinConfig(report=['console'])
 
         merged_config = merge_configs(file_config, cli_report=['html'])
@@ -378,14 +378,14 @@ class DescribeMergeConfigsNewFields:
 
         assert merged_config.report == ['html']
 
-    def it_cli_multi_report_overrides_toml(self) -> None:
+    def it_prefers_several_cli_reports_over_the_toml_report(self) -> None:
         file_config = GremlinConfig(report=['console'])
 
         merged_config = merge_configs(file_config, cli_report=['json', 'html'])
 
         assert merged_config.report == ['json', 'html']
 
-    def it_cli_batch_size_overrides_toml_batch_size(self) -> None:
+    def it_prefers_the_cli_batch_size_over_the_toml_batch_size(self) -> None:
         file_config = GremlinConfig(batch_size=20)
 
         merged_config = merge_configs(file_config, cli_batch_size=100)

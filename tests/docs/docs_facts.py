@@ -24,6 +24,7 @@ from pytest_gremlins.config import (
 from pytest_gremlins.plugin import pytest_addoption
 
 from .emitted_messages import MESSAGE_PREFIX
+from .regex_groups import group_text
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -80,7 +81,8 @@ class _RecordedOption:
     def default(self) -> object:
         if 'default' in self._attrs:
             return self._attrs['default']
-        return {'store_true': False, 'store_false': True}.get(str(self._attrs.get('action', '')))
+        action = self._attrs.get('action')
+        return {'store_true': False, 'store_false': True}.get(action) if isinstance(action, str) else None
 
 
 class _RecordingGroup:
@@ -135,9 +137,11 @@ def registered_help_defaults() -> dict[str, str]:
     """Map each flag whose help text states ``(default: X...)`` to that ``X``."""
     stated: dict[str, str] = {}
     for option in _registered_parser_options():
-        match = _HELP_DEFAULT.search(str(option.attrs().get('help') or ''))
+        help_text = option.attrs().get('help') or ''
+        assert isinstance(help_text, str)
+        match = _HELP_DEFAULT.search(help_text)
         if match:
-            stated.update(dict.fromkeys(option.names(), str(match.group(1))))
+            stated.update(dict.fromkeys(option.names(), match.group(1)))
     return stated
 
 
@@ -182,8 +186,8 @@ def fenced_blocks(page: Path) -> list[tuple[str, list[tuple[int, str]]]]:
     for number, line in enumerate(page.read_text(encoding='utf-8').splitlines(), start=1):
         fence = _FENCE.match(line)
         if fence and opening_marker is None:
-            opening_marker = str(fence.group(1))
-            language = _language(str(fence.group(2)))
+            opening_marker = group_text(fence, 1)
+            language = _language(group_text(fence, 2))
             lines = []
         elif fence and _closes(opening_marker, fence.group(1), fence.group(2)):
             blocks.append((language, lines))
@@ -195,7 +199,9 @@ def fenced_blocks(page: Path) -> list[tuple[str, list[tuple[int, str]]]]:
 
 def _language(info_string: str) -> str:
     """Return the leading language tag of an opening fence's info string, lowercased."""
-    return str(re.split(r'\W', info_string.strip(), maxsplit=1)[0]).lower()
+    language = re.split(r'\W', info_string.strip(), maxsplit=1)[0]
+    assert isinstance(language, str)
+    return language.lower()
 
 
 def _closes(opening_marker: str | None, marker: str, trailing_text: str) -> bool:

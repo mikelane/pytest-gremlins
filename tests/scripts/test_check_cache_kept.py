@@ -13,12 +13,15 @@ from typing import (
 import pytest
 import yaml
 
-from .dynamic_types import json_objects
+from .json_documents import (
+    json_objects,
+    json_text,
+)
 
 if TYPE_CHECKING:
     from types import ModuleType
 
-    from .dynamic_types import JsonObject
+    from .json_documents import JsonObject
 
 SCRIPTS = Path(__file__).resolve().parents[2] / 'scripts'
 
@@ -330,11 +333,11 @@ def _steps(workflow: str, job: str) -> list[JsonObject]:
 
 
 def _gate_step(workflow: str, job: str) -> dict[str, object]:
-    return next(step for step in _steps(workflow, job) if GATE in str(step.get('run', '')))
+    return next(step for step in _steps(workflow, job) if GATE in json_text(step.get('run', '')))
 
 
 def _index(workflow: str, job: str, text: str) -> int:
-    return next(i for i, step in enumerate(_steps(workflow, job)) if text in str(step.get('run', '')))
+    return next(i for i, step in enumerate(_steps(workflow, job)) if text in json_text(step.get('run', '')))
 
 
 @pytest.mark.medium

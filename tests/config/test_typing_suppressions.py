@@ -90,7 +90,9 @@ def _marked_reason(segments: list[str], marker: re.Pattern[str]) -> str | None:
     for segment in segments:
         match = marker.match(segment)
         if match is not None:
-            return str(match.group('reason')).strip()
+            reason = match.group('reason')
+            assert isinstance(reason, str)
+            return reason.strip()
     return None
 
 

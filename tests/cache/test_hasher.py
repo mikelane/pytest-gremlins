@@ -208,7 +208,7 @@ class DescribeContentHasherFileErrors:
 class DescribeContentHasherEdgeCases:
     """Tests for edge cases in ContentHasher."""
 
-    def it_hash_string_returns_64_character_hex_digest(self) -> None:
+    def it_returns_a_64_character_hex_digest_from_hash_string(self) -> None:
         """hash_string returns a 64-character hex digest (SHA-256)."""
         hasher = ContentHasher()
 
@@ -217,7 +217,7 @@ class DescribeContentHasherEdgeCases:
         assert len(result) == 64
         assert all(c in '0123456789abcdef' for c in result)
 
-    def it_hash_string_of_empty_string_returns_valid_hash(self) -> None:
+    def it_returns_a_valid_digest_when_hashing_an_empty_string(self) -> None:
         """hash_string('') returns a valid 64-char hex digest."""
         hasher = ContentHasher()
 
@@ -226,7 +226,7 @@ class DescribeContentHasherEdgeCases:
         assert len(result) == 64
         assert all(c in '0123456789abcdef' for c in result)
 
-    def it_hash_files_with_empty_list_returns_empty_dict(self) -> None:
+    def it_returns_an_empty_dict_when_hashing_no_files(self) -> None:
         """hash_files([]) returns {}."""
         hasher = ContentHasher()
 
@@ -234,7 +234,7 @@ class DescribeContentHasherEdgeCases:
 
         assert result == {}
 
-    def it_hash_combined_with_single_element_equals_hash_string(self) -> None:
+    def it_hashes_a_single_combined_element_like_hash_string(self) -> None:
         """hash_combined([h]) equals hash_string(h)."""
         hasher = ContentHasher()
         input_hash = 'abc123def456'  # pragma: allowlist secret

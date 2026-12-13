@@ -35,7 +35,11 @@ def applied_settings(pytester: pytest.Pytester) -> dict[str, object]:
     pytester.runpytest_inprocess('--gremlins')
     applied = json.loads((pytester.path / APPLIED_FILE).read_text(encoding='utf-8'))
     assert isinstance(applied, dict)
-    return {str(key): value for key, value in applied.items()}
+    settings: dict[str, object] = {}
+    for key, value in applied.items():
+        assert isinstance(key, str)
+        settings[key] = value
+    return settings
 
 
 @pytest.mark.medium

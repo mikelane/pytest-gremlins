@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 class DescribeMergeConfigs:
     """Tests for merging CLI args with pyproject.toml config."""
 
-    def it_cli_operators_override_file_config(self) -> None:
+    def it_prefers_the_cli_operators_over_the_file_config(self) -> None:
         """CLI --gremlin-operators overrides pyproject.toml operators."""
         file_config = GremlinConfig(operators=['comparison', 'arithmetic'])
         cli_operators = 'boolean,return'
@@ -42,7 +42,7 @@ class DescribeMergeConfigs:
 
         assert result.operators == ['comparison']
 
-    def it_cli_targets_override_file_paths(self) -> None:
+    def it_prefers_the_cli_targets_over_the_file_paths(self) -> None:
         """CLI --gremlin-targets overrides pyproject.toml paths."""
         file_config = GremlinConfig(paths=['src'])
         cli_targets = 'lib,app'
@@ -97,7 +97,7 @@ class DescribeMergeConfigs:
 
         assert result.operators == ['boolean', 'arithmetic']
 
-    def it_cli_exclude_overrides_toml_exclude(self) -> None:
+    def it_prefers_the_cli_exclude_over_the_toml_exclude(self) -> None:
         """CLI --gremlin-exclude overrides pyproject.toml exclude patterns."""
         file_config = GremlinConfig(exclude=['**/migrations/*'])
 

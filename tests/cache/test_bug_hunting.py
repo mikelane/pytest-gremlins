@@ -128,7 +128,7 @@ class DescribeResultStoreBugs:
         # Calling close again should not raise
         store.close()
 
-    def it_concurrent_writes_do_not_fail_with_busy(self, tmp_path: Path) -> None:
+    def it_allows_concurrent_writes_without_a_busy_error(self, tmp_path: Path) -> None:
         """Concurrent writes should not fail with database locked errors.
 
         BUG: No WAL mode or busy_timeout configured, so concurrent

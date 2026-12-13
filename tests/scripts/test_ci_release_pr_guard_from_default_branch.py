@@ -18,10 +18,18 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 
+from .json_documents import (
+    json_object,
+    json_object_map,
+    json_objects,
+    json_text,
+    yaml_mapping,
+)
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from .dynamic_types import JsonObject
+    from .json_documents import JsonObject
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CI_WORKFLOW = REPO_ROOT / '.github' / 'workflows' / 'ci.yml'
@@ -37,8 +45,8 @@ GUARD_COULD_NOT_RUN = 2
 
 
 def _release_pr_steps() -> list[JsonObject]:
-    steps: list[JsonObject] = yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8'))['jobs']['release-pr']['steps']
-    return steps
+    workflow = yaml_mapping(yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8')))
+    return json_objects(json_object_map(workflow['jobs'])['release-pr']['steps'])
 
 
 def _guard_index() -> int:
@@ -50,7 +58,7 @@ def _guard_step() -> JsonObject:
 
 
 def _run_text() -> str:
-    return str(_guard_step()['run'])
+    return json_text(_guard_step()['run'])
 
 
 def _local_script_imports(script: str) -> set[str]:
@@ -90,16 +98,20 @@ class DescribeGuardStepRunsTheDefaultBranchCopy:
         assert '"$GUARD_PYTHON" -E -s "$guard_dir/check_version_change.py"' in _run_text()
 
     def it_uses_the_fixed_system_python_of_the_runner(self) -> None:
-        assert _guard_step()['env']['GUARD_PYTHON'] == '/usr/bin/python3'
+        assert json_object(_guard_step()['env'])['GUARD_PYTHON'] == '/usr/bin/python3'
 
     def it_runs_directly_after_the_checkout(self) -> None:
         assert _guard_index() == 1
-        assert _release_pr_steps()[0]['uses'].startswith('actions/checkout@')
+        assert json_text(_release_pr_steps()[0]['uses']).startswith('actions/checkout@')
 
     def it_runs_no_step_that_uses_uv_before_it(self) -> None:
         earlier = _release_pr_steps()[: _guard_index()]
 
-        assert [step for step in earlier if 'uv ' in step.get('run', '') or 'setup-uv' in step.get('uses', '')] == []
+        assert [
+            step
+            for step in earlier
+            if 'uv ' in json_text(step.get('run', '')) or 'setup-uv' in json_text(step.get('uses', ''))
+        ] == []
 
     @pytest.mark.parametrize(
         'forbidden', ['uv ', 'python scripts/check_version_change.py', ' scripts/check_version_change.py']
@@ -117,12 +129,12 @@ class DescribeGuardStepRunsTheDefaultBranchCopy:
         assert '--github-output "$GITHUB_OUTPUT"' in _run_text()
 
     def it_takes_the_default_branch_from_the_repository_event(self) -> None:
-        assert _guard_step()['env']['DEFAULT_BRANCH'] == '${{ github.event.repository.default_branch }}'
+        assert json_object(_guard_step()['env'])['DEFAULT_BRANCH'] == '${{ github.event.repository.default_branch }}'
 
     def it_never_takes_the_guard_or_the_merge_base_from_the_pull_request_base_ref(self) -> None:
         # A stacked pull request's base is the lower layer's branch, which its author controls.
         assert 'BASE_REF' not in _run_text()
-        assert 'BASE_REF' not in _guard_step()['env']
+        assert 'BASE_REF' not in json_object(_guard_step()['env'])
 
     def it_checks_the_runner_python_is_3_11_or_newer_before_running_the_guard(self) -> None:
         run = _run_text()
@@ -134,7 +146,7 @@ class DescribeGuardStepRunsTheDefaultBranchCopy:
         assert '::error::$GUARD_PYTHON is older than Python 3.11' in _run_text()
 
     def it_fetches_every_branch_so_the_default_branch_exists_for_a_stacked_pull_request(self) -> None:
-        checkout = _release_pr_steps()[0]['with']
+        checkout = json_object(_release_pr_steps()[0]['with'])
 
         assert checkout['fetch-depth'] == 0
 

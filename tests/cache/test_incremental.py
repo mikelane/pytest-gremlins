@@ -123,7 +123,7 @@ class DescribeIncrementalCache:
 
         assert retrieved is None
 
-    def it_deleted_test_invalidates_cache(self, tmp_path: Path) -> None:
+    def it_misses_the_cache_after_a_test_is_deleted(self, tmp_path: Path) -> None:
         """Removing a test causes cache miss."""
         result_data = partial_entry(gremlin_id='g001', status='zapped')
 
@@ -147,7 +147,7 @@ class DescribeIncrementalCache:
 
         assert retrieved is None
 
-    def it_unchanged_code_returns_cached_result(self, tmp_path: Path) -> None:
+    def it_returns_the_cached_result_when_nothing_changed(self, tmp_path: Path) -> None:
         """Identical hashes return cached result instantly."""
         result_data = partial_entry(gremlin_id='g001', status='survived')
         test_hashes = {
@@ -281,7 +281,7 @@ class DescribeIncrementalCache:
                 is not None
             )
 
-    def it_clear_removes_all_cache(self, tmp_path: Path) -> None:
+    def it_removes_every_cached_result_on_clear(self, tmp_path: Path) -> None:
         """clear removes all cached results."""
         with IncrementalCache(tmp_path / '.gremlins_cache') as cache:
             cache.cache_result(

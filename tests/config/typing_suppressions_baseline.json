@@ -8,13 +8,13 @@
   },
   "tests/cache": {
     "any": 0,
-    "cast": 5,
+    "cast": 4,
     "noqa_ann401": 0,
     "ty_ignore": 0,
     "type_ignore": 0
   },
   "tests/config": {
-    "any": 2,
+    "any": 0,
     "cast": 2,
     "noqa_ann401": 0,
     "ty_ignore": 0,
@@ -28,7 +28,7 @@
     "type_ignore": 0
   },
   "tests/docs": {
-    "any": 1,
+    "any": 0,
     "cast": 1,
     "noqa_ann401": 0,
     "ty_ignore": 0,
@@ -56,7 +56,7 @@
     "type_ignore": 0
   },
   "tests/scripts": {
-    "any": 2,
+    "any": 0,
     "cast": 0,
     "noqa_ann401": 0,
     "ty_ignore": 0,

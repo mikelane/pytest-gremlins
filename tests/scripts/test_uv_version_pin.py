@@ -13,8 +13,16 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 
+from .json_documents import (
+    json_object,
+    json_object_map,
+    json_objects,
+    json_text,
+    yaml_mapping,
+)
+
 if TYPE_CHECKING:
-    from .dynamic_types import JsonObject
+    from .json_documents import JsonObject
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = ROOT / '.github' / 'workflows'
@@ -22,17 +30,17 @@ WORKFLOWS_DIR = ROOT / '.github' / 'workflows'
 
 def _required_version() -> str:
     pyproject = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
-    return str(pyproject['tool']['uv']['required-version'])
+    return json_text(json_object(json_object(pyproject['tool'])['uv'])['required-version'])
 
 
 def _setup_uv_steps() -> list[tuple[str, JsonObject]]:
-    found = []
+    found: list[tuple[str, JsonObject]] = []
     for workflow_path in sorted(WORKFLOWS_DIR.glob('*.yml')):
-        workflow = yaml.safe_load(workflow_path.read_text(encoding='utf-8'))
-        for job_id, job in workflow.get('jobs', {}).items():
-            for index, step in enumerate(job.get('steps', [])):
-                if step.get('uses', '').startswith('astral-sh/setup-uv@'):
-                    found.append((f'{workflow_path.name}:{job_id}:{index}', step.get('with') or {}))
+        workflow = yaml_mapping(yaml.safe_load(workflow_path.read_text(encoding='utf-8')))
+        for job_id, job in json_object_map(workflow.get('jobs', {})).items():
+            for index, step in enumerate(json_objects(job.get('steps', []))):
+                if json_text(step.get('uses', '')).startswith('astral-sh/setup-uv@'):
+                    found.append((f'{workflow_path.name}:{job_id}:{index}', json_object(step.get('with') or {})))
     return found
 
 
