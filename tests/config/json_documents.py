@@ -12,7 +12,8 @@ JsonObject = dict[str, object]
 def json_object(value: object) -> JsonObject:
     """Return ``value`` once it is known to be a mapping with string keys."""
     assert isinstance(value, dict), f'expected a mapping, got {type(value).__name__}'
-    assert all(isinstance(key, str) for key in value), 'expected string keys'
+    non_string_keys = [key for key in value if not isinstance(key, str)]
+    assert not non_string_keys, f'expected string keys, got {non_string_keys!r}'
     return {str(key): item for key, item in value.items()}
 
 

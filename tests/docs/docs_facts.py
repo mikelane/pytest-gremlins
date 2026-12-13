@@ -138,7 +138,7 @@ def registered_help_defaults() -> dict[str, str]:
     stated: dict[str, str] = {}
     for option in _registered_parser_options():
         help_text = option.attrs().get('help') or ''
-        assert isinstance(help_text, str)
+        assert isinstance(help_text, str), f'help for {option.names()} is {type(help_text).__name__}, not a string'
         match = _HELP_DEFAULT.search(help_text)
         if match:
             stated.update(dict.fromkeys(option.names(), match.group(1)))
@@ -200,7 +200,7 @@ def fenced_blocks(page: Path) -> list[tuple[str, list[tuple[int, str]]]]:
 def _language(info_string: str) -> str:
     """Return the leading language tag of an opening fence's info string, lowercased."""
     language = re.split(r'\W', info_string.strip(), maxsplit=1)[0]
-    assert isinstance(language, str)
+    assert isinstance(language, str), f'fence info string {info_string!r} gave a {type(language).__name__} language'
     return language.lower()
 
 

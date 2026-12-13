@@ -15,7 +15,7 @@
   },
   "tests/config": {
     "any": 0,
-    "cast": 2,
+    "cast": 1,
     "noqa_ann401": 0,
     "ty_ignore": 0,
     "type_ignore": 0

@@ -208,9 +208,14 @@ class DescribeResultStore:
         assert file2_g001 == partial_entry(status='zapped')
 
     def it_does_nothing_when_flushing_with_no_pending_writes(self, tmp_path: Path) -> None:
-        """flush() when no deferred writes are pending does not raise."""
+        """flush() when no deferred writes are pending does not raise or change the stored entries."""
         with ResultStore(tmp_path / 'results.db') as store:
-            store.flush()  # No exception raised
+            store.put('key1', partial_entry(status='zapped'))
+
+            store.flush()
+
+            assert store.keys() == ['key1']
+            assert store.get('key1') == partial_entry(status='zapped')
 
     def it_leaves_the_cache_unchanged_when_no_key_matches_the_prefix(self, tmp_path: Path) -> None:
         """delete_by_prefix with a prefix matching nothing leaves cache unchanged."""

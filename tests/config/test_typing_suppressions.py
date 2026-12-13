@@ -21,11 +21,16 @@ import json
 from pathlib import Path
 import re
 import tokenize
-from typing import cast
+from typing import TYPE_CHECKING
 
 import pytest
 
 from pytest_gremlins._typing_compat import override
+
+from .json_documents import json_object_map
+
+if TYPE_CHECKING:
+    from .json_documents import JsonObject
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_PATH = Path(__file__).with_name('typing_suppressions_baseline.json')
@@ -334,9 +339,14 @@ def _counts_of(scan: Scan) -> dict[str, int]:
     return {kind: scan.counts[kind] for kind in KINDS}
 
 
+def _kind_counts(counts: JsonObject) -> dict[str, int]:
+    assert all(isinstance(count, int) for count in counts.values()), f'expected integer counts, got {counts!r}'
+    return {kind: count for kind, count in counts.items() if isinstance(count, int)}
+
+
 def _load_baseline() -> dict[str, dict[str, int]]:
-    # cast: json.loads returns Any; the baseline file is a mapping of directory to kind counts
-    return cast('dict[str, dict[str, int]]', json.loads(BASELINE_PATH.read_text(encoding='utf-8')))
+    document = json_object_map(json.loads(BASELINE_PATH.read_text(encoding='utf-8')))
+    return {directory: _kind_counts(counts) for directory, counts in document.items()}
 
 
 @pytest.mark.small

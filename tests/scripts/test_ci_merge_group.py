@@ -105,7 +105,9 @@ class DescribeCiMergeGroupTrigger:
     def it_does_not_read_pull_request_only_contexts(self, context: str) -> None:
         # The release-pr job reads them, and runs only on pull_request (pinned in test_ci_all_checks_fail_closed.py).
         workflow = _workflow()
-        workflow['jobs'] = {name: job for name, job in _jobs().items() if name != RELEASE_PR_JOB}
+        jobs = _jobs()
+        del jobs[RELEASE_PR_JOB]
+        workflow['jobs'] = jobs
 
         assert context not in yaml.dump(workflow)
 

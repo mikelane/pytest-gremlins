@@ -272,14 +272,11 @@ class DescribeIncrementalCache:
             )
 
             # file2 gremlins should still be cached
-            assert (
-                cache.get_cached_result(
-                    gremlin_id='file2:g001',
-                    source_hash='source_hash',
-                    test_hashes={'test_foo': 'test_hash'},
-                )
-                is not None
-            )
+            assert cache.get_cached_result(
+                gremlin_id='file2:g001',
+                source_hash='source_hash',
+                test_hashes={'test_foo': 'test_hash'},
+            ) == partial_entry(status='zapped')
 
     def it_removes_every_cached_result_on_clear(self, tmp_path: Path) -> None:
         """clear removes all cached results."""
@@ -303,6 +300,14 @@ class DescribeIncrementalCache:
                 cache.get_cached_result(
                     gremlin_id='g001',
                     source_hash='hash1',
+                    test_hashes={'test': 'hash'},
+                )
+                is None
+            )
+            assert (
+                cache.get_cached_result(
+                    gremlin_id='g002',
+                    source_hash='hash2',
                     test_hashes={'test': 'hash'},
                 )
                 is None
