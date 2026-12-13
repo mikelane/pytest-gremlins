@@ -1,0 +1,89 @@
+"""Guard against identity helpers that widen a value to ``object`` so a cast slips past the type checker.
+
+A function such as ``def widen(value: object) -> object: return value`` changes nothing at run time. Its only
+effect is to hide a value's real type from ty, so a later ``cast`` to an unrelated type no longer raises
+``disjoint-cast``. That diagnostic would otherwise need a ``ty: ignore``, which the suppression scanner counts
+(see ``test_typing_suppressions.py``). A widening helper is a suppression the baseline cannot see.
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCANNED_DIRECTORIES = (
+    'src',
+    'tests/cache',
+    'tests/config',
+    'tests/coverage_module',
+    'tests/docs',
+    'tests/instrumentation',
+    'tests/operators',
+    'tests/parallel',
+    'tests/scripts',
+)
+
+
+def _is_object(annotation: ast.expr | None) -> bool:
+    return isinstance(annotation, ast.Name) and annotation.id == 'object'
+
+
+def _statements_without_docstring(node: ast.FunctionDef) -> list[ast.stmt]:
+    return [
+        statement
+        for statement in node.body
+        if not (isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant))
+    ]
+
+
+def _is_widening_identity(node: ast.FunctionDef) -> bool:
+    parameters = node.args.args
+    body = _statements_without_docstring(node)
+    return (
+        len(parameters) == 1
+        and _is_object(parameters[0].annotation)
+        and _is_object(node.returns)
+        and len(body) == 1
+        and isinstance(body[0], ast.Return)
+        and isinstance(body[0].value, ast.Name)
+        and body[0].value.id == parameters[0].arg
+    )
+
+
+def _widening_helpers(directory: str) -> list[str]:
+    found: list[str] = []
+    for path in sorted((REPO_ROOT / directory).rglob('*.py')):
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        found.extend(
+            f'{path.relative_to(REPO_ROOT)}:{node.lineno} {node.name}'
+            for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef) and _is_widening_identity(node)
+        )
+    return found
+
+
+@pytest.mark.small
+class DescribeWideningIdentityHelpers:
+    def it_detects_a_helper_that_returns_its_object_argument_unchanged(self) -> None:
+        source = 'def widen(value: object) -> object:\n    """Doc."""\n    return value\n'
+        function = ast.parse(source).body[0]
+        assert isinstance(function, ast.FunctionDef)
+
+        assert _is_widening_identity(function) is True
+
+    def it_ignores_a_helper_that_checks_its_argument_before_returning_it(self) -> None:
+        source = 'def text(value: object) -> str:\n    assert isinstance(value, str)\n    return value\n'
+        function = ast.parse(source).body[0]
+        assert isinstance(function, ast.FunctionDef)
+
+        assert _is_widening_identity(function) is False
+
+
+@pytest.mark.medium
+class DescribeWideningIdentityHelpersInTheRepository:
+    @pytest.mark.parametrize('directory', SCANNED_DIRECTORIES)
+    def it_finds_no_widening_identity_helper_in_a_typed_directory(self, directory: str) -> None:
+        assert _widening_helpers(directory) == []
