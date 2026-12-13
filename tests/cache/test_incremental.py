@@ -357,7 +357,7 @@ class DescribeIncrementalCache:
 
         assert retrieved == result_data
 
-    def test_invalidate_file_with_no_matching_entries_is_noop(self, tmp_path: Path) -> None:
+    def it_leaves_other_entries_when_invalidating_an_unknown_file(self, tmp_path: Path) -> None:
         """invalidate_file('nonexistent') does not affect existing entries."""
         with IncrementalCache(tmp_path / '.gremlins_cache') as cache:
             cache.cache_result(
