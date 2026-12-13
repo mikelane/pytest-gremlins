@@ -7,6 +7,7 @@ from types import MappingProxyType
 
 import pytest
 
+from pytest_gremlins._typing_compat import override
 from pytest_gremlins.notices import (
     NOTICE_PREFIX,
     TERMINAL_NOTICE,
@@ -110,8 +111,10 @@ class DescribeTerminalNoticeMarker:
         assert dict(TERMINAL_NOTICE) == {'terminal_notice': True}
 
     def it_cannot_be_modified(self) -> None:
+        key = 'terminal_notice'
+
         with pytest.raises(TypeError):
-            TERMINAL_NOTICE['terminal_notice'] = False  # type: ignore[index]
+            TERMINAL_NOTICE[key] = False  # type: ignore[index]  # ty: ignore[invalid-assignment]  # proves it read-only
 
 
 class _RecordingHandler(logging.Handler):
@@ -119,6 +122,7 @@ class _RecordingHandler(logging.Handler):
         super().__init__(level)
         self.messages: list[str] = []
 
+    @override
     def emit(self, record: logging.LogRecord) -> None:
         self.messages.append(record.getMessage())
 
