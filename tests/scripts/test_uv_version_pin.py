@@ -8,10 +8,13 @@ from __future__ import annotations
 
 from pathlib import Path
 import tomllib
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
+
+if TYPE_CHECKING:
+    from .dynamic_types import JsonObject
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = ROOT / '.github' / 'workflows'
@@ -22,7 +25,7 @@ def _required_version() -> str:
     return str(pyproject['tool']['uv']['required-version'])
 
 
-def _setup_uv_steps() -> list[tuple[str, dict[str, Any]]]:
+def _setup_uv_steps() -> list[tuple[str, JsonObject]]:
     found = []
     for workflow_path in sorted(WORKFLOWS_DIR.glob('*.yml')):
         workflow = yaml.safe_load(workflow_path.read_text(encoding='utf-8'))
@@ -45,5 +48,5 @@ class DescribeUvVersionPin:
         assert len(SETUP_UV_STEPS) > 0
 
     @pytest.mark.parametrize(('step_id', 'inputs'), SETUP_UV_STEPS, ids=[step_id for step_id, _ in SETUP_UV_STEPS])
-    def it_installs_the_uv_range_pyproject_requires(self, step_id: str, inputs: dict[str, Any]) -> None:
+    def it_installs_the_uv_range_pyproject_requires(self, step_id: str, inputs: JsonObject) -> None:
         assert inputs.get('version') == _required_version(), f'{step_id} does not pin the required uv version'

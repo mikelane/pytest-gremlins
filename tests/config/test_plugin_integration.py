@@ -12,9 +12,9 @@ from unittest.mock import MagicMock
 import pytest
 
 if TYPE_CHECKING:
+    from .dynamic_types import Dynamic
     from collections.abc import Callable
     from pathlib import Path
-    from typing import Any
 
 from pytest_gremlins import plugin
 from pytest_gremlins.plugin import CoverageMode
@@ -25,7 +25,7 @@ class DescribePytestConfigureWithFileConfig:
     """Tests for pytest_configure loading file config."""
 
     def it_loads_config_from_pyproject_toml(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., Any]
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., Dynamic]
     ) -> None:
         """pytest_configure loads [tool.pytest-gremlins] from pyproject.toml."""
         pyproject = tmp_path / 'pyproject.toml'
@@ -49,7 +49,7 @@ class DescribePytestConfigureWithFileConfig:
         assert session.target_paths[0].name == 'mypackage'
 
     def it_cli_operators_override_file_config(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., Any]
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., Dynamic]
     ) -> None:
         """CLI --gremlin-operators takes precedence over pyproject.toml."""
         pyproject = tmp_path / 'pyproject.toml'
@@ -74,7 +74,7 @@ class DescribePytestConfigureWithFileConfig:
         assert 'arithmetic' not in operator_names
 
     def it_cli_targets_override_file_paths(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., Any]
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., Dynamic]
     ) -> None:
         """CLI --gremlin-targets takes precedence over pyproject.toml paths."""
         pyproject = tmp_path / 'pyproject.toml'
@@ -101,7 +101,7 @@ class DescribePytestConfigureWithFileConfig:
         assert session.target_paths[0].name == 'lib'
 
     def it_falls_back_to_src_when_no_config(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., Any]
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., Dynamic]
     ) -> None:
         """Falls back to src/ when neither CLI nor pyproject.toml specifies paths."""
         pyproject = tmp_path / 'pyproject.toml'
@@ -123,7 +123,7 @@ class DescribePytestConfigureWithFileConfig:
         assert session.target_paths[0].name == 'src'
 
     def it_discovers_paths_from_setuptools_packages(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., Any]
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., Dynamic]
     ) -> None:
         """Falls back to setuptools packages when no explicit paths and no src/."""
         pyproject = tmp_path / 'pyproject.toml'
@@ -147,7 +147,7 @@ class DescribePytestConfigureWithFileConfig:
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
-        make_pytest_config: Callable[..., Any],
+        make_pytest_config: Callable[..., Dynamic],
     ) -> None:
         """Explicit [tool.pytest-gremlins].paths beats setuptools discovery."""
         pyproject = tmp_path / 'pyproject.toml'
@@ -166,8 +166,8 @@ class DescribePytestConfigureWithFileConfig:
         assert len(session.target_paths) == 1
         assert session.target_paths[0].name == 'mylib'
 
-    def it_discovery_preferred_over_src_fallback(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., Any]
+    def it_prefers_setuptools_discovery_over_the_src_fallback(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., Dynamic]
     ) -> None:
         """Setuptools discovery is tried before falling back to src/."""
         pyproject = tmp_path / 'pyproject.toml'
@@ -195,7 +195,7 @@ class DescribePytestConfigureCoverageMode:
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
-        make_pytest_config: Callable[..., Any],
+        make_pytest_config: Callable[..., Dynamic],
     ) -> None:
         """pytest_configure sets coverage_mode=PIGGYBACK when _cov plugin is registered."""
         src_dir = tmp_path / 'src'
@@ -218,7 +218,7 @@ class DescribePytestConfigureCoverageMode:
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
-        make_pytest_config: Callable[..., Any],
+        make_pytest_config: Callable[..., Dynamic],
     ) -> None:
         """pytest_configure sets coverage_mode=PRIVATE when _cov plugin is not registered."""
         src_dir = tmp_path / 'src'

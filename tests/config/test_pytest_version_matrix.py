@@ -9,12 +9,15 @@ from __future__ import annotations
 import configparser
 from pathlib import Path
 import tomllib
-from typing import Any
+from typing import TYPE_CHECKING
 
 from packaging.requirements import Requirement
 from packaging.version import Version
 import pytest
 import yaml
+
+if TYPE_CHECKING:
+    from .dynamic_types import JsonObject
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LATEST = 'latest'
@@ -33,7 +36,7 @@ def _pytest_floor(requirement_lines: list[str]) -> Version:
 
 
 def _ci_pytest_axis() -> list[str]:
-    workflow: dict[str, Any] = yaml.safe_load((REPO_ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+    workflow: JsonObject = yaml.safe_load((REPO_ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
     return list(workflow['jobs']['pytest-compat']['strategy']['matrix']['pytest'])
 
 

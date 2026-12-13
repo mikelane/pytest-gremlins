@@ -6,11 +6,15 @@ import importlib.util
 from pathlib import Path
 import subprocess
 import sys
-from types import ModuleType
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
+
+if TYPE_CHECKING:
+    from types import ModuleType
+
+    from .dynamic_types import JsonObject
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'scripts' / 'classify_release_tag.py'
@@ -61,7 +65,7 @@ def _packaging_says_prerelease(tag: str) -> bool:
         return False
 
 
-def _release_steps() -> list[dict[str, Any]]:
+def _release_steps() -> list[JsonObject]:
     workflow = yaml.safe_load(RELEASE_WORKFLOW.read_text())
     return list(workflow['jobs']['github-release']['steps'])
 

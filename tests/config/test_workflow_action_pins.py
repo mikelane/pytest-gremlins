@@ -30,7 +30,7 @@ def _external_uses(directory: Path = WORKFLOWS_DIR) -> list[tuple[str, int, str,
         for number, line in enumerate(workflow.read_text(encoding='utf-8').splitlines(), start=1):
             match = USES_LINE.match(line)
             if match and not match['ref'].startswith('./'):
-                found.append((workflow.name, number, match['ref'], match['rest']))
+                found.append((workflow.name, number, str(match['ref']), str(match['rest'])))
     return found
 
 

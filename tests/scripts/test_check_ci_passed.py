@@ -5,7 +5,6 @@ The GitHub API is replaced by a fake ``fetch`` that serves canned JSON, so no te
 
 from __future__ import annotations
 
-from collections.abc import Callable
 import email.message
 import http.client
 import importlib.util
@@ -13,12 +12,23 @@ import io
 from pathlib import Path
 import re
 import sys
-from types import ModuleType
-from typing import Any
+from typing import TYPE_CHECKING
 import urllib.error
 
 import pytest
 import yaml
+
+from .bytes_response import BytesResponse
+from .dynamic_types import json_object
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import ModuleType
+
+    from .dynamic_types import (
+        Dynamic,
+        JsonObject,
+    )
 
 SCRIPT = Path(__file__).resolve().parents[2] / 'scripts' / 'check_ci_passed.py'
 CI_WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'ci.yml'
@@ -39,7 +49,7 @@ def _load_script() -> ModuleType:
 ci = _load_script()
 
 
-def _run(run_id: int = 1, *, status: str = 'completed', conclusion: str | None = 'success') -> dict[str, Any]:
+def _run(run_id: int = 1, *, status: str = 'completed', conclusion: str | None = 'success') -> JsonObject:
     return {'id': run_id, 'status': status, 'conclusion': conclusion, 'html_url': f'https://example/runs/{run_id}'}
 
 
@@ -55,17 +65,19 @@ def _jobs(*, overrides: dict[str, str] | None = None, omit: set[str] | None = No
 class FakeGitHub:
     """Serves ``/runs`` and ``/jobs`` listings; each ``runs`` entry is one poll's answer (the last repeats)."""
 
-    def __init__(self, polls: list[list[dict[str, Any]]], jobs: dict[int, list[dict[str, str]]]) -> None:
+    def __init__(self, polls: list[list[JsonObject]], jobs: dict[int, list[dict[str, str]]]) -> None:
         self._polls = polls
         self._jobs = jobs
         self.paths: list[str] = []
         self.run_polls = 0
 
-    def __call__(self, path: str) -> Any:
+    def __call__(self, path: str) -> Dynamic:
         self.paths.append(path)
         if '/jobs' in path:
             run_id = int(path.split('/runs/')[1].split('/', maxsplit=1)[0])
-            page = int(re.search(r'[?&]page=(\d+)', path).group(1))  # type: ignore[union-attr]
+            page_match = re.search(r'[?&]page=(\d+)', path)
+            assert page_match is not None
+            page = int(page_match.group(1))
             jobs = self._jobs[run_id]
             per_page = ci.PER_PAGE
             return {'total_count': len(jobs), 'jobs': jobs[(page - 1) * per_page : page * per_page]}
@@ -77,19 +89,19 @@ class FakeGitHub:
 class FailsOnceThenServes:
     """Raises a transient error on the first call (``URLError`` by default), then delegates to ``fetch``."""
 
-    def __init__(self, fetch: Callable[[str], Any], error: Exception | None = None) -> None:
+    def __init__(self, fetch: Callable[[str], Dynamic], error: Exception | None = None) -> None:
         self._fetch = fetch
         self._error = error or urllib.error.URLError('boom')
         self.calls = 0
 
-    def __call__(self, path: str) -> Any:
+    def __call__(self, path: str) -> Dynamic:
         self.calls += 1
         if self.calls == 1:
             raise self._error
         return self._fetch(path)
 
 
-def _always_unreachable(_path: str) -> Any:
+def _always_unreachable(_path: str) -> Dynamic:
     raise urllib.error.URLError('boom')
 
 
@@ -99,7 +111,7 @@ class AlwaysUnreachable:
     def __init__(self) -> None:
         self.calls = 0
 
-    def __call__(self, _path: str) -> Any:
+    def __call__(self, _path: str) -> Dynamic:
         self.calls += 1
         raise urllib.error.URLError('boom')
 
@@ -107,11 +119,11 @@ class AlwaysUnreachable:
 class ScriptedFetch:
     """Each runs-listing call takes the next step: an exception is raised, anything else is served as the runs."""
 
-    def __init__(self, steps: list[Exception | list[dict[str, Any]]], jobs: dict[int, list[dict[str, str]]]) -> None:
+    def __init__(self, steps: list[Exception | list[JsonObject]], jobs: dict[int, list[dict[str, str]]]) -> None:
         self._steps = steps
         self._github = FakeGitHub([[]], jobs)
 
-    def __call__(self, path: str) -> Any:
+    def __call__(self, path: str) -> Dynamic:
         if '/jobs' in path:
             return self._github(path)
         step = self._steps.pop(0)
@@ -128,8 +140,8 @@ def _filler_jobs(count: int) -> list[dict[str, str]]:
     return [{'name': f'Filler {n}', 'conclusion': 'success'} for n in range(count)]
 
 
-def _ci_jobs() -> dict[str, Any]:
-    return yaml.safe_load(CI_WORKFLOW.read_text())['jobs']  # type: ignore[no-any-return]
+def _ci_jobs() -> JsonObject:
+    return json_object(yaml.safe_load(CI_WORKFLOW.read_text())['jobs'])
 
 
 def _ci_matrix_job_names() -> set[str]:
@@ -144,7 +156,7 @@ def _ci_matrix_job_names() -> set[str]:
     return python_names | pytest_names
 
 
-def _fetch_for(runs: list[dict[str, Any]], jobs: list[dict[str, str]] | None = None) -> FakeGitHub:
+def _fetch_for(runs: list[JsonObject], jobs: list[dict[str, str]] | None = None) -> FakeGitHub:
     return FakeGitHub([runs], {run['id']: jobs if jobs is not None else _jobs() for run in runs})
 
 
@@ -251,7 +263,7 @@ class DescribeCheckCi:
 
 @pytest.mark.small
 class DescribeWaitForCi:
-    def _wait(self, fetch: Callable[[str], Any], *, timeout: float = 100.0) -> Any:
+    def _wait(self, fetch: Callable[[str], Dynamic], *, timeout: float = 100.0) -> Dynamic:
         clock = {'now': 0.0}
 
         def sleep(seconds: float) -> None:
@@ -423,19 +435,9 @@ class DescribeExpectedTestJobs:
         assert jobs['pytest-compat']['name'] == 'Test (pytest ${{ matrix.pytest }})'
 
 
-class _BytesResponse(io.BytesIO):
-    """A context-manager response whose body is raw bytes, like ``urlopen`` returns."""
-
-    def __enter__(self) -> _BytesResponse:
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        return None
-
-
 @pytest.mark.small
 class DescribeMain:
-    def _main(self, monkeypatch: pytest.MonkeyPatch, fetch: Callable[[str], Any], *argv: str) -> int:
+    def _main(self, monkeypatch: pytest.MonkeyPatch, fetch: Callable[[str], Dynamic], *argv: str) -> int:
         monkeypatch.setattr(ci, 'github_fetcher', lambda _token: fetch)
         monkeypatch.setenv('GITHUB_TOKEN', 'token')
         monkeypatch.setenv('GITHUB_REPOSITORY', REPO)
@@ -494,12 +496,12 @@ class DescribeMain:
         assert 'a repository (--repo or GITHUB_REPOSITORY)' in capsys.readouterr().err
 
     def it_sends_an_authenticated_request_to_the_configured_api_root(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        captured: dict[str, Any] = {}
+        captured: JsonObject = {}
 
-        def urlopen(request: Any, timeout: float) -> _BytesResponse:
+        def urlopen(request: Dynamic, timeout: float) -> BytesResponse:
             captured['request'] = request
             captured['timeout'] = timeout
-            return _BytesResponse(b'{"workflow_runs": []}')
+            return BytesResponse(b'{"workflow_runs": []}')
 
         monkeypatch.setenv('GITHUB_API_URL', 'https://ghe.example/api/v3/')
         monkeypatch.setattr(ci.urllib.request, 'urlopen', urlopen)
@@ -538,7 +540,7 @@ class DescribeMain:
     ) -> None:
         monkeypatch.setenv('GITHUB_TOKEN', 'token')
         monkeypatch.setenv('GITHUB_REPOSITORY', REPO)
-        monkeypatch.setattr(ci.urllib.request, 'urlopen', lambda *_a, **_k: _BytesResponse(b'{"x": "\xff"}'))
+        monkeypatch.setattr(ci.urllib.request, 'urlopen', lambda *_a, **_k: BytesResponse(b'{"x": "\xff"}'))
 
         code = ci.main([SHA, '--timeout', '0', '--interval', '0'])
 
@@ -559,7 +561,7 @@ class DescribeMain:
         ids=['null-runs', 'string-runs', 'null-run', 'string-id', 'null-id', 'bool-id', 'list-answer'],
     )
     def it_exits_two_when_the_runs_answer_has_an_unexpected_shape(
-        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], runs_answer: Any
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], runs_answer: Dynamic
     ) -> None:
         code = self._main(monkeypatch, lambda _path: runs_answer)
 
@@ -572,11 +574,11 @@ class DescribeMain:
         ids=['null-jobs', 'string-jobs', 'null-job', 'nameless-job', 'string-answer'],
     )
     def it_exits_two_when_the_jobs_answer_has_an_unexpected_shape(
-        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], jobs_answer: Any
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], jobs_answer: Dynamic
     ) -> None:
         runs_fetch = _fetch_for([_run()])
 
-        def fetch(path: str) -> Any:
+        def fetch(path: str) -> Dynamic:
             return jobs_answer if '/jobs' in path else runs_fetch(path)
 
         code = self._main(monkeypatch, fetch)

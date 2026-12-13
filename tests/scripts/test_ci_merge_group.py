@@ -12,12 +12,19 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import (
-    Any,
-    cast,
+    TYPE_CHECKING,
 )
 
 import pytest
 import yaml
+
+from .dynamic_types import json_object
+
+if TYPE_CHECKING:
+    from .dynamic_types import (
+        Dynamic,
+        JsonObject,
+    )
 
 CI_WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'ci.yml'
 AGGREGATE_JOB = 'all-checks'
@@ -31,16 +38,18 @@ AGGREGATE_JOB_NAME = 'All Checks Passed'
 PR_ONLY_CONTEXTS = ('github.event.pull_request', 'github.head_ref', 'github.base_ref')
 
 
-def _workflow() -> dict[Any, Any]:
-    return cast('dict[Any, Any]', yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8')))
+def _workflow() -> dict[object, Dynamic]:
+    workflow = yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8'))
+    assert isinstance(workflow, dict)
+    return workflow
 
 
-def _ty_steps() -> list[dict[str, Any]]:
+def _ty_steps() -> list[JsonObject]:
     steps = _workflow()['jobs'][TYPE_REPORT_JOB]['steps']
     return [step for step in steps if step.get('name', '').startswith('Run ty')]
 
 
-def _typecheck_ty_steps() -> list[dict[str, Any]]:
+def _typecheck_ty_steps() -> list[JsonObject]:
     steps = _workflow()['jobs']['typecheck']['steps']
     return [step for step in steps if step.get('name', '').startswith('Run ty on src')]
 
@@ -48,13 +57,13 @@ def _typecheck_ty_steps() -> list[dict[str, Any]]:
 def _paths_filter_patterns(filter_name: str) -> list[str]:
     changes_steps = _workflow()['jobs']['changes']['steps']
     filters_yaml = next(step['with']['filters'] for step in changes_steps if step.get('id') == 'filter')
-    return cast('list[str]', yaml.safe_load(filters_yaml)[filter_name])
+    return [str(path) for path in yaml.safe_load(filters_yaml)[filter_name]]
 
 
-def _triggers() -> dict[str, Any]:
+def _triggers() -> JsonObject:
     # PyYAML parses the bare key ``on`` as boolean True.
     workflow = _workflow()
-    return cast('dict[str, Any]', workflow.get('on', workflow.get(True)))
+    return json_object(workflow.get('on', workflow.get(True)))
 
 
 @pytest.mark.medium

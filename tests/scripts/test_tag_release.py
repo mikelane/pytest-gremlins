@@ -7,7 +7,6 @@ recorders here.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import (
     dataclass,
     field,
@@ -26,9 +25,17 @@ from types import (
     ModuleType,
     SimpleNamespace,
 )
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from .dynamic_types import (
+        Dynamic,
+        JsonObject,
+    )
 
 SCRIPT = Path(__file__).resolve().parents[2] / 'scripts' / 'tag_release.py'
 
@@ -561,7 +568,7 @@ TAG_OBJECT_SHA = '1' * 40
 @dataclass
 class SubprocessCall:
     command: list[str]
-    kwargs: dict[str, Any]
+    kwargs: JsonObject
 
     @property
     def gh_args(self) -> tuple[str, ...]:
@@ -596,7 +603,7 @@ class FakeSubprocess:
         self.git_stdout = git_stdout
         self.raw_output = raw_output
 
-    def run(self, command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+    def run(self, command: list[str], **kwargs: Dynamic) -> subprocess.CompletedProcess[bytes]:
         self.calls.append(SubprocessCall(command, kwargs))
         joined = ' '.join(command)
         if command[0] not in {'git', 'gh'}:
@@ -856,9 +863,7 @@ def _commit_release_files(clone: Path, version: str, extra_file: str | None = No
     return _git(clone, 'rev-parse', 'HEAD')
 
 
-def _run_exported(
-    tmp_path: Path, extra_file: str | None
-) -> tuple[subprocess.CompletedProcess[str], list[dict[str, Any]]]:
+def _run_exported(tmp_path: Path, extra_file: str | None) -> tuple[subprocess.CompletedProcess[str], list[JsonObject]]:
     """Run the script as the workflow does: exported scripts, ``-I``, another directory, a fake ``gh`` on PATH."""
     origin = tmp_path / 'origin.git'
     _git(tmp_path, 'init', '--quiet', '--bare', str(origin))

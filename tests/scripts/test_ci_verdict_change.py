@@ -11,12 +11,16 @@ from pathlib import Path
 import subprocess
 import sys
 from typing import (
-    Any,
-    cast,
+    TYPE_CHECKING,
 )
 
 import pytest
 import yaml
+
+from .dynamic_types import json_object
+
+if TYPE_CHECKING:
+    from .dynamic_types import JsonObject
 
 CI_WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'ci.yml'
 DETECT_JOB = 'verdict-changes'
@@ -29,17 +33,17 @@ POSIX_ONLY = pytest.mark.skipif(
 )
 
 
-def _jobs() -> dict[str, Any]:
-    return cast('dict[str, Any]', yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8'))['jobs'])
+def _jobs() -> JsonObject:
+    return json_object(yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8'))['jobs'])
 
 
 def _step_commands(job: str) -> str:
-    return '\n'.join(step.get('run', '') for step in _jobs()[job]['steps'])
+    return '\n'.join(str(step.get('run', '')) for step in _jobs()[job]['steps'])
 
 
 def _verify_script() -> str:
     steps = _jobs()[AGGREGATE_JOB]['steps']
-    return cast('str', next(step for step in steps if step['name'] == 'Verify all jobs succeeded')['run'])
+    return str(next(step for step in steps if step['name'] == 'Verify all jobs succeeded')['run'])
 
 
 def _run_verify_script(*, guarded: str, detect_result: str, check_result: str) -> int:

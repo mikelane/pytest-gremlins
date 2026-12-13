@@ -6,10 +6,19 @@ import importlib.util
 from pathlib import Path
 import subprocess
 import sys
-from types import ModuleType
+from typing import (
+    TYPE_CHECKING,
+)
 
 import pytest
 import yaml
+
+from .dynamic_types import json_objects
+
+if TYPE_CHECKING:
+    from types import ModuleType
+
+    from .dynamic_types import JsonObject
 
 SCRIPTS = Path(__file__).resolve().parents[2] / 'scripts'
 
@@ -315,10 +324,9 @@ WORKFLOWS = Path(__file__).resolve().parents[2] / '.github' / 'workflows'
 GATE = 'check_cache_kept.py'
 
 
-def _steps(workflow: str, job: str) -> list[dict[str, object]]:
+def _steps(workflow: str, job: str) -> list[JsonObject]:
     jobs = yaml.safe_load((WORKFLOWS / workflow).read_text(encoding='utf-8'))['jobs']
-    steps: list[dict[str, object]] = jobs[job]['steps']
-    return steps
+    return json_objects(jobs[job]['steps'])
 
 
 def _gate_step(workflow: str, job: str) -> dict[str, object]:

@@ -5,12 +5,16 @@ from __future__ import annotations
 from pathlib import Path
 import re
 from typing import (
-    Any,
-    cast,
+    TYPE_CHECKING,
 )
 
 import pytest
 import yaml
+
+from .dynamic_types import json_objects
+
+if TYPE_CHECKING:
+    from .dynamic_types import JsonObject
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 GUIDELINES_PATH = REPO_ROOT / 'docs' / 'design' / 'AGENT_GUIDELINES.md'
@@ -18,21 +22,21 @@ PRECOMMIT_CONFIG_PATH = REPO_ROOT / '.pre-commit-config.yaml'
 SAMPLE_PATTERN = re.compile(r'### Pre-commit\n.*?```yaml\n(?P<sample>.*?)\n```', re.DOTALL)
 
 
-def _load_sample_repos() -> list[dict[str, Any]]:
+def _load_sample_repos() -> list[JsonObject]:
     match = SAMPLE_PATTERN.search(GUIDELINES_PATH.read_text(encoding='utf-8'))
     assert match is not None, 'AGENT_GUIDELINES.md has no "### Pre-commit" yaml sample'
-    return cast('list[dict[str, Any]]', yaml.safe_load(match.group('sample'))['repos'])
+    return json_objects(yaml.safe_load(match.group('sample'))['repos'])
 
 
-def _load_real_repos() -> list[dict[str, Any]]:
-    return cast('list[dict[str, Any]]', yaml.safe_load(PRECOMMIT_CONFIG_PATH.read_text(encoding='utf-8'))['repos'])
+def _load_real_repos() -> list[JsonObject]:
+    return json_objects(yaml.safe_load(PRECOMMIT_CONFIG_PATH.read_text(encoding='utf-8'))['repos'])
 
 
-def _remote_revs(repos: list[dict[str, Any]]) -> dict[str, str]:
+def _remote_revs(repos: list[JsonObject]) -> dict[str, str]:
     return {repo['repo']: repo['rev'] for repo in repos if repo['repo'] != 'local'}
 
 
-def _local_hook_entries(repos: list[dict[str, Any]]) -> dict[str, str]:
+def _local_hook_entries(repos: list[JsonObject]) -> dict[str, str]:
     return {hook['id']: hook['entry'] for repo in repos if repo['repo'] == 'local' for hook in repo['hooks']}
 
 

@@ -8,16 +8,20 @@ that copy in isolation against the pull request checkout.
 from __future__ import annotations
 
 import ast
-from collections.abc import Mapping
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from .dynamic_types import JsonObject
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CI_WORKFLOW = REPO_ROOT / '.github' / 'workflows' / 'ci.yml'
@@ -32,8 +36,8 @@ GUARD_FAILED = 1
 GUARD_COULD_NOT_RUN = 2
 
 
-def _release_pr_steps() -> list[dict[str, Any]]:
-    steps: list[dict[str, Any]] = yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8'))['jobs']['release-pr']['steps']
+def _release_pr_steps() -> list[JsonObject]:
+    steps: list[JsonObject] = yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8'))['jobs']['release-pr']['steps']
     return steps
 
 
@@ -41,19 +45,22 @@ def _guard_index() -> int:
     return next(index for index, step in enumerate(_release_pr_steps()) if step.get('id') == 'guard')
 
 
-def _guard_step() -> dict[str, Any]:
+def _guard_step() -> JsonObject:
     return _release_pr_steps()[_guard_index()]
 
 
 def _run_text() -> str:
-    run: str = _guard_step()['run']
-    return run
+    return str(_guard_step()['run'])
 
 
 def _local_script_imports(script: str) -> set[str]:
     """Return the sibling ``scripts/*.py`` files that ``script`` imports, named like ``GUARD_FILES``."""
     tree = ast.parse((REPO_ROOT / 'scripts' / script).read_text(encoding='utf-8'))
-    modules = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
+    modules = {
+        node.module
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module is not None and node.module
+    }
     modules |= {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     return {f'{module}.py' for module in modules if (REPO_ROOT / 'scripts' / f'{module}.py').is_file()}
 

@@ -10,10 +10,16 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 import re
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
+
+if TYPE_CHECKING:
+    from .dynamic_types import (
+        Dynamic,
+        JsonObject,
+    )
 
 WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'tag-release.yml'
 CHECKOUT_PIN = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -36,36 +42,40 @@ FORBIDDEN_COMMANDS = (
 )
 
 
-def _workflow() -> dict[Any, Any]:
+def _workflow() -> dict[object, Dynamic]:
     return dict(yaml.safe_load(WORKFLOW.read_text()))
 
 
-def _triggers() -> Any:
+def _triggers() -> Dynamic:
     # PyYAML (YAML 1.1) loads the bare key ``on`` as the boolean True.
     workflow = _workflow()
     return workflow['on'] if 'on' in workflow else workflow[True]
 
 
-def _jobs() -> dict[str, Any]:
+def _jobs() -> JsonObject:
     return dict(_workflow()['jobs'])
 
 
-def _steps() -> list[dict[str, Any]]:
+def _steps() -> list[JsonObject]:
     return [step for job in _jobs().values() for step in job['steps']]
 
 
-def _checkout() -> dict[str, Any]:
+def _checkout() -> JsonObject:
     return next(step for step in _steps() if str(step.get('uses', '')).startswith('actions/checkout'))
 
 
-def _script_step() -> dict[str, Any]:
+def _script_step() -> JsonObject:
     return next(step for step in _steps() if 'SCRIPTS_DIR/tag_release.py' in str(step.get('run', '')))
 
 
 def _local_imports(script: Path) -> set[str]:
     tree = ast.parse(script.read_text())
     names = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
-    names |= {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
+    names |= {
+        node.module
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module is not None and node.module
+    }
     return {f'{name}.py' for name in names if (SCRIPTS / f'{name}.py').is_file()}
 
 

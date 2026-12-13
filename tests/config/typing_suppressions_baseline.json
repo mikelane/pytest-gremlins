@@ -6,9 +6,30 @@
     "ty_ignore": 2,
     "type_ignore": 2
   },
+  "tests/cache": {
+    "any": 0,
+    "cast": 5,
+    "noqa_ann401": 0,
+    "ty_ignore": 0,
+    "type_ignore": 0
+  },
+  "tests/config": {
+    "any": 2,
+    "cast": 2,
+    "noqa_ann401": 0,
+    "ty_ignore": 0,
+    "type_ignore": 0
+  },
   "tests/coverage_module": {
     "any": 0,
     "cast": 2,
+    "noqa_ann401": 0,
+    "ty_ignore": 0,
+    "type_ignore": 0
+  },
+  "tests/docs": {
+    "any": 1,
+    "cast": 1,
     "noqa_ann401": 0,
     "ty_ignore": 0,
     "type_ignore": 0
@@ -30,6 +51,13 @@
   "tests/parallel": {
     "any": 0,
     "cast": 3,
+    "noqa_ann401": 0,
+    "ty_ignore": 0,
+    "type_ignore": 0
+  },
+  "tests/scripts": {
+    "any": 2,
+    "cast": 0,
     "noqa_ann401": 0,
     "ty_ignore": 0,
     "type_ignore": 0

@@ -11,16 +11,25 @@ Third-party imports here must stay covered by test_tox_testenv_provides_test_imp
 
 from __future__ import annotations
 
+import importlib
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
+
+import pytest
+
+if TYPE_CHECKING:
+    from .dynamic_types import (
+        Dynamic,
+        JsonObject,
+    )
 
 # These imports couple the test to pre-commit internals (it has no public file-classification API);
-# tox pins pre-commit below 5 so a major release cannot break tox runs unnoticed.
-from pre_commit.clientlib import load_config  # type: ignore[import-untyped]
-from pre_commit.commands.run import Classifier  # type: ignore[import-untyped]
-from pre_commit.hook import Hook  # type: ignore[import-untyped]
-from pre_commit.prefix import Prefix  # type: ignore[import-untyped]
-import pytest
+# tox pins pre-commit below 5 so a major release cannot break tox runs unnoticed. pre-commit ships no type stubs,
+# so the modules are imported by name and their attributes are untyped.
+load_config = importlib.import_module('pre_commit.clientlib').load_config
+Classifier = importlib.import_module('pre_commit.commands.run').Classifier
+Hook = importlib.import_module('pre_commit.hook').Hook
+Prefix = importlib.import_module('pre_commit.prefix').Prefix
 
 PRE_COMMIT_CONFIG_PATH = Path(__file__).resolve().parents[2] / '.pre-commit-config.yaml'
 
@@ -28,9 +37,9 @@ RUFF_HOOK_IDS = ['ruff-check-commit', 'ruff-format-commit']
 ALL_COMMIT_HOOK_IDS = [*RUFF_HOOK_IDS, 'mypy-commit']
 
 
-def _find_hook_by_id(hook_id: str) -> Hook:
+def _find_hook_by_id(hook_id: str) -> Dynamic:
     config = load_config(str(PRE_COMMIT_CONFIG_PATH))
-    hook_config: dict[str, Any] | None = next(
+    hook_config: JsonObject | None = next(
         (hook for repo in config['repos'] for hook in repo['hooks'] if hook['id'] == hook_id),
         None,
     )
@@ -38,12 +47,12 @@ def _find_hook_by_id(hook_id: str) -> Hook:
     return Hook.create('local', Prefix(str(PRE_COMMIT_CONFIG_PATH.parent)), hook_config)
 
 
-def _hook_configs() -> list[dict[str, Any]]:
+def _hook_configs() -> list[JsonObject]:
     config = load_config(str(PRE_COMMIT_CONFIG_PATH))
     return [hook for repo in config['repos'] for hook in repo['hooks']]
 
 
-def _stale_ci_skip_ids(config: dict[str, Any]) -> list[str]:
+def _stale_ci_skip_ids(config: JsonObject) -> list[str]:
     defined_ids = {hook['id'] for repo in config['repos'] for hook in repo['hooks']}
     return [hook_id for hook_id in config.get('ci', {}).get('skip', []) if hook_id not in defined_ids]
 

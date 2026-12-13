@@ -13,15 +13,18 @@ of concurrent PRs evict each other.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
 
+if TYPE_CHECKING:
+    from .dynamic_types import JsonObject
+
 WORKFLOWS_DIR = Path(__file__).resolve().parents[2] / '.github' / 'workflows'
 
 
-def _caching_setup_uv_steps() -> list[tuple[str, dict[str, Any]]]:
+def _caching_setup_uv_steps() -> list[tuple[str, JsonObject]]:
     found = []
     for workflow_path in sorted(WORKFLOWS_DIR.glob('*.yml')):
         workflow = yaml.safe_load(workflow_path.read_text(encoding='utf-8'))
@@ -43,5 +46,5 @@ class DescribeSetupUvCachePruning:
         assert len(CACHING_STEPS) > 0
 
     @pytest.mark.parametrize(('step_id', 'inputs'), CACHING_STEPS, ids=[step_id for step_id, _ in CACHING_STEPS])
-    def it_prunes_the_uv_cache_before_saving_it(self, step_id: str, inputs: dict[str, Any]) -> None:
+    def it_prunes_the_uv_cache_before_saving_it(self, step_id: str, inputs: JsonObject) -> None:
         assert inputs.get('prune-cache') is True, f'{step_id} saves an unpruned uv cache'

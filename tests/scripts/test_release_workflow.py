@@ -12,10 +12,16 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
+
+if TYPE_CHECKING:
+    from .dynamic_types import (
+        Dynamic,
+        JsonObject,
+    )
 
 RELEASE_WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'release.yml'
 POSIX_ONLY = pytest.mark.skipif(
@@ -27,45 +33,45 @@ SKIPPABLE_JOB_IDS = {'publish-test-pypi', 'verify-test-pypi'}
 RELEASE_REF = '${{ env.RELEASE_REF }}'
 
 
-def _workflow() -> dict[Any, Any]:
+def _workflow() -> dict[object, Dynamic]:
     return dict(yaml.safe_load(RELEASE_WORKFLOW.read_text()))
 
 
-def _jobs() -> dict[str, Any]:
+def _jobs() -> JsonObject:
     return dict(_workflow()['jobs'])
 
 
-def _steps(job_id: str) -> list[dict[str, Any]]:
+def _steps(job_id: str) -> list[JsonObject]:
     return list(_jobs()[job_id]['steps'])
 
 
-def _step_named(job_id: str, name: str) -> dict[str, Any]:
+def _step_named(job_id: str, name: str) -> JsonObject:
     return next(step for step in _steps(job_id) if step.get('name') == name)
 
 
-def _step_index(job_id: str, predicate: Any) -> int:
+def _step_index(job_id: str, predicate: Dynamic) -> int:
     return next(index for index, step in enumerate(_steps(job_id)) if predicate(step))
 
 
-def _needs(job: dict[str, Any]) -> list[str]:
+def _needs(job: JsonObject) -> list[str]:
     needs = job.get('needs', [])
     return [needs] if isinstance(needs, str) else list(needs)
 
 
-def _condition(job: dict[str, Any]) -> str:
+def _condition(job: JsonObject) -> str:
     return str(job.get('if', ''))
 
 
-def _overrides_implicit_success(job: dict[str, Any]) -> bool:
+def _overrides_implicit_success(job: JsonObject) -> bool:
     return any(function in _condition(job) for function in SKIP_OVERRIDING_STATUS_FUNCTIONS)
 
 
-def _is_skippable(job: dict[str, Any]) -> bool:
+def _is_skippable(job: JsonObject) -> bool:
     """A job-level ``if`` with no status function skips the job (and its dependents) when false."""
     return 'if' in job and not _overrides_implicit_success(job)
 
 
-def _ancestors(jobs: dict[str, Any], job_id: str) -> set[str]:
+def _ancestors(jobs: JsonObject, job_id: str) -> set[str]:
     seen: set[str] = set()
     stack = _needs(jobs[job_id])
     while stack:
@@ -76,7 +82,7 @@ def _ancestors(jobs: dict[str, Any], job_id: str) -> set[str]:
     return seen
 
 
-def _skippable_ancestors(jobs: dict[str, Any], job_id: str) -> set[str]:
+def _skippable_ancestors(jobs: JsonObject, job_id: str) -> set[str]:
     return {parent for parent in _ancestors(jobs, job_id) if _is_skippable(jobs[parent])}
 
 
@@ -85,11 +91,11 @@ def _job_ids_below_skippable_jobs() -> list[str]:
     return [job_id for job_id, job in jobs.items() if _skippable_ancestors(jobs, job_id) and not _is_skippable(job)]
 
 
-def _checkout_steps(job: dict[str, Any]) -> list[dict[str, Any]]:
+def _checkout_steps(job: JsonObject) -> list[JsonObject]:
     return [step for step in job['steps'] if str(step.get('uses', '')).startswith('actions/checkout')]
 
 
-def _run_step(step: dict[str, Any], cwd: Path, **env: str) -> subprocess.CompletedProcess[str]:
+def _run_step(step: JsonObject, cwd: Path, **env: str) -> subprocess.CompletedProcess[str]:
     """Execute a step's real ``run`` script the way a ``shell: bash`` step runs it (errexit and pipefail)."""
     return subprocess.run(
         ['bash', '-eo', 'pipefail', '-c', step['run']],  # noqa: S607
@@ -378,7 +384,7 @@ class DescribeReleaseWorkflowWipGate:
 RELEASE_BLOCKER_SCRIPT = 'scripts/check_no_release_blockers.py'
 
 
-def _verify_tag_blocker_steps() -> list[dict[str, Any]]:
+def _verify_tag_blocker_steps() -> list[JsonObject]:
     return [step for step in _steps('verify-tag') if RELEASE_BLOCKER_SCRIPT in step.get('run', '')]
 
 

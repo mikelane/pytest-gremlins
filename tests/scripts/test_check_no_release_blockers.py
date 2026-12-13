@@ -5,20 +5,28 @@ The GitHub API is replaced by a fake ``fetch`` that serves canned JSON, so no te
 
 from __future__ import annotations
 
-from collections.abc import (
-    Callable,
-    Iterator,
-)
 import email.message
 import importlib.util
-import io
 from pathlib import Path
 import sys
-from types import ModuleType
-from typing import Any
+from typing import TYPE_CHECKING
 import urllib.error
 
 import pytest
+
+from .bytes_response import BytesResponse
+
+if TYPE_CHECKING:
+    from collections.abc import (
+        Callable,
+        Iterator,
+    )
+    from types import ModuleType
+
+    from .dynamic_types import (
+        Dynamic,
+        JsonObject,
+    )
 
 SCRIPTS = Path(__file__).resolve().parents[2] / 'scripts'
 REPO = 'owner/repo'
@@ -44,11 +52,11 @@ finally:
     sys.path.remove(str(SCRIPTS))
 
 
-def _issue(number: int, title: str = 'A blocker') -> dict[str, Any]:
+def _issue(number: int, title: str = 'A blocker') -> JsonObject:
     return {'number': number, 'title': title}
 
 
-def _pull_request(number: int, title: str = 'A blocking PR') -> dict[str, Any]:
+def _pull_request(number: int, title: str = 'A blocking PR') -> JsonObject:
     return {'number': number, 'title': title, 'pull_request': {'url': f'https://example/pulls/{number}'}}
 
 
@@ -84,7 +92,7 @@ class FakeGitHub:
         self._label_path = f'/repos/{repo}/labels/release-blocker'
         self.paths: list[str] = []
 
-    def __call__(self, path: str) -> Any:
+    def __call__(self, path: str) -> Dynamic:
         self.paths.append(path)
         if path == self._label_path:
             if self._label_error is not None:
@@ -173,19 +181,9 @@ class DescribeFindBlockers:
             gate.find_blockers(FakeGitHub([issues_answer]), REPO)
 
 
-class _BytesResponse(io.BytesIO):
-    """A context-manager response whose body is raw bytes, like ``urlopen`` returns."""
-
-    def __enter__(self) -> _BytesResponse:
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        return None
-
-
 @pytest.mark.small
 class DescribeMain:
-    def _main(self, monkeypatch: pytest.MonkeyPatch, fetch: Callable[[str], Any], *argv: str) -> int:
+    def _main(self, monkeypatch: pytest.MonkeyPatch, fetch: Callable[[str], Dynamic], *argv: str) -> int:
         monkeypatch.setattr(gate, 'github_fetcher', lambda _token: fetch)
         monkeypatch.setenv('GITHUB_TOKEN', 'token')
         monkeypatch.setenv('GITHUB_REPOSITORY', REPO)
@@ -195,7 +193,7 @@ class DescribeMain:
     def it_exits_two_when_the_check_fails_in_an_unexpected_way(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        def explode(_path: str) -> Any:
+        def explode(_path: str) -> Dynamic:
             raise RuntimeError('boom')
 
         code = self._main(monkeypatch, explode)
@@ -306,7 +304,7 @@ class DescribeMain:
     ) -> None:
         error = _transport_error(failure_kind, http_error)
 
-        def fetch(path: str) -> Any:
+        def fetch(path: str) -> Dynamic:
             if path == LABEL_PATH:
                 return {'name': 'release-blocker'}
             raise error
@@ -329,7 +327,7 @@ class DescribeMain:
     ) -> None:
         monkeypatch.setenv('GITHUB_TOKEN', 'token')
         monkeypatch.setenv('GITHUB_REPOSITORY', REPO)
-        monkeypatch.setattr(gate.urllib.request, 'urlopen', lambda *_a, **_k: _BytesResponse(b'<html>'))
+        monkeypatch.setattr(gate.urllib.request, 'urlopen', lambda *_a, **_k: BytesResponse(b'<html>'))
 
         code = gate.main([])
 

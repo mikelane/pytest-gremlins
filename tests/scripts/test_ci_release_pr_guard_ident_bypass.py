@@ -10,8 +10,8 @@ from the working tree, so the two can hold different versions. The blobs are com
 
 from __future__ import annotations
 
-from pathlib import Path
 import tomllib
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -25,6 +25,9 @@ from tests.scripts.test_ci_release_pr_guard_from_default_branch import (
     _run_step,
     _write,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 INIT = 'src/pytest_gremlins/__init__.py'
 FUTURE = '9.9.9'

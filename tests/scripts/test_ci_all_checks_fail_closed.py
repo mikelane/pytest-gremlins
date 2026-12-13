@@ -9,10 +9,13 @@ from __future__ import annotations
 from pathlib import Path
 import subprocess
 import sys
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
+
+if TYPE_CHECKING:
+    from .dynamic_types import JsonObject
 
 CI_WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'ci.yml'
 AGGREGATE_JOB = 'all-checks'
@@ -32,7 +35,7 @@ CHECK_RESULT_VARIABLES = (
 )
 
 
-def _verify_step() -> dict[str, Any]:
+def _verify_step() -> JsonObject:
     workflow = yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8'))
     steps = workflow['jobs'][AGGREGATE_JOB]['steps']
     return next(step for step in steps if step['name'] == 'Verify all jobs succeeded')
@@ -137,12 +140,12 @@ class DescribeAllChecksFailClosed:
         assert env['RELEASE_PR_RESULT'] == '${{ needs.release-pr.result }}'
 
 
-def _release_pr_job() -> dict[str, Any]:
-    job: dict[str, Any] = yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8'))['jobs']['release-pr']
+def _release_pr_job() -> JsonObject:
+    job: JsonObject = yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8'))['jobs']['release-pr']
     return job
 
 
-def _release_pr_step(fragment: str) -> dict[str, Any]:
+def _release_pr_step(fragment: str) -> JsonObject:
     return next(step for step in _release_pr_job()['steps'] if fragment in step.get('run', ''))
 
 

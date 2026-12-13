@@ -21,47 +21,47 @@ from pytest_gremlins.config import (
 class DescribeGremlinConfigNewFields:
     """GremlinConfig supports workers, cache, report, batch_size fields."""
 
-    def it_defaults_workers_to_none(self):
+    def it_defaults_workers_to_none(self) -> None:
         config = GremlinConfig()
 
         assert config.workers is None
 
-    def it_defaults_cache_to_none(self):
+    def it_defaults_cache_to_none(self) -> None:
         config = GremlinConfig()
 
         assert config.cache is None
 
-    def it_defaults_report_to_none(self):
+    def it_defaults_report_to_none(self) -> None:
         config = GremlinConfig()
 
         assert config.report is None
 
-    def it_defaults_batch_size_to_none(self):
+    def it_defaults_batch_size_to_none(self) -> None:
         config = GremlinConfig()
 
         assert config.batch_size is None
 
-    def it_accepts_workers_as_int(self):
+    def it_accepts_workers_as_int(self) -> None:
         config = GremlinConfig(workers=4)
 
         assert config.workers == 4
 
-    def it_accepts_workers_as_auto_string(self):
+    def it_accepts_workers_as_auto_string(self) -> None:
         config = GremlinConfig(workers='auto')
 
         assert config.workers == 'auto'
 
-    def it_accepts_cache_as_bool(self):
+    def it_accepts_cache_as_bool(self) -> None:
         config = GremlinConfig(cache=True)
 
         assert config.cache is True
 
-    def it_accepts_report_as_list(self):
+    def it_accepts_report_as_list(self) -> None:
         config = GremlinConfig(report=['html'])
 
         assert config.report == ['html']
 
-    def it_accepts_batch_size_as_int(self):
+    def it_accepts_batch_size_as_int(self) -> None:
         config = GremlinConfig(batch_size=50)
 
         assert config.batch_size == 50
@@ -329,84 +329,84 @@ class DescribeLoadConfigNewFields:
 class DescribeMergeConfigsNewFields:
     """merge_configs merges workers, cache, report, batch_size with CLI-beats-TOML precedence."""
 
-    def it_cli_workers_overrides_toml_workers(self):
+    def it_cli_workers_overrides_toml_workers(self) -> None:
         file_config = GremlinConfig(workers=2)
 
         merged_config = merge_configs(file_config, cli_workers=8)
 
         assert merged_config.workers == 8
 
-    def it_uses_toml_workers_when_cli_workers_is_none(self):
+    def it_uses_toml_workers_when_cli_workers_is_none(self) -> None:
         file_config = GremlinConfig(workers=4)
 
         merged_config = merge_configs(file_config, cli_workers=None)
 
         assert merged_config.workers == 4
 
-    def it_resolves_auto_workers_from_toml(self):
+    def it_resolves_auto_workers_from_toml(self) -> None:
         file_config = GremlinConfig(workers='auto')
 
         merged_config = merge_configs(file_config, cli_workers=None)
 
         assert merged_config.workers == (os.cpu_count() or 4)
 
-    def it_cli_cache_overrides_toml_cache(self):
+    def it_cli_cache_overrides_toml_cache(self) -> None:
         file_config = GremlinConfig(cache=False)
 
         merged_config = merge_configs(file_config, cli_cache=True)
 
         assert merged_config.cache is True
 
-    def it_uses_toml_cache_when_cli_cache_is_none(self):
+    def it_uses_toml_cache_when_cli_cache_is_none(self) -> None:
         file_config = GremlinConfig(cache=True)
 
         merged_config = merge_configs(file_config, cli_cache=None)
 
         assert merged_config.cache is True
 
-    def it_cli_report_overrides_toml_report(self):
+    def it_cli_report_overrides_toml_report(self) -> None:
         file_config = GremlinConfig(report=['console'])
 
         merged_config = merge_configs(file_config, cli_report=['html'])
 
         assert merged_config.report == ['html']
 
-    def it_uses_toml_report_when_cli_report_is_none(self):
+    def it_uses_toml_report_when_cli_report_is_none(self) -> None:
         file_config = GremlinConfig(report=['html'])
 
         merged_config = merge_configs(file_config, cli_report=None)
 
         assert merged_config.report == ['html']
 
-    def it_cli_multi_report_overrides_toml(self):
+    def it_cli_multi_report_overrides_toml(self) -> None:
         file_config = GremlinConfig(report=['console'])
 
         merged_config = merge_configs(file_config, cli_report=['json', 'html'])
 
         assert merged_config.report == ['json', 'html']
 
-    def it_cli_batch_size_overrides_toml_batch_size(self):
+    def it_cli_batch_size_overrides_toml_batch_size(self) -> None:
         file_config = GremlinConfig(batch_size=20)
 
         merged_config = merge_configs(file_config, cli_batch_size=100)
 
         assert merged_config.batch_size == 100
 
-    def it_uses_toml_batch_size_when_cli_batch_size_is_none(self):
+    def it_uses_toml_batch_size_when_cli_batch_size_is_none(self) -> None:
         file_config = GremlinConfig(batch_size=50)
 
         merged_config = merge_configs(file_config, cli_batch_size=None)
 
         assert merged_config.batch_size == 50
 
-    def it_uses_toml_max_pardons_pct_when_cli_max_pardons_pct_is_none(self):
+    def it_uses_toml_max_pardons_pct_when_cli_max_pardons_pct_is_none(self) -> None:
         file_config = GremlinConfig(max_pardons_pct=10.0)
 
         merged_config = merge_configs(file_config, cli_max_pardons_pct=None)
 
         assert merged_config.max_pardons_pct == 10.0
 
-    def it_returns_none_for_new_fields_when_both_are_none(self):
+    def it_returns_none_for_new_fields_when_both_are_none(self) -> None:
         file_config = GremlinConfig()
 
         merged_config = merge_configs(file_config)

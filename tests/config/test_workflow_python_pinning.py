@@ -8,16 +8,23 @@ interpreter before running the suite. Jobs with no install step follow ``.python
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
 import re
 import shlex
 import subprocess
 import sys
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from .dynamic_types import (
+        Dynamic,
+        JsonObject,
+    )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = REPO_ROOT / '.github' / 'workflows'
@@ -33,16 +40,16 @@ POSIX_ONLY = pytest.mark.skipif(
 )
 
 
-def _jobs(workflow_name: str) -> dict[str, dict[str, Any]]:
+def _jobs(workflow_name: str) -> dict[str, JsonObject]:
     workflow = yaml.safe_load((WORKFLOWS_DIR / workflow_name).read_text(encoding='utf-8'))
     return dict(workflow['jobs'])
 
 
-def _installed_versions(job: dict[str, Any]) -> list[str]:
+def _installed_versions(job: JsonObject) -> list[str]:
     return [match.group(1) for step in job.get('steps', []) for match in INSTALL_PATTERN.finditer(step.get('run', ''))]
 
 
-def _installing_jobs() -> list[Any]:
+def _installing_jobs() -> list[Dynamic]:
     return [
         pytest.param(job, id=f'{workflow.name}:{job_name}')
         for workflow in sorted(WORKFLOWS_DIR.glob('*.yml'))
@@ -54,22 +61,22 @@ def _installing_jobs() -> list[Any]:
 INSTALLING_JOBS = _installing_jobs()
 
 
-def _matrix_steps() -> list[dict[str, Any]]:
+def _matrix_steps() -> list[JsonObject]:
     return list(_jobs('ci.yml')['test']['steps'])
 
 
-def _find_step(description: str, matches: Callable[[dict[str, Any]], bool]) -> dict[str, Any]:
+def _find_step(description: str, matches: Callable[[JsonObject], bool]) -> JsonObject:
     for step in _matrix_steps():
         if matches(step):
             return step
     return pytest.fail(f'no step {description} in the ci.yml test job')
 
 
-def _guard_step() -> dict[str, Any]:
+def _guard_step() -> JsonObject:
     return _find_step(f'named {GUARD_STEP_NAME!r}', lambda step: step.get('name') == GUARD_STEP_NAME)
 
 
-def _test_step() -> dict[str, Any]:
+def _test_step() -> JsonObject:
     return _find_step(f'running {TEST_COMMAND!r}', lambda step: TEST_COMMAND in step.get('run', ''))
 
 
@@ -123,7 +130,7 @@ class DescribeWorkflowPythonPinning:
         assert found >= EXPECTED_INSTALLING_JOBS, f'jobs no longer found: {sorted(EXPECTED_INSTALLING_JOBS - found)}'
 
     @pytest.mark.parametrize('job', INSTALLING_JOBS)
-    def it_pins_uv_python_to_the_version_the_job_installs(self, job: dict[str, Any]) -> None:
+    def it_pins_uv_python_to_the_version_the_job_installs(self, job: JsonObject) -> None:
         installed = set(_installed_versions(job))
 
         assert {(job.get('env') or {}).get('UV_PYTHON')} == installed, (

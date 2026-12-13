@@ -2,19 +2,26 @@
 
 from __future__ import annotations
 
-from collections.abc import (
-    Callable,
-    Sequence,
-)
 import datetime
 import importlib.util
 from pathlib import Path
 import subprocess
 import sys
-from types import ModuleType
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:
+    from collections.abc import (
+        Callable,
+        Sequence,
+    )
+    from types import ModuleType
+
+    from .dynamic_types import (
+        Dynamic,
+        JsonObject,
+    )
 
 SCRIPTS = Path(__file__).resolve().parents[2] / 'scripts'
 
@@ -43,13 +50,12 @@ SECTION_HEADINGS = ['### Upgrade notes', '### Feature', '### Fix', '### Internal
 CHANGELOG = '# Changelog\n\nIntro.\n\n## v1.14.3 (2026-11-16)\n\n### Fix\n\n- **Old.** (no docs: test)\n'
 
 
-def _commit(subject: str, body: str = '', sha: str = '1111111aaaaaaa') -> Any:
+def _commit(subject: str, body: str = '', sha: str = '1111111aaaaaaa') -> Dynamic:
     return prepare.Commit(sha=sha, subject=subject, body=body)
 
 
 def _entry(*commits: object, version: str = '1.15.0') -> str:
-    entry: str = prepare.render_entry(version, RELEASE_DATE, list(commits))
-    return entry
+    return str(prepare.render_entry(version, RELEASE_DATE, list(commits)))
 
 
 def _gate_problems(tmp_path: Path, entry: str, version: str = '1.15.0') -> list[str]:
@@ -291,22 +297,22 @@ LOG_RECORD = 'aaa1111bbb\x1ffeat: add a thing\x1f\x1e'
 NO_REFERENCE = prepare.CommandResult(returncode=1, stdout='', stderr='')
 
 
-def _ok(stdout: str = '') -> Any:
+def _ok(stdout: str = '') -> Dynamic:
     return prepare.CommandResult(returncode=0, stdout=stdout, stderr='')
 
 
-def _fail(returncode: int, stderr: str = 'boom') -> Any:
+def _fail(returncode: int, stderr: str = 'boom') -> Dynamic:
     return prepare.CommandResult(returncode=returncode, stdout='', stderr=stderr)
 
 
 class FakeShell:
     """Answers each command from a table of exact argument tuples and records the calls."""
 
-    def __init__(self, answers: dict[tuple[str, ...], Any]) -> None:
+    def __init__(self, answers: dict[tuple[str, ...], Dynamic]) -> None:
         self.answers = answers
         self.calls: list[tuple[str, ...]] = []
 
-    def __call__(self, args: Sequence[str]) -> Any:
+    def __call__(self, args: Sequence[str]) -> Dynamic:
         self.calls.append(tuple(args))
         return self.answers[tuple(args)]
 
@@ -315,17 +321,17 @@ class FakeShell:
 
 
 def _cz(*args: str) -> tuple[str, ...]:
-    return (*prepare.CZ, 'bump', *args)
+    return (*map(str, prepare.CZ), 'bump', *args)
 
 
 def _shell(
     *,
-    branch: Any = None,
-    status: Any = None,
-    heads: Any = None,
-    next_version: Any = None,
-    local_branch: Any = NO_REFERENCE,
-    remote_branch: Any = None,
+    branch: Dynamic = None,
+    status: Dynamic = None,
+    heads: Dynamic = None,
+    next_version: Dynamic = None,
+    local_branch: Dynamic = NO_REFERENCE,
+    remote_branch: Dynamic = None,
     flags: tuple[str, ...] = (),
     release_branch: str = 'release/v1.15.0',
 ) -> FakeShell:
@@ -353,7 +359,7 @@ def _repo(tmp_path: Path, *, project: str = '1.15.0', module: str = '1.15.0') ->
     return tmp_path
 
 
-def _prepare(repo: Path, shell: FakeShell, **options: str | None) -> Any:
+def _prepare(repo: Path, shell: FakeShell, **options: str | None) -> Dynamic:
     return prepare.prepare_release(
         repo=repo,
         increment=options.get('increment'),
@@ -425,7 +431,7 @@ class DescribePrepareRelease:
             ({'next_version': _ok('')}, 'get-next failed'),
         ],
     )
-    def it_refuses_before_changing_anything(self, tmp_path: Path, answers: dict[str, Any], message: str) -> None:
+    def it_refuses_before_changing_anything(self, tmp_path: Path, answers: JsonObject, message: str) -> None:
         shell = _shell(**answers)
 
         with pytest.raises(prepare.ReleaseRefusedError, match=message):
@@ -708,10 +714,10 @@ class DescribeAdversarialUndoHint:
             _prepare(repo, _read_only_changelog_shell(repo, shell))
 
 
-def _read_only_changelog_shell(repo: Path, shell: FakeShell) -> Any:
+def _read_only_changelog_shell(repo: Path, shell: FakeShell) -> Dynamic:
     """Wrap ``shell`` so the fake ``cz bump --files-only`` leaves ``CHANGELOG.md`` unwritable."""
 
-    def run(args: Sequence[str]) -> Any:
+    def run(args: Sequence[str]) -> Dynamic:
         if tuple(args) == _cz('--files-only', '--yes'):
             (repo / 'CHANGELOG.md').chmod(0o444)
         return shell(args)
@@ -812,10 +818,10 @@ class DescribeAdversarialForcedMajorWithCommits:
         assert prepare.MAJOR_PLACEHOLDER in upgrade_notes
 
 
-def _bumping_shell(repo: Path, shell: FakeShell, flags: tuple[str, ...], version: str) -> Any:
+def _bumping_shell(repo: Path, shell: FakeShell, flags: tuple[str, ...], version: str) -> Dynamic:
     """Wrap ``shell`` so the fake ``cz bump --files-only`` writes ``version`` the way the real one does."""
 
-    def run(args: Sequence[str]) -> Any:
+    def run(args: Sequence[str]) -> Dynamic:
         if tuple(args) == _cz('--files-only', '--yes', *flags):
             (repo / 'pyproject.toml').write_text(f'[project]\nname = "x"\nversion = "{version}"\n', encoding='utf-8')
             init = repo / 'src' / 'pytest_gremlins' / '__init__.py'
@@ -893,7 +899,7 @@ def _prepare_with_markers(
     shell: FakeShell,
     markers: Callable[[Path], tuple[str, list[str]] | None],
     **options: str | None,
-) -> Any:
+) -> Dynamic:
     return prepare.prepare_release(
         repo=repo,
         increment=options.get('increment'),
