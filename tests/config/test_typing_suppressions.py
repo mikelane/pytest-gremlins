@@ -36,14 +36,18 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_PATH = Path(__file__).with_name('typing_suppressions_baseline.json')
 SCANNED_DIRECTORIES = (
     'src',
+    'tests/*.py',
+    'tests/benchmark',
     'tests/cache',
     'tests/config',
     'tests/coverage_module',
     'tests/docs',
+    'tests/fixtures',
     'tests/instrumentation',
     'tests/operators',
     'tests/parallel',
     'tests/scripts',
+    'tests/small',
 )
 MINIMUM_REASON_LENGTH = 15
 KINDS = ('ty_ignore', 'type_ignore', 'noqa_ann401', 'cast', 'any')
