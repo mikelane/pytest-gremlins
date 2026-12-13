@@ -65,7 +65,7 @@ def _widening_helpers(directory: str, root: Path = REPO_ROOT) -> list[str]:
             if isinstance(member, ast.FunctionDef)
         }
         found.extend(
-            f'{path.relative_to(root)}:{node.lineno} {node.name}'
+            f'{path.relative_to(root).as_posix()}:{node.lineno} {node.name}'
             for node in ast.walk(tree)
             if isinstance(node, ast.FunctionDef) and _is_widening_identity(node, is_method=id(node) in methods)
         )
