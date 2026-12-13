@@ -13,18 +13,9 @@ from pathlib import Path
 
 import pytest
 
+from .test_typing_suppressions import SCANNED_DIRECTORIES
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SCANNED_DIRECTORIES = (
-    'src',
-    'tests/cache',
-    'tests/config',
-    'tests/coverage_module',
-    'tests/docs',
-    'tests/instrumentation',
-    'tests/operators',
-    'tests/parallel',
-    'tests/scripts',
-)
 
 
 def _is_object(annotation: ast.expr | None) -> bool:
@@ -40,7 +31,9 @@ def _statements_without_docstring(node: ast.FunctionDef) -> list[ast.stmt]:
 
 
 def _is_widening_identity(node: ast.FunctionDef) -> bool:
-    parameters = node.args.args
+    parameters = [*node.args.posonlyargs, *node.args.args]
+    if parameters and parameters[0].arg in ('self', 'cls'):
+        parameters = parameters[1:]
     body = _statements_without_docstring(node)
     return (
         len(parameters) == 1
@@ -76,6 +69,29 @@ class DescribeWideningIdentityHelpers:
 
     def it_ignores_a_helper_that_checks_its_argument_before_returning_it(self) -> None:
         source = 'def text(value: object) -> str:\n    assert isinstance(value, str)\n    return value\n'
+        function = ast.parse(source).body[0]
+        assert isinstance(function, ast.FunctionDef)
+
+        assert _is_widening_identity(function) is False
+
+    def it_detects_a_helper_whose_object_parameter_is_positional_only(self) -> None:
+        function = ast.parse('def widen(value: object, /) -> object:\n    return value\n').body[0]
+        assert isinstance(function, ast.FunctionDef)
+
+        assert _is_widening_identity(function) is True
+
+    @pytest.mark.parametrize('receiver', ['self', 'cls'])
+    def it_detects_a_method_that_returns_its_object_argument_unchanged(self, receiver: str) -> None:
+        source = f'class Holder:\n    def widen({receiver}, value: object) -> object:\n        return value\n'
+        method = ast.parse(source).body[0]
+        assert isinstance(method, ast.ClassDef)
+        function = method.body[0]
+        assert isinstance(function, ast.FunctionDef)
+
+        assert _is_widening_identity(function) is True
+
+    def it_ignores_an_object_returning_helper_that_checks_its_argument_first(self) -> None:
+        source = 'def check(value: object) -> object:\n    assert value is not None\n    return value\n'
         function = ast.parse(source).body[0]
         assert isinstance(function, ast.FunctionDef)
 
