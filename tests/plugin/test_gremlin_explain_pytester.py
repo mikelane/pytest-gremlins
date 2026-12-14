@@ -64,13 +64,13 @@ def _discover_gremlin_id(pytester: pytest.Pytester) -> str:
     output rather than internal file layouts.
     """
     bootstrap = pytester.runpytest('-p', 'pytest_gremlins', '--gremlins')
-    match = _GREMLIN_PROGRESS_RE.search(bootstrap.stdout.str())
+    match = _GREMLIN_PROGRESS_RE.search('\n'.join(bootstrap.outlines))
     if not match:
         pytest.skip(
             'Could not discover a gremlin id from the progress log; '
             'operator registry may have produced zero gremlins in this environment.',
         )
-    return match.group(1)
+    return str(match.group(1))
 
 
 @pytest.mark.medium

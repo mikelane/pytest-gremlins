@@ -12,7 +12,7 @@ _EMPTY_OPERATORS = '[tool.pytest-gremlins]\noperators = []\n'
 
 
 def _output(result: pytest.RunResult) -> str:
-    return result.stdout.str() + result.stderr.str()
+    return '\n'.join(result.outlines) + '\n'.join(result.errlines)
 
 
 @pytest.mark.medium

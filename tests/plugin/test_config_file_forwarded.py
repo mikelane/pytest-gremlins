@@ -13,14 +13,14 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
-from rerun_samples import (  # type: ignore[import-not-found]
+
+from pytest_gremlins import plugin
+from pytest_gremlins import verdicts as verdicts_module
+from tests.rerun_samples import (
     GREMLIN_ARGS,
     SAMPLE,
     verdicts,
 )
-
-from pytest_gremlins import plugin
-from pytest_gremlins import verdicts as verdicts_module
 
 STRONG_TEST = """
 from sample import classify
@@ -72,7 +72,8 @@ def _session_config(
     """A session config as pytest resolves it: the ``confcutdir`` defaults to the config file's directory."""
     default_confcutdir = inipath.parent if inipath else rootdir
     resolved_confcutdir = confcutdir or default_confcutdir.as_posix()
-    return cast(
+    # cast: pytest.Config is final, so no fake can subclass it; the fake has what the code under test reads
+    return cast(  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class
         'pytest.Config',
         SimpleNamespace(
             option=SimpleNamespace(inifilename=given_config_file),

@@ -5,10 +5,7 @@ References: #155, #156, #157
 
 from __future__ import annotations
 
-from typing import (
-    TYPE_CHECKING,
-    Any,
-)
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -87,14 +84,6 @@ class DescribeWriteHtmlReportCustomDir:
         assert not (tmp_path / 'coverage' / 'gremlins' / 'index.html').exists()
 
 
-def _argparse_parser(parser: pytest.Parser) -> Any:
-    """Return the argparse parser behind a pytest Parser (``optparser`` on pytest 9, ``_getparser()`` on 8)."""
-    optparser = getattr(parser, 'optparser', None)
-    # TODO(#721): pytest 8 has no public accessor, so this falls back to the private _getparser().
-    # Remove the fallback once the pytest floor reaches 9.x.
-    return optparser if optparser is not None else parser._getparser()  # type: ignore[attr-defined]
-
-
 @pytest.mark.small
 class DescribeGremlinsHtmlDirOption:
     """--gremlins-html-dir CLI option is registered in pytest_addoption.
@@ -102,7 +91,7 @@ class DescribeGremlinsHtmlDirOption:
     References: #157
     """
 
-    def it_registers_gremlins_html_dir_option(self):
+    def it_registers_gremlins_html_dir_option(self) -> None:
         # Call pytest_addoption with a real Parser and parse a CLI value to prove
         # the option is registered (parse_known_args raises SystemExit if unrecognised).
         # pytest.Parser() is a private class; suppress its deprecation warning since
@@ -111,17 +100,17 @@ class DescribeGremlinsHtmlDirOption:
             parser = pytest.Parser()
         plugin.pytest_addoption(parser)
 
-        namespace, _ = _argparse_parser(parser).parse_known_args(['--gremlins-html-dir', '/project/reports'])
+        namespace = parser.parse_known_args(['--gremlins-html-dir', '/project/reports'])
 
         assert namespace.gremlins_html_dir == '/project/reports'
 
-    def it_stores_option_under_gremlins_html_dir_dest(self):
+    def it_stores_option_under_gremlins_html_dir_dest(self) -> None:
         # The dest must be gremlins_html_dir so config.getoption('gremlins_html_dir') works.
         # Parsing without the flag must yield None (the declared default).
         with pytest.warns(pytest.PytestDeprecationWarning):
             parser = pytest.Parser()
         plugin.pytest_addoption(parser)
 
-        namespace, _ = _argparse_parser(parser).parse_known_args([])
+        namespace = parser.parse_known_args([])
 
         assert namespace.gremlins_html_dir is None

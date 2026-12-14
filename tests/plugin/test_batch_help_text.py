@@ -36,6 +36,7 @@ class _RecordingParser:
 
 
 def _register_options(parser: _OptionRegistrar) -> None:
+    # cast: the recording parser has the two methods pytest_addoption calls; pytest.Parser cannot be built quietly
     plugin.pytest_addoption(cast('pytest.Parser', parser))
 
 

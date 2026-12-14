@@ -47,6 +47,7 @@ TEST_NAMES = [f'test_entity_for_route_maps_registry_key_{i}' for i in range(430)
 
 def _node_ids_in_file(command: list[str]) -> list[str]:
     option = next(argument for argument in command if argument.startswith(f'{NODE_IDS_FILE_OPTION}='))
+    # cast: json.loads returns Any; the plugin writes this file as a JSON list of node ids
     return cast('list[str]', json.loads(Path(option.split('=', 1)[1]).read_text(encoding='utf-8')))
 
 
@@ -191,8 +192,8 @@ class DescribeTimeoutConfirmationCommand:
             gremlin_id='g001',
             file_path='/path/to/source.py',
             line_number=1,
-            original_node=ast.parse('x > 0').body[0].value,  # type: ignore[attr-defined]
-            mutated_node=ast.parse('x >= 0').body[0].value,  # type: ignore[attr-defined]
+            original_node=ast.parse('x > 0', mode='eval').body,
+            mutated_node=ast.parse('x >= 0', mode='eval').body,
             operator_name='ComparisonOperatorSwap',
             description='> to >=',
         )
