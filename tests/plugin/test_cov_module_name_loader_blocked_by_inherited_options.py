@@ -8,12 +8,13 @@ the gremlin runs are given the bare flag.
 
 from __future__ import annotations
 
-from cov_samples import (  # type: ignore[import-not-found]
+import pytest
+
+from tests.cov_samples import (
     SESSION_ARGS,
     assert_gremlins_ran_cleanly,
     write_project,
 )
-import pytest
 
 
 @pytest.fixture

@@ -51,8 +51,8 @@ def _gremlin(gremlin_id: str = 'g001') -> Gremlin:
         gremlin_id=gremlin_id,
         file_path='/path/to/source.py',
         line_number=1,
-        original_node=ast.parse('x > 0').body[0].value,  # type: ignore[attr-defined]
-        mutated_node=ast.parse('x >= 0').body[0].value,  # type: ignore[attr-defined]
+        original_node=ast.parse('x > 0', mode='eval').body,
+        mutated_node=ast.parse('x >= 0', mode='eval').body,
         operator_name='ComparisonOperatorSwap',
         description='> to >=',
     )
@@ -71,6 +71,7 @@ def session(tmp_path: Path) -> GremlinSession:
 def fake_unmutated_run(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     unmutated_run = create_autospec(run_unmutated, return_value=FINISHES)
     monkeypatch.setattr('pytest_gremlins.verdicts.run_unmutated', unmutated_run)
+    # cast: create_autospec returns Any; the test reads the mock's call records, which the real function lacks
     return cast('MagicMock', unmutated_run)
 
 
@@ -305,7 +306,8 @@ class DescribeTimeoutConfirmationHeadroom:
     def it_does_not_cache_a_timeout_downgraded_for_lack_of_headroom(
         self, session: GremlinSession, fake_unmutated_run: MagicMock, tmp_path: Path
     ) -> None:
-        cache = create_autospec(IncrementalCache, instance=True)
+        # cast: create_autospec returns Any; the test reads the mock's call records, which IncrementalCache lacks
+        cache = cast('MagicMock', create_autospec(IncrementalCache, instance=True))
         session.cache_enabled = True
         session.cache = cache
         session.source_hashes = {'/path/to/source.py': 'hash'}
@@ -321,7 +323,8 @@ class DescribeTimeoutConfirmationHeadroom:
 class DescribeCachingOfDowngradedTimeouts:
     @pytest.fixture
     def cached_session(self, tmp_path: Path) -> tuple[GremlinSession, MagicMock]:
-        cache = create_autospec(IncrementalCache, instance=True)
+        # cast: create_autospec returns Any; the test reads the mock's call records, which IncrementalCache lacks
+        cache = cast('MagicMock', create_autospec(IncrementalCache, instance=True))
         session = GremlinSession(
             enabled=True,
             cache_enabled=True,

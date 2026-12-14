@@ -16,7 +16,7 @@ def _run(pytester: pytest.Pytester, target: str, test_source: str, *args: str) -
     pytester.makepyprojecttoml(_UNKNOWN_KEY)
     pytester.makepyfile(target=target, test_target=test_source)
     result = pytester.runpytest_subprocess('--gremlins', '--gremlin-targets=target.py', *args, *_NO_CATEGORIES)
-    return result.stdout.str() + result.stderr.str()
+    return '\n'.join(result.outlines) + '\n'.join(result.errlines)
 
 
 @pytest.mark.medium

@@ -6,6 +6,7 @@ import ast
 from concurrent.futures import Future
 from pathlib import Path
 import sqlite3
+from typing import cast
 from unittest.mock import (
     create_autospec,
     patch,
@@ -36,8 +37,8 @@ def _gremlin(gremlin_id: str) -> Gremlin:
         gremlin_id=gremlin_id,
         file_path='/path/to/source.py',
         line_number=1,
-        original_node=ast.parse('x > 0').body[0].value,  # type: ignore[attr-defined]
-        mutated_node=ast.parse('x >= 0').body[0].value,  # type: ignore[attr-defined]
+        original_node=ast.parse('x > 0', mode='eval').body,
+        mutated_node=ast.parse('x >= 0', mode='eval').body,
         operator_name='ComparisonOperatorSwap',
         description='> to >=',
     )
@@ -55,14 +56,15 @@ def _disk_full() -> None:
 
 @pytest.fixture
 def gremlin_session() -> GremlinSession:
-    session: GremlinSession = create_autospec(GremlinSession, instance=True)
+    session = create_autospec(GremlinSession, instance=True)
     session.cache = create_autospec(IncrementalCache, instance=True)
     session.cache_enabled = True
     # Real values: autospec only exposes default_factory dataclass fields on Python 3.14 and later.
     session.source_hashes = {}
     session.terminal_notices = []
     session.load_failures_attributable = True
-    return session
+    # cast: create_autospec returns Any; the autospecced mock has the GremlinSession fields the code under test reads
+    return cast('GremlinSession', session)
 
 
 class FlushAttempts:
@@ -205,7 +207,7 @@ class DescribeCacheFlushFailureNotice:
     def it_queues_one_terminal_notice_naming_the_error(self) -> None:
         cache = create_autospec(IncrementalCache, instance=True)
         cache.flush.side_effect = sqlite3.OperationalError('database or disk is full')
-        session: GremlinSession = create_autospec(GremlinSession, instance=True)
+        session = create_autospec(GremlinSession, instance=True)
         session.cache_enabled = True
         session.cache = cache
         session.terminal_notices = []

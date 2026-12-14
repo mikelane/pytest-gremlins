@@ -7,14 +7,10 @@ itself nor ``--no-cov``, so forwarding the flag made every gremlin run exit with
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import cast
 from unittest.mock import MagicMock
 
-from cov_samples import (  # type: ignore[import-not-found]
-    SESSION_ARGS,
-    assert_gremlins_ran_cleanly,
-    write_project,
-)
+from packaging.version import Version
 import pytest
 
 from pytest_gremlins.plugin import (
@@ -22,6 +18,11 @@ from pytest_gremlins.plugin import (
 )
 from pytest_gremlins.verdicts import (
     _build_test_command,
+)
+from tests.cov_samples import (
+    SESSION_ARGS,
+    assert_gremlins_ran_cleanly,
+    write_project,
 )
 
 AUTOLOAD_OFF_FLAG = '--disable-plugin-autoload'
@@ -32,7 +33,7 @@ def _config(
     loaded: tuple[str, ...] = (),
     option_names: tuple[str, ...] = ('no_cov',),
     autoload_flag_in_addopts: bool = False,
-) -> Any:
+) -> pytest.Config:
     """Return a config whose plugin manager has registered exactly the ``loaded`` plugin names."""
     manager = MagicMock(spec=pytest.PytestPluginManager)
     manager.hasplugin.side_effect = lambda name: name in loaded
@@ -41,7 +42,8 @@ def _config(
     config.option = SimpleNamespace(**dict.fromkeys(option_names, False))
     config.getini.return_value = [AUTOLOAD_OFF_FLAG] if autoload_flag_in_addopts else []
     config.rootpath = None
-    return config
+    # cast: pytest.Config is final, so no fake can subclass it; the spec'd mock has what the code under test reads
+    return cast('pytest.Config', config)  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class
 
 
 @pytest.fixture
@@ -159,7 +161,7 @@ class DescribeGremlinRunsWithAutoloadDisabled:
         assert_gremlins_ran_cleanly(result)
 
     @pytest.mark.skipif(
-        pytest.version_tuple >= (9, 2),
+        Version(pytest.__version__).release >= (9, 2),
         reason='pytest 9.2 rejects PYTEST_PLUGINS naming pytest_cov alongside `-p pytest_cov.plugin` before '
         'pytest-gremlins starts, so no session on pytest 9.2 or later can reach this combination.',
     )
