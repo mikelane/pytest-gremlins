@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Callable
 import dataclasses
+import os
 from pathlib import Path
 from typing import Any
 
@@ -116,15 +117,27 @@ def make_result(make_gremlin: MakeGremlinFactory) -> MakeResultFactory:
 def failing_history_write(monkeypatch: pytest.MonkeyPatch) -> FailHistoryWrite:
     """Make writes to one history file raise, while every other write keeps working.
 
-    Call it with the history path and the error to raise. ``leave_content`` is written to the file first, to
-    mimic a write that fails after it already truncated or clobbered the file.
+    Call it with the history path and the error to raise. A write to the history file itself fails, and so does
+    a write to its temporary sibling (``.<name>.*.tmp`` next to the symlink-resolved file). ``leave_content`` is
+    written to the file being written first, to mimic a write that fails after it already truncated or clobbered
+    that file.
     """
 
     def _fail(history_path: Path, error: OSError, *, leave_content: str | None = None) -> None:
         original_write_text = Path.write_text
+        real_history_path = Path(os.path.realpath(history_path))
+
+        def _is_history_write(path: Path) -> bool:
+            if path == history_path:
+                return True
+            return (
+                path.parent == real_history_path.parent
+                and path.name.startswith(f'.{real_history_path.name}.')
+                and path.name.endswith('.tmp')
+            )
 
         def _write_text(self: Path, *args: Any, **kwargs: Any) -> int:
-            if self == history_path:
+            if _is_history_write(self):
                 if leave_content is not None:
                     original_write_text(self, leave_content, encoding='utf-8')
                 raise error
