@@ -10,6 +10,8 @@ from rerun_samples import (  # type: ignore[import-not-found]
     verdicts,
 )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 STRONG_DOCTEST_SAMPLE = '''
 def classify(n):
     """Classify a number.
