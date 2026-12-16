@@ -10,21 +10,21 @@ import pytest
 from pytest_gremlins.reporting.json_reporter import JsonReporter
 from pytest_gremlins.reporting.results import (
     TIMEOUT_NOT_CONFIRMED_PREFIX,
-    GremlinResult,
     GremlinResultStatus,
 )
 from pytest_gremlins.reporting.score import MutationScore
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
+
+    from tests.reporting.fixture_types import MakeResult
 
 
 @pytest.mark.small
 class DescribeJsonReporterOutput:
     """Tests for JSON reporter structure."""
 
-    def it_produces_valid_json(self, make_result):
+    def it_produces_valid_json(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = JsonReporter()
@@ -35,19 +35,19 @@ class DescribeJsonReporterOutput:
         parsed = json.loads(json_str)
         assert isinstance(parsed, dict)
 
-    def it_includes_skipped_paths_and_reasons(self):
+    def it_includes_skipped_paths_and_reasons(self) -> None:
         score = MutationScore.from_results([])
         skipped = {'src/broken.py': 'RecursionError: maximum recursion depth exceeded'}
 
         assert json.loads(JsonReporter().to_json(score, skipped_files=skipped))['skipped_files'] == skipped
 
     @pytest.mark.parametrize('skipped_files', [None, {}])
-    def it_omits_skipped_files_when_none_were_skipped(self, skipped_files):
+    def it_omits_skipped_files_when_none_were_skipped(self, skipped_files: dict[str, str] | None) -> None:
         score = MutationScore.from_results([])
 
         assert 'skipped_files' not in json.loads(JsonReporter().to_json(score, skipped_files=skipped_files))
 
-    def it_includes_summary_section(self, make_result):
+    def it_includes_summary_section(self, make_result: MakeResult) -> None:
         results = [
             make_result(GremlinResultStatus.ZAPPED),
             make_result(GremlinResultStatus.SURVIVED),
@@ -62,7 +62,7 @@ class DescribeJsonReporterOutput:
         assert data['summary']['zapped'] == 1
         assert data['summary']['survived'] == 1
 
-    def it_includes_percentage_in_summary(self, make_result):
+    def it_includes_percentage_in_summary(self, make_result: MakeResult) -> None:
         results = [
             make_result(GremlinResultStatus.ZAPPED),
             make_result(GremlinResultStatus.SURVIVED),
@@ -75,7 +75,7 @@ class DescribeJsonReporterOutput:
         assert 'percentage' in data['summary']
         assert data['summary']['percentage'] == 50.0
 
-    def it_includes_results_array(self, make_result):
+    def it_includes_results_array(self, make_result: MakeResult) -> None:
         results = [
             make_result(GremlinResultStatus.ZAPPED),
             make_result(GremlinResultStatus.SURVIVED),
@@ -93,7 +93,7 @@ class DescribeJsonReporterOutput:
 class DescribeJsonReporterResultFormat:
     """Tests for individual result format in JSON."""
 
-    def it_includes_gremlin_id(self, make_result):
+    def it_includes_gremlin_id(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = JsonReporter()
@@ -102,7 +102,7 @@ class DescribeJsonReporterResultFormat:
 
         assert data['results'][0]['gremlin_id'] == 'g001'
 
-    def it_includes_file_and_line(self, make_result):
+    def it_includes_file_and_line(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED, file_path='src/auth.py', line_number=42)]
         score = MutationScore.from_results(results)
         reporter = JsonReporter()
@@ -112,7 +112,7 @@ class DescribeJsonReporterResultFormat:
         assert data['results'][0]['file_path'] == 'src/auth.py'
         assert data['results'][0]['line_number'] == 42
 
-    def it_includes_status(self, make_result):
+    def it_includes_status(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED)]
         score = MutationScore.from_results(results)
         reporter = JsonReporter()
@@ -121,7 +121,7 @@ class DescribeJsonReporterResultFormat:
 
         assert data['results'][0]['status'] == 'survived'
 
-    def it_includes_operator_and_description(self, make_result):
+    def it_includes_operator_and_description(self, make_result: MakeResult) -> None:
         results = [
             make_result(
                 GremlinResultStatus.ZAPPED,
@@ -137,7 +137,7 @@ class DescribeJsonReporterResultFormat:
         assert data['results'][0]['operator'] == 'boundary'
         assert data['results'][0]['description'] == '>= 18 to >= 19'
 
-    def it_includes_killing_test_when_present(self, make_result):
+    def it_includes_killing_test_when_present(self, make_result: MakeResult) -> None:
         results = [
             make_result(
                 GremlinResultStatus.ZAPPED,
@@ -156,7 +156,7 @@ class DescribeJsonReporterResultFormat:
 class DescribeJsonReporterFileOutput:
     """Tests for writing JSON to file."""
 
-    def it_writes_to_file(self, make_result: Callable[..., GremlinResult], tmp_path: Path) -> None:
+    def it_writes_to_file(self, make_result: MakeResult, tmp_path: Path) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = JsonReporter()
@@ -168,7 +168,7 @@ class DescribeJsonReporterFileOutput:
         data = json.loads(output_file.read_text())
         assert 'summary' in data
 
-    def it_writes_formatted_json(self, make_result: Callable[..., GremlinResult], tmp_path: Path) -> None:
+    def it_writes_formatted_json(self, make_result: MakeResult, tmp_path: Path) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = JsonReporter()
@@ -185,7 +185,7 @@ class DescribeJsonReporterFileOutput:
 class DescribeJsonReporterFileBreakdown:
     """Tests for per-file breakdown in JSON."""
 
-    def it_includes_files_section(self, make_result):
+    def it_includes_files_section(self, make_result: MakeResult) -> None:
         results = [
             make_result(GremlinResultStatus.ZAPPED, file_path='auth.py'),
             make_result(GremlinResultStatus.SURVIVED, file_path='utils.py'),
@@ -199,7 +199,7 @@ class DescribeJsonReporterFileBreakdown:
         assert 'auth.py' in data['files']
         assert 'utils.py' in data['files']
 
-    def it_includes_per_file_stats_in_file_breakdown(self, make_result):
+    def it_includes_per_file_stats_in_file_breakdown(self, make_result: MakeResult) -> None:
         results = [
             make_result(GremlinResultStatus.ZAPPED, file_path='auth.py'),
             make_result(GremlinResultStatus.ZAPPED, file_path='auth.py'),
@@ -221,7 +221,7 @@ class DescribeJsonReporterFileBreakdown:
 class DescribeJsonReporterSelectedTests:
     """Tests for selected_tests and execution_time_ms in JSON results."""
 
-    def it_includes_selected_tests_when_present(self, make_result):
+    def it_includes_selected_tests_when_present(self, make_result: MakeResult) -> None:
         results = [
             make_result(
                 GremlinResultStatus.SURVIVED,
@@ -235,7 +235,7 @@ class DescribeJsonReporterSelectedTests:
 
         assert data['results'][0]['selected_tests'] == ['tests/test_a.py::test_foo', 'tests/test_b.py::test_bar']
 
-    def it_includes_execution_time_ms_when_present(self, make_result):
+    def it_includes_execution_time_ms_when_present(self, make_result: MakeResult) -> None:
         results = [
             make_result(
                 GremlinResultStatus.ZAPPED,
@@ -249,7 +249,7 @@ class DescribeJsonReporterSelectedTests:
 
         assert data['results'][0]['execution_time_ms'] == 123.45
 
-    def it_omits_selected_tests_when_empty(self, make_result):
+    def it_omits_selected_tests_when_empty(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = JsonReporter()
@@ -258,7 +258,7 @@ class DescribeJsonReporterSelectedTests:
 
         assert 'selected_tests' not in data['results'][0]
 
-    def it_omits_execution_time_ms_when_none(self, make_result):
+    def it_omits_execution_time_ms_when_none(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = JsonReporter()
@@ -272,12 +272,12 @@ class DescribeJsonReporterSelectedTests:
 class DescribeJsonReporterTimeoutWarning:
     """The report says when timeouts were downgraded because the unmutated tests were too slow."""
 
-    def it_omits_the_field_when_nothing_was_downgraded(self, make_result):
+    def it_omits_the_field_when_nothing_was_downgraded(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.TIMEOUT)], mutant_timeout=3)
 
         assert 'timeout_warning' not in json.loads(JsonReporter().to_json(score))
 
-    def it_reports_count_timeout_and_message_when_timeouts_were_downgraded(self, make_result):
+    def it_reports_count_timeout_and_message_when_timeouts_were_downgraded(self, make_result: MakeResult) -> None:
         downgraded = make_result(GremlinResultStatus.ERROR, error_output=f'{TIMEOUT_NOT_CONFIRMED_PREFIX} (3s) ...')
         score = MutationScore.from_results([downgraded], mutant_timeout=3)
 

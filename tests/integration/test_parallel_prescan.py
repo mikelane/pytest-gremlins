@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -17,6 +17,12 @@ from pytest_gremlins.plugin import (
     _run_prescan_reporting_problems,
     _run_tests_with_coverage,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import (
+        Mapping,
+        Sequence,
+    )
 
 _TARGET = """\
 def classify(code):
@@ -313,9 +319,28 @@ class DescribeParallelPrescanEquivalence:
 def sharded_calls(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     calls: list[int] = []
 
-    def spy(*args: Any, **kwargs: Any) -> bool:
-        calls.append(kwargs['worker_count'])
-        return run_sharded_prescan(*args, **kwargs)
+    def spy(
+        command: Sequence[str],
+        node_ids: Sequence[str],
+        *,
+        worker_count: int,
+        cwd: Path,
+        timeout: float,
+        env: Mapping[str, str],
+        combined: Path,
+        user_basetemp: Path | None = None,
+    ) -> bool:
+        calls.append(worker_count)
+        return run_sharded_prescan(
+            command,
+            node_ids,
+            worker_count=worker_count,
+            cwd=cwd,
+            timeout=timeout,
+            env=env,
+            combined=combined,
+            user_basetemp=user_basetemp,
+        )
 
     monkeypatch.setattr(plugin, 'run_sharded_prescan', spy)
     return calls
@@ -333,7 +358,7 @@ class DescribeWhenTheShardedPathRuns:
     def it_reports_an_operating_system_error_as_a_launch_failure_and_removes_its_config(
         self, project: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        def cannot_start(*_args: Any, **_kwargs: Any) -> bool:
+        def cannot_start(*_args: object, **_kwargs: object) -> bool:
             raise OSError('cannot start a shard')
 
         monkeypatch.setattr(plugin, 'run_sharded_prescan', cannot_start)

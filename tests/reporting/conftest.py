@@ -7,11 +7,10 @@ eliminating duplication across reporting test modules.
 from __future__ import annotations
 
 import ast
-from collections.abc import Callable
 import dataclasses
 import os
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -21,14 +20,16 @@ from pytest_gremlins.reporting.results import (
     GremlinResultStatus,
 )
 
-# Type aliases for factory fixture return types
-MakeGremlinFactory = Callable[..., Gremlin]
-MakeResultFactory = Callable[..., GremlinResult]
-FailHistoryWrite = Callable[..., None]
+if TYPE_CHECKING:
+    from tests.reporting.fixture_types import (
+        FailHistoryWrite,
+        MakeGremlin,
+        MakeResult,
+    )
 
 
 @pytest.fixture
-def make_gremlin() -> MakeGremlinFactory:
+def make_gremlin() -> MakeGremlin:
     """Factory fixture for creating test gremlins.
 
     Supports all parameters needed across reporting tests:
@@ -68,7 +69,7 @@ def make_gremlin() -> MakeGremlinFactory:
 
 
 @pytest.fixture
-def make_result(make_gremlin: MakeGremlinFactory) -> MakeResultFactory:
+def make_result(make_gremlin: MakeGremlin) -> MakeResult:
     """Factory fixture for creating test results.
 
     Supports all parameters needed across reporting tests:
@@ -136,12 +137,14 @@ def failing_history_write(monkeypatch: pytest.MonkeyPatch) -> FailHistoryWrite:
                 and path.name.endswith('.tmp')
             )
 
-        def _write_text(self: Path, *args: Any, **kwargs: Any) -> int:
+        def _write_text(
+            self: Path, data: str, encoding: str | None = None, errors: str | None = None, newline: str | None = None
+        ) -> int:
             if _is_history_write(self):
                 if leave_content is not None:
                     original_write_text(self, leave_content, encoding='utf-8')
                 raise error
-            return original_write_text(self, *args, **kwargs)
+            return original_write_text(self, data, encoding=encoding, errors=errors, newline=newline)
 
         monkeypatch.setattr(Path, 'write_text', _write_text)
 
