@@ -337,7 +337,7 @@ class DescribeNestedPytestSession:
         result.stdout.fnmatch_lines(['*pytest-gremlins mutation report*', 'Zapped: 2 gremlins*'])
 
 
-class _ControllerNode:
+class _FakeWorkerController:
     """The ``WorkerController`` attribute the xdist collection hook reads: the controller Config it reports to."""
 
     def __init__(self, config: StandInConfig) -> None:
@@ -431,7 +431,7 @@ class DescribeHooksReadTheSessionTheirConfigOwns:
         config.stash[_own_session_key] = owned
         _set_session(GremlinSession(enabled=True))
 
-        pytest_xdist_node_collection_finished(node=_ControllerNode(config), ids=['test_a.py::test_a'])
+        pytest_xdist_node_collection_finished(node=_FakeWorkerController(config), ids=['test_a.py::test_a'])
 
         assert owned.xdist_item_ids == ['test_a.py::test_a']
 
@@ -443,6 +443,6 @@ class DescribeHooksReadTheSessionTheirConfigOwns:
         swapped = GremlinSession(enabled=True)
         _set_session(swapped)
 
-        pytest_xdist_node_collection_finished(node=_ControllerNode(config), ids=['test_b.py::test_b'])
+        pytest_xdist_node_collection_finished(node=_FakeWorkerController(config), ids=['test_b.py::test_b'])
 
         assert swapped.xdist_item_ids is None

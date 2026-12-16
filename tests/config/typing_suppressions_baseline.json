@@ -8,9 +8,9 @@
   },
   "tests/*.py": {
     "any": 0,
-    "cast": 0,
+    "cast": 1,
     "noqa_ann401": 0,
-    "ty_ignore": 1,
+    "ty_ignore": 2,
     "type_ignore": 3
   },
   "tests/benchmark": {
@@ -78,9 +78,9 @@
   },
   "tests/plugin": {
     "any": 0,
-    "cast": 51,
+    "cast": 49,
     "noqa_ann401": 0,
-    "ty_ignore": 36,
+    "ty_ignore": 34,
     "type_ignore": 0
   },
   "tests/scripts": {

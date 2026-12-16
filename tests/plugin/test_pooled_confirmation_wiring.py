@@ -62,7 +62,7 @@ def _tests_the_command_runs(test_command: list[str]) -> str:
 @dataclass(frozen=True)
 class _ConfirmationCall:
     selected_tests: list[str]
-    command_tests: str
+    tests_the_command_runs: str
     node_ids: list[str]
     mutant_timeout: int | None
 
@@ -83,7 +83,7 @@ def confirmation_calls(monkeypatch: pytest.MonkeyPatch) -> list[_ConfirmationCal
         calls.append(
             _ConfirmationCall(
                 selected_tests=list(result.selected_tests),
-                command_tests=_tests_the_command_runs(test_command),
+                tests_the_command_runs=_tests_the_command_runs(test_command),
                 node_ids=list(node_ids),
                 mutant_timeout=gremlin_session.mutant_timeout,
             )
@@ -144,5 +144,5 @@ class DescribePooledRunsConfirmTheirResults:
         )
 
         assert confirmation_calls
-        assert all('test_sample.py::test_add' in call.command_tests for call in confirmation_calls)
-        assert all('test_unrelated' not in call.command_tests for call in confirmation_calls)
+        assert all('test_sample.py::test_add' in call.tests_the_command_runs for call in confirmation_calls)
+        assert all('test_unrelated' not in call.tests_the_command_runs for call in confirmation_calls)

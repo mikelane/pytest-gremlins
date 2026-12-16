@@ -69,7 +69,7 @@ class DescribeMaxPardonsPct:
         assert opt_kwargs.get('type') is float
         assert opt_kwargs.get('default') is None
 
-    def it_no_exit_when_max_pardons_pct_is_none(self) -> None:
+    def it_does_not_exit_when_max_pardons_pct_is_none(self) -> None:
         mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
         session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons_pct=None)
         score = MutationScore(total=10, zapped=5, survived=3, timeout=0, error=0, pardoned=2, results=())
@@ -84,7 +84,7 @@ class DescribeMaxPardonsPct:
 
         mock_pytest.exit.assert_not_called()
 
-    def it_no_exit_when_pardoned_pct_within_limit(self) -> None:
+    def it_does_not_exit_when_the_pardoned_pct_is_within_the_limit(self) -> None:
         mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
         session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons_pct=20.0)
         # 2 pardoned of 10 total = 20.0% — exactly at limit, not exceeding
@@ -123,14 +123,14 @@ class DescribeMaxPardonsPct:
         assert '3 pardoned gremlins' in exit_message
         assert '--gremlin-max-pardons-pct' in exit_message
 
-    def it_cli_value_overrides_toml_value(self) -> None:
+    def it_prefers_the_cli_value_over_the_toml_value(self) -> None:
         file_config = GremlinConfig(max_pardons_pct=5.0)
 
         merged = merge_configs(file_config, cli_max_pardons_pct=15.0)
 
         assert merged.max_pardons_pct == 15.0
 
-    def it_no_exit_when_total_is_zero(self) -> None:
+    def it_does_not_exit_when_the_total_is_zero(self) -> None:
         mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
         session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons_pct=5.0)
         score = MutationScore(total=0, zapped=0, survived=0, timeout=0, error=0, pardoned=0, results=())
@@ -200,7 +200,7 @@ class DescribeMaxPardonsPct:
 
         mock_pytest.exit.assert_called_once()
 
-    def it_no_exit_when_all_pardoned_at_100_limit(self) -> None:
+    def it_does_not_exit_when_all_are_pardoned_at_a_100_pct_limit(self) -> None:
         mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
         session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons_pct=100.0)
         # 10 pardoned of 10 total = 100.0% — exactly at limit, not exceeding
@@ -229,7 +229,7 @@ class DescribeMaxPardonsPctFileIO:
 
         assert loaded_config.max_pardons_pct == 5.0
 
-    def it_toml_max_pardons_pct_flows_into_session(
+    def it_carries_the_toml_max_pardons_pct_into_the_session(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., StandInConfig]
     ) -> None:
         pyproject = tmp_path / 'pyproject.toml'

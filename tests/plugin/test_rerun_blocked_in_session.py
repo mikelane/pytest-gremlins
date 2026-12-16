@@ -6,7 +6,6 @@ That covers a command-line ``-p no:rerunfailures``, ``--disable-plugin-autoload`
 from __future__ import annotations
 
 from pathlib import Path
-from typing import cast
 
 import pytest
 
@@ -16,6 +15,7 @@ from tests.rerun_samples import (
     FLAKY_UNDER_GREMLINS_TEST,
     GREMLIN_ARGS,
     SAMPLE,
+    session_config_with,
     verdicts,
 )
 
@@ -47,57 +47,19 @@ PARALLEL_RERUNS_DELAY_SECONDS = 60
 AUTOLOAD_DISABLED = ('--disable-plugin-autoload', '-p', 'gremlins')
 
 
-class _FakePluginManager:
-    def __init__(self, loaded: tuple[str, ...]) -> None:
-        self._loaded = loaded
-
-    def hasplugin(self, name: str) -> bool:
-        return name in self._loaded
-
-
-class _FakeOption:
-    inifilename: str | None = None
-
-
-class _FakeInvocationParams:
-    dir: Path | None = None
-
-    def __init__(self, args: tuple[str, ...]) -> None:
-        self.args = args
-
-
-class _FakeSessionConfig:
-    """The ``pytest.Config`` attributes ``_rerun_options_for`` reads."""
-
-    def __init__(self, *, loaded: tuple[str, ...], addopts: tuple[str, ...], args: tuple[str, ...]) -> None:
-        self.pluginmanager = _FakePluginManager(loaded)
-        self.option = _FakeOption()
-        self.invocation_params = _FakeInvocationParams(args)
-        self.rootpath = Path()
-        self._addopts = list(addopts)
-
-    def getini(self, name: str) -> list[str] | None:
-        return self._addopts if name == 'addopts' else None
-
-
-def _session_with(*, loaded: tuple[str, ...] = ()) -> pytest.Config:
-    # cast: pytest.Config is final, so no fake can subclass it; the fake has what _rerun_options_for reads
-    return cast('pytest.Config', _FakeSessionConfig(loaded=loaded, addopts=(), args=()))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
-
-
 @pytest.mark.small
 class DescribeRerunOptionsWhenTheSessionDidNotLoadThePlugin:
     def it_forwards_the_block_to_gremlin_runs(self) -> None:
         # ``-p no:rerunfailures``, ``-p no:pytest_rerunfailures`` with autoload off, and ``--disable-plugin-autoload``
         # all leave the session without the plugin; gremlin runs would still autoload it.
-        config = _session_with(loaded=())
+        config = session_config_with(loaded=())
 
         assert plugin._rerun_options_for(config) == ['-p', 'no:rerunfailures']
 
     @pytest.mark.parametrize('loaded_name', ['rerunfailures', 'pytest_rerunfailures'])
     def it_forwards_no_block_when_the_session_loaded_the_plugin(self, loaded_name: str) -> None:
         # ``-p no:pytest_rerunfailures`` blocks only the module name; the plugin still autoloads as ``rerunfailures``.
-        config = _session_with(loaded=(loaded_name,))
+        config = session_config_with(loaded=(loaded_name,))
 
         assert plugin._rerun_options_for(config) == []
 

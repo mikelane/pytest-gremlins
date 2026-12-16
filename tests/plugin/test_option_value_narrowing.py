@@ -45,7 +45,7 @@ class _FakeConfig:
         return self._ini[name]
 
 
-class _FloatOptions:
+class _OptionsWithPct:
     """An options namespace with a ``pct`` attribute holding any stored value."""
 
     def __init__(self, pct: object) -> None:
@@ -65,11 +65,11 @@ def _config(tmp_path: Path, ini: dict[str, object], confcutdir: object = '.') ->
 class DescribeFloatOptionReading:
     @pytest.mark.parametrize(('stored', 'expected'), [(12.5, 12.5), (40, 40)])
     def it_returns_the_number_the_option_holds(self, stored: object, expected: float) -> None:
-        assert _read_float_option(_FloatOptions(stored), 'pct') == expected
+        assert _read_float_option(_OptionsWithPct(stored), 'pct') == expected
 
     @pytest.mark.parametrize('stored', [None, 'half', [1.0]])
     def it_returns_none_for_a_value_that_is_not_a_number(self, stored: object) -> None:
-        assert _read_float_option(_FloatOptions(stored), 'pct') is None
+        assert _read_float_option(_OptionsWithPct(stored), 'pct') is None
 
     def it_returns_none_for_an_option_that_was_never_registered(self) -> None:
         assert _read_float_option(_NoOptions(), 'pct') is None

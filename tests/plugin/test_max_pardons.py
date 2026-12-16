@@ -74,7 +74,7 @@ class DescribeMaxPardons:
         assert opt_kwargs.get('type') is int
         assert opt_kwargs.get('default') is None
 
-    def it_no_exit_when_max_pardons_is_none(self) -> None:
+    def it_does_not_exit_when_max_pardons_is_none(self) -> None:
         mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
         session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons=None)
         score = MutationScore(total=10, zapped=5, survived=3, timeout=0, error=0, pardoned=2, results=())
@@ -89,7 +89,7 @@ class DescribeMaxPardons:
 
         mock_pytest.exit.assert_not_called()
 
-    def it_no_exit_when_pardoned_within_limit(self) -> None:
+    def it_does_not_exit_when_the_pardoned_count_is_within_the_limit(self) -> None:
         mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
         session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons=5)
         # 2 pardoned — within limit of 5
@@ -105,7 +105,7 @@ class DescribeMaxPardons:
 
         mock_pytest.exit.assert_not_called()
 
-    def it_no_exit_when_pardoned_equals_limit(self) -> None:
+    def it_does_not_exit_when_the_pardoned_count_equals_the_limit(self) -> None:
         mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
         session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons=5)
         # exactly at limit — not exceeding
@@ -159,7 +159,7 @@ class DescribeMaxPardons:
 
         mock_pytest.exit.assert_called_once()
 
-    def it_cli_value_overrides_toml_value(self) -> None:
+    def it_prefers_the_cli_value_over_the_toml_value(self) -> None:
         file_config = GremlinConfig(max_pardons=2)
 
         merged = merge_configs(file_config, cli_max_pardons=10)
@@ -225,7 +225,7 @@ class DescribeMaxPardonsFileIO:
 
         assert loaded_config.max_pardons == 5
 
-    def it_toml_max_pardons_flows_into_session(
+    def it_carries_the_toml_max_pardons_into_the_session(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
