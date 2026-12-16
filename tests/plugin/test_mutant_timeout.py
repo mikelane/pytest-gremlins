@@ -31,13 +31,9 @@ if TYPE_CHECKING:
 
     from pytest_gremlins.cache.types import CachedGremlinResult
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 DEFAULT_TIMEOUT_SECONDS = 30
-
-
-@pytest.fixture(autouse=True)
-def _utf8_child_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make every pytest child these tests spawn write its output as UTF-8."""
-    monkeypatch.setenv('PYTHONIOENCODING', 'utf-8')
 
 
 @pytest.mark.small

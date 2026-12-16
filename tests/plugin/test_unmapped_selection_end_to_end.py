@@ -10,6 +10,8 @@ import pytest
 if TYPE_CHECKING:
     from pathlib import Path
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 _TARGET = """
 def is_positive(x):
     return x > 0
@@ -50,12 +52,6 @@ def pytest_runtest_call(item):
 
 _COMMON_ARGS = ('--gremlins', '--gremlin-targets=sample.py', '--gremlin-operators=comparison', '-p', 'no:cacheprovider')
 _WITHOUT_SIZE_MARKER_SUFFIX = ('-p', 'no:test_categories')
-
-
-@pytest.fixture(autouse=True)
-def _utf8_child_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make every pytest child these tests spawn write its output as UTF-8."""
-    monkeypatch.setenv('PYTHONIOENCODING', 'utf-8')
 
 
 def _verdicts(output: str) -> dict[str, int]:
