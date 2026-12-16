@@ -22,7 +22,8 @@ TY_ERROR_EXIT_CODE = 1
 
 
 def _ty_check_in(directory: Path) -> subprocess.CompletedProcess[str]:
-    ty_executable = shutil.which('ty')
+    # Look beside the running interpreter first, so the suite passes when the venv is not on PATH.
+    ty_executable = shutil.which('ty', path=str(Path(sys.executable).parent)) or shutil.which('ty')
     assert ty_executable is not None, 'ty is not installed (uv sync installs it with the dev group)'
     # ci.yml sets FORCE_COLOR workflow-wide; colour codes would hide the file names from the assertions.
     environment = {name: value for name, value in os.environ.items() if name not in {'FORCE_COLOR', 'NO_COLOR'}}
