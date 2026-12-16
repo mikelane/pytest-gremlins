@@ -8,8 +8,9 @@ The grammar, from the typing standards of #1145. ``<reason>`` is at least ``MINI
 - every line that refers to ``Any``, outside an import, with ``# any: <reason>`` on that line.
 
 The baseline file records how many of each kind exist per scanned directory; a key ending in ``/*.py`` covers only
-the files directly in that directory, so ``tests/*.py`` holds the top-level test helpers. The check fails when a
-count is above its baseline or below it, so every change to the counts shows in the pull request that makes it.
+the files directly in that directory, so ``tests/*.py`` holds the top-level test helpers and ``./*.py`` the Python
+files at the repository root. The check fails when a count is above its baseline or below it, so every change to
+the counts shows in the pull request that makes it.
 """
 
 from __future__ import annotations
@@ -35,6 +36,10 @@ if TYPE_CHECKING:
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_PATH = Path(__file__).with_name('typing_suppressions_baseline.json')
 SCANNED_DIRECTORIES = (
+    './*.py',
+    'benchmarks',
+    'examples',
+    'scripts',
     'src',
     'tests/*.py',
     'tests/benchmark',

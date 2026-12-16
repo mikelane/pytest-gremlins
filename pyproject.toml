@@ -177,7 +177,6 @@ line-ending = "auto"
 # Every path under tests/ is annotated and ty-checked (#1148), so tests/ has no ANN ignore.
 "benchmarks/**/*.py" = [
     "D",       # No docstrings required in benchmarks (already has module docs)
-    "ANN",     # No type annotations required in benchmarks
     "PLR2004", # Magic values OK in benchmarks
     "PLC0415", # Import at top - benchmarks use conditional imports
     "C901",    # Complexity - benchmarks can be complex

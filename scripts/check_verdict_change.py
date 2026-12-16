@@ -185,7 +185,10 @@ def guarded_changes(changed: Iterable[str], deleted: Iterable[str], guarded: Col
     return sorted(guarded_paths | deleted_modules)
 
 
-def verdicts_from_report(report: Mapping[str, Any], sample_root: Path) -> dict[str, str]:
+def verdicts_from_report(
+    report: Mapping[str, Any],  # any: a pytest-gremlins report is parsed JSON with no fixed shape
+    sample_root: Path,
+) -> dict[str, str]:
     """Map each gremlin in a pytest-gremlins JSON report to its verdict.
 
     A gremlin is named by its path inside the sample, line, operator and description rather than its id: the id

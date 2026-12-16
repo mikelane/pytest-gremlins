@@ -70,7 +70,7 @@ EXPECTED_TEST_JOBS: tuple[str, ...] = (
     *(f'Test (pytest {version})' for version in _PYTEST_VERSIONS),
 )
 
-Fetch = Callable[[str], Any]
+Fetch = Callable[[str], Any]  # any: GitHub API answers are parsed JSON with no fixed shape
 
 
 class CannotCheckError(Exception):
@@ -89,7 +89,9 @@ def _unexpected_shape_error(what: str, answer: object) -> CannotCheckError:
     return CannotCheckError(f'GitHub API answered with an unexpected shape for {what}: {answer!r:.200}')
 
 
-def _entries(answer: object, key: str, field: str, field_type: type) -> list[dict[str, Any]]:
+def _entries(
+    answer: object, key: str, field: str, field_type: type
+) -> list[dict[str, Any]]:  # any: GitHub API answers are parsed JSON with no fixed shape
     """Return ``answer[key]`` once every entry is an object whose ``field`` is a ``field_type`` (and not a bool).
 
     Raises:
@@ -105,9 +107,11 @@ def _entries(answer: object, key: str, field: str, field_type: type) -> list[dic
     return entries
 
 
-def _list_jobs(fetch: Fetch, repo: str, run_id: int) -> list[dict[str, Any]]:
+def _list_jobs(
+    fetch: Fetch, repo: str, run_id: int
+) -> list[dict[str, Any]]:  # any: GitHub API answers are parsed JSON with no fixed shape
     """Return every latest-attempt job of a run, following pagination."""
-    jobs: list[dict[str, Any]] = []
+    jobs: list[dict[str, Any]] = []  # any: GitHub API answers are parsed JSON with no fixed shape
     page = 1
     while True:
         answer = fetch(f'/repos/{repo}/actions/runs/{run_id}/jobs?filter=latest&per_page={PER_PAGE}&page={page}')
@@ -118,7 +122,9 @@ def _list_jobs(fetch: Fetch, repo: str, run_id: int) -> list[dict[str, Any]]:
         page += 1
 
 
-def _test_job_problems(jobs: list[dict[str, Any]]) -> list[str]:
+def _test_job_problems(
+    jobs: list[dict[str, Any]],  # any: GitHub API answers are parsed JSON with no fixed shape
+) -> list[str]:
     """Return one line per ``EXPECTED_TEST_JOBS`` entry that is missing or did not conclude ``success``."""
     conclusions = {job['name']: job.get('conclusion') for job in jobs}
     problems: list[str] = []
@@ -130,7 +136,11 @@ def _test_job_problems(jobs: list[dict[str, Any]]) -> list[str]:
     return problems
 
 
-def _completed_run_problems(fetch: Fetch, repo: str, run: dict[str, Any]) -> list[str]:
+def _completed_run_problems(
+    fetch: Fetch,
+    repo: str,
+    run: dict[str, Any],  # any: GitHub API answers are parsed JSON with no fixed shape
+) -> list[str]:
     """Return why a completed run does not pass the gate; empty when it does."""
     if run.get('conclusion') != 'success':
         return [f'run concluded {run.get("conclusion")}']
@@ -261,7 +271,7 @@ def github_fetcher(token: str) -> Fetch:
     if not api_base_url.startswith('https://'):
         raise CannotCheckError(f'GITHUB_API_URL must be an https URL, got {api_base_url!r}')
 
-    def fetch(path: str) -> Any:  # noqa: ANN401 - parsed JSON has no useful static type
+    def fetch(path: str) -> Any:  # noqa: ANN401  # any: parsed JSON has no useful static type
         request = urllib.request.Request(  # noqa: S310
             api_base_url + path,
             headers={
