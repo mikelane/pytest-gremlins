@@ -12,12 +12,13 @@ import signal
 import subprocess
 import sys
 
-from process_helpers import (  # type: ignore[import-not-found]
+import pytest
+
+from tests.process_helpers import (
     is_gone,
     kill_quietly,
     wait_for_pid,
 )
-import pytest
 
 pytest_plugins = ['pytester']
 

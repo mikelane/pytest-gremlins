@@ -10,6 +10,7 @@ import re
 import sys
 from typing import (
     TYPE_CHECKING,
+    Never,
 )
 
 import pytest
@@ -23,13 +24,15 @@ from pytest_gremlins.reporting.html import (
     resolve_html_output_path,
 )
 from pytest_gremlins.reporting.results import (
-    GremlinResult,
     GremlinResultStatus,
 )
 from pytest_gremlins.reporting.score import MutationScore
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from tests.reporting.fixture_types import (
+        FailHistoryWrite,
+        MakeResult,
+    )
 
 DIRECTORY_OPEN_ERROR = PermissionError if sys.platform == 'win32' else IsADirectoryError
 
@@ -46,7 +49,7 @@ def _extract_canvas_tag(html: str, canvas_id: str) -> str:
 class DescribeHtmlReporterBasicStructure:
     """Tests for basic HTML structure."""
 
-    def it_produces_valid_html(self, make_result):
+    def it_produces_valid_html(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = HtmlReporter()
@@ -57,7 +60,7 @@ class DescribeHtmlReporterBasicStructure:
         assert '<html' in html
         assert '</html>' in html
 
-    def it_includes_head_section(self, make_result):
+    def it_includes_head_section(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = HtmlReporter()
@@ -68,7 +71,7 @@ class DescribeHtmlReporterBasicStructure:
         assert '</head>' in html
         assert '<title>' in html
 
-    def it_includes_body_section(self, make_result):
+    def it_includes_body_section(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = HtmlReporter()
@@ -78,7 +81,7 @@ class DescribeHtmlReporterBasicStructure:
         assert '<body>' in html
         assert '</body>' in html
 
-    def it_includes_embedded_styles(self, make_result):
+    def it_includes_embedded_styles(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = HtmlReporter()
@@ -114,7 +117,7 @@ class DescribeHtmlReporterContent:
 
         assert '<li>a&lt;&amp;&quot;.py: failed &lt;&amp;&quot;</li>' in html
 
-    def it_includes_title(self, make_result):
+    def it_includes_title(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = HtmlReporter()
@@ -124,7 +127,7 @@ class DescribeHtmlReporterContent:
         assert 'pytest-gremlins' in html.lower()
         assert 'mutation' in html.lower()
 
-    def it_includes_summary_stats(self, make_result):
+    def it_includes_summary_stats(self, make_result: MakeResult) -> None:
         results = [
             make_result(GremlinResultStatus.ZAPPED),
             make_result(GremlinResultStatus.SURVIVED),
@@ -137,7 +140,7 @@ class DescribeHtmlReporterContent:
         assert '50' in html  # 50% score
         assert 'zapped' in html.lower()
 
-    def it_includes_results_table(self, make_result):
+    def it_includes_results_table(self, make_result: MakeResult) -> None:
         results = [
             make_result(GremlinResultStatus.ZAPPED, file_path='auth.py', line_number=42),
             make_result(GremlinResultStatus.SURVIVED, file_path='utils.py', line_number=17),
@@ -152,7 +155,7 @@ class DescribeHtmlReporterContent:
         assert '42' in html
         assert '17' in html
 
-    def it_highlights_survived_gremlins(self, make_result):
+    def it_highlights_survived_gremlins(self, make_result: MakeResult) -> None:
         results = [
             make_result(GremlinResultStatus.ZAPPED),
             make_result(GremlinResultStatus.SURVIVED),
@@ -170,7 +173,7 @@ class DescribeHtmlReporterContent:
 class DescribeHtmlReporterSelectedTests:
     """Tests for showing the selected/killing test per mutant. References: #414."""
 
-    def it_shows_the_killing_test_for_a_zapped_gremlin(self, make_result):
+    def it_shows_the_killing_test_for_a_zapped_gremlin(self, make_result: MakeResult) -> None:
         results = [
             make_result(
                 GremlinResultStatus.ZAPPED,
@@ -184,7 +187,7 @@ class DescribeHtmlReporterSelectedTests:
 
         assert 'tests/test_auth.py::test_login_validates_age' in html
 
-    def it_shows_all_selected_tests_for_a_survivor_with_no_killing_test(self, make_result):
+    def it_shows_all_selected_tests_for_a_survivor_with_no_killing_test(self, make_result: MakeResult) -> None:
         results = [
             make_result(
                 GremlinResultStatus.SURVIVED,
@@ -199,7 +202,7 @@ class DescribeHtmlReporterSelectedTests:
         assert 'tests/test_a.py::test_one' in html
         assert 'tests/test_b.py::test_two' in html
 
-    def it_shows_a_placeholder_when_no_test_was_selected(self, make_result):
+    def it_shows_a_placeholder_when_no_test_was_selected(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED)]
         score = MutationScore.from_results(results)
         reporter = HtmlReporter()
@@ -213,7 +216,7 @@ class DescribeHtmlReporterSelectedTests:
 class DescribeHtmlReporterFileOutput:
     """Tests for writing HTML to file."""
 
-    def it_writes_to_file(self, make_result: Callable[..., GremlinResult], tmp_path: Path) -> None:
+    def it_writes_to_file(self, make_result: MakeResult, tmp_path: Path) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = HtmlReporter()
@@ -230,7 +233,7 @@ class DescribeHtmlReporterFileOutput:
 class DescribeHtmlReporterEmpty:
     """Tests for handling empty results."""
 
-    def it_produces_valid_html_with_zero_indicator_for_empty_results(self):
+    def it_produces_valid_html_with_zero_indicator_for_empty_results(self) -> None:
         score = MutationScore.from_results([])
         reporter = HtmlReporter()
 
@@ -245,7 +248,7 @@ class DescribeHtmlReporterEmpty:
 class DescribeHtmlReporterAllOutcomeCategories:
     """Tests for displaying all mutation outcome categories in HTML."""
 
-    def it_displays_timeout_card_when_timeouts_present(self, make_result):
+    def it_displays_timeout_card_when_timeouts_present(self, make_result: MakeResult) -> None:
         """It displays a timeout stat card when there are timeout results."""
         results = [
             make_result(GremlinResultStatus.ZAPPED),
@@ -262,7 +265,7 @@ class DescribeHtmlReporterAllOutcomeCategories:
         assert 'Timeout' in html
         assert '>2<' in html  # 2 timeouts
 
-    def it_displays_error_card_when_errors_present(self, make_result):
+    def it_displays_error_card_when_errors_present(self, make_result: MakeResult) -> None:
         """It displays an error stat card when there are error results."""
         results = [
             make_result(GremlinResultStatus.ZAPPED),
@@ -278,7 +281,7 @@ class DescribeHtmlReporterAllOutcomeCategories:
         assert 'Error' in html
         assert '>1<' in html  # 1 error
 
-    def it_omits_timeout_card_when_no_timeouts(self, make_result):
+    def it_omits_timeout_card_when_no_timeouts(self, make_result: MakeResult) -> None:
         """It omits the timeout card when there are no timeout results."""
         results = [
             make_result(GremlinResultStatus.ZAPPED),
@@ -297,7 +300,7 @@ class DescribeHtmlReporterAllOutcomeCategories:
         assert 'stat-survived' in html
         assert 'stat-error' in html
 
-    def it_omits_error_card_when_no_errors(self, make_result):
+    def it_omits_error_card_when_no_errors(self, make_result: MakeResult) -> None:
         """It omits the error card when there are no error results."""
         results = [
             make_result(GremlinResultStatus.ZAPPED),
@@ -316,7 +319,7 @@ class DescribeHtmlReporterAllOutcomeCategories:
         assert 'stat-survived' in html
         assert 'stat-timeout' in html
 
-    def it_displays_all_four_outcome_cards_when_mixed_results(self, make_result):
+    def it_displays_all_four_outcome_cards_when_mixed_results(self, make_result: MakeResult) -> None:
         """It displays all four stat cards (zapped, survived, timeout, error) when all outcomes present."""
         results = [
             make_result(GremlinResultStatus.ZAPPED),
@@ -347,9 +350,7 @@ class DescribeHtmlReporterOutputLocation:
     References: #155, #157
     """
 
-    def it_creates_nested_parent_directories_before_writing(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path
-    ) -> None:
+    def it_creates_nested_parent_directories_before_writing(self, make_result: MakeResult, tmp_path: Path) -> None:
         # write_text without mkdir raises FileNotFoundError for missing parents.
         # This test fails if mkdir(parents=True) is absent from write_report.
         results = [make_result(GremlinResultStatus.ZAPPED)]
@@ -362,9 +363,7 @@ class DescribeHtmlReporterOutputLocation:
         assert nested.exists()
         assert '<!DOCTYPE html>' in nested.read_text()
 
-    def it_writes_to_the_exact_nested_path_not_a_sibling(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path
-    ) -> None:
+    def it_writes_to_the_exact_nested_path_not_a_sibling(self, make_result: MakeResult, tmp_path: Path) -> None:
         # Hardcoding 'gremlin-report.html' next to rootdir would fail this assertion.
         results = [make_result(GremlinResultStatus.SURVIVED)]
         score = MutationScore.from_results(results)
@@ -377,9 +376,7 @@ class DescribeHtmlReporterOutputLocation:
         assert not (tmp_path / 'deep' / 'nested.html').exists()
         assert not (tmp_path / 'index.html').exists()
 
-    def it_succeeds_when_parent_directory_already_exists(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path
-    ) -> None:
+    def it_succeeds_when_parent_directory_already_exists(self, make_result: MakeResult, tmp_path: Path) -> None:
         # exist_ok=True must be set; without it a second mkdir raises FileExistsError.
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
@@ -448,7 +445,7 @@ class DescribeHtmlReporterDarkMode:
     References: #159, #160
     """
 
-    def it_sets_data_theme_dark_on_html_element(self, make_result):
+    def it_sets_data_theme_dark_on_html_element(self, make_result: MakeResult) -> None:
         # Light fallback would use no data-theme; dark default requires the attribute.
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
@@ -457,7 +454,7 @@ class DescribeHtmlReporterDarkMode:
 
         assert 'data-theme="dark"' in html
 
-    def it_defines_css_custom_properties_for_theming(self, make_result):
+    def it_defines_css_custom_properties_for_theming(self, make_result: MakeResult) -> None:
         # Old impl used raw hex values; new impl must use --var-name tokens.
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
@@ -467,7 +464,7 @@ class DescribeHtmlReporterDarkMode:
         assert '--' in html  # at least one CSS custom property defined
         assert 'var(--' in html  # at least one CSS custom property consumed
 
-    def it_includes_gremlin_green_primary_colour(self, make_result):
+    def it_includes_gremlin_green_primary_colour(self, make_result: MakeResult) -> None:
         # The gremlin-green palette anchors at #2e7d32 (primary).
         # Old grey palette would not contain this value.
         results = [make_result(GremlinResultStatus.ZAPPED)]
@@ -477,7 +474,7 @@ class DescribeHtmlReporterDarkMode:
 
         assert '#2e7d32' in html
 
-    def it_includes_light_mode_css_block(self, make_result):
+    def it_includes_light_mode_css_block(self, make_result: MakeResult) -> None:
         # A data-theme toggle requires both dark and light variable sets.
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
@@ -494,7 +491,7 @@ class DescribeHtmlReporterFonts:
     References: #160
     """
 
-    def it_imports_inter_font(self, make_result):
+    def it_imports_inter_font(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -502,7 +499,7 @@ class DescribeHtmlReporterFonts:
 
         assert 'Inter' in html
 
-    def it_imports_jetbrains_mono_font(self, make_result):
+    def it_imports_jetbrains_mono_font(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -518,7 +515,7 @@ class DescribeHtmlReporterThemeToggle:
     References: #161
     """
 
-    def it_includes_a_theme_toggle_button(self, make_result):
+    def it_includes_a_theme_toggle_button(self, make_result: MakeResult) -> None:
         # Must have a button element the user can click to switch theme.
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
@@ -527,7 +524,7 @@ class DescribeHtmlReporterThemeToggle:
 
         assert '<button' in html
 
-    def it_persists_theme_via_localstorage(self, make_result):
+    def it_persists_theme_via_localstorage(self, make_result: MakeResult) -> None:
         # The inline script must reference localStorage so preference survives reload.
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
@@ -536,7 +533,7 @@ class DescribeHtmlReporterThemeToggle:
 
         assert 'localStorage' in html
 
-    def it_includes_inline_script_for_toggle(self, make_result):
+    def it_includes_inline_script_for_toggle(self, make_result: MakeResult) -> None:
         # The toggle must be self-contained (no external JS file needed).
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
@@ -553,7 +550,7 @@ class DescribeHtmlReporterResponsive:
     References: #161
     """
 
-    def it_includes_viewport_meta_tag(self, make_result):
+    def it_includes_viewport_meta_tag(self, make_result: MakeResult) -> None:
         # Required for 375px mobile viewport to render without horizontal scroll.
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
@@ -571,7 +568,7 @@ class DescribeHtmlReporterCdnSecurity:
     References: #217
     """
 
-    def it_pins_chartjs_to_specific_version(self, make_result):
+    def it_pins_chartjs_to_specific_version(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -580,7 +577,7 @@ class DescribeHtmlReporterCdnSecurity:
         assert 'chart.js@4.4.4' in html
         assert 'integrity="sha384-' in html
 
-    def it_does_not_embed_google_fonts_import(self, make_result):
+    def it_does_not_embed_google_fonts_import(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -596,7 +593,7 @@ class DescribeHtmlReporterChartJs:
     References: #163, #164, #165
     """
 
-    def it_loads_chartjs_from_cdn(self, make_result):
+    def it_loads_chartjs_from_cdn(self, make_result: MakeResult) -> None:
         # Charts require the Chart.js library; must be loaded via CDN script tag.
         # Checking the CDN domain is specific enough that a stub cannot fake it.
         results = [make_result(GremlinResultStatus.ZAPPED)]
@@ -606,7 +603,7 @@ class DescribeHtmlReporterChartJs:
 
         assert 'chart.js' in html.lower()
 
-    def it_includes_score_gauge_canvas(self, make_result):
+    def it_includes_score_gauge_canvas(self, make_result: MakeResult) -> None:
         # The donut gauge must use a <canvas> element with id="scoreGauge".
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
@@ -616,7 +613,7 @@ class DescribeHtmlReporterChartJs:
         assert 'scoreGauge' in html
         assert '<canvas' in html
 
-    def it_includes_outcome_pie_canvas(self, make_result):
+    def it_includes_outcome_pie_canvas(self, make_result: MakeResult) -> None:
         # The outcome breakdown must use a <canvas> element with id="outcomeChart".
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
@@ -625,7 +622,7 @@ class DescribeHtmlReporterChartJs:
 
         assert 'outcomeChart' in html
 
-    def it_includes_per_file_bar_canvas(self, make_result):
+    def it_includes_per_file_bar_canvas(self, make_result: MakeResult) -> None:
         # Per-file scores must use a <canvas> element with id="fileChart".
         results = [
             make_result(GremlinResultStatus.ZAPPED, file_path='a.py'),
@@ -637,7 +634,7 @@ class DescribeHtmlReporterChartJs:
 
         assert 'fileChart' in html
 
-    def it_includes_operator_distribution_canvas(self, make_result):
+    def it_includes_operator_distribution_canvas(self, make_result: MakeResult) -> None:
         # Operator breakdown must use a <canvas> element with id="operatorChart".
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
@@ -646,7 +643,7 @@ class DescribeHtmlReporterChartJs:
 
         assert 'operatorChart' in html
 
-    def it_embeds_file_scores_as_json_data(self, make_result):
+    def it_embeds_file_scores_as_json_data(self, make_result: MakeResult) -> None:
         # File paths must appear inside a <script> block as JSON data for Chart.js,
         # not just in the HTML table rows. We verify they appear in a JSON array
         # context by checking for the quoted path adjacent to numeric score data.
@@ -662,7 +659,7 @@ class DescribeHtmlReporterChartJs:
         assert json.dumps('src/auth.py') in html
         assert json.dumps('src/utils.py') in html
 
-    def it_omits_charts_when_no_gremlins_tested(self):
+    def it_omits_charts_when_no_gremlins_tested(self) -> None:
         # With zero results there is nothing to visualise; canvas elements must be absent.
         score = MutationScore.from_results([])
 
@@ -679,7 +676,7 @@ class DescribeHtmlReporterDiffPanels:
     References: #167, #168, #169
     """
 
-    def it_includes_details_element_for_each_result(self, make_result):
+    def it_includes_details_element_for_each_result(self, make_result: MakeResult) -> None:
         # Each row needs a <details> element for expand/collapse behaviour.
         results = [
             make_result(GremlinResultStatus.ZAPPED),
@@ -691,7 +688,7 @@ class DescribeHtmlReporterDiffPanels:
 
         assert html.count('<details>') == 2
 
-    def it_includes_show_diff_summary_label(self, make_result):
+    def it_includes_show_diff_summary_label(self, make_result: MakeResult) -> None:
         # The summary toggle must be labelled so users know what it reveals.
         results = [make_result(GremlinResultStatus.SURVIVED)]
         score = MutationScore.from_results(results)
@@ -700,7 +697,7 @@ class DescribeHtmlReporterDiffPanels:
 
         assert 'Show diff' in html
 
-    def it_renders_original_source_in_mogwai_panel(self, make_result):
+    def it_renders_original_source_in_mogwai_panel(self, make_result: MakeResult) -> None:
         # The left panel must show the original code labelled 'Mogwai'.
         results = [make_result(GremlinResultStatus.SURVIVED)]
         score = MutationScore.from_results(results)
@@ -709,7 +706,7 @@ class DescribeHtmlReporterDiffPanels:
 
         assert 'Mogwai' in html
 
-    def it_renders_mutated_source_in_gremlin_panel(self, make_result):
+    def it_renders_mutated_source_in_gremlin_panel(self, make_result: MakeResult) -> None:
         # The right panel header must be labelled 'Gremlin (mutated)' — the word
         # "Gremlin" alone is insufficient because the page title already contains it.
         results = [make_result(GremlinResultStatus.SURVIVED)]
@@ -719,7 +716,7 @@ class DescribeHtmlReporterDiffPanels:
 
         assert 'Gremlin (mutated)' in html
 
-    def it_includes_expand_all_button(self, make_result):
+    def it_includes_expand_all_button(self, make_result: MakeResult) -> None:
         # A global control lets users expand every diff at once.
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
@@ -728,7 +725,7 @@ class DescribeHtmlReporterDiffPanels:
 
         assert 'expand' in html.lower()
 
-    def it_includes_collapse_all_button(self, make_result):
+    def it_includes_collapse_all_button(self, make_result: MakeResult) -> None:
         # A global control lets users collapse every diff at once.
         # The word 'collapse' alone is insufficient (CSS has border-collapse).
         # The button must invoke a JS function whose name contains 'collapse'.
@@ -747,7 +744,7 @@ class DescribeAppendHistoryEntry:
     References: #171, #172
     """
 
-    def it_creates_history_json_when_absent(self, make_result: Callable[..., GremlinResult], tmp_path: Path) -> None:
+    def it_creates_history_json_when_absent(self, make_result: MakeResult, tmp_path: Path) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         history_path = tmp_path / 'history.json'
@@ -756,7 +753,7 @@ class DescribeAppendHistoryEntry:
 
         assert history_path.exists()
 
-    def it_writes_score_and_timestamp_to_entry(self, make_result: Callable[..., GremlinResult], tmp_path: Path) -> None:
+    def it_writes_score_and_timestamp_to_entry(self, make_result: MakeResult, tmp_path: Path) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         history_path = tmp_path / 'history.json'
@@ -769,7 +766,7 @@ class DescribeAppendHistoryEntry:
         assert 'score' in entries[0]
         assert entries[0]['score'] == 100.0
 
-    def it_appends_to_existing_entries(self, make_result: Callable[..., GremlinResult], tmp_path: Path) -> None:
+    def it_appends_to_existing_entries(self, make_result: MakeResult, tmp_path: Path) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         history_path = tmp_path / 'history.json'
@@ -780,7 +777,7 @@ class DescribeAppendHistoryEntry:
         entries = json.loads(history_path.read_text())
         assert len(entries) == 2
 
-    def it_caps_entries_at_history_limit(self, make_result: Callable[..., GremlinResult], tmp_path: Path) -> None:
+    def it_caps_entries_at_history_limit(self, make_result: MakeResult, tmp_path: Path) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         history_path = tmp_path / 'history.json'
@@ -791,7 +788,7 @@ class DescribeAppendHistoryEntry:
         entries = json.loads(history_path.read_text())
         assert len(entries) == 3
 
-    def it_includes_by_file_breakdown_in_entry(self, make_result: Callable[..., GremlinResult], tmp_path: Path) -> None:
+    def it_includes_by_file_breakdown_in_entry(self, make_result: MakeResult, tmp_path: Path) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED, file_path='src/auth.py')]
         score = MutationScore.from_results(results)
         history_path = tmp_path / 'history.json'
@@ -802,9 +799,7 @@ class DescribeAppendHistoryEntry:
         assert 'by_file' in entries[0]
         assert 'src/auth.py' in entries[0]['by_file']
 
-    def it_includes_by_operator_breakdown_in_entry(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path
-    ) -> None:
+    def it_includes_by_operator_breakdown_in_entry(self, make_result: MakeResult, tmp_path: Path) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED, operator_name='comparison')]
         score = MutationScore.from_results(results)
         history_path = tmp_path / 'history.json'
@@ -823,14 +818,14 @@ class DescribeHtmlReporterHistorySection:
     References: #173
     """
 
-    def it_renders_no_history_message_when_history_is_empty(self, make_result):
+    def it_renders_no_history_message_when_history_is_empty(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
 
         html = HtmlReporter().to_html(score, history=[])
 
         assert 'No historical data' in html
 
-    def it_renders_no_history_message_when_history_has_exactly_one_entry(self, make_result):
+    def it_renders_no_history_message_when_history_has_exactly_one_entry(self, make_result: MakeResult) -> None:
         # The JS chart requires >= 2 entries to draw. With only 1 entry the canvas
         # element is rendered but the chart is never initialised, producing a blank
         # section. The "no historical data" placeholder must appear instead.
@@ -844,7 +839,7 @@ class DescribeHtmlReporterHistorySection:
         assert 'No historical data' in html
         assert '<canvas id="historyChart"' not in html
 
-    def it_renders_history_canvas_when_two_or_more_entries_present(self, make_result):
+    def it_renders_history_canvas_when_two_or_more_entries_present(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history = [
             {'timestamp': '2026-01-01T00:00:00+00:00', 'score': 80.0, 'by_file': {}, 'by_operator': {}},
@@ -855,7 +850,7 @@ class DescribeHtmlReporterHistorySection:
 
         assert 'historyChart' in html
 
-    def it_draws_the_history_chart_when_every_target_is_skipped(self):
+    def it_draws_the_history_chart_when_every_target_is_skipped(self) -> None:
         history = [
             {'timestamp': '2026-01-01T00:00:00+00:00', 'score': 80.0, 'by_file': {}, 'by_operator': {}},
             {'timestamp': '2026-01-02T00:00:00+00:00', 'score': 85.0, 'by_file': {}, 'by_operator': {}},
@@ -868,7 +863,7 @@ class DescribeHtmlReporterHistorySection:
         assert '<canvas id="historyChart"' in html
         assert 'new Chart(histEl' in html
 
-    def it_embeds_history_data_as_json_in_canvas_attribute(self, make_result):
+    def it_embeds_history_data_as_json_in_canvas_attribute(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history = [
             {'timestamp': '2026-01-01T00:00:00+00:00', 'score': 80.0, 'by_file': {}, 'by_operator': {}},
@@ -880,7 +875,7 @@ class DescribeHtmlReporterHistorySection:
         assert '2026-01-01' in html
         assert '80.0' in html
 
-    def it_escapes_double_quotes_in_history_json_attribute(self, make_result):
+    def it_escapes_double_quotes_in_history_json_attribute(self, make_result: MakeResult) -> None:
         # json.dumps uses double-quote delimiters for all JSON keys and string values.
         # Embedding that unescaped inside a double-quoted HTML attribute produces:
         #   data-history="[{"timestamp": "…"}]"
@@ -900,7 +895,7 @@ class DescribeHtmlReporterHistorySection:
         # The attribute must use &quot; so the JSON string delimiters are safe.
         assert '&quot;timestamp&quot;' in html
 
-    def it_does_not_produce_malformed_html_when_file_path_contains_single_quote(self, make_result):
+    def it_does_not_produce_malformed_html_when_file_path_contains_single_quote(self, make_result: MakeResult) -> None:
         # The history canvas originally embedded JSON in a single-quoted attribute:
         #   data-history='...'
         # A file path like "it's/file.py" produces a literal ' inside the JSON string.
@@ -937,7 +932,7 @@ class DescribeHtmlReporterA11y:
     References: #214
     """
 
-    def it_adds_role_img_to_score_gauge_canvas(self, make_result):
+    def it_adds_role_img_to_score_gauge_canvas(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -946,7 +941,7 @@ class DescribeHtmlReporterA11y:
         canvas = _extract_canvas_tag(html, 'scoreGauge')
         assert 'role="img"' in canvas
 
-    def it_adds_aria_label_to_score_gauge_canvas(self, make_result):
+    def it_adds_aria_label_to_score_gauge_canvas(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -955,7 +950,7 @@ class DescribeHtmlReporterA11y:
         canvas = _extract_canvas_tag(html, 'scoreGauge')
         assert 'aria-label="Mutation score gauge: 100%"' in canvas
 
-    def it_adds_fallback_text_inside_score_gauge_canvas(self, make_result):
+    def it_adds_fallback_text_inside_score_gauge_canvas(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -964,7 +959,7 @@ class DescribeHtmlReporterA11y:
         canvas = _extract_canvas_tag(html, 'scoreGauge')
         assert 'Chart requires JavaScript' in canvas
 
-    def it_adds_role_img_and_aria_label_to_outcome_chart_canvas(self, make_result):
+    def it_adds_role_img_and_aria_label_to_outcome_chart_canvas(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -974,7 +969,7 @@ class DescribeHtmlReporterA11y:
         assert 'role="img"' in canvas
         assert 'aria-label="Outcome distribution pie chart"' in canvas
 
-    def it_adds_role_img_and_aria_label_to_file_chart_canvas(self, make_result):
+    def it_adds_role_img_and_aria_label_to_file_chart_canvas(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -984,7 +979,7 @@ class DescribeHtmlReporterA11y:
         assert 'role="img"' in canvas
         assert 'aria-label="Per-file mutation scores bar chart"' in canvas
 
-    def it_restricts_theme_init_to_valid_values(self, make_result):
+    def it_restricts_theme_init_to_valid_values(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -992,7 +987,7 @@ class DescribeHtmlReporterA11y:
 
         assert "if (saved === 'dark' || saved === 'light')" in html
 
-    def it_adds_role_img_and_aria_label_to_operator_chart_canvas(self, make_result):
+    def it_adds_role_img_and_aria_label_to_operator_chart_canvas(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -1002,7 +997,7 @@ class DescribeHtmlReporterA11y:
         assert 'role="img"' in canvas
         assert 'aria-label="Operator distribution bar chart"' in canvas
 
-    def it_adds_role_img_and_aria_label_to_history_chart_canvas(self, make_result):
+    def it_adds_role_img_and_aria_label_to_history_chart_canvas(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history = [
             {'timestamp': '2026-01-01T00:00:00+00:00', 'score': 80.0, 'by_file': {}, 'by_operator': {}},
@@ -1015,7 +1010,7 @@ class DescribeHtmlReporterA11y:
         assert 'role="img"' in canvas
         assert 'aria-label="Historical mutation score trend"' in canvas
 
-    def it_sets_3px_outline_with_offset_on_focus_visible(self, make_result):
+    def it_sets_3px_outline_with_offset_on_focus_visible(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -1030,7 +1025,7 @@ class DescribeHtmlReporterA11y:
         assert 'outline: 3px solid' in focus_rule
         assert 'outline-offset: 2px' in focus_rule
 
-    def it_adds_aria_pressed_true_to_theme_toggle_button_in_default_dark_mode(self, make_result):
+    def it_adds_aria_pressed_true_to_theme_toggle_button_in_default_dark_mode(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -1042,7 +1037,7 @@ class DescribeHtmlReporterA11y:
         button_tag = button_match.group(0)
         assert 'aria-pressed="true"' in button_tag
 
-    def it_sets_min_height_44px_on_expand_btn(self, make_result):
+    def it_sets_min_height_44px_on_expand_btn(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -1050,7 +1045,7 @@ class DescribeHtmlReporterA11y:
 
         assert 'min-height: 44px' in html
 
-    def it_sets_min_width_44px_on_expand_btn(self, make_result):
+    def it_sets_min_width_44px_on_expand_btn(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -1058,7 +1053,7 @@ class DescribeHtmlReporterA11y:
 
         assert 'min-width: 44px' in html
 
-    def it_wraps_main_content_in_main_landmark(self, make_result):
+    def it_wraps_main_content_in_main_landmark(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -1067,7 +1062,7 @@ class DescribeHtmlReporterA11y:
         assert '<main' in html
         assert '</main>' in html
 
-    def it_disables_transitions_and_animations_when_prefers_reduced_motion(self, make_result):
+    def it_disables_transitions_and_animations_when_prefers_reduced_motion(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
 
@@ -1084,7 +1079,7 @@ class DescribeHtmlReporterA11y:
         assert 'transition: none !important' in motion_block
         assert 'animation: none !important' in motion_block
 
-    def it_has_h2_before_first_h3_in_charts_section(self, make_result):
+    def it_has_h2_before_first_h3_in_charts_section(self, make_result: MakeResult) -> None:
         # WCAG heading hierarchy: h3 inside chart cards requires a parent h2 section
         # heading to appear first. Without an h2 the hierarchy jumps h1 -> h3.
         results = [make_result(GremlinResultStatus.ZAPPED)]
@@ -1099,7 +1094,7 @@ class DescribeHtmlReporterA11y:
         assert h2_pos != -1, 'Expected at least one <h2> section heading before <h3> chart titles'
         assert h2_pos < h3_pos
 
-    def it_uses_a_defined_css_variable_for_focus_visible_outline(self, make_result):
+    def it_uses_a_defined_css_variable_for_focus_visible_outline(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = HtmlReporter()
@@ -1115,7 +1110,7 @@ class DescribeHtmlReporterA11y:
         assert 'var(--color-primary-light)' in focus_rule
         assert 'var(--accent)' not in focus_rule
 
-    def it_updates_aria_pressed_when_toggling_to_dark_theme(self, make_result):
+    def it_updates_aria_pressed_when_toggling_to_dark_theme(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = HtmlReporter()
@@ -1127,7 +1122,7 @@ class DescribeHtmlReporterA11y:
         toggle_fn = html[script_start:script_end]
         assert "btn.setAttribute('aria-pressed', 'true')" in toggle_fn
 
-    def it_updates_aria_pressed_when_toggling_to_light_theme(self, make_result):
+    def it_updates_aria_pressed_when_toggling_to_light_theme(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = HtmlReporter()
@@ -1139,7 +1134,7 @@ class DescribeHtmlReporterA11y:
         toggle_fn = html[script_start:script_end]
         assert "btn.setAttribute('aria-pressed', 'false')" in toggle_fn
 
-    def it_syncs_aria_pressed_with_restored_theme_on_page_load(self, make_result):
+    def it_syncs_aria_pressed_with_restored_theme_on_page_load(self, make_result: MakeResult) -> None:
         # The theme init script runs in <head> before <body> is parsed.
         # document.querySelector('.theme-toggle') returns null in <head>.
         # aria-pressed sync must use DOMContentLoaded to defer until the button exists.
@@ -1155,7 +1150,7 @@ class DescribeHtmlReporterA11y:
         assert 'DOMContentLoaded' in init_script
         assert "setAttribute('aria-pressed'" in init_script
 
-    def it_includes_a_caption_in_the_results_table(self, make_result):
+    def it_includes_a_caption_in_the_results_table(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = HtmlReporter()
@@ -1164,7 +1159,7 @@ class DescribeHtmlReporterA11y:
 
         assert '<caption>Gremlin mutation testing results</caption>' in html
 
-    def it_adds_scope_col_to_all_th_elements(self, make_result):
+    def it_adds_scope_col_to_all_th_elements(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         reporter = HtmlReporter()
@@ -1220,14 +1215,14 @@ class DescribeLoadHistory:
 class DescribeBuildOperatorData:
     """Tests for the _build_operator_data module-level function."""
 
-    def it_returns_empty_dict_when_score_has_no_results(self):
+    def it_returns_empty_dict_when_score_has_no_results(self) -> None:
         score = MutationScore.from_results([])
 
         operator_data = _build_operator_data(score)
 
         assert operator_data == {}
 
-    def it_returns_correct_keys_and_values_for_single_operator(self, make_result):
+    def it_returns_correct_keys_and_values_for_single_operator(self, make_result: MakeResult) -> None:
         results = [
             make_result(GremlinResultStatus.ZAPPED, operator_name='comparison'),
             make_result(GremlinResultStatus.SURVIVED, operator_name='comparison'),
@@ -1239,7 +1234,7 @@ class DescribeBuildOperatorData:
 
         assert operator_data == {'comparison': {'total': 3, 'survived': 1}}
 
-    def it_returns_separate_entries_for_multiple_operators(self, make_result):
+    def it_returns_separate_entries_for_multiple_operators(self, make_result: MakeResult) -> None:
         results = [
             make_result(GremlinResultStatus.ZAPPED, operator_name='comparison'),
             make_result(GremlinResultStatus.SURVIVED, operator_name='arithmetic'),
@@ -1252,7 +1247,7 @@ class DescribeBuildOperatorData:
         assert operator_data['comparison'] == {'total': 1, 'survived': 0}
         assert operator_data['arithmetic'] == {'total': 2, 'survived': 2}
 
-    def it_counts_only_survived_status_as_survived(self, make_result):
+    def it_counts_only_survived_status_as_survived(self, make_result: MakeResult) -> None:
         results = [
             make_result(GremlinResultStatus.ZAPPED, operator_name='comparison'),
             make_result(GremlinResultStatus.TIMEOUT, operator_name='comparison'),
@@ -1288,7 +1283,7 @@ class DescribeAppendHistoryEntryLogging:
     """Tests for logging in append_history_entry when history file is corrupt."""
 
     def it_logs_warning_when_history_file_is_corrupt(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path, caplog: pytest.LogCaptureFixture
+        self, make_result: MakeResult, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         corrupt = tmp_path / 'history.json'
         corrupt.write_text('not json', encoding='utf-8')
@@ -1323,7 +1318,7 @@ class DescribeWriteReportLogging:
     """Tests for logging in HtmlReporter.write_report."""
 
     def it_logs_info_with_output_path(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path, caplog: pytest.LogCaptureFixture
+        self, make_result: MakeResult, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
@@ -1341,9 +1336,7 @@ class DescribeWriteReportLogging:
 class DescribeWriteReportHistoryPersistence:
     """Tests that write_report persists history alongside the HTML file."""
 
-    def it_creates_history_json_next_to_the_html_report(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path
-    ) -> None:
+    def it_creates_history_json_next_to_the_html_report(self, make_result: MakeResult, tmp_path: Path) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         output_path = tmp_path / 'coverage' / 'gremlins' / 'index.html'
@@ -1354,9 +1347,7 @@ class DescribeWriteReportHistoryPersistence:
         history_path = output_path.parent / 'history.json'
         assert history_path.exists()
 
-    def it_appends_a_score_entry_to_history_json(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path
-    ) -> None:
+    def it_appends_a_score_entry_to_history_json(self, make_result: MakeResult, tmp_path: Path) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         output_path = tmp_path / 'index.html'
@@ -1369,9 +1360,7 @@ class DescribeWriteReportHistoryPersistence:
         assert len(entries) == 1
         assert entries[0]['score'] == 100.0
 
-    def it_does_not_append_an_empty_score_to_existing_history(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path
-    ) -> None:
+    def it_does_not_append_an_empty_score_to_existing_history(self, make_result: MakeResult, tmp_path: Path) -> None:
         output_path = tmp_path / 'index.html'
         reporter = HtmlReporter()
         reporter.write_report(MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)]), output_path)
@@ -1386,7 +1375,7 @@ class DescribeWriteReportHistoryPersistence:
         assert 'chain.py' in output_path.read_text()
 
     def it_does_not_append_an_all_pardoned_score_to_existing_history(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path
+        self, make_result: MakeResult, tmp_path: Path
     ) -> None:
         output_path = tmp_path / 'index.html'
         reporter = HtmlReporter()
@@ -1398,14 +1387,14 @@ class DescribeWriteReportHistoryPersistence:
         assert [entry['score'] for entry in entries] == [100.0]
 
     def it_still_writes_html_when_history_raises(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, make_result: MakeResult, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         output_path = tmp_path / 'index.html'
         reporter = HtmlReporter()
 
-        def _boom(*_args, **_kwargs):
+        def _boom(*_args: object, **_kwargs: object) -> Never:
             raise OSError('disk full')
 
         monkeypatch.setattr('pytest_gremlins.reporting.html.append_history_entry', _boom)
@@ -1417,7 +1406,7 @@ class DescribeWriteReportHistoryPersistence:
 
     def it_logs_a_warning_when_history_raises(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
@@ -1427,7 +1416,7 @@ class DescribeWriteReportHistoryPersistence:
         output_path = tmp_path / 'index.html'
         reporter = HtmlReporter()
 
-        def _boom(*_args, **_kwargs):
+        def _boom(*_args: object, **_kwargs: object) -> Never:
             raise OSError('disk full')
 
         monkeypatch.setattr('pytest_gremlins.reporting.html.append_history_entry', _boom)
@@ -1444,7 +1433,7 @@ class DescribeWriteReportHistoryPersistence:
         )
 
     def it_logs_one_notice_naming_the_file_and_cause_when_history_is_a_directory(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path, caplog: pytest.LogCaptureFixture
+        self, make_result: MakeResult, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         output_path = tmp_path / 'index.html'
@@ -1456,11 +1445,12 @@ class DescribeWriteReportHistoryPersistence:
         assert len(caplog.records) == 1
         record = caplog.records[0]
         assert str(tmp_path / 'history.json') in record.getMessage()
-        assert record.exc_info is not None
-        assert isinstance(record.exc_info[1], DIRECTORY_OPEN_ERROR)
+        exc_info = record.exc_info
+        assert isinstance(exc_info, tuple)
+        assert isinstance(exc_info[1], DIRECTORY_OPEN_ERROR)
 
     def it_logs_one_notice_when_history_is_corrupt_json(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path, caplog: pytest.LogCaptureFixture
+        self, make_result: MakeResult, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         output_path = tmp_path / 'index.html'
@@ -1473,7 +1463,7 @@ class DescribeWriteReportHistoryPersistence:
         assert str(tmp_path / 'history.json') in caplog.records[0].getMessage()
 
     def it_writes_the_report_and_logs_one_notice_when_history_is_not_valid_utf8(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path, caplog: pytest.LogCaptureFixture
+        self, make_result: MakeResult, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         output_path = tmp_path / 'index.html'
@@ -1488,9 +1478,9 @@ class DescribeWriteReportHistoryPersistence:
 
     def it_keeps_the_prior_trend_and_logs_one_notice_when_only_the_history_write_fails(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
@@ -1510,9 +1500,7 @@ class DescribeWriteReportHistoryPersistence:
         assert 'Failed to persist history' in caplog.records[0].getMessage()
         assert '2020-01-01T00:00:00+00:00' in output_path.read_text(encoding='utf-8')
 
-    def it_renders_no_data_placeholder_with_single_history_entry(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path
-    ) -> None:
+    def it_renders_no_data_placeholder_with_single_history_entry(self, make_result: MakeResult, tmp_path: Path) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         output_path = tmp_path / 'index.html'
@@ -1523,9 +1511,7 @@ class DescribeWriteReportHistoryPersistence:
         content = output_path.read_text(encoding='utf-8')
         assert 'No historical data yet.' in content
 
-    def it_passes_history_to_html_when_history_exists(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path
-    ) -> None:
+    def it_passes_history_to_html_when_history_exists(self, make_result: MakeResult, tmp_path: Path) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         output_path = tmp_path / 'index.html'
@@ -1542,7 +1528,7 @@ class DescribeWriteReportHistoryPersistence:
 class DescribeHtmlReporterCssUx:
     """Tests for CSS UX correctness: contrast and overflow."""
 
-    def it_uses_a_wcag_compliant_link_color_in_light_mode(self, make_result):
+    def it_uses_a_wcag_compliant_link_color_in_light_mode(self, make_result: MakeResult) -> None:
         # #4caf50 on white = 3.07:1 contrast ratio — WCAG AA requires 4.5:1.
         # The light theme must define --link-color with a darker value (#1b5e20 = 7.06:1).
         results = [make_result(GremlinResultStatus.SURVIVED)]
@@ -1553,7 +1539,7 @@ class DescribeHtmlReporterCssUx:
 
         assert '--link-color: #1b5e20' in html
 
-    def it_uses_link_color_for_details_summary_not_color_primary_light(self, make_result):
+    def it_uses_link_color_for_details_summary_not_color_primary_light(self, make_result: MakeResult) -> None:
         # details summary was using --color-primary-light (#4caf50) which fails contrast
         # in light mode. It must use --link-color instead.
         results = [make_result(GremlinResultStatus.SURVIVED)]
@@ -1573,7 +1559,7 @@ class DescribeHtmlReporterCssUx:
         assert 'var(--link-color)' in summary_rule
         assert 'var(--color-primary-light)' not in summary_rule
 
-    def it_sets_table_layout_fixed_to_prevent_diff_overflow(self, make_result):
+    def it_sets_table_layout_fixed_to_prevent_diff_overflow(self, make_result: MakeResult) -> None:
         # Without table-layout: fixed, opening diff panels inside a <td> expands
         # the entire table causing extreme horizontal overflow.
         results = [make_result(GremlinResultStatus.SURVIVED)]
@@ -1584,7 +1570,7 @@ class DescribeHtmlReporterCssUx:
 
         assert 'table-layout: fixed' in html
 
-    def it_sets_min_width_zero_on_diff_panel_to_allow_grid_shrinking(self, make_result):
+    def it_sets_min_width_zero_on_diff_panel_to_allow_grid_shrinking(self, make_result: MakeResult) -> None:
         # CSS grid children default to min-width: auto, preventing them from shrinking
         # below content width. min-width: 0 allows the grid to constrain them.
         results = [make_result(GremlinResultStatus.SURVIVED)]

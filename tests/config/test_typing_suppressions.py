@@ -44,9 +44,11 @@ SCANNED_DIRECTORIES = (
     'tests/docs',
     'tests/fixtures',
     'tests/instrumentation',
+    'tests/integration',
     'tests/operators',
     'tests/parallel',
     'tests/plugin',
+    'tests/reporting',
     'tests/scripts',
     'tests/small',
 )
