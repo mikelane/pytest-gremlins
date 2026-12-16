@@ -19,10 +19,10 @@ class _LazyProxyFinder:
 
 @pytest.mark.small
 def it_survives_a_meta_path_entry_whose_attribute_lookup_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    proxy = _LazyProxyFinder()
+    proxy: object = _LazyProxyFinder()
     monkeypatch.setattr(sys, 'meta_path', [proxy, *sys.meta_path])
     hook = plugin.pytest_load_initial_conftests()
 
     next(hook)
 
-    assert id(sys.meta_path[0]) == id(proxy)
+    assert sys.meta_path[0] is proxy

@@ -13,6 +13,7 @@ from typing import (
 )
 from unittest.mock import (
     MagicMock,
+    NonCallableMagicMock,
     create_autospec,
 )
 
@@ -171,15 +172,15 @@ class DescribeRerunningAPooledTimeoutAlone:
 @pytest.mark.usefixtures('fake_unmutated_run')
 class DescribeCachingOfSoloRerunResults:
     @pytest.fixture
-    def cache(self, session: GremlinSession) -> MagicMock:
+    def cache(self, session: GremlinSession) -> NonCallableMagicMock:
         cache = create_autospec(IncrementalCache, instance=True)
         session.cache_enabled = True
         session.cache = cache
         session.source_hashes = {'/path/to/source.py': 'hash'}
         session.test_node_ids = {'t.py::test_a': 't.py::test_a'}
         session.test_hashes = {'t.py': 'test_hash'}
-        # cast: create_autospec returns Any; the test reads the mock's call records, which IncrementalCache lacks
-        return cast('MagicMock', cache)
+        # cast: create_autospec returns Any; an instance spec builds a NonCallableMagicMock with the call records
+        return cast('NonCallableMagicMock', cache)
 
     @pytest.mark.parametrize(
         ('solo', 'expected'),
@@ -193,7 +194,7 @@ class DescribeCachingOfSoloRerunResults:
         *,
         session: GremlinSession,
         fake_solo_run: MagicMock,
-        cache: MagicMock,
+        cache: NonCallableMagicMock,
         tmp_path: Path,
         solo: GremlinResult,
         expected: str,

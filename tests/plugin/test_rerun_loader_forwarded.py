@@ -7,16 +7,14 @@ not, so they used to run without reruns while the budget, timeout and cache key 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import (
-    TYPE_CHECKING,
-    cast,
-)
+from typing import cast
 
 import pytest
 
 from pytest_gremlins import plugin
 from pytest_gremlins.cache import incremental
 from pytest_gremlins.cache.incremental import IncrementalCache
+from pytest_gremlins.cache.types import CachedGremlinResult
 from tests.rerun_samples import (
     AUTOLOAD_ENV_VAR,
     FLAKY_UNDER_GREMLINS_TEST,
@@ -24,9 +22,6 @@ from tests.rerun_samples import (
     SAMPLE,
     verdicts,
 )
-
-if TYPE_CHECKING:
-    from pytest_gremlins.cache.types import CachedGremlinResult
 
 LOAD_PLUGINS = ('-p', 'gremlins', '-p', 'pytest_rerunfailures')
 
@@ -168,8 +163,7 @@ class DescribeFidelityVersionAfterTheLoaderIsForwarded:
     """Verdicts cached while gremlin runs never reran belong to an older fidelity version and must miss."""
 
     TEST_HASHES = {'tests/test_x.py::test_a': 'hash_a'}  # noqa: RUF012
-    # cast: the test stores only the status the cache round trip reads; the TypedDict has more fields
-    VERDICT = cast('CachedGremlinResult', {'status': 'survived'})
+    VERDICT = CachedGremlinResult(status='survived', killing_test=None, execution_time_ms=None)
 
     def it_misses_a_verdict_cached_under_a_previous_fidelity_version(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

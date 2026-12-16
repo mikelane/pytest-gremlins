@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import ast
-from typing import (
-    TYPE_CHECKING,
-    cast,
-)
+from typing import TYPE_CHECKING
 from unittest.mock import (
     MagicMock,
     create_autospec,
@@ -18,6 +15,7 @@ import pytest
 from pytest_gremlins import plugin as plugin_module
 from pytest_gremlins import verdicts as verdicts_module
 from pytest_gremlins.cache.incremental import IncrementalCache
+from pytest_gremlins.cache.types import CachedGremlinResult
 from pytest_gremlins.control_run import (
     ControlRunOutcome,
     run_control,
@@ -49,8 +47,6 @@ from pytest_gremlins.verdicts import (
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    from pytest_gremlins.cache.types import CachedGremlinResult
 
 MAPPED = 'tests/test_m.py::test_mapped'
 UNMAPPED = 'tests/test_m.py::test_unmapped[A]'
@@ -310,8 +306,7 @@ class DescribeCacheKeyAfterTheMarkerFix:
             'g001',
             'src',
             _build_test_hashes_for_gremlin([parametrized], before),
-            # cast: the test stores only the status the cache round trip reads; the TypedDict has more fields
-            cast('CachedGremlinResult', {'status': 'survived'}),
+            CachedGremlinResult(status='survived', killing_test=None, execution_time_ms=None),
         )
 
         replayed = cache.get_cached_result('g001', 'src', _build_test_hashes_for_gremlin([parametrized], after))

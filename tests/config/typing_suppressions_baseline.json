@@ -78,7 +78,7 @@
   },
   "tests/plugin": {
     "any": 0,
-    "cast": 56,
+    "cast": 51,
     "noqa_ann401": 0,
     "ty_ignore": 36,
     "type_ignore": 0

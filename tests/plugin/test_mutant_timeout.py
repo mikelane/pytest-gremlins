@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import (
-    TYPE_CHECKING,
-    cast,
-)
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
 from _pytest.config.argparsing import (
@@ -16,6 +13,7 @@ from _pytest.config.argparsing import (
 import pytest
 
 from pytest_gremlins.cache.incremental import IncrementalCache
+from pytest_gremlins.cache.types import CachedGremlinResult
 from pytest_gremlins.config import (
     GremlinConfig,
     load_config,
@@ -29,9 +27,9 @@ from pytest_gremlins.plugin import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from pytest_gremlins.cache.types import CachedGremlinResult
 
 DEFAULT_TIMEOUT_SECONDS = 30
+TIMED_OUT = CachedGremlinResult(status='timeout', killing_test=None, execution_time_ms=None)
 
 
 @pytest.fixture(autouse=True)
@@ -129,8 +127,7 @@ class DescribeMutantTimeoutCacheKey:
             'g001',
             'src',
             {'test_a': 'h'},
-            # cast: the test stores only the status the cache round trip reads; the TypedDict has more fields
-            cast('CachedGremlinResult', {'status': 'timeout'}),
+            TIMED_OUT,
             mutant_timeout=1,
         )
 
@@ -145,16 +142,12 @@ class DescribeMutantTimeoutCacheKey:
             'g001',
             'src',
             {'test_a': 'h'},
-            # cast: the test stores only the status the cache round trip reads; the TypedDict has more fields
-            cast('CachedGremlinResult', {'status': 'timeout'}),
+            TIMED_OUT,
             mutant_timeout=1,
         )
 
         try:
-            # cast: the test stores only the status the cache round trip reads; the TypedDict has more fields
-            assert cache.get_cached_result('g001', 'src', {'test_a': 'h'}, mutant_timeout=1) == cast(
-                'CachedGremlinResult', {'status': 'timeout'}
-            )
+            assert cache.get_cached_result('g001', 'src', {'test_a': 'h'}, mutant_timeout=1) == TIMED_OUT
         finally:
             cache.close()
 

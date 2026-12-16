@@ -277,12 +277,12 @@ class DescribeRerunResets:
     _reader = staticmethod(_ini_reader)
 
     def it_resets_each_key_that_is_unset(self) -> None:
-        assert _resets_of(self._reader({'reruns': 2})) == _resets(
+        assert _resets_of(self._reader({'reruns': '2'})) == _resets(
             'reruns_delay', 'reruns_delay_backoff_factor', 'only_rerun', 'rerun_except'
         )
 
     def it_resets_an_unset_delay_so_the_project_file_cannot_make_gremlin_runs_wait(self) -> None:
-        assert '--override-ini=reruns_delay=' in _resets_of(self._reader({'reruns': 2}))
+        assert '--override-ini=reruns_delay=' in _resets_of(self._reader({'reruns': '2'}))
 
     @pytest.mark.parametrize('unset', [None, '', []])
     def it_treats_every_empty_value_as_unset(self, unset: object) -> None:

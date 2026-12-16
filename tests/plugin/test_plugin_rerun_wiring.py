@@ -88,7 +88,6 @@ class _FakeConfig:
     ) -> None:
         self.pluginmanager = _FakePluginManager(registered_plugin)
         self.invocation_params = _FakeInvocationParams(args)
-        self.rootdir = Path()
         self.rootpath = Path()
         self.known_args_namespace = _FakeKnownArgs()
         self.inipath = inipath
@@ -303,7 +302,7 @@ class DescribeRerunIniSettingsUnderAConfigFileOption:
         assert _rerun_ini_warnings_for(config) == []
 
 
-def _report(node_id: str, outcome: str) -> pytest.TestReport:
+def _report(node_id: str, outcome: Literal['passed', 'rerun']) -> pytest.TestReport:
     # cast: pytest-rerunfailures reports the outcome 'rerun', which pytest's own Literal for outcomes does not list
     reported_outcome = cast("Literal['passed', 'failed', 'skipped']", outcome)
     return pytest.TestReport(node_id, (node_id, 0, node_id), {}, reported_outcome, None, 'call')
