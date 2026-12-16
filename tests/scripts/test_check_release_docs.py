@@ -13,6 +13,7 @@ import sys
 import time
 from typing import (
     TYPE_CHECKING,
+    Any,
 )
 
 import pytest
@@ -29,7 +30,10 @@ from tests.json_documents import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import (
+        Callable,
+        Iterator,
+    )
     from types import ModuleType
 
     from tests.json_documents import JsonObject
@@ -41,7 +45,7 @@ DOCS_URL = 'https://pytest-gremlins.readthedocs.io/en/latest'
 SITE_PAGES = {'guide/configuration': frozenset({'batch-size', 'caching'}), '': frozenset()}
 # Only work inside one regular-expression call is still timed (see DescribeThematicBreakTiming); everything else is
 # counted. A time is the best of TIMING_REPEATS batches, because noise from a loaded runner only ever adds time: the
-# minimum of 7 batches needs one quiet batch out of 7 per size to be right.
+# minimum of TIMING_REPEATS batches needs only one quiet batch per size to be right.
 TIMING_REPEATS = 7
 TIMING_SIZE_FACTOR = 4
 # Work that takes well under a millisecond (the unclosed-quote tag scan) is mostly clock jitter on Windows, so it is
@@ -57,6 +61,11 @@ SLOW_FIRST_CALL_SECONDS = 0.001
 # Linear work grows by about TIMING_SIZE_FACTOR when its input does, quadratic work by the square of it (16). The bound
 # sits between them. Both timings come from one machine, so a slow or fast runner changes neither side of the ratio.
 MAX_LINEAR_GROWTH = 10
+# The backstop for pure-Python scans uses a wide size factor so the two curves are far apart: linear work grows by
+# about 8 and quadratic work by about 64. The bound of 40 leaves a 5x margin over linear growth for a noisy runner and
+# still sits below the quadratic growth of 64.
+BACKSTOP_SIZE_FACTOR = 8
+MAX_BACKSTOP_GROWTH = 40
 RUN_PATTERNS = [
     '````````a',
     '\\``a',
@@ -103,25 +112,30 @@ def _best_seconds(prepare: Callable[[int], Callable[[], object]], size: int) -> 
     return best
 
 
-def _growth_when_input_scales(prepare: Callable[[int], Callable[[], object]], base_size: int) -> float:
-    """Return how many times slower the work gets when its input grows by ``TIMING_SIZE_FACTOR``.
+def _growth_when_input_scales(
+    prepare: Callable[[int], Callable[[], object]], base_size: int, size_factor: int = TIMING_SIZE_FACTOR
+) -> float:
+    """Return how many times slower the work gets when its input grows by ``size_factor``.
 
     ``prepare(size)`` builds the input outside the timed call and returns the call. Each time is the best of
     ``TIMING_REPEATS`` runs.
     """
     base = _best_seconds(prepare, base_size)
-    scaled = _best_seconds(prepare, base_size * TIMING_SIZE_FACTOR)
+    scaled = _best_seconds(prepare, base_size * size_factor)
     return scaled / base
 
 
 # The scanner's own loops are checked by counting the work its regular expressions are asked to do, not by timing it, so
 # a loaded runner cannot fail the check. Each call to a module-level pattern is charged the characters it reads: a
-# search up to its match (or to the end of the text when it finds none), a match up to its end, and a whole-text method
-# (finditer, findall, sub, split) the length of the text. A loop that rescans the text on every pass charges that again
-# on every pass, so its total grows with the square of the input. Work a single regex call does inside itself, such as
-# backtracking, is not visible to this count; DescribeThematicBreakTiming covers it with a best-of-k timing.
+# search up to its match (or to the end of its window when it finds none), a match up to its end, a scan method
+# (finditer, findall) its window, and a whole-text method (sub, subn, split) the length of the text. A window is
+# the text from ``pos`` to ``endpos``. A loop that rescans the text on every pass charges that again on every pass, so
+# its total grows with the square of the input. The count does not see work done outside a regular expression (a
+# bisect, a list scan or str.find) or inside one call (backtracking). DescribeThematicBreakTiming covers backtracking
+# and DescribeCodeSpanBackstop covers the pure-Python scans of code_spans, both with a coarse best-of-k timing.
 MAX_LINEAR_WORK_GROWTH = 6
-WHOLE_TEXT_METHODS = ('finditer', 'findall', 'sub', 'split')
+WHOLE_TEXT_METHODS = ('sub', 'subn', 'split')
+NO_END = sys.maxsize
 
 
 class _RegexWork:
@@ -132,6 +146,8 @@ class _RegexWork:
 
 
 class _CountingPattern:
+    """Wraps a compiled pattern and charges its ``_RegexWork`` the characters each call reads."""
+
     def __init__(self, pattern: re.Pattern[str], work: _RegexWork) -> None:
         self._pattern = pattern
         self._work = work
@@ -140,13 +156,16 @@ class _CountingPattern:
     def wrapped(self) -> re.Pattern[str]:
         return self._pattern
 
-    def search(self, string: str, pos: int = 0) -> re.Match[str] | None:
-        found = self._pattern.search(string, pos)
-        self._work.characters += (found.end() if found else len(string)) - pos
+    def _charge_window(self, string: str, pos: int, end: int) -> None:
+        self._work.characters += max(0, min(end, len(string)) - pos)
+
+    def search(self, string: str, pos: int = 0, endpos: int = NO_END) -> re.Match[str] | None:
+        found = self._pattern.search(string, pos, endpos)
+        self._charge_window(string, pos, found.end() if found else endpos)
         return found
 
-    def match(self, string: str, pos: int = 0) -> re.Match[str] | None:
-        found = self._pattern.match(string, pos)
+    def match(self, string: str, pos: int = 0, endpos: int = NO_END) -> re.Match[str] | None:
+        found = self._pattern.match(string, pos, endpos)
         self._work.characters += (found.end() - pos) if found else 1
         return found
 
@@ -154,6 +173,14 @@ class _CountingPattern:
         found = self._pattern.fullmatch(string)
         self._work.characters += len(string)
         return found
+
+    def finditer(self, string: str, pos: int = 0, endpos: int = NO_END) -> Iterator[re.Match[str]]:
+        self._charge_window(string, pos, endpos)
+        return self._pattern.finditer(string, pos, endpos)
+
+    def findall(self, string: str, pos: int = 0, endpos: int = NO_END) -> list[Any]:
+        self._charge_window(string, pos, endpos)
+        return self._pattern.findall(string, pos, endpos)
 
     def __getattr__(self, name: str) -> object:
         method = getattr(self._pattern, name)
@@ -182,9 +209,7 @@ def _count_regex_work(checker: ModuleType, call: Callable[[], object]) -> int:
     return work.characters
 
 
-def _work_growth_when_input_scales(
-    checker: ModuleType, prepare: Callable[[int], Callable[[], object]], base_size: int
-) -> float:
+def _regex_work_growth(checker: ModuleType, prepare: Callable[[int], Callable[[], object]], base_size: int) -> float:
     """Return how many times more regex work ``prepare(size)``'s call does when its input grows by the size factor."""
     base = _count_regex_work(checker, prepare(base_size))
     scaled = _count_regex_work(checker, prepare(base_size * TIMING_SIZE_FACTOR))
@@ -2635,7 +2660,7 @@ class DescribeRegexWorkCount:
 
             return rescan
 
-        assert _work_growth_when_input_scales(checker, prepare, 100) > MAX_LINEAR_WORK_GROWTH
+        assert _regex_work_growth(checker, prepare, 100) > MAX_LINEAR_WORK_GROWTH
 
     def it_counts_a_single_pass_as_growing_with_the_input(self) -> None:
         checker = _load_checker()
@@ -2644,12 +2669,54 @@ class DescribeRegexWorkCount:
             text = 'a' * size
             return lambda: checker.TAG_START.search(text)
 
-        assert _work_growth_when_input_scales(checker, prepare, 100) == TIMING_SIZE_FACTOR
+        assert _regex_work_growth(checker, prepare, 100) == TIMING_SIZE_FACTOR
 
     def it_charges_a_whole_text_method_the_length_of_its_text(self) -> None:
         checker = _load_checker()
 
         work = _count_regex_work(checker, lambda: checker.BACKTICK_RUN.findall('a``b`'))
+
+        assert work == len('a``b`')
+
+    def it_charges_a_bounded_finditer_only_its_window(self) -> None:
+        checker = _load_checker()
+
+        work = _count_regex_work(checker, lambda: list(checker.BACKTICK_RUN.finditer('a' * 100, 10, 30)))
+
+        assert work == 20
+
+    def it_charges_a_bounded_findall_only_its_window_given_as_keywords(self) -> None:
+        checker = _load_checker()
+
+        work = _count_regex_work(checker, lambda: checker.BACKTICK_RUN.findall('a' * 100, pos=10, endpos=30))
+
+        assert work == 20
+
+    def it_clamps_a_window_that_runs_past_the_end_of_the_text(self) -> None:
+        checker = _load_checker()
+
+        work = _count_regex_work(checker, lambda: list(checker.BACKTICK_RUN.finditer('a' * 100, 90, 5000)))
+
+        assert work == 10
+
+    def it_charges_a_search_that_finds_nothing_only_up_to_its_endpos(self) -> None:
+        checker = _load_checker()
+
+        work = _count_regex_work(checker, lambda: checker.BACKTICK_RUN.search('a' * 100, 10, 40))
+
+        assert work == 30
+
+    def it_clamps_the_endpos_of_a_search_to_the_text(self) -> None:
+        checker = _load_checker()
+
+        work = _count_regex_work(checker, lambda: checker.BACKTICK_RUN.search('a' * 100, 0, 5000))
+
+        assert work == 100
+
+    def it_charges_subn_the_length_of_its_text(self) -> None:
+        checker = _load_checker()
+
+        work = _count_regex_work(checker, lambda: checker.BACKTICK_RUN.subn('', 'a``b`'))
 
         assert work == len('a``b`')
 
@@ -2664,7 +2731,7 @@ class DescribeCodeSpanWork:
             changelog = _gated_changelog('\n'.join([line] * size))
             return lambda: checker.find_problems(changelog, '9.9.9', SITE)
 
-        assert _work_growth_when_input_scales(checker, prepare, 40) < MAX_LINEAR_WORK_GROWTH
+        assert _regex_work_growth(checker, prepare, 40) < MAX_LINEAR_WORK_GROWTH
 
     def it_checks_a_bullet_joined_from_many_backtick_lines_in_linear_work(self) -> None:
         checker = _load_checker()
@@ -2675,7 +2742,7 @@ class DescribeCodeSpanWork:
             changelog = _gated_changelog(bullet)
             return lambda: checker.find_problems(changelog, '9.9.9', SITE)
 
-        assert _work_growth_when_input_scales(checker, prepare, 40) < MAX_LINEAR_WORK_GROWTH
+        assert _regex_work_growth(checker, prepare, 40) < MAX_LINEAR_WORK_GROWTH
 
     @pytest.mark.parametrize('pattern', RUN_PATTERNS)
     def it_checks_many_lines_of_runs_at_the_cap_in_linear_work(self, pattern: str) -> None:
@@ -2686,7 +2753,7 @@ class DescribeCodeSpanWork:
             changelog = _gated_changelog('\n'.join([line] * size))
             return lambda: checker.find_problems(changelog, '9.9.9', SITE)
 
-        assert _work_growth_when_input_scales(checker, prepare, 10) < MAX_LINEAR_WORK_GROWTH
+        assert _regex_work_growth(checker, prepare, 10) < MAX_LINEAR_WORK_GROWTH
 
     @pytest.mark.parametrize('pattern', RUN_PATTERNS)
     def it_checks_a_bullet_joined_from_many_lines_of_runs_at_the_cap_in_linear_work(self, pattern: str) -> None:
@@ -2698,7 +2765,7 @@ class DescribeCodeSpanWork:
             changelog = _gated_changelog(bullet)
             return lambda: checker.find_problems(changelog, '9.9.9', SITE)
 
-        assert _work_growth_when_input_scales(checker, prepare, 10) < MAX_LINEAR_WORK_GROWTH
+        assert _regex_work_growth(checker, prepare, 10) < MAX_LINEAR_WORK_GROWTH
 
     def it_finds_the_spans_of_a_long_text_of_fallback_openers_in_linear_work(self) -> None:
         checker = _load_checker()
@@ -2707,7 +2774,7 @@ class DescribeCodeSpanWork:
             text = '\\``a' * size
             return lambda: checker.code_spans(text)
 
-        assert _work_growth_when_input_scales(checker, prepare, 1000) < MAX_LINEAR_WORK_GROWTH
+        assert _regex_work_growth(checker, prepare, 1000) < MAX_LINEAR_WORK_GROWTH
 
     @pytest.mark.parametrize('pattern', ['<!--a', '<?a', '<![CDATA[a', '<a "b>', '<a', '</'])
     def it_finds_the_html_tags_of_a_long_text_of_tag_openers_in_linear_work(self, pattern: str) -> None:
@@ -2717,7 +2784,19 @@ class DescribeCodeSpanWork:
             text = pattern * size
             return lambda: checker.html_tag_spans(text)
 
-        assert _work_growth_when_input_scales(checker, prepare, 2000) < MAX_LINEAR_WORK_GROWTH
+        assert _regex_work_growth(checker, prepare, 2000) < MAX_LINEAR_WORK_GROWTH
+
+
+@pytest.mark.medium
+class DescribeCodeSpanBackstop:
+    def it_pairs_a_long_text_of_fallback_openers_in_roughly_linear_time(self) -> None:
+        checker = _load_checker()
+
+        def prepare(size: int) -> Callable[[], object]:
+            text = '\\``a' * size
+            return lambda: checker.code_spans(text)
+
+        assert _growth_when_input_scales(prepare, 1000, BACKSTOP_SIZE_FACTOR) < MAX_BACKSTOP_GROWTH
 
 
 REGEX_CODE_SPAN = re.compile(r'(?<!\\)(`+).+?(?<!`)\1(?!`)', re.DOTALL)
