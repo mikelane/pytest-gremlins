@@ -207,11 +207,11 @@ uv run ruff format --check src tests
 # Type checking
 uv run mypy
 
-# ty on src is blocking: CI's `typecheck` job runs it at Python 3.11 and 3.14 with every rule at error
-uv run ty check src --python-version 3.11
-uv run ty check src --python-version 3.14
+# ty on src and tests is blocking: CI's `typecheck` job runs it at Python 3.11 and 3.14 with every rule at error
+uv run ty check src tests --python-version 3.11
+uv run ty check src tests --python-version 3.14
 
-# Non-blocking ty report for every path (CI runs it as `type-report`; it does not gate merges)
+# Non-blocking ty report for every path, including scripts, benchmarks and examples (CI runs it as `type-report`; it does not gate merges)
 uv run ty check src tests scripts benchmarks examples
 
 # Run all checks (pre-commit runs these)
