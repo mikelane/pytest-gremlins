@@ -14,6 +14,8 @@ from tests.cov_samples import (
 )
 from tests.rerun_samples import SAMPLE
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 WORKER_ID_TEST = """
 from sample import classify
 

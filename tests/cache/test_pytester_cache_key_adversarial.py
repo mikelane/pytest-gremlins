@@ -9,6 +9,8 @@ import pytest
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 GREMLIN_ARGS = ('--gremlins', '--gremlin-targets=target.py', '--gremlin-operators=comparison', '--gremlin-cache')
 COLD = 'Cache: 0 hits, 2 misses (0% hit rate)'
 WARM = 'Cache: 2 hits, 0 misses (100% hit rate)'

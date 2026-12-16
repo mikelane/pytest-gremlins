@@ -13,6 +13,8 @@ import textwrap
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 Installer = Callable[..., Path]
 
 UNKNOWN_OPERATOR = 'Unknown operator'

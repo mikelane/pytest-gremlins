@@ -18,6 +18,8 @@ from tests.rerun_samples import (
     verdicts,
 )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 STRONG_TEST = """
 from sample import classify
 
@@ -29,12 +31,6 @@ def test_big():
 
 SCORED_VERDICTS = {'Zapped': 2, 'Survived': 0, 'Error': 0}
 USAGE_ERROR_EXIT_CODE = 4
-
-
-@pytest.fixture(autouse=True)
-def utf8_child_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make child pytest processes write UTF-8 so the parent decodes their output on any platform."""
-    monkeypatch.setenv('PYTHONIOENCODING', 'utf-8')
 
 
 @pytest.fixture

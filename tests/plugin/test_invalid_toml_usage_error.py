@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 _TARGET = 'def add(a, b):\n    return a + b\n'
 _TEST = 'from target import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n'
 _FAILING_TEST = 'from target import add\n\n\ndef test_add():\n    assert add(1, 2) == 4\n'

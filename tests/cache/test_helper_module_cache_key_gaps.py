@@ -11,6 +11,8 @@ from pytest_gremlins import plugin
 if TYPE_CHECKING:
     from pathlib import Path
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 GREMLIN_ARGS = ('--gremlins', '--gremlin-targets=target.py', '--gremlin-operators=comparison', '--gremlin-cache')
 COLD = 'Cache: 0 hits, 2 misses (0% hit rate)'
 TARGET = 'def limit(x):\n    return x > 41\n'

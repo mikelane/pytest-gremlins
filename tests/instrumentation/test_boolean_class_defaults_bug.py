@@ -20,6 +20,8 @@ import re
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 
 @pytest.mark.medium
 class DescribeBooleanClassDefaultBug:

@@ -19,6 +19,8 @@ from tests.rerun_samples import (
     verdicts,
 )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 # The weak test lets the ``>=`` gremlin through unless its warning is an error.
 WARNING_SENSITIVE_TEST = """
 import warnings
@@ -37,12 +39,6 @@ from pytest_gremlins import plugin
 
 plugin._config_file_options = lambda config: []
 """
-
-
-@pytest.fixture(autouse=True)
-def utf8_child_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make child pytest processes write UTF-8 so the parent decodes their output on any platform."""
-    monkeypatch.setenv('PYTHONIOENCODING', 'utf-8')
 
 
 @pytest.fixture

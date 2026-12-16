@@ -19,6 +19,8 @@ from tests.rerun_samples import (
     verdicts,
 )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 # Kills every comparison mutant of ``classify`` on the first attempt.
 STEADY_TEST = """
 from sample import classify

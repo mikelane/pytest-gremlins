@@ -24,6 +24,8 @@ if TYPE_CHECKING:
         Sequence,
     )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 _TARGET = """\
 def classify(code):
     if code < 400:

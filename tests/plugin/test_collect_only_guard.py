@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 _SKIP_NOTICE = 'pytest-gremlins: --collect-only detected, skipping mutation testing'
 _NO_CATEGORIES = ('-p', 'no:test_categories')
 
