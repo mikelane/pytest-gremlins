@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-SCRIPTS = Path(__file__).resolve().parents[2] / 'scripts'
+SCRIPTS_DIRECTORY = Path(__file__).resolve().parents[2] / 'scripts'
 RELEASE_GATE_SCRIPTS = (
     'tag_release',
     'check_version_change',
@@ -28,13 +28,22 @@ def _release_interpreter() -> str:
 
 @pytest.mark.medium
 class DescribeReleaseGateScriptImports:
-    @pytest.mark.parametrize('script', RELEASE_GATE_SCRIPTS)
-    def it_imports_with_only_the_standard_library(self, script: str) -> None:
-        result = subprocess.run(
-            [_release_interpreter(), '-I', '-S', '-B', '-c', IMPORT_FROM_SCRIPTS_DIRECTORY, str(SCRIPTS), script],
+    @pytest.mark.parametrize('module_name', RELEASE_GATE_SCRIPTS)
+    def it_imports_with_only_the_standard_library(self, module_name: str) -> None:
+        import_process = subprocess.run(
+            [
+                _release_interpreter(),
+                '-I',
+                '-S',
+                '-B',
+                '-c',
+                IMPORT_FROM_SCRIPTS_DIRECTORY,
+                str(SCRIPTS_DIRECTORY),
+                module_name,
+            ],
             capture_output=True,
             text=True,
             check=False,
         )
 
-        assert result.returncode == 0, result.stderr
+        assert import_process.returncode == 0, import_process.stderr
