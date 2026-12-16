@@ -9,7 +9,7 @@ weakened copy. A whole-stack async merge lands both on main with every check gre
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -24,6 +24,9 @@ from tests.scripts.test_ci_release_pr_guard_from_default_branch import (
     _run_step,
     _write,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _stack_with_a_weakened_lower_layer(tmp_path: Path) -> Path:

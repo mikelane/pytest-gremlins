@@ -69,7 +69,9 @@ def option_takes_value(addoption_kwargs: Mapping[str, object]) -> bool:
     return addoption_kwargs.get('action', 'store') not in _VALUE_LESS_ACTIONS
 
 
-def option_tables_from(register: Callable[[Any], None]) -> tuple[frozenset[str], frozenset[str]]:
+def option_tables_from(
+    register: Callable[[Any], None],  # any: pytest_addoption takes pytest's Parser, which this module does not import
+) -> tuple[frozenset[str], frozenset[str]]:
     """Run ``register`` (a ``pytest_addoption``) against a recorder and classify what it registers.
 
     Returns:

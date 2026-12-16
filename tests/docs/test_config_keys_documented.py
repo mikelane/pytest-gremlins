@@ -29,35 +29,35 @@ if TYPE_CHECKING:
 class DescribeConfigKeyDocumentation:
     """The pyproject.toml reference in configuration.md matches the config loader."""
 
-    def it_documents_every_loader_key_in_the_options_table(self):
+    def it_documents_every_loader_key_in_the_options_table(self) -> None:
         undocumented = CONFIG_KEYS - documented_keys()
 
         assert not undocumented, (
             f'Keys read by config.py but missing from the options table in configuration.md: {sorted(undocumented)}'
         )
 
-    def it_shows_every_loader_key_in_a_toml_block(self):
+    def it_shows_every_loader_key_in_a_toml_block(self) -> None:
         never_shown = CONFIG_KEYS - keys_shown_in_toml_blocks()
 
         assert not never_shown, f'Keys read by config.py but absent from every TOML example: {sorted(never_shown)}'
 
-    def it_documents_no_key_the_loader_does_not_read(self):
+    def it_documents_no_key_the_loader_does_not_read(self) -> None:
         stale = documented_keys() - CONFIG_KEYS
 
         assert not stale, f'configuration.md documents keys config.py does not read: {sorted(stale)}'
 
-    def it_shows_no_toml_key_the_loader_does_not_read(self):
+    def it_shows_no_toml_key_the_loader_does_not_read(self) -> None:
         unknown = keys_shown_in_toml_blocks() - CONFIG_KEYS
 
         assert not unknown, f'TOML examples in configuration.md use keys config.py does not read: {sorted(unknown)}'
 
-    def it_shows_no_toml_key_the_loader_does_not_read_on_any_other_page(self):
+    def it_shows_no_toml_key_the_loader_does_not_read_on_any_other_page(self) -> None:
         shown = pages_showing_toml_keys_outside_configuration_page()
         unknown = {key: shown[key] for key in toml_keys_the_loader_does_not_read(shown)}
 
         assert not unknown, f'TOML examples on other pages use keys config.py does not read: {unknown}'
 
-    def it_keeps_the_key_constant_in_step_with_the_config_fields(self):
+    def it_keeps_the_key_constant_in_step_with_the_config_fields(self) -> None:
         field_keys = {field.name for field in fields(GremlinConfig)}
 
         assert {key.replace('-', '_') for key in CONFIG_KEYS} == field_keys
@@ -78,5 +78,5 @@ class DescribeOtherPageKeySpelling:
 
         assert toml_keys_the_loader_does_not_read({'batch-size'}) == frozenset()
 
-    def it_still_reports_a_key_the_loader_does_not_read(self):
+    def it_still_reports_a_key_the_loader_does_not_read(self) -> None:
         assert toml_keys_the_loader_does_not_read({'batch-sizes'}) == {'batch-sizes'}

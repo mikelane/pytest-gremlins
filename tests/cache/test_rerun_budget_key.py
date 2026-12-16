@@ -6,11 +6,6 @@ import math
 from typing import TYPE_CHECKING
 
 import pytest
-from rerun_samples import (  # type: ignore[import-not-found]
-    GREMLIN_ARGS,
-    SAMPLE,
-    verdicts,
-)
 
 from pytest_gremlins import plugin
 from pytest_gremlins.cache.incremental import (
@@ -23,6 +18,11 @@ from pytest_gremlins.plugin import (
     _check_cache_for_gremlin,
 )
 from pytest_gremlins.reporting.results import GremlinResultStatus
+from tests.rerun_samples import (
+    GREMLIN_ARGS,
+    SAMPLE,
+    verdicts,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path

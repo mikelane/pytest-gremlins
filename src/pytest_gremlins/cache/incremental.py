@@ -17,13 +17,7 @@ from typing import (
 from pytest_gremlins.cache.hasher import ContentHasher
 from pytest_gremlins.cache.store import ResultStore
 from pytest_gremlins.cache.versions import versions_fingerprint
-from pytest_gremlins.operators import (
-    ArithmeticOperator,
-    BooleanOperator,
-    BoundaryOperator,
-    ComparisonOperator,
-    ReturnOperator,
-)
+from pytest_gremlins.operators.defaults import DEFAULT_OPERATORS
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -41,14 +35,7 @@ if TYPE_CHECKING:
 # Match the built-in registry order without constructing operators: a constructor may currently fail.
 # The exact-default-key regression guards this sequence against the registry's defaults.
 _DEFAULT_OPERATOR_IDENTITIES = tuple(
-    (operator_class.__module__, operator_class.__qualname__, name)
-    for operator_class, name in (
-        (ComparisonOperator, 'comparison'),
-        (ArithmeticOperator, 'arithmetic'),
-        (BooleanOperator, 'boolean'),
-        (BoundaryOperator, 'boundary'),
-        (ReturnOperator, 'return'),
-    )
+    (operator_class.__module__, operator_class.__qualname__, name) for operator_class, name in DEFAULT_OPERATORS
 )
 
 
@@ -242,6 +229,7 @@ _TIMEOUT_STATUS = 'timeout'
 def _with_timeout(result: CachedGremlinResult, mutant_timeout: int | None) -> CachedGremlinResult:
     """Return a copy of ``result`` that also records the limit it was reached under."""
     stored: dict[str, object] = {**result, _STORED_TIMEOUT_FIELD: mutant_timeout}
+    # cast: the dict was built from a CachedGremlinResult plus one bookkeeping field
     return cast('CachedGremlinResult', stored)
 
 
@@ -253,6 +241,7 @@ def _reusable_result(stored: CachedGremlinResult | None, mutant_timeout: int | N
     stored_timeout = fields.pop(_STORED_TIMEOUT_FIELD, None)
     if not _holds_at_timeout(stored['status'], stored.get('execution_time_ms'), stored_timeout, mutant_timeout):
         return None
+    # cast: the dict is the stored result without its bookkeeping field
     return cast('CachedGremlinResult', fields)
 
 

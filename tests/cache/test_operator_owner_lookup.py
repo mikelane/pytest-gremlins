@@ -10,12 +10,14 @@ from pathlib import Path
 import sys
 from typing import (
     TYPE_CHECKING,
-    Any,
 )
 
 import pytest
 
 from pytest_gremlins.cache.versions import installed_versions_fingerprint
+
+from .call_spies import observing_calls
+from .dynamic_operators import instantiate_operator
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -37,8 +39,7 @@ MODULES = (
 
 
 def _operator_from(module: str) -> GremlinOperator:
-    operator: GremlinOperator = importlib.import_module(module).OwnedOperator()
-    return operator
+    return instantiate_operator(importlib.import_module(module), 'OwnedOperator')
 
 
 def _dist_info(site: Path, name: str, record: str) -> Path:
@@ -88,13 +89,11 @@ class DescribeOperatorOwnerLookupGaps:
         (site / '_pth_dist.pth').write_text(f'{src}\n')
         importlib.invalidate_caches()
         read_paths: list[str] = []
-        original = Path.read_text
 
-        def recording_read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+        def record_read(self: Path, *_args: object, **_kwargs: object) -> None:
             read_paths.append(self.name)
-            return original(self, *args, **kwargs)
 
-        monkeypatch.setattr(Path, 'read_text', recording_read_text)
+        monkeypatch.setattr(Path, 'read_text', observing_calls(Path.read_text, record_read))
 
         installed_versions_fingerprint([_operator_from('editable_ops')])
 

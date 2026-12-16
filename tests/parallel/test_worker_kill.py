@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import ctypes
+from ctypes import wintypes
 import logging
 import os
 from pathlib import Path
 import subprocess
+import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -26,6 +30,7 @@ def no_ps(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.medium
+@pytest.mark.usefixtures('posix_listing')
 class DescribeDescendantsFromProc:
     @pytest.mark.usefixtures('no_ps')
     def it_walks_the_parent_links_in_proc(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -66,6 +71,7 @@ class DescribeDescendantsFromProc:
 
 
 @pytest.mark.medium
+@pytest.mark.usefixtures('posix_listing')
 class DescribeDescendantsFromPs:
     def it_uses_the_listing_when_ps_exits_nonzero_because_a_process_ended_meanwhile(
         self, monkeypatch: pytest.MonkeyPatch
@@ -103,23 +109,70 @@ class DescribeDescendantsFromPs:
 
 @pytest.mark.medium  # monkeypatching subprocess.run in a small test would restore the category plugin's blocker
 class DescribeKillingOnWindows:
-    def it_runs_taskkill_on_each_tree_and_lists_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        commands: list[list[str]] = []
-
-        def record_taskkill(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
-            commands.append(command)
-            return subprocess.CompletedProcess(command, returncode=0)
-
-        def refuse_listing(_deadline: float) -> None:
-            pytest.fail('a Windows kill listed descendants')
-
-        monkeypatch.setattr(worker_kill, '_IS_WINDOWS', True)
-        monkeypatch.setattr(worker_kill, '_children_by_parent', refuse_listing)
-        monkeypatch.setattr(subprocess, 'run', record_taskkill)
+    def it_lists_every_tree_before_it_runs_taskkill_on_each_worker(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Killing one worker breaks the executor, whose manager then terminates the others; taskkill /T cannot
+        # find the tree of a worker that is already gone, so the listing has to come first.
+        events: list[str] = []
+        _record_windows_kills(monkeypatch, events, links=[(100, 1), (200, 1)])
 
         worker_kill.kill_process_trees([100, 200])
 
-        assert commands == [['taskkill', '/PID', '100', '/T', '/F'], ['taskkill', '/PID', '200', '/T', '/F']]
+        assert events == ['list', 'taskkill 100', 'taskkill 200']
+
+    def it_kills_every_listed_test_command_before_it_runs_taskkill_on_any_worker(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A taskkill that reaches a worker ends its tree, and nothing holds a handle to those pids, so Windows can
+        # hand one to an unrelated process; the listed pids are ended while they are still known to be alive.
+        events: list[str] = []
+        _record_windows_kills(monkeypatch, events, links=[(100, 1), (101, 100), (200, 1), (201, 200), (202, 201)])
+
+        worker_kill.kill_process_trees([100, 200])
+
+        assert sorted(events[1:4]) == ['kill 101', 'kill 201', 'kill 202']
+        assert events[4:] == ['taskkill 100', 'taskkill 200']
+
+    def it_kills_the_children_of_a_test_command_before_the_test_command(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Ending a test command first can make its own child exit, and that child's pid would then be ended after
+        # its process may be gone.
+        events: list[str] = []
+        _record_windows_kills(monkeypatch, events, links=[(100, 1), (101, 100), (102, 101)])
+
+        worker_kill.kill_process_trees([100])
+
+        assert events == ['list', 'kill 102', 'kill 101', 'taskkill 100']
+
+    def it_signals_no_listed_descendant_after_any_taskkill(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # taskkill /T /F 100 succeeds (exit 0) and ends 101 with it; worker 200 was already gone (exit 128, "not
+        # found"). os.kill on Windows is TerminateProcess, so a pid ended by taskkill must not be signalled again.
+        events: list[str] = []
+        exit_codes = {'100': 0, '200': 128}
+
+        def record_taskkill(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+            events.append(f'taskkill {command[2]}')
+            return subprocess.CompletedProcess(command, returncode=exit_codes[command[2]])
+
+        monkeypatch.setattr(worker_kill, '_IS_WINDOWS', True)
+        monkeypatch.setattr(
+            worker_kill, '_parent_links_from_windows_snapshot', lambda: [(100, 1), (101, 100), (200, 1), (201, 200)]
+        )
+        monkeypatch.setattr(subprocess, 'run', record_taskkill)
+        monkeypatch.setattr(os, 'kill', lambda pid, _sent: events.append(f'kill {pid}'))
+
+        worker_kill.kill_process_trees([100, 200])
+
+        assert [event for event in events[events.index('taskkill 100') :] if event.startswith('kill')] == []
+
+    def it_still_runs_taskkill_on_each_worker_and_warns_when_the_listing_fails(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        events: list[str] = []
+        _record_windows_kills(monkeypatch, events, links=None)
+
+        worker_kill.kill_process_trees([100, 200])
+
+        assert events == ['list', 'taskkill 100', 'taskkill 200']
+        assert 'Cannot list the descendants of worker 100, 200' in caplog.text
 
     def it_warns_instead_of_raising_when_taskkill_is_missing(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -128,6 +181,7 @@ class DescribeKillingOnWindows:
             raise FileNotFoundError(command[0])
 
         monkeypatch.setattr(worker_kill, '_IS_WINDOWS', True)
+        monkeypatch.setattr(worker_kill, '_parent_links_from_windows_snapshot', lambda: [(100, 1)])
         monkeypatch.setattr(subprocess, 'run', missing_taskkill)
 
         worker_kill.kill_process_trees([100])
@@ -144,10 +198,11 @@ class DescribeKillingAProcessThisRunMayNotSignal:
     ) -> None:
         killed: list[int] = []
 
-        def kill_refusing_101(pid: int, _signal: int) -> None:
+        def kill_refusing_101(pid: int, sent: int) -> None:
             if pid == 101:
                 raise PermissionError(pid)
-            killed.append(pid)
+            if sent == worker_kill._kill_signal():
+                killed.append(pid)
 
         monkeypatch.setattr(worker_kill, '_IS_WINDOWS', False)
         monkeypatch.setattr(worker_kill, '_children_by_parent', lambda _deadline: {100: [101, 102]})
@@ -165,10 +220,11 @@ class DescribeKillingAProcessThisRunMayNotSignal:
     ) -> None:
         killed: list[int] = []
 
-        def kill_with_101_gone(pid: int, _signal: int) -> None:
+        def kill_with_101_gone(pid: int, sent: int) -> None:
             if pid == 101:
                 raise ProcessLookupError(pid)
-            killed.append(pid)
+            if sent == worker_kill._kill_signal():
+                killed.append(pid)
 
         monkeypatch.setattr(worker_kill, '_IS_WINDOWS', False)
         monkeypatch.setattr(worker_kill, '_children_by_parent', lambda _deadline: {100: [101, 102]})
@@ -192,18 +248,171 @@ class DescribeKillingSeveralWorkers:
             events.append('list')
             return {100: [101], 200: [201]}
 
-        def record_kill(pid: int, _signal: int) -> None:
-            events.append(f'kill {pid}')
+        monkeypatch.setattr(worker_kill, '_IS_WINDOWS', False)
+        monkeypatch.setattr(worker_kill, '_children_by_parent', list_process_table)
+        monkeypatch.setattr(worker_kill, '_groups_to_signal', lambda _root, _descendants: set())
+        monkeypatch.setattr(os, 'kill', lambda pid, sent: events.append(_describe(sent, pid)))
+
+        worker_kill.kill_process_trees([100, 200])
+
+        assert sorted(events[events.index('list') + 1 :]) == ['kill 100', 'kill 101', 'kill 200', 'kill 201']
+
+    @pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no SIGSTOP')
+    def it_stops_every_worker_before_it_lists_the_process_table(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # A worker still running while the table is read can start a test command the listing misses; once its
+        # parent is killed, that command is orphaned in the run's own process group and outlives the run.
+        events: list[str] = []
+
+        def list_process_table(_deadline: float) -> dict[int, list[int]]:
+            events.append('list')
+            return {100: [101], 200: [201]}
 
         monkeypatch.setattr(worker_kill, '_IS_WINDOWS', False)
         monkeypatch.setattr(worker_kill, '_children_by_parent', list_process_table)
         monkeypatch.setattr(worker_kill, '_groups_to_signal', lambda _root, _descendants: set())
-        monkeypatch.setattr(os, 'kill', record_kill)
+        monkeypatch.setattr(os, 'kill', lambda pid, sent: events.append(_describe(sent, pid)))
 
         worker_kill.kill_process_trees([100, 200])
 
-        assert events[0] == 'list'
-        assert sorted(events[1:]) == ['kill 100', 'kill 101', 'kill 200', 'kill 201']
+        assert events[: events.index('list') + 1] == ['stop 100', 'stop 200', 'list']
+
+    @pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no SIGSTOP')
+    def it_still_lists_and_kills_when_a_worker_cannot_be_stopped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        killed: list[int] = []
+
+        def kill_with_100_gone(pid: int, sent: int) -> None:
+            if pid == 100:
+                raise ProcessLookupError(pid)
+            if sent == worker_kill._kill_signal():
+                killed.append(pid)
+
+        monkeypatch.setattr(worker_kill, '_IS_WINDOWS', False)
+        monkeypatch.setattr(worker_kill, '_children_by_parent', lambda _deadline: {100: [101], 200: [201]})
+        monkeypatch.setattr(worker_kill, '_groups_to_signal', lambda _root, _descendants: set())
+        monkeypatch.setattr(os, 'kill', kill_with_100_gone)
+
+        worker_kill.kill_process_trees([100, 200])
+
+        assert sorted(killed) == [101, 200, 201]
+
+
+@pytest.mark.small
+class DescribeWindowsParentLinks:
+    def it_drops_a_link_to_a_parent_that_started_after_the_child(self) -> None:
+        # Windows never reparents and reuses pids: 50 names a parent that died, and 100 now holds that pid.
+        links = [(101, 100), (50, 100)]
+
+        kept = worker_kill.links_no_older_than_parent(links, {100: 20, 101: 30, 50: 10})
+
+        assert kept == [(101, 100)]
+
+    def it_keeps_a_child_that_started_in_the_same_tick_as_its_parent(self) -> None:
+        assert worker_kill.links_no_older_than_parent([(101, 100)], {100: 20, 101: 20}) == [(101, 100)]
+
+    def it_drops_a_link_when_either_start_time_is_unknown(self) -> None:
+        links = [(101, 100), (201, 200)]
+
+        assert worker_kill.links_no_older_than_parent(links, {100: 20, 201: 30}) == []
+
+    def it_gives_no_links_instead_of_raising_when_the_snapshot_cannot_be_read(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def unreadable_snapshot() -> list[tuple[int, int]]:
+            raise OSError(5, 'Access is denied')
+
+        monkeypatch.setattr(worker_kill, '_read_windows_parent_links', unreadable_snapshot)
+
+        assert worker_kill._parent_links_from_windows_snapshot() is None
+
+    def it_passes_the_snapshot_links_through(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(worker_kill, '_read_windows_parent_links', lambda: [(101, 100)])
+
+        assert worker_kill._parent_links_from_windows_snapshot() == [(101, 100)]
+
+    def it_reports_no_listing_when_the_snapshot_holds_no_process(self) -> None:
+        assert worker_kill.parent_links_with_start_times([], lambda _pid: 20) is None
+
+    def it_reports_no_listing_when_no_start_time_can_be_read(self) -> None:
+        assert worker_kill.parent_links_with_start_times([(101, 100)], lambda _pid: None) is None
+
+    def it_keeps_the_links_it_can_date_when_some_start_times_cannot_be_read(self) -> None:
+        # A protected process always refuses OpenProcess, so one unknown start time is normal, not a failed listing.
+        start_times = {100: 20, 101: 30}
+
+        kept = worker_kill.parent_links_with_start_times([(100, 1), (101, 100), (5, 4)], start_times.get)
+
+        assert kept == [(101, 100)]
+
+    def it_warns_that_it_cannot_list_descendants_when_the_snapshot_gives_no_links(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        monkeypatch.setattr(worker_kill, '_IS_WINDOWS', True)
+        monkeypatch.setattr(worker_kill, '_read_windows_parent_links', lambda: None)
+
+        assert worker_kill.descendants_of(100) == []
+        assert 'Cannot list the descendants of worker 100' in caplog.text
+
+
+@pytest.mark.small
+class DescribeWindowsParentLinkCycles:
+    def it_lists_each_descendant_once_when_two_processes_started_in_the_same_tick_name_each_other(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Equal start ticks keep both links of a pid-reuse cycle; the walk must still end, inside the watchdog.
+        kept = worker_kill.links_no_older_than_parent([(1, 2), (2, 1)], {1: 20, 2: 20})
+        monkeypatch.setattr(worker_kill, '_IS_WINDOWS', True)
+        monkeypatch.setattr(worker_kill, '_parent_links_from_windows_snapshot', lambda: kept)
+
+        assert worker_kill.descendants_of(1) == [2]
+
+
+class _ProcessEntryStandIn(ctypes.Structure):
+    _fields_ = (('dwSize', wintypes.DWORD),)
+
+
+@pytest.mark.small
+class DescribeDeclaringKernel32Signatures:
+    @pytest.mark.parametrize(
+        ('function_name', 'argtypes', 'restype'),
+        [
+            ('CreateToolhelp32Snapshot', (wintypes.DWORD, wintypes.DWORD), wintypes.HANDLE),
+            ('Process32FirstW', (wintypes.HANDLE, ctypes.POINTER(_ProcessEntryStandIn)), wintypes.BOOL),
+            ('Process32NextW', (wintypes.HANDLE, ctypes.POINTER(_ProcessEntryStandIn)), wintypes.BOOL),
+            ('OpenProcess', (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD), wintypes.HANDLE),
+            ('GetProcessTimes', (wintypes.HANDLE, *[ctypes.POINTER(wintypes.FILETIME)] * 4), wintypes.BOOL),
+            ('CloseHandle', (wintypes.HANDLE,), wintypes.BOOL),
+        ],
+    )
+    def it_declares_the_full_width_signature_of_each_kernel32_function(
+        self, function_name: str, argtypes: tuple[object, ...], restype: object
+    ) -> None:
+        kernel32 = SimpleNamespace(**{name: SimpleNamespace() for name in worker_kill.KERNEL32_FUNCTIONS})
+
+        worker_kill.declare_kernel32_signatures(kernel32, _ProcessEntryStandIn)
+
+        assert getattr(kernel32, function_name).argtypes == argtypes
+        assert getattr(kernel32, function_name).restype is restype
+
+
+def _record_windows_kills(
+    monkeypatch: pytest.MonkeyPatch, events: list[str], links: list[tuple[int, int]] | None
+) -> None:
+    def list_snapshot() -> list[tuple[int, int]] | None:
+        events.append('list')
+        return links
+
+    def record_taskkill(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        events.append(f'taskkill {command[2]}')
+        return subprocess.CompletedProcess(command, returncode=0)
+
+    monkeypatch.setattr(worker_kill, '_IS_WINDOWS', True)
+    monkeypatch.setattr(worker_kill, '_parent_links_from_windows_snapshot', list_snapshot)
+    monkeypatch.setattr(subprocess, 'run', record_taskkill)
+    monkeypatch.setattr(os, 'kill', lambda pid, _sent: events.append(f'kill {pid}'))
+
+
+def _describe(sent: int, pid: int) -> str:
+    return f'{"kill" if sent == worker_kill._kill_signal() else "stop"} {pid}'
 
 
 @pytest.mark.small

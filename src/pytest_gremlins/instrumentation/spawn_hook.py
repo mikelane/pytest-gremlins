@@ -73,7 +73,7 @@ def _is_producer_interpreter():
 
 def _install_gremlin_finder():
     sources_file = os.environ.get('__SOURCES_FILE_ENV_VAR__')
-    if not sources_file:
+    if sources_file is None or sources_file == '':
         return
     if not _is_producer_interpreter():
         # The shipped ASTs are pickled and cannot be read by another implementation or minor version, and the
@@ -220,11 +220,13 @@ def export_spawn_hook(env: MutableMapping[str, str]) -> None:
     one environment prepends it once.
     """
     sources_file = env.get(SOURCES_FILE_ENV_VAR)
-    if not sources_file:
+    if sources_file is None or sources_file == '':
         return
     hook_dir = str(Path(sources_file).parent / SPAWN_HOOK_DIRNAME)
     existing_pythonpath = env.get('PYTHONPATH')
     inherited_entries = (
-        [entry for entry in existing_pythonpath.split(os.pathsep) if entry != hook_dir] if existing_pythonpath else []
+        [entry for entry in existing_pythonpath.split(os.pathsep) if entry != hook_dir]
+        if existing_pythonpath is not None and existing_pythonpath != ''
+        else []
     )
     env['PYTHONPATH'] = os.pathsep.join([hook_dir, *inherited_entries])

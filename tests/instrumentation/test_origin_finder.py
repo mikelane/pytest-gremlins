@@ -74,8 +74,8 @@ def _encode(source: str) -> str:
 
 
 def _sources_for(origin: Path, source: str = INSTRUMENTED) -> Sources:
-    entry = {'tree': _encode(source), 'source': source, 'origin': str(origin)}
-    return {normalize_origin(str(origin)): cast('InstrumentedEntry', entry)}
+    entry = InstrumentedEntry(tree=_encode(source), source=source, origin=str(origin))
+    return {normalize_origin(str(origin)): entry}
 
 
 def _sources_for_with_identity(origin: Path, source: str = INSTRUMENTED) -> Sources:
@@ -93,6 +93,7 @@ def install_finder(monkeypatch: pytest.MonkeyPatch) -> Install:
     """Install the finder at the front of ``sys.meta_path``; restore the import state afterwards."""
     monkeypatch.setattr(sys, 'meta_path', list(sys.meta_path))
     monkeypatch.setattr(sys, 'modules', dict(sys.modules))
+    # cast: the fixture gives `install` the call shape tests use, which `install`'s own signature cannot express
     return cast('Install', install)
 
 
@@ -158,7 +159,8 @@ class DescribeGremlinFinderServesByOrigin:
 
         module = _import('located_mod')
 
-        assert (module.__file__, module.__spec__.origin) == (str(origin), str(origin))  # type: ignore[union-attr]
+        assert module.__spec__ is not None
+        assert (module.__file__, module.__spec__.origin) == (str(origin), str(origin))
 
     def it_serves_a_package_init_as_a_package_whose_other_modules_still_import(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, install_finder: Install
@@ -513,6 +515,37 @@ class DescribeGremlinLoaderResourceReader:
         assert loader.get_resource_reader('data_mod') == 'reader-for:data_mod'
 
 
+@pytest.mark.small
+class DescribeGremlinLoaderWithoutOrigin:
+    """A module spec with no origin has no file to compile under, and the error says which module (#1147)."""
+
+    def it_raises_import_error_naming_the_module_when_the_spec_has_no_origin(self) -> None:
+        module = ModuleType('originless_mod')
+        module.__spec__ = importlib.machinery.ModuleSpec('originless_mod', None, origin=None)
+        loader = GremlinLoader(_encode(INSTRUMENTED), original_loader=None, source=INSTRUMENTED)
+
+        with pytest.raises(ImportError, match='originless_mod'):
+            loader.exec_module(module)
+
+    def it_raises_import_error_naming_the_module_when_the_module_has_no_spec(self) -> None:
+        module = ModuleType('specless_mod')
+        module.__spec__ = None
+        loader = GremlinLoader(_encode(INSTRUMENTED), original_loader=None, source=INSTRUMENTED)
+
+        with pytest.raises(ImportError, match='specless_mod'):
+            loader.exec_module(module)
+
+
+@pytest.mark.small
+class DescribeGremlinLoaderShippedTreeValidation:
+    """A shipped tree that unpickles to something other than a module falls back to the shipped source (#1147)."""
+
+    def it_ignores_a_shipped_tree_that_is_not_a_module(self) -> None:
+        not_a_tree = base64.b64encode(zlib.compress(pickle.dumps('not a tree'))).decode()
+
+        assert GremlinLoader._unpickle_tree(not_a_tree) is None
+
+
 def _module_from(name: str, origin: str) -> ModuleType:
     module = ModuleType(name)
     module.__spec__ = importlib.machinery.ModuleSpec(name, None, origin=origin)
@@ -548,14 +581,29 @@ class DescribeGremlinLoaderCompilesShippedTree:
         assert module.f.__code__.co_flags & __future__.annotations.compiler_flag == 0
 
 
+def _construct_without_source(loader_class: Callable[..., object]) -> object:
+    return loader_class(None)
+
+
 _real_compile = compile
 
 
-def compile_tree_too_deep(source: object, *args: object, **kwargs: object) -> object:
+def compile_tree_too_deep(
+    source: str | ast.AST,
+    filename: str,
+    mode: str,
+    flags: int = 0,
+    *,
+    dont_inherit: bool = False,
+    optimize: int = -1,
+    _feature_version: int = -1,
+) -> object:
     """Stand in for ``compile``: a tree is too deep for the stack, text compiles as usual."""
     if isinstance(source, ast.AST):
         raise RecursionError
-    return _real_compile(source, *args, **kwargs)  # type: ignore[call-overload]
+    return _real_compile(
+        source, filename, mode, flags, dont_inherit=dont_inherit, optimize=optimize, _feature_version=_feature_version
+    )
 
 
 @pytest.mark.small
@@ -587,7 +635,7 @@ class DescribeGremlinLoaderDeepTreeFallback:
 
     def it_requires_the_source_to_fall_back_to(self) -> None:
         with pytest.raises(TypeError, match='source'):
-            GremlinLoader(None)  # type: ignore[call-arg]
+            _construct_without_source(GremlinLoader)
 
     def it_compiles_the_source_when_no_tree_was_shipped(self) -> None:
         module = _module_from('no_tree_mod', 'no_tree_mod.py')

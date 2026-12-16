@@ -13,6 +13,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from pytest_gremlins._typing_compat import override
 from pytest_gremlins.ast_copy import copy_ast
 
 if TYPE_CHECKING:
@@ -23,13 +24,11 @@ from pytest_gremlins.instrumentation.pragma import parse_pardoned_lines
 from pytest_gremlins.notices import TERMINAL_NOTICE
 from pytest_gremlins.operators import (
     ArithmeticOperator,
-    BooleanOperator,
-    BoundaryOperator,
     ComparisonOperator,
     GremlinOperator,
     OperatorRegistry,
-    ReturnOperator,
 )
+from pytest_gremlins.operators.defaults import DEFAULT_OPERATORS
 
 _comparison_operator = ComparisonOperator()
 
@@ -39,13 +38,10 @@ OP_TO_SYMBOL: dict[type[ast.cmpop], str] = ComparisonOperator.OP_TO_SYMBOL
 
 
 def _create_default_registry() -> OperatorRegistry:
-    """Create and populate the default operator registry with all 5 operators."""
+    """Create and populate the default operator registry with all built-in operators."""
     registry = OperatorRegistry()
-    registry.register(ComparisonOperator)
-    registry.register(ArithmeticOperator)
-    registry.register(BooleanOperator)
-    registry.register(BoundaryOperator)
-    registry.register(ReturnOperator)
+    for operator_class, _name in DEFAULT_OPERATORS:
+        registry.register(operator_class)
     return registry
 
 
@@ -53,7 +49,7 @@ _default_registry = _create_default_registry()
 
 
 def get_default_registry() -> OperatorRegistry:
-    """Get the default operator registry with all 5 operators registered.
+    """Get the default operator registry with all built-in operators registered.
 
     Returns:
         OperatorRegistry with comparison, arithmetic, boolean, boundary, and return operators.
@@ -247,7 +243,7 @@ def _get_mutation_description(
 
     if operator.name == 'boolean':
         desc = _get_boolean_description(original, mutated)
-        if desc:  # pragma: no branch
+        if desc is not None:  # pragma: no branch
             return desc
 
     if operator.name == 'boundary' and isinstance(original, ast.Compare) and isinstance(mutated, ast.Compare):
@@ -255,7 +251,7 @@ def _get_mutation_description(
 
     if operator.name == 'return':
         desc = _get_return_description(original, mutated)
-        if desc:
+        if desc is not None:
             return desc
 
     return _get_custom_operator_description(original, mutated, operator)
@@ -316,6 +312,7 @@ class GremlinCollector(ast.NodeVisitor):
         self._gremlin_counter += 1
         return f'{self._file_prefix}_g{self._gremlin_counter:03d}'
 
+    @override
     def visit_Compare(self, node: ast.Compare) -> None:
         """Collect gremlins for comparison nodes."""
         gremlins = create_gremlins_for_compare(node, self.file_path, self._next_gremlin_id)
@@ -383,15 +380,20 @@ def _wrap_in_switch(original: ast.expr, gremlins: list[Gremlin]) -> ast.IfExp:
             ops=[ast.Eq()],
             comparators=[ast.Constant(value=gremlin.gremlin_id)],
         )
-        # mutated_node is ast.expr | ast.stmt; we know only expr gremlins reach here
-        mutated_expr: ast.expr = copy_ast(gremlin.mutated_node)  # type: ignore[assignment]
+        mutated_expr = copy_ast(gremlin.mutated_node)
+        if not isinstance(mutated_expr, ast.expr):
+            msg = f'gremlin {gremlin.gremlin_id} mutates a statement, which an expression switch cannot hold'
+            raise TypeError(msg)
         result = ast.IfExp(
             test=condition,
             body=mutated_expr,
             orelse=result,
         )
 
-    return result  # type: ignore[return-value]
+    if not isinstance(result, ast.IfExp):
+        msg = 'a switching expression needs at least one gremlin'
+        raise ValueError(msg)  # noqa: TRY004 - an empty list is a bad value, not a bad type
+    return result
 
 
 def build_switching_statement(
@@ -420,15 +422,20 @@ def build_switching_statement(
             ops=[ast.Eq()],
             comparators=[ast.Constant(value=gremlin.gremlin_id)],
         )
-        # mutated_node is ast.expr | ast.stmt; we know only stmt gremlins reach here
-        mutated_stmt: ast.stmt = copy_ast(gremlin.mutated_node)  # type: ignore[assignment]
+        mutated_stmt = copy_ast(gremlin.mutated_node)
+        if not isinstance(mutated_stmt, ast.stmt):
+            msg = f'gremlin {gremlin.gremlin_id} mutates an expression, which a statement switch cannot hold'
+            raise TypeError(msg)
         result = ast.If(
             test=condition,
             body=[mutated_stmt],
             orelse=[result],
         )
 
-    return result  # type: ignore[return-value]
+    if not isinstance(result, ast.If):
+        msg = 'a switching statement needs at least one gremlin'
+        raise ValueError(msg)  # noqa: TRY004 - an empty list is a bad value, not a bad type
+    return result
 
 
 class MutationSwitchingTransformer(ast.NodeTransformer):
@@ -538,10 +545,12 @@ class MutationSwitchingTransformer(ast.NodeTransformer):
         # Copying it here would copy the nested switches once per level of a chain and make this cubic.
         return _wrap_in_switch(node, gremlins)
 
+    @override
     def visit_Compare(self, node: ast.Compare) -> ast.expr:
         """Replace comparison nodes with mutation switching expressions."""
         return self._switch_expression_with_pristine_mutations(node)
 
+    @override
     def visit_BinOp(self, node: ast.BinOp) -> ast.expr:
         """Replace binary operation nodes with mutation switching expressions.
 
@@ -564,14 +573,17 @@ class MutationSwitchingTransformer(ast.NodeTransformer):
             switched = self._switch_between_mutations_of(level, pristine)
         return switched
 
+    @override
     def visit_BoolOp(self, node: ast.BoolOp) -> ast.expr:
         """Replace boolean operation nodes with mutation switching expressions."""
         return self._switch_expression_with_pristine_mutations(node)
 
+    @override
     def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.expr:
         """Replace unary operation nodes (including 'not') with mutation switching."""
         return self._switch_expression_with_pristine_mutations(node)
 
+    @override
     def visit_Call(self, node: ast.Call) -> ast.expr:
         """Offer call nodes to operators; skip the pristine copy when no operator matches."""
         operators = self._get_operators_for_node(node)
@@ -580,6 +592,7 @@ class MutationSwitchingTransformer(ast.NodeTransformer):
             return node
         return self._switch_expression_with_pristine_mutations(node, operators)
 
+    @override
     def visit_Constant(self, node: ast.Constant) -> ast.expr:
         """Replace boolean constants with mutation switching expressions."""
         gremlins = self._create_gremlins_for_node(node)
@@ -589,6 +602,7 @@ class MutationSwitchingTransformer(ast.NodeTransformer):
         self.gremlins.extend(gremlins)
         return build_switching_expression(node, gremlins)
 
+    @override
     def visit_Return(self, node: ast.Return) -> ast.stmt:
         """Replace return statements with mutation switching.
 

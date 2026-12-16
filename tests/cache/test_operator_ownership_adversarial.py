@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 import importlib
 import json
-from pathlib import Path
 import sys
+from typing import TYPE_CHECKING
 
 import pytest
 
 from pytest_gremlins.cache.versions import installed_versions_fingerprint
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
 
 OPERATOR_SOURCE = 'class HelperOperator:\n    name = "helper"\n    description = "v1"\n'
 

@@ -24,6 +24,7 @@ from contextlib import contextmanager
 import logging
 from types import SimpleNamespace
 from unittest.mock import (
+    AsyncMock,
     MagicMock,
     patch,
 )
@@ -50,7 +51,7 @@ _UNSET: object = object()  # sentinel: numprocesses attribute absent
 
 
 @contextmanager
-def _patch_configure_deps() -> Generator[MagicMock, None, None]:
+def _patch_configure_deps() -> Generator[MagicMock | AsyncMock, None, None]:
     """Patch pytest_configure's external dependencies for unit testing.
 
     Yields the mock_pytest object so callers can assert on pytest.exit calls.

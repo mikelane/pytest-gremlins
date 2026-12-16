@@ -7,9 +7,17 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-from types import ModuleType
+from typing import TYPE_CHECKING
 
 import pytest
+
+from tests.json_documents import (
+    json_list,
+    json_text,
+)
+
+if TYPE_CHECKING:
+    from types import ModuleType
 
 SCRIPTS = Path(__file__).resolve().parents[2] / 'scripts'
 
@@ -41,7 +49,7 @@ def _changelog(version: str) -> str:
 
 
 def _pyproject(version: str | None) -> str:
-    return '[project]\nname = "x"\n' + (f'version = "{version}"\n' if version else '')
+    return '[project]\nname = "x"\n' + (f'version = "{version}"\n' if version is not None and version else '')
 
 
 def _init(version: str) -> str:
@@ -58,7 +66,7 @@ def _check(
     files: list[str] | None = None,
     changelog: str | None = None,
 ) -> list[str]:
-    problems: list[str] = guard.check_version_change(
+    problems = guard.check_version_change(
         branch=branch,
         base_version=base,
         head_version=head,
@@ -67,7 +75,7 @@ def _check(
         changed_files=RELEASE_FILES if files is None else files,
         changelog=_changelog(head) if changelog is None else changelog,
     )
-    return problems
+    return [json_text(problem) for problem in json_list(problems)]
 
 
 @pytest.mark.small
@@ -273,10 +281,10 @@ class _FakeGit:
 
     def _base_pyproject_version(self) -> str:
         try:
-            version: str = guard.project_version(self.base_pyproject)
+            version = guard.project_version(self.base_pyproject)
         except guard.CannotCheckError:
             return '1.14.3'
-        return version
+        return json_text(version)
 
     def _answer_git(self, repo: Path, *args: str) -> bytes:
         self.calls.append(args)
@@ -323,7 +331,8 @@ def head_files(tmp_path: Path) -> Path:
 
 
 def _run(root: Path, *extra_args: str, branch: str = 'release/v1.15.0') -> int:
-    exit_code: int = guard.main(['--repo', str(root), '--branch', branch, '--base-ref', 'origin/main', *extra_args])
+    exit_code = guard.main(['--repo', str(root), '--branch', branch, '--base-ref', 'origin/main', *extra_args])
+    assert isinstance(exit_code, int)
     return exit_code
 
 

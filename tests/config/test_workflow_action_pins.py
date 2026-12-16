@@ -25,7 +25,7 @@ def _workflow_files(directory: Path) -> list[Path]:
 
 
 def _external_uses(directory: Path = WORKFLOWS_DIR) -> list[tuple[str, int, str, str]]:
-    found = []
+    found: list[tuple[str, int, str, str]] = []
     for workflow in _workflow_files(directory):
         for number, line in enumerate(workflow.read_text(encoding='utf-8').splitlines(), start=1):
             match = USES_LINE.match(line)

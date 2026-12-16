@@ -86,5 +86,5 @@ class BooleanOperator:
     def _mutate_bool_constant(self, node: ast.Constant) -> list[ast.AST]:
         """Mutate a boolean constant (True/False)."""
         mutated = copy_ast(node)
-        mutated.value = not node.value
+        mutated.value = node.value is not True
         return [mutated]

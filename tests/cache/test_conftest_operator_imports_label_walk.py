@@ -10,6 +10,8 @@ import pytest
 
 from pytest_gremlins.cache.versions import installed_versions_fingerprint
 
+from .dynamic_operators import instantiate_operator
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -40,8 +42,7 @@ def _operator_from(conftest: Path, module_name: str, monkeypatch: pytest.MonkeyP
     module.__file__ = str(conftest)
     monkeypatch.setitem(sys.modules, module_name, module)
     exec(compile(OPERATOR_SOURCE, str(conftest), 'exec'), module.__dict__)  # noqa: S102
-    local: GremlinOperator = module.Local()
-    return local
+    return instantiate_operator(module, 'Local')
 
 
 @pytest.mark.medium

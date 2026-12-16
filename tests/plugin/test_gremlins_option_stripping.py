@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import argparse
-from typing import Any
+from typing import cast
 
 import pytest
 
 from pytest_gremlins.gremlins_options import (
     GREMLINS_FLAG_ONLY_OPTS,
     GREMLINS_VALUE_OPTS,
+    _OptionRecorder,
     addopts_without_gremlins,
     option_tables_from,
     option_takes_value,
@@ -20,23 +21,10 @@ from pytest_gremlins.plugin import (
 )
 
 
-class _OptionRecorder:
-    """Stands in for both ``pytest.Parser`` and its option group; records each ``addoption`` call."""
-
-    def __init__(self) -> None:
-        self.options: dict[str, dict[str, Any]] = {}
-
-    def getgroup(self, *_args: object, **_kwargs: object) -> _OptionRecorder:
-        return self
-
-    def addoption(self, *names: str, **kwargs: Any) -> None:
-        for name in names:
-            self.options[name] = kwargs
-
-
-def _registered_options() -> dict[str, dict[str, Any]]:
+def _registered_options() -> dict[str, dict[str, object]]:
     recorder = _OptionRecorder()
-    pytest_addoption(recorder)  # type: ignore[arg-type]
+    # cast: pytest.Parser is final, so the recorder cannot subclass it; it has the methods pytest_addoption calls
+    pytest_addoption(cast('pytest.Parser', recorder))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
     return recorder.options
 
 
@@ -90,7 +78,7 @@ class DescribeGremlinsOptionTables:
 @pytest.mark.small
 class DescribeOptionTablesFrom:
     def it_classifies_a_new_option_without_any_table_edit(self) -> None:
-        def register(parser: Any) -> None:
+        def register(parser: _OptionRecorder) -> None:
             parser.addoption('--brand-new', action='store_true')
             parser.addoption('--brand-new-value', action='store')
 
@@ -106,7 +94,7 @@ class DescribeOptionTablesFrom:
         assert (value_opts, flag_opts) == (frozenset(), frozenset({'--toggle', '--no-toggle'}))
 
     def it_ignores_ini_registrations_made_by_pytest_addoption(self) -> None:
-        def register(parser: Any) -> None:
+        def register(parser: _OptionRecorder) -> None:
             parser.addini('gremlin_thing', 'help')
             parser.getgroup('g').addoption('--new-flag', action='store_true')
 
@@ -120,7 +108,7 @@ class DescribeOptionTakesValue:
         assert not option_takes_value({'action': action})
 
     @pytest.mark.parametrize('kwargs', [{}, {'action': 'store'}, {'action': 'append'}, {'action': 'extend'}])
-    def it_treats_value_consuming_actions_as_taking_a_value(self, kwargs: dict[str, Any]) -> None:
+    def it_treats_value_consuming_actions_as_taking_a_value(self, kwargs: dict[str, object]) -> None:
         assert option_takes_value(kwargs)
 
     def it_treats_nargs_zero_as_a_flag(self) -> None:
@@ -131,8 +119,8 @@ class DescribeOptionTakesValue:
 
     def it_treats_a_custom_action_class_with_nargs_zero_as_a_flag(self) -> None:
         class Toggle(argparse.Action):
-            def __init__(self, option_strings: Any, dest: Any, **kwargs: Any) -> None:
-                super().__init__(option_strings, dest, nargs=0, **kwargs)
+            def __init__(self, option_strings: list[str], dest: str) -> None:
+                super().__init__(option_strings, dest, nargs=0)
 
         assert not option_takes_value({'action': Toggle})
 

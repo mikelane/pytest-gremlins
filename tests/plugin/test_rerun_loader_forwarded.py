@@ -7,41 +7,23 @@ not, so they used to run without reruns while the budget, timeout and cache key 
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
-from typing import (
-    TYPE_CHECKING,
-    cast,
-)
 
 import pytest
-from rerun_samples import (  # type: ignore[import-not-found]
-    AUTOLOAD_ENV_VAR,
-    FLAKY_UNDER_GREMLINS_TEST,
-    GREMLIN_ARGS,
-    SAMPLE,
-    verdicts,
-)
 
 from pytest_gremlins import plugin
 from pytest_gremlins.cache import incremental
 from pytest_gremlins.cache.incremental import IncrementalCache
-
-if TYPE_CHECKING:
-    from pytest_gremlins.cache.types import CachedGremlinResult
+from pytest_gremlins.cache.types import CachedGremlinResult
+from tests.rerun_samples import (
+    AUTOLOAD_ENV_VAR,
+    FLAKY_UNDER_GREMLINS_TEST,
+    GREMLIN_ARGS,
+    SAMPLE,
+    session_config_with,
+    verdicts,
+)
 
 LOAD_PLUGINS = ('-p', 'gremlins', '-p', 'pytest_rerunfailures')
-
-
-def _session_with(
-    *, loaded: tuple[str, ...] = (), addopts: tuple[str, ...] = (), args: tuple[str, ...] = ()
-) -> SimpleNamespace:
-    return SimpleNamespace(
-        pluginmanager=SimpleNamespace(hasplugin=lambda name: name in loaded),
-        option=SimpleNamespace(inifilename=None),
-        invocation_params=SimpleNamespace(args=args, dir=None),
-        rootdir=Path(),
-        getini=lambda name: list(addopts) if name == 'addopts' else None,
-    )
 
 
 @pytest.mark.small
@@ -52,36 +34,35 @@ class DescribeRerunOptionsWhenAutoloadIsDisabled:
         self, monkeypatch: pytest.MonkeyPatch, autoload_value: str
     ) -> None:
         monkeypatch.setenv(AUTOLOAD_ENV_VAR, autoload_value)
-        config = _session_with(loaded=('pytest_rerunfailures',))
+        config = session_config_with(loaded=('pytest_rerunfailures',))
 
-        assert plugin._rerun_options_for(config) == ['-p', 'pytest_rerunfailures']  # type: ignore[arg-type]
+        assert plugin._rerun_options_for(config) == ['-p', 'pytest_rerunfailures']
 
     def it_forwards_the_loader_ahead_of_the_command_line_rerun_options(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(AUTOLOAD_ENV_VAR, '1')
-        config = _session_with(loaded=('pytest_rerunfailures',))
-        config.invocation_params.args = ('--reruns=2',)
+        config = session_config_with(loaded=('pytest_rerunfailures',), args=('--reruns=2',))
 
-        assert plugin._rerun_options_for(config) == ['-p', 'pytest_rerunfailures', '--reruns=2']  # type: ignore[arg-type]
+        assert plugin._rerun_options_for(config) == ['-p', 'pytest_rerunfailures', '--reruns=2']
 
     def it_still_blocks_the_plugin_when_the_session_did_not_load_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(AUTOLOAD_ENV_VAR, '1')
-        config = _session_with(loaded=())
+        config = session_config_with(loaded=())
 
-        assert plugin._rerun_options_for(config) == ['-p', 'no:rerunfailures']  # type: ignore[arg-type]
+        assert plugin._rerun_options_for(config) == ['-p', 'no:rerunfailures']
 
     def it_forwards_no_loader_when_gremlin_runs_autoload_the_plugin(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # Autoload on: gremlin runs register the entry point, and a second ``-p`` would register it twice.
         monkeypatch.delenv(AUTOLOAD_ENV_VAR, raising=False)
-        config = _session_with(loaded=('rerunfailures',))
+        config = session_config_with(loaded=('rerunfailures',))
 
-        assert plugin._rerun_options_for(config) == []  # type: ignore[arg-type]
+        assert plugin._rerun_options_for(config) == []
 
     def it_forwards_no_loader_when_the_autoload_variable_is_empty(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # Pytest treats an empty value as unset, so gremlin runs autoload the plugin.
         monkeypatch.setenv(AUTOLOAD_ENV_VAR, '')
-        config = _session_with(loaded=('rerunfailures',))
+        config = session_config_with(loaded=('rerunfailures',))
 
-        assert plugin._rerun_options_for(config) == []  # type: ignore[arg-type]
+        assert plugin._rerun_options_for(config) == []
 
 
 @pytest.mark.small
@@ -93,9 +74,9 @@ class DescribeTheLoaderNameForwardedToGremlinRuns:
         self, monkeypatch: pytest.MonkeyPatch, registered_name: str
     ) -> None:
         monkeypatch.setenv(AUTOLOAD_ENV_VAR, '1')
-        config = _session_with(loaded=(registered_name,))
+        config = session_config_with(loaded=(registered_name,))
 
-        assert plugin._rerun_options_for(config) == ['-p', registered_name]  # type: ignore[arg-type]
+        assert plugin._rerun_options_for(config) == ['-p', registered_name]
 
 
 @pytest.mark.small
@@ -108,33 +89,33 @@ class DescribeRerunOptionsWhenGremlinRunsInheritTheAutoloadFlag:
         monkeypatch.delenv('PYTEST_ADDOPTS', raising=False)
 
     def it_forwards_the_loader_when_ini_addopts_disables_autoload(self) -> None:
-        config = _session_with(loaded=('pytest_rerunfailures',), addopts=('-v', '--disable-plugin-autoload'))
+        config = session_config_with(loaded=('pytest_rerunfailures',), addopts=('-v', '--disable-plugin-autoload'))
 
-        assert plugin._rerun_options_for(config) == ['-p', 'pytest_rerunfailures']  # type: ignore[arg-type]
+        assert plugin._rerun_options_for(config) == ['-p', 'pytest_rerunfailures']
 
     def it_forwards_the_loader_when_pytest_addopts_disables_autoload(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv('PYTEST_ADDOPTS', "-p 'my plugin' --disable-plugin-autoload")
-        config = _session_with(loaded=('pytest_rerunfailures',))
+        config = session_config_with(loaded=('pytest_rerunfailures',))
 
-        assert plugin._rerun_options_for(config) == ['-p', 'pytest_rerunfailures']  # type: ignore[arg-type]
+        assert plugin._rerun_options_for(config) == ['-p', 'pytest_rerunfailures']
 
     def it_forwards_no_loader_when_only_the_session_command_line_disables_autoload(self) -> None:
         # The command line is not inherited, so gremlin runs autoload the plugin and would register it twice.
-        config = _session_with(loaded=('pytest_rerunfailures',), args=('--disable-plugin-autoload',))
+        config = session_config_with(loaded=('pytest_rerunfailures',), args=('--disable-plugin-autoload',))
 
-        assert plugin._rerun_options_for(config) == []  # type: ignore[arg-type]
+        assert plugin._rerun_options_for(config) == []
 
     def it_ignores_an_option_that_merely_contains_the_flag_name(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv('PYTEST_ADDOPTS', '--disable-plugin-autoload-not')
-        config = _session_with(loaded=('rerunfailures',), addopts=('--ignore=--disable-plugin-autoload',))
+        config = session_config_with(loaded=('rerunfailures',), addopts=('--ignore=--disable-plugin-autoload',))
 
-        assert plugin._rerun_options_for(config) == []  # type: ignore[arg-type]
+        assert plugin._rerun_options_for(config) == []
 
     def it_tolerates_unparsable_pytest_addopts(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv('PYTEST_ADDOPTS', '"unterminated')
-        config = _session_with(loaded=('rerunfailures',))
+        config = session_config_with(loaded=('rerunfailures',))
 
-        assert plugin._rerun_options_for(config) == []  # type: ignore[arg-type]
+        assert plugin._rerun_options_for(config) == []
 
 
 @pytest.mark.medium
@@ -142,7 +123,7 @@ class DescribeFidelityVersionAfterTheLoaderIsForwarded:
     """Verdicts cached while gremlin runs never reran belong to an older fidelity version and must miss."""
 
     TEST_HASHES = {'tests/test_x.py::test_a': 'hash_a'}  # noqa: RUF012
-    VERDICT = cast('CachedGremlinResult', {'status': 'survived'})
+    VERDICT = CachedGremlinResult(status='survived', killing_test=None, execution_time_ms=None)
 
     def it_misses_a_verdict_cached_under_a_previous_fidelity_version(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

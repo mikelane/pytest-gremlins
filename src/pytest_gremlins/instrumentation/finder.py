@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import ast
 
+from pytest_gremlins._typing_compat import override
+
 
 class MutationPointVisitor(ast.NodeVisitor):
     """AST visitor that collects nodes that can be mutated."""
@@ -15,6 +17,7 @@ class MutationPointVisitor(ast.NodeVisitor):
     def __init__(self) -> None:
         self.mutation_points: list[ast.AST] = []
 
+    @override
     def visit_Compare(self, node: ast.Compare) -> None:
         """Collect comparison nodes as mutation points."""
         self.mutation_points.append(node)

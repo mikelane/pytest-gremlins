@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
+from typing import TYPE_CHECKING
 
 from mkdocs.commands.build import build
 from mkdocs.config import load_config
 import pytest
 
 from .docs_facts import REPO_ROOT
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 RTD_CANONICAL_URL = 'https://pytest-gremlins.readthedocs.io/en/latest/'
 

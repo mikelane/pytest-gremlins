@@ -10,19 +10,19 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
-from process_helpers import (  # type: ignore[import-not-found]
-    POLL_SECONDS,
-    STARTUP_DEADLINE_SECONDS,
-    is_gone,
-    kill_quietly,
-    wait_for_file,
-)
 import pytest
 
 from pytest_gremlins.parallel.persistent_pool import _run_gremlin_batch
 from pytest_gremlins.parallel.pool import WorkerPool
 from pytest_gremlins.reporting.results import GremlinResultStatus
 from tests.parallel.watchdog_workers import run_hanging_command_in_run_bounded
+from tests.process_helpers import (
+    POLL_SECONDS,
+    STARTUP_DEADLINE_SECONDS,
+    is_gone,
+    kill_quietly,
+    wait_for_file,
+)
 
 if TYPE_CHECKING:
     from concurrent.futures import Future

@@ -43,8 +43,8 @@ def _gremlin(gremlin_id: str) -> Gremlin:
         gremlin_id=gremlin_id,
         file_path='/path/to/source.py',
         line_number=1,
-        original_node=ast.parse('x > 0').body[0].value,  # type: ignore[attr-defined]
-        mutated_node=ast.parse('x >= 0').body[0].value,  # type: ignore[attr-defined]
+        original_node=ast.parse('x > 0', mode='eval').body,
+        mutated_node=ast.parse('x >= 0', mode='eval').body,
         operator_name='ComparisonOperatorSwap',
         description='> to >=',
     )
@@ -70,7 +70,14 @@ def control(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> MagicMock:
     monkeypatch.setattr('pytest_gremlins.plugin._get_rootdir', lambda _config: tmp_path)
     stub = create_autospec(run_control, return_value=LOADS)
     monkeypatch.setattr('pytest_gremlins.verdicts.run_control', stub)
+    # cast: create_autospec returns Any; the test reads the mock's call records, which the real function lacks
     return cast('MagicMock', stub)
+
+
+def _pytest_session() -> pytest.Session:
+    """A stand-in for the pytest session; the code under test reads only its ``config``, which is ``None`` here."""
+    # cast: pytest.Session is final, so no fake can subclass it; the code under test reads only its config
+    return cast('pytest.Session', SimpleNamespace(config=None))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class
 
 
 def _cache_hits(monkeypatch: pytest.MonkeyPatch, cached_ids: set[str]) -> None:
@@ -94,7 +101,7 @@ class DescribeLazyControlRun:
         _cache_hits(monkeypatch, {'g1', 'g2', 'g3'})
         control.return_value = FAILS
 
-        _verify_suite_loads_unmutated(SimpleNamespace(config=None), session)  # type: ignore[arg-type]
+        _verify_suite_loads_unmutated(_pytest_session(), session)
 
         control.assert_not_called()
         assert capsys.readouterr().err == ''
@@ -108,7 +115,7 @@ class DescribeLazyControlRun:
     ) -> None:
         _cache_hits(monkeypatch, {'g1'})
 
-        _verify_suite_loads_unmutated(SimpleNamespace(config=None), session)  # type: ignore[arg-type]
+        _verify_suite_loads_unmutated(_pytest_session(), session)
 
         assert control.call_args.args[1] == ['t.py::test_b', 't.py::test_c']
 
@@ -124,7 +131,7 @@ class DescribeLazyControlRun:
             lambda g: GremlinResult(gremlin=g, status=GremlinResultStatus.PARDONED) if g.gremlin_id != 'g3' else None,
         )
 
-        _verify_suite_loads_unmutated(SimpleNamespace(config=None), session)  # type: ignore[arg-type]
+        _verify_suite_loads_unmutated(_pytest_session(), session)
 
         assert control.call_args.args[1] == ['t.py::test_c']
 
@@ -139,7 +146,7 @@ class DescribeLazyControlRun:
         _cache_hits(monkeypatch, {'g1', 'g2'})
         control.return_value = FAILS
 
-        _verify_suite_loads_unmutated(SimpleNamespace(config=None), session)  # type: ignore[arg-type]
+        _verify_suite_loads_unmutated(_pytest_session(), session)
 
         assert session.load_failures_attributable is False
         assert (tmp_path / UNATTRIBUTABLE_MARKER).exists()

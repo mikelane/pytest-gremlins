@@ -9,11 +9,15 @@ import pytest
 from pytest_gremlins.instrumentation.gremlin import Gremlin
 
 
+def _set_attribute(target: object, name: str, value: object) -> None:
+    setattr(target, name, value)
+
+
 @pytest.mark.small
 class DescribeGremlinPardonedFields:
     """Tests for pardoned and pardon_reason fields on Gremlin."""
 
-    def it_defaults_pardoned_to_false(self):
+    def it_defaults_pardoned_to_false(self) -> None:
         g = Gremlin(
             gremlin_id='g001',
             file_path='example.py',
@@ -25,7 +29,7 @@ class DescribeGremlinPardonedFields:
         )
         assert g.pardoned is False
 
-    def it_defaults_pardon_reason_to_none(self):
+    def it_defaults_pardon_reason_to_none(self) -> None:
         g = Gremlin(
             gremlin_id='g001',
             file_path='example.py',
@@ -37,7 +41,7 @@ class DescribeGremlinPardonedFields:
         )
         assert g.pardon_reason is None
 
-    def it_accepts_pardoned_true(self):
+    def it_accepts_pardoned_true(self) -> None:
         g = Gremlin(
             gremlin_id='g001',
             file_path='example.py',
@@ -52,7 +56,7 @@ class DescribeGremlinPardonedFields:
         assert g.pardoned is True
         assert g.pardon_reason == 'equivalent: floor division is integer arithmetic'
 
-    def it_remains_immutable_with_pardoned_field(self):
+    def it_remains_immutable_with_pardoned_field(self) -> None:
         g = Gremlin(
             gremlin_id='g001',
             file_path='example.py',
@@ -63,4 +67,4 @@ class DescribeGremlinPardonedFields:
             description='< to <=',
         )
         with pytest.raises(AttributeError):
-            g.pardoned = True  # type: ignore[misc]
+            _set_attribute(g, 'pardoned', True)

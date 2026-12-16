@@ -1,6 +1,6 @@
 [project]
 name = "pytest-gremlins"
-version = "1.15.1"
+version = "1.16.0"
 description = "Fast-first mutation testing for pytest. Let the gremlins loose, see which ones survive."
 readme = "README.md"
 license = { text = "MIT" }
@@ -69,6 +69,7 @@ dev = [
     "ruff>=0.8.0",
     "tox>=4.61.5",
     "tox-uv>=1.36.0",
+    "ty>=1.4.0",
     "types-pyyaml>=6.0.12.20260906",
 ]
 
@@ -168,12 +169,12 @@ line-ending = "auto"
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = [
     "D",       # No docstrings required in tests
-    "ANN",     # No type annotations required in tests
     "PLR2004", # Magic values OK in tests
     "S101",    # assert is fine in tests
     "PT004",   # Fixtures don't need leading underscore
     "PT005",   # Fixtures don't need leading underscore
 ]
+# Every path under tests/ is annotated and ty-checked (#1148), so tests/ has no ANN ignore.
 "benchmarks/**/*.py" = [
     "D",       # No docstrings required in benchmarks (already has module docs)
     "ANN",     # No type annotations required in benchmarks
@@ -257,13 +258,39 @@ show_error_codes = true
 show_column_numbers = true
 pretty = true
 files = ["src/pytest_gremlins", "tests"]
+# verdict_sample is its own project with its own import root (see [tool.ty.src] below), so `import sample` resolves
+# only when pytest runs inside it.
+exclude = ["^tests/fixtures/verdict_sample/"]
 explicit_package_bases = true
-mypy_path = ["$MYPY_CONFIG_FILE_DIR", "$MYPY_CONFIG_FILE_DIR/src"]
+mypy_path = ["$MYPY_CONFIG_FILE_DIR", "$MYPY_CONFIG_FILE_DIR/src", "$MYPY_CONFIG_FILE_DIR/scripts"]
 
 [[tool.mypy.overrides]]
 module = "tests.*"
 disallow_untyped_defs = false
 disallow_untyped_decorators = false
+
+# pre-commit ships no type stubs and tests/config/test_precommit_hook_file_selection.py imports its classifier.
+# The section matches every tests.config module, so a mypy run on any one of them uses it (the unused-section
+# check in tests/config/test_mypy_tests_override.py stays satisfied).
+[[tool.mypy.overrides]]
+module = "tests.config.*"
+disable_error_code = ["import-untyped"]
+
+# =============================================================================
+# ty (blocks on src and tests in CI; mypy still runs until #1150)
+# =============================================================================
+[tool.ty.environment]
+python-version = "3.11"
+extra-paths = ["src", ".", "tests", "scripts"]
+
+# verdict_sample is its own project (its pyproject.toml makes it the rootdir), so its `sample` module stays off the
+# repository's import roots; putting it there would let any `import sample` in src or tests resolve, which it does not
+# at runtime.
+[tool.ty.src]
+exclude = ["tests/fixtures/verdict_sample"]
+
+[tool.ty.rules]
+all = "error"
 
 # =============================================================================
 # Pytest

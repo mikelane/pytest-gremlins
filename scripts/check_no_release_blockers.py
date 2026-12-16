@@ -151,7 +151,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 def _require_inputs(args: argparse.Namespace) -> str:
     """Validate the arguments and environment, returning the API token."""
     token = os.environ.get('GITHUB_TOKEN')
-    if not token:
+    if token is None or token == '':
         raise CannotCheckError('GITHUB_TOKEN is required')
     if not args.repo or REPO_PATTERN.fullmatch(args.repo) is None:
         raise CannotCheckError(

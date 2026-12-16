@@ -66,7 +66,7 @@ class JsonReporter:
             Pretty-printed JSON string.
         """
         data = self._build_report_data(score)
-        if skipped_files:
+        if skipped_files is not None and skipped_files:
             data['skipped_files'] = skipped_files
         return json.dumps(data, indent=2)
 

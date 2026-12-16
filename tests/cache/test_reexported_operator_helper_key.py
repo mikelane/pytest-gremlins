@@ -11,13 +11,14 @@ import importlib
 import sys
 from typing import (
     TYPE_CHECKING,
-    Any,
     NamedTuple,
 )
 
 import pytest
 
 from pytest_gremlins.cache.versions import installed_versions_fingerprint
+
+from .dynamic_operators import instantiate_operator
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -114,11 +115,7 @@ def _import_helper(monkeypatch: pytest.MonkeyPatch, qualname: str = 'HelperOpera
     monkeypatch.delitem(sys.modules, 'gremlin_pkg', raising=False)
     monkeypatch.delitem(sys.modules, 'gremlin_pkg._impl', raising=False)
     importlib.invalidate_caches()
-    holder: Any = importlib.import_module('gremlin_pkg')
-    for part in qualname.split('.'):
-        holder = getattr(holder, part)
-    operator: GremlinOperator = holder()
-    return operator
+    return instantiate_operator(importlib.import_module('gremlin_pkg'), qualname)
 
 
 def _make_package(

@@ -6,11 +6,14 @@ errors. Targets a single small file for fast execution (<60s).
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
 import subprocess
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 # Hang guard in seconds: the subprocess is killed past this, far above a normal run.
 HANG_GUARD_SECONDS = 180

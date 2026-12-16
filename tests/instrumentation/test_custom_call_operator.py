@@ -12,6 +12,7 @@ from typing import (
 
 import pytest
 
+from pytest_gremlins._typing_compat import override
 from pytest_gremlins.instrumentation.transformer import transform_source
 from pytest_gremlins.operators.comparison import ComparisonOperator
 
@@ -56,6 +57,7 @@ def _run_f(tree: ast.Module, active: str | None) -> object:
     ast.fix_missing_locations(tree)
     namespace: dict[str, object] = {'__gremlin_active__': active}
     exec(compile(tree, 'm.py', 'exec'), namespace)  # noqa: S102
+    # cast: the namespace holds the function the exec'd source defines; exec gives it no static type
     run_f = cast('Callable[[_QuerySet], object]', namespace['f'])
     return run_f(_QuerySet())
 
@@ -96,6 +98,7 @@ class _CountingFilterOperator(_FilterToExcludeOperator):
     def __init__(self) -> None:
         self.call_node_checks = 0
 
+    @override
     def can_mutate(self, node: ast.AST) -> bool:
         if isinstance(node, ast.Call):
             self.call_node_checks += 1
@@ -281,11 +284,11 @@ class _NegateReturnOperator:
         return f'{ast.unparse(original)} -> {ast.unparse(mutated)}'
 
 
-class _RaisingDescriptionPropertyOperator(_FilterToExcludeOperator):
+class _RaisingDescriptionPropertyOperator(_FilterMutationOperator):
     name = 'raising_property'
 
     @property
-    def get_description(self) -> object:  # type: ignore[override]
+    def get_description(self) -> object:
         msg = 'boom'
         raise RuntimeError(msg)
 
@@ -293,6 +296,7 @@ class _RaisingDescriptionPropertyOperator(_FilterToExcludeOperator):
 class _BlankDescriptionOperator(_FilterToExcludeOperator):
     name = 'blank_desc'
 
+    @override
     def get_description(self, original: ast.AST, mutated: ast.AST) -> str:  # noqa: ARG002
         return '   '
 

@@ -55,7 +55,7 @@ class SonarQubeExporter:
             severity: Issue severity (BLOCKER, CRITICAL, MAJOR, MINOR, INFO).
             effort_minutes: Estimated effort to fix each issue in minutes.
         """
-        self._project_root = project_root.rstrip('/') if project_root else None
+        self._project_root = project_root.rstrip('/') if project_root is not None and project_root != '' else None
         self._severity = severity
         self._effort_minutes = effort_minutes
 
@@ -187,6 +187,6 @@ class SonarQubeExporter:
         Returns:
             Normalized relative path.
         """
-        if self._project_root and file_path.startswith(self._project_root):
+        if self._project_root is not None and self._project_root != '' and file_path.startswith(self._project_root):
             return file_path[len(self._project_root) :].lstrip('/')
         return file_path

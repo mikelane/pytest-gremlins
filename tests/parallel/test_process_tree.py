@@ -9,7 +9,11 @@ import sys
 import time
 from typing import TYPE_CHECKING
 
-from process_helpers import (  # type: ignore[import-not-found]
+import pytest
+
+from pytest_gremlins import process_tree
+from pytest_gremlins.process_tree import run_bounded
+from tests.process_helpers import (
     REAP_DEADLINE_SECONDS,
     STARTUP_DEADLINE_SECONDS,
     environment_without_coverage_hook,
@@ -18,10 +22,6 @@ from process_helpers import (  # type: ignore[import-not-found]
     python,
     wait_for_file,
 )
-import pytest
-
-from pytest_gremlins import process_tree
-from pytest_gremlins.process_tree import run_bounded
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -8,12 +8,13 @@ session has ``--no-cov`` while its autoloading gremlin runs do not, so every gre
 
 from __future__ import annotations
 
-from cov_samples import (  # type: ignore[import-not-found]
+import pytest
+
+from tests.cov_samples import (
     SESSION_ARGS,
     assert_gremlins_ran_cleanly,
     write_project,
 )
-import pytest
 
 
 @pytest.fixture

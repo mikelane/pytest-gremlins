@@ -24,6 +24,7 @@ _XDIST_VALUE_OPTS = frozenset(
         '--rsyncignore',
         '--testrunuid',
         '--maxschedchunk',
+        '--ramp',
     }
 )
 

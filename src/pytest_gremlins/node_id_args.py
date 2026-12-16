@@ -44,6 +44,7 @@ def _read_node_ids(path: str) -> list[str]:
             node_ids = json.load(node_ids_file)
         except ValueError as decode_error:
             raise ValueError(f'node id file {path} is not valid JSON: {decode_error}') from decode_error
-    if not isinstance(node_ids, list) or not all(isinstance(node_id, str) for node_id in node_ids):
+    strings = [str(node_id) for node_id in node_ids if isinstance(node_id, str)] if isinstance(node_ids, list) else None
+    if strings is None or len(strings) != len(node_ids):
         raise ValueError(f'node id file {path} does not hold a list of node id strings')
-    return node_ids
+    return strings

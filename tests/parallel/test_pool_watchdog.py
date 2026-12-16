@@ -17,6 +17,7 @@ from pytest_gremlins.parallel.pool import (
     WorkerResult,
 )
 from pytest_gremlins.reporting.results import GremlinResultStatus
+from tests.parallel.executor_stand_ins import StandInExecutor
 from tests.parallel.watchdog_workers import (
     run_raising,
     run_scripted,
@@ -155,7 +156,7 @@ class DescribeAWatchdogThatFails:
 
         monkeypatch.setattr(WorkerPool, '_score_overdue_gremlins', failing_scoring)
         pool = WorkerPool(max_workers=1)
-        pool._executor = object()  # type: ignore[assignment]
+        pool._executor = StandInExecutor()
 
         with pytest.raises(RuntimeError, match='scoring failed'):
             pool.service()

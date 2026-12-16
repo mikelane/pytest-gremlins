@@ -6,8 +6,6 @@ import ast
 from collections.abc import Sequence
 from concurrent.futures import Future
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any
 from unittest.mock import (
     MagicMock,
     create_autospec,
@@ -45,8 +43,8 @@ def _gremlin(gremlin_id: str) -> Gremlin:
         gremlin_id=gremlin_id,
         file_path='/path/to/source.py',
         line_number=1,
-        original_node=ast.parse('x > 0').body[0].value,  # type: ignore[attr-defined]
-        mutated_node=ast.parse('x >= 0').body[0].value,  # type: ignore[attr-defined]
+        original_node=ast.parse('x > 0', mode='eval').body,
+        mutated_node=ast.parse('x >= 0', mode='eval').body,
         operator_name='ComparisonOperatorSwap',
         description='> to >=',
     )
@@ -142,7 +140,7 @@ class _ImmediatePool:
     def service(self) -> list[str]:
         return []
 
-    def submit(self, *, gremlin_id: str, **_kwargs: Any) -> Future[WorkerResult]:
+    def submit(self, *, gremlin_id: str, **_kwargs: object) -> Future[WorkerResult]:
         self.submitted.append(gremlin_id)
         future: Future[WorkerResult] = Future()
         future.set_result(WorkerResult(gremlin_id=gremlin_id, status=GremlinResultStatus.SURVIVED))
@@ -221,7 +219,7 @@ class DescribeUnattributableMarkerWriteFailure:
         full_disk_dir.__truediv__.return_value = marker
         session.instrumented_dir = full_disk_dir
 
-        _verify_suite_loads_unmutated(SimpleNamespace(config=None), session)  # type: ignore[arg-type]
+        _verify_suite_loads_unmutated(create_autospec(pytest.Session, instance=True), session)
 
         assert session.load_failures_attributable is False
         assert DISK_FULL in capsys.readouterr().err

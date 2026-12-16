@@ -11,19 +11,19 @@ from __future__ import annotations
 from pathlib import Path
 import subprocess
 import sys
-from typing import Any
 
-from process_helpers import (  # type: ignore[import-not-found]
+import pytest
+
+from pytest_gremlins import process_tree
+from pytest_gremlins.process_tree import run_bounded
+from tests.parallel.process_start_hooks import after_start
+from tests.process_helpers import (
     environment_without_coverage_hook,
     is_gone,
     kill_quietly,
     python,
     wait_for_file,
 )
-import pytest
-
-from pytest_gremlins import process_tree
-from pytest_gremlins.process_tree import run_bounded
 
 TIMEOUT_SECONDS = 2.0
 SHORT_DRAIN_SECONDS = 0.2
@@ -71,13 +71,11 @@ class DescribeRunBoundedInterruptedAsTheTimeoutIsHandled:
         started: list[int] = []
         real_start = process_tree._start
 
-        def recording_start(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
-            process = real_start(*args, **kwargs)
+        def record(process: subprocess.Popen[bytes]) -> None:
             started.append(process.pid)
-            return process
 
         monkeypatch.setattr(process_tree, 'PIPE_DRAIN_SECONDS', SHORT_DRAIN_SECONDS)
-        monkeypatch.setattr(process_tree, '_start', recording_start)
+        monkeypatch.setattr(process_tree, '_start', after_start(real_start, record))
         monkeypatch.setattr(process_tree, '_register', _interrupted_on_entry)
         try:
             with pytest.raises(KeyboardInterrupt):

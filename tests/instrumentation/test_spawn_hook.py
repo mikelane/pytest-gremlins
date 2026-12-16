@@ -16,7 +16,6 @@ import subprocess
 import sys
 from typing import (
     TYPE_CHECKING,
-    cast,
 )
 import zlib
 
@@ -37,7 +36,9 @@ from pytest_gremlins.instrumentation.spawn_hook import (
 )
 
 if TYPE_CHECKING:
+    from importlib.machinery import ModuleSpec
     from pathlib import Path
+    from types import ModuleType
 
 INSTRUMENTED = 'VALUE = "instrumented"\n'
 ORIGINAL = 'VALUE = "original"\n'
@@ -46,10 +47,19 @@ CHILD_TIMEOUT_SECONDS = 60
 RunChild = Callable[..., subprocess.CompletedProcess[str]]
 
 
+class _OtherImportHook:
+    """A meta path finder that claims no module."""
+
+    def find_spec(
+        self, _fullname: str, _path: Sequence[str] | None, _target: ModuleType | None = None
+    ) -> ModuleSpec | None:
+        return None
+
+
 def _sources_for(origin: Path, source: str = INSTRUMENTED) -> dict[str, InstrumentedEntry]:
     tree = base64.b64encode(zlib.compress(pickle.dumps(ast.parse(source)))).decode('ascii')
-    entry = {'tree': tree, 'source': source, 'origin': str(origin)}
-    return {normalize_origin(str(origin)): cast('InstrumentedEntry', entry)}
+    entry = InstrumentedEntry(tree=tree, source=source, origin=str(origin))
+    return {normalize_origin(str(origin)): entry}
 
 
 def _finders_in(meta_path: Sequence[object]) -> list[object]:
@@ -123,7 +133,7 @@ class DescribeInstallIsIdempotent:
     def it_puts_the_finder_back_in_front_of_a_hook_that_displaced_it(self, target: Path) -> None:
         sources = _sources_for(target)
         finder = install(sources)
-        sys.meta_path.insert(0, object())  # type: ignore[arg-type]  # pytest's assertion-rewrite hook, say
+        sys.meta_path.insert(0, _OtherImportHook())  # pytest's assertion-rewrite hook, say
 
         install(sources)
 

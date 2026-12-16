@@ -358,6 +358,9 @@ group (`start_new_session` on POSIX, `CREATE_NEW_PROCESS_GROUP` on Windows). On 
 whole group is ended, so children of a timed-out test do not pile up, and reading the output afterwards is bounded
 so a stray process holding the pipes cannot stall a worker. This lives in `pytest_gremlins.process_tree`.
 
+The shards of the sharded coverage pre-scan follow the same contract: each starts in its own session and is
+registered, a timeout or an interrupt kills its whole tree, and a SIGTERM to the pytest process ends them too.
+
 Because a command in its own session no longer shares the caller's process group, signals sent to that group do not
 reach it. `process_tree` keeps a registry of the live commands, each recorded with the process that started it, and
 ends them in these cases:

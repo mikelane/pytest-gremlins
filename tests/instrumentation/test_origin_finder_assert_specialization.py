@@ -279,6 +279,7 @@ class DescribeGremlinLoaderRewritesSourceForPytestsHook:
 
         loader.exec_module(module)
 
+        # cast: GremlinLoader's resource-reader hook returns a reader typed only by the stdlib protocol
         reader = cast('_PathReader', cast('_ResourceReaderSource', loader).get_resource_reader('recorded_mod'))
         assert reader.path == Path(_ORIGIN).parent
 

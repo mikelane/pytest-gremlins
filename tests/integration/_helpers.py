@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 EXECUTION_MODES = {
     'default': (),

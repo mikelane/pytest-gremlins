@@ -11,12 +11,22 @@ from pathlib import Path
 import subprocess
 import sys
 from typing import (
-    Any,
-    cast,
+    TYPE_CHECKING,
 )
 
 import pytest
 import yaml
+
+from tests.json_documents import (
+    json_object,
+    json_object_map,
+    json_objects,
+    json_text,
+    yaml_mapping,
+)
+
+if TYPE_CHECKING:
+    from tests.json_documents import JsonObject
 
 CI_WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'ci.yml'
 DETECT_JOB = 'verdict-changes'
@@ -29,17 +39,17 @@ POSIX_ONLY = pytest.mark.skipif(
 )
 
 
-def _jobs() -> dict[str, Any]:
-    return cast('dict[str, Any]', yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8'))['jobs'])
+def _jobs() -> dict[str, JsonObject]:
+    return json_object_map(yaml_mapping(yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8')))['jobs'])
 
 
 def _step_commands(job: str) -> str:
-    return '\n'.join(step.get('run', '') for step in _jobs()[job]['steps'])
+    return '\n'.join(json_text(step.get('run', '')) for step in json_objects(_jobs()[job]['steps']))
 
 
 def _verify_script() -> str:
-    steps = _jobs()[AGGREGATE_JOB]['steps']
-    return cast('str', next(step for step in steps if step['name'] == 'Verify all jobs succeeded')['run'])
+    steps = json_objects(_jobs()[AGGREGATE_JOB]['steps'])
+    return json_text(next(step for step in steps if json_text(step['name']) == 'Verify all jobs succeeded')['run'])
 
 
 def _run_verify_script(*, guarded: str, detect_result: str, check_result: str) -> int:
@@ -73,13 +83,13 @@ def _run_verify_script(*, guarded: str, detect_result: str, check_result: str) -
 @pytest.mark.medium
 class DescribeVerdictChangeJobs:
     def it_looks_for_guarded_changes_only_when_source_changed(self) -> None:
-        assert _jobs()[DETECT_JOB]['if'] == "needs.changes.outputs.src == 'true'"
+        assert json_text(_jobs()[DETECT_JOB]['if']) == "needs.changes.outputs.src == 'true'"
 
     def it_lists_guarded_changes_with_the_guard_file_set(self) -> None:
         assert f'{SCRIPT} guarded-changes' in _step_commands(DETECT_JOB)
 
     def it_runs_the_check_only_when_a_guarded_path_changed(self) -> None:
-        assert _jobs()[CHECK_JOB]['if'] == f"needs.{DETECT_JOB}.outputs.guarded == 'true'"
+        assert json_text(_jobs()[CHECK_JOB]['if']) == f"needs.{DETECT_JOB}.outputs.guarded == 'true'"
 
     def it_runs_the_sample_twice_and_compares_the_verdicts(self) -> None:
         commands = _step_commands(CHECK_JOB)
@@ -87,15 +97,17 @@ class DescribeVerdictChangeJobs:
         assert (commands.count(f'{SCRIPT} run'), f'{SCRIPT} compare' in commands) == (2, True)
 
     def it_compares_against_the_release_tag_reachable_from_the_base(self) -> None:
-        compare = next(step for step in _jobs()[CHECK_JOB]['steps'] if step.get('name') == 'Compare verdicts')
+        compare = next(
+            step for step in json_objects(_jobs()[CHECK_JOB]['steps']) if step.get('name') == 'Compare verdicts'
+        )
 
-        assert '--released-ref "$BASE_SHA"' in compare['run']
-        assert compare['env']['BASE_SHA'] == f'${{{{ needs.{DETECT_JOB}.outputs.base-sha }}}}'
+        assert '--released-ref "$BASE_SHA"' in json_text(compare['run'])
+        assert json_object(compare['env'])['BASE_SHA'] == f'${{{{ needs.{DETECT_JOB}.outputs.base-sha }}}}'
 
     def it_fetches_tags_so_the_release_markers_can_be_read(self) -> None:
-        checkout = _jobs()[CHECK_JOB]['steps'][0]
+        checkout = json_objects(_jobs()[CHECK_JOB]['steps'])[0]
 
-        assert (checkout['with']['fetch-depth'], checkout['with']['fetch-tags']) == (0, True)
+        assert (json_object(checkout['with'])['fetch-depth'], json_object(checkout['with'])['fetch-tags']) == (0, True)
 
     def it_disables_the_gremlin_cache_for_both_runs(self) -> None:
         assert '--gremlin-cache' not in _step_commands(CHECK_JOB)

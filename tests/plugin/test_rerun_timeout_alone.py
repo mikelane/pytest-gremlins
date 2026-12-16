@@ -13,6 +13,7 @@ from typing import (
 )
 from unittest.mock import (
     MagicMock,
+    NonCallableMagicMock,
     create_autospec,
 )
 
@@ -53,8 +54,8 @@ def _gremlin() -> Gremlin:
         gremlin_id='g001',
         file_path='/path/to/source.py',
         line_number=1,
-        original_node=ast.parse('x > 0').body[0].value,  # type: ignore[attr-defined]
-        mutated_node=ast.parse('x >= 0').body[0].value,  # type: ignore[attr-defined]
+        original_node=ast.parse('x > 0', mode='eval').body,
+        mutated_node=ast.parse('x >= 0', mode='eval').body,
         operator_name='ComparisonOperatorSwap',
         description='> to >=',
     )
@@ -73,6 +74,7 @@ def session(tmp_path: Path) -> GremlinSession:
 def fake_solo_run(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     solo_run = create_autospec(_test_gremlin, return_value=_pooled(GremlinResultStatus.SURVIVED))
     monkeypatch.setattr('pytest_gremlins.verdicts._test_gremlin', solo_run)
+    # cast: create_autospec returns Any; the test reads the mock's call records, which the real function lacks
     return cast('MagicMock', solo_run)
 
 
@@ -80,6 +82,7 @@ def fake_solo_run(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 def fake_unmutated_run(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     unmutated_run = create_autospec(run_unmutated, return_value=FINISHES_QUICKLY)
     monkeypatch.setattr('pytest_gremlins.verdicts.run_unmutated', unmutated_run)
+    # cast: create_autospec returns Any; the test reads the mock's call records, which the real function lacks
     return cast('MagicMock', unmutated_run)
 
 
@@ -169,14 +172,15 @@ class DescribeRerunningAPooledTimeoutAlone:
 @pytest.mark.usefixtures('fake_unmutated_run')
 class DescribeCachingOfSoloRerunResults:
     @pytest.fixture
-    def cache(self, session: GremlinSession) -> MagicMock:
+    def cache(self, session: GremlinSession) -> NonCallableMagicMock:
         cache = create_autospec(IncrementalCache, instance=True)
         session.cache_enabled = True
         session.cache = cache
         session.source_hashes = {'/path/to/source.py': 'hash'}
         session.test_node_ids = {'t.py::test_a': 't.py::test_a'}
         session.test_hashes = {'t.py': 'test_hash'}
-        return cast('MagicMock', cache)
+        # cast: create_autospec returns Any; an instance spec builds a NonCallableMagicMock with the call records
+        return cast('NonCallableMagicMock', cache)
 
     @pytest.mark.parametrize(
         ('solo', 'expected'),
@@ -190,7 +194,7 @@ class DescribeCachingOfSoloRerunResults:
         *,
         session: GremlinSession,
         fake_solo_run: MagicMock,
-        cache: MagicMock,
+        cache: NonCallableMagicMock,
         tmp_path: Path,
         solo: GremlinResult,
         expected: str,

@@ -12,7 +12,10 @@ from datetime import (
 )
 import json
 import logging
+import os
 from pathlib import Path
+import shutil
+import tempfile
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -25,6 +28,8 @@ if TYPE_CHECKING:
     from pytest_gremlins.reporting.score import MutationScore
 
 logger = logging.getLogger(__name__)
+
+HistoryEntry = dict[str, Any]  # any: read from a history.json the user may have edited, unvalidated
 
 
 class HistoryReadError(OSError):
@@ -51,7 +56,7 @@ class HistoryWriteError(OSError):
         strerror: str | None,
         filename: str | None = None,
         *,
-        entries: list[dict[str, Any]] | None = None,
+        entries: list[HistoryEntry] | None = None,
     ) -> None:
         if errno is None:
             super().__init__(strerror)
@@ -80,7 +85,7 @@ def _build_operator_data(score: MutationScore) -> dict[str, dict[str, int]]:
     return op_data
 
 
-def _read_existing(path: Path) -> tuple[list[dict[str, Any]], ValueError | RecursionError | None]:
+def _read_existing(path: Path) -> tuple[list[HistoryEntry], ValueError | RecursionError | None]:
     """Read the existing history, returning ``([], decode_error)`` when its content cannot be decoded."""
     if not path.exists():
         return [], None
@@ -92,10 +97,38 @@ def _read_existing(path: Path) -> tuple[list[dict[str, Any]], ValueError | Recur
         return [], error
 
 
-def _write_history(path: Path, entries: list[dict[str, Any]], decode_error: ValueError | RecursionError | None) -> None:
+def _replace_text(path: Path, text: str) -> None:
+    """Write *text* to *path* so that a failed write leaves the existing file as it was.
+
+    The text goes to a temporary file next to the symlink-resolved target, which takes the target's mode and then
+    replaces it, so a symlink keeps pointing at the updated file. A new file, a file the user cannot write (so a
+    read-only file still refuses the write), or one whose directory does not let a temporary file be created, is
+    written in place.
+    """
+    target = Path(os.path.realpath(path))
+    if not target.is_file() or not os.access(target, os.W_OK):
+        path.write_text(text, encoding='utf-8')
+        return
+    try:
+        fd, temp_name = tempfile.mkstemp(prefix=f'.{target.name}.', suffix='.tmp', dir=target.parent)
+    except PermissionError:
+        path.write_text(text, encoding='utf-8')
+        return
+    os.close(fd)
+    temp_path = Path(temp_name)
+    try:
+        temp_path.write_text(text, encoding='utf-8')
+        shutil.copymode(target, temp_path)
+        temp_path.replace(target)
+    except BaseException:
+        temp_path.unlink(missing_ok=True)
+        raise
+
+
+def _write_history(path: Path, entries: list[HistoryEntry], decode_error: ValueError | RecursionError | None) -> None:
     """Write *entries*, mapping a write failure to the error that says what was lost."""
     try:
-        path.write_text(json.dumps(entries, indent=2), encoding='utf-8')
+        _replace_text(path, json.dumps(entries, indent=2))
     except OSError as write_error:
         if decode_error is not None:
             message = (
@@ -173,7 +206,7 @@ def append_history_entry(
     return path
 
 
-def load_history(history_path: Path) -> list[dict[str, Any]]:
+def load_history(history_path: Path) -> list[HistoryEntry]:
     """Load history entries from the JSON file.
 
     Args:
@@ -186,7 +219,7 @@ def load_history(history_path: Path) -> list[dict[str, Any]]:
     try:
         if not history_path.exists():
             return []
-        result: list[dict[str, Any]] = json.loads(history_path.read_text(encoding='utf-8'))
+        result: list[HistoryEntry] = json.loads(history_path.read_text(encoding='utf-8'))
     except (ValueError, RecursionError, OSError):
         logger.warning('Could not load history from %s', history_path, exc_info=True, extra=TERMINAL_NOTICE)
         return []

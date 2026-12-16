@@ -9,12 +9,24 @@ from __future__ import annotations
 import configparser
 from pathlib import Path
 import tomllib
-from typing import Any
+from typing import TYPE_CHECKING
 
 from packaging.requirements import Requirement
 from packaging.version import Version
 import pytest
 import yaml
+
+from tests.json_documents import (
+    json_list,
+    json_object,
+    json_object_map,
+    json_objects,
+    json_text,
+    yaml_mapping,
+)
+
+if TYPE_CHECKING:
+    from tests.json_documents import JsonObject
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LATEST = 'latest'
@@ -32,9 +44,17 @@ def _pytest_floor(requirement_lines: list[str]) -> Version:
     raise AssertionError('no pytest requirement found')
 
 
+def _ci_workflow() -> dict[object, object]:
+    return yaml_mapping(yaml.safe_load((REPO_ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')))
+
+
+def _ci_job(job_id: str) -> JsonObject:
+    return json_object_map(_ci_workflow()['jobs'])[job_id]
+
+
 def _ci_pytest_axis() -> list[str]:
-    workflow: dict[str, Any] = yaml.safe_load((REPO_ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
-    return list(workflow['jobs']['pytest-compat']['strategy']['matrix']['pytest'])
+    matrix = json_object(json_object(_ci_job('pytest-compat')['strategy'])['matrix'])
+    return [json_text(version) for version in json_list(matrix['pytest'])]
 
 
 @pytest.mark.medium
@@ -63,17 +83,14 @@ class DescribePytestVersionMatrix:
         assert OLDEST_RELEASE_OF_MAJOR_9 in _ci_pytest_axis()
 
     def it_includes_the_compat_job_in_the_aggregate_check(self) -> None:
-        workflow = yaml.safe_load((REPO_ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
-
-        assert 'pytest-compat' in workflow['jobs']['all-checks']['needs']
+        assert 'pytest-compat' in json_list(_ci_job('all-checks')['needs'])
 
     def it_runs_the_compat_job_on_python_3_12(self) -> None:
-        workflow = yaml.safe_load((REPO_ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
-
-        assert workflow['jobs']['pytest-compat']['env']['UV_PYTHON'] == '3.12'
+        assert json_object(_ci_job('pytest-compat')['env'])['UV_PYTHON'] == '3.12'
 
     def it_reruns_compat_when_tox_ini_changes(self) -> None:
-        workflow = yaml.safe_load((REPO_ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
-        filters = yaml.safe_load(workflow['jobs']['changes']['steps'][1]['with']['filters'])
+        filters = yaml.safe_load(
+            json_text(json_object(json_objects(_ci_job('changes')['steps'])[1]['with'])['filters'])
+        )
 
         assert 'tox.ini' in filters['src']

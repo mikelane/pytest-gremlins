@@ -12,7 +12,6 @@ import ast
 import copy
 import hashlib
 import json
-from typing import Any
 
 import pytest
 
@@ -39,7 +38,7 @@ def _count_nodes_copied(monkeypatch: pytest.MonkeyPatch, source: str) -> int:
     nodes_copied = 0
     real_copy = copy.copy
 
-    def counting_copy(node: Any) -> Any:
+    def counting_copy(node: object) -> object:
         nonlocal nodes_copied
         nodes_copied += isinstance(node, ast.AST)
         return real_copy(node)

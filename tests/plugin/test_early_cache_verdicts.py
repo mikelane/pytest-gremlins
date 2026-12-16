@@ -29,8 +29,8 @@ def _result(status: GremlinResultStatus, killing_test: str | None = None) -> Gre
         gremlin_id='g001',
         file_path='/path/to/source.py',
         line_number=1,
-        original_node=ast.parse('x > 0').body[0].value,  # type: ignore[attr-defined]
-        mutated_node=ast.parse('x >= 0').body[0].value,  # type: ignore[attr-defined]
+        original_node=ast.parse('x > 0', mode='eval').body,
+        mutated_node=ast.parse('x >= 0', mode='eval').body,
         operator_name='ComparisonOperatorSwap',
         description='> to >=',
     )

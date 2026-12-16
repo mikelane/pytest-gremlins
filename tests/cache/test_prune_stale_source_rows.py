@@ -8,6 +8,8 @@ import pytest
 
 from pytest_gremlins.cache.store import ResultStore
 
+from .cached_entries import partial_entry
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
@@ -15,7 +17,7 @@ if TYPE_CHECKING:
     from pytest_gremlins.cache.types import CachedGremlinResult
 
 KEY_TAIL = 'tests:opt=0:reruns=0x0.0:rr={}:v=ver:rf20'
-RESULT: CachedGremlinResult = {'status': 'zapped'}  # type: ignore[typeddict-item]
+RESULT: CachedGremlinResult = partial_entry(status='zapped')
 
 
 def _key(gremlin_id: str, source_hash: str, tail: str = KEY_TAIL) -> str:

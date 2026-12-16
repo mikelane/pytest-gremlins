@@ -30,8 +30,8 @@ def _make_controller_session(tmp_path: Path) -> MagicMock:
     """Build a mock pytest.Session configured as an xdist controller (no workerinput)."""
     mock_pluginmanager = MagicMock()  # PytestPluginManager: sets attrs dynamically; bare-mock: ok
     mock_pluginmanager.get_plugin.return_value = None
-    mock_config = MagicMock(spec=['rootdir', 'pluginmanager'])
-    mock_config.rootdir = str(tmp_path)
+    mock_config = MagicMock(spec=['rootpath', 'pluginmanager'])
+    mock_config.rootpath = tmp_path
     mock_config.pluginmanager = mock_pluginmanager
     session = MagicMock(spec=pytest.Session)
     session.config = mock_config
@@ -62,7 +62,7 @@ class DescribeCollectionFinishWorkerGuard:
         """Non-worker config causes pytest_collection_finish to proceed normally."""
         session = MagicMock(spec=pytest.Session)
         session.config = MagicMock(spec=[])
-        session.config.rootdir = str(tmp_path)
+        session.config.rootpath = tmp_path
         session.items = []
 
         gs = GremlinSession(enabled=True)
@@ -97,7 +97,7 @@ class DescribeSessionFinishWorkerGuard:
         """Non-worker config causes pytest_sessionfinish to proceed with mutations."""
         session = MagicMock(spec=pytest.Session)
         session.config = MagicMock(spec=[])
-        session.config.rootdir = str(tmp_path)
+        session.config.rootpath = tmp_path
         session.config.pluginmanager = MagicMock()  # PytestPluginManager: sets attrs dynamically; bare-mock: ok
         session.config.pluginmanager.get_plugin.return_value = None
 

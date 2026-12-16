@@ -9,6 +9,7 @@ from collections.abc import (
 )
 from concurrent.futures import Future
 from pathlib import Path
+from typing import cast
 from unittest.mock import (
     MagicMock,
     create_autospec,
@@ -18,12 +19,16 @@ from unittest.mock import (
 import pytest
 
 from pytest_gremlins import plugin
+from pytest_gremlins._typing_compat import override
 from pytest_gremlins.cache.incremental import IncrementalCache
 from pytest_gremlins.cache.periodic_flush import PeriodicFlusher
 from pytest_gremlins.instrumentation.gremlin import Gremlin
 from pytest_gremlins.parallel.aggregator import ResultAggregator
 from pytest_gremlins.parallel.exit_codes import COLLECTION_KILLING_TEST
-from pytest_gremlins.parallel.pool import WorkerResult
+from pytest_gremlins.parallel.pool import (
+    WATCHDOG_TICK_SECONDS,
+    WorkerResult,
+)
 from pytest_gremlins.plugin import (
     GremlinSession,
     _collect_batch_results,
@@ -41,8 +46,8 @@ def _gremlin(gremlin_id: str) -> Gremlin:
         gremlin_id=gremlin_id,
         file_path='/path/to/source.py',
         line_number=1,
-        original_node=ast.parse('x > 0').body[0].value,  # type: ignore[attr-defined]
-        mutated_node=ast.parse('x >= 0').body[0].value,  # type: ignore[attr-defined]
+        original_node=ast.parse('x > 0', mode='eval').body,
+        mutated_node=ast.parse('x >= 0', mode='eval').body,
         operator_name='ComparisonOperatorSwap',
         description='> to >=',
     )
@@ -55,21 +60,22 @@ def _finished(worker_result: WorkerResult) -> Future[WorkerResult]:
 
 
 @pytest.fixture
-def cache() -> IncrementalCache:
-    cache: IncrementalCache = create_autospec(IncrementalCache, instance=True)
-    return cache
+def cache() -> MagicMock:
+    # cast: create_autospec returns Any; the test reads the mock's call records, which IncrementalCache lacks
+    return cast('MagicMock', create_autospec(IncrementalCache, instance=True))
 
 
 @pytest.fixture
-def gremlin_session(cache: IncrementalCache) -> GremlinSession:
-    session: GremlinSession = create_autospec(GremlinSession, instance=True)
+def gremlin_session(cache: MagicMock) -> GremlinSession:
+    session = create_autospec(GremlinSession, instance=True)
     session.cache = cache
     session.cache_enabled = True
     # Real values: autospec only exposes default_factory dataclass fields on Python 3.14 and later.
     session.source_hashes = {}
     session.terminal_notices = []
     session.load_failures_attributable = True
-    return session
+    # cast: create_autospec returns Any; the autospecced mock has the GremlinSession fields the code under test reads
+    return cast('GremlinSession', session)
 
 
 @pytest.fixture
@@ -144,7 +150,7 @@ def _collect_stuck(
 @pytest.mark.small
 class DescribeCollectPooledResults:
     def it_caches_final_verdicts_as_they_arrive(
-        self, gremlin_session: GremlinSession, cache: IncrementalCache, cache_calls: list[str]
+        self, gremlin_session: GremlinSession, cache: MagicMock, cache_calls: list[str]
     ) -> None:
         cached = _collect(
             [
@@ -156,7 +162,7 @@ class DescribeCollectPooledResults:
 
         assert cached == {'g1', 'g2'}
         assert sorted(cache_calls) == ['g1', 'g2']
-        cache.flush.assert_called_once_with()  # type: ignore[attr-defined]
+        cache.flush.assert_called_once_with()
 
     def it_hands_the_cache_the_worker_verdict_and_the_gremlin_selection(self, gremlin_session: GremlinSession) -> None:
         with patch.object(plugin, '_cache_gremlin_result') as cache_result:
@@ -170,7 +176,7 @@ class DescribeCollectPooledResults:
         assert (result.status, result.killing_test) == (GremlinResultStatus.ZAPPED, 'tests/test_a.py::test_a')
 
     def it_records_a_worker_failure_as_an_error_without_caching_it(
-        self, gremlin_session: GremlinSession, cache: IncrementalCache, cache_calls: list[str]
+        self, gremlin_session: GremlinSession, cache: MagicMock, cache_calls: list[str]
     ) -> None:
         failed: Future[WorkerResult] = Future()
         failed.set_exception(RuntimeError('worker crashed'))
@@ -182,7 +188,7 @@ class DescribeCollectPooledResults:
 
         assert cached == set()
         assert cache_calls == []
-        cache.flush.assert_not_called()  # type: ignore[attr-defined]
+        cache.flush.assert_not_called()
         assert [(r.gremlin_id, r.status, r.error_output) for r in aggregator.get_results()] == [
             ('g1', GremlinResultStatus.ERROR, 'worker crashed')
         ]
@@ -222,13 +228,13 @@ class DescribeCollectPooledResults:
 
     @pytest.mark.usefixtures('cache_calls')
     def it_does_not_flush_the_cache_when_caching_is_off(
-        self, gremlin_session: GremlinSession, cache: IncrementalCache
+        self, gremlin_session: GremlinSession, cache: MagicMock
     ) -> None:
         gremlin_session.cache_enabled = False
 
         _collect([WorkerResult('g1', GremlinResultStatus.SURVIVED)], gremlin_session)
 
-        cache.flush.assert_not_called()  # type: ignore[attr-defined]
+        cache.flush.assert_not_called()
 
     @pytest.mark.usefixtures('cache_calls')
     def it_collects_without_a_cache_object(self, gremlin_session: GremlinSession) -> None:
@@ -239,13 +245,13 @@ class DescribeCollectPooledResults:
         assert cached == {'g1'}
 
     def it_does_not_cache_a_timeout_before_it_is_confirmed(
-        self, gremlin_session: GremlinSession, cache: IncrementalCache, cache_calls: list[str]
+        self, gremlin_session: GremlinSession, cache: MagicMock, cache_calls: list[str]
     ) -> None:
         cached = _collect([WorkerResult('g1', GremlinResultStatus.TIMEOUT)], gremlin_session)
 
         assert cached == set()
         assert cache_calls == []
-        cache.flush.assert_not_called()  # type: ignore[attr-defined]
+        cache.flush.assert_not_called()
 
     def it_does_not_cache_a_collection_kill_before_it_is_confirmed(
         self, gremlin_session: GremlinSession, cache_calls: list[str]
@@ -258,7 +264,7 @@ class DescribeCollectPooledResults:
         assert cache_calls == []
 
     def it_flushes_the_cache_when_the_wait_is_interrupted(
-        self, gremlin_session: GremlinSession, cache: IncrementalCache, cache_calls: list[str]
+        self, gremlin_session: GremlinSession, cache: MagicMock, cache_calls: list[str]
     ) -> None:
         finished = _finished(WorkerResult('g1', GremlinResultStatus.SURVIVED))
         stuck: Future[WorkerResult] = Future()
@@ -267,17 +273,17 @@ class DescribeCollectPooledResults:
             _collect_stuck(finished, stuck, gremlin_session)
 
         assert cache_calls == ['g1']
-        cache.flush.assert_called_once_with()  # type: ignore[attr-defined]
+        cache.flush.assert_called_once_with()
 
     def it_flushes_on_the_interval_while_a_stuck_gremlin_keeps_the_wait_open(
-        self, gremlin_session: GremlinSession, cache: IncrementalCache
+        self, gremlin_session: GremlinSession, cache: MagicMock
     ) -> None:
         finished = _finished(WorkerResult('g1', GremlinResultStatus.SURVIVED))
         stuck: Future[WorkerResult] = Future()
         flushes_before_second_wait: list[int] = []
 
         def on_second_wait() -> None:
-            flushes_before_second_wait.append(cache.flush.call_count)  # type: ignore[attr-defined]
+            flushes_before_second_wait.append(cache.flush.call_count)
 
         flusher = PeriodicFlusher(cache.flush, every_results=100, every_seconds=0.0)
         with (
@@ -345,7 +351,7 @@ class DescribeCollectPooledResults:
             )
 
         assert events == ['service', 'wait']
-        assert seen_kwargs[0]['timeout'] == pytest.approx(plugin.WATCHDOG_TICK_SECONDS)
+        assert seen_kwargs[0]['timeout'] == pytest.approx(WATCHDOG_TICK_SECONDS)
 
     @pytest.mark.usefixtures('cache_calls')
     def it_collects_a_verdict_the_watchdog_settles(self, gremlin_session: GremlinSession) -> None:
@@ -377,7 +383,7 @@ class DescribeCollectPooledResults:
     ) -> None:
         stuck: Future[WorkerResult] = Future()
         seen_kwargs: list[dict[str, object]] = []
-        flusher = PeriodicFlusher(lambda: None, every_seconds=plugin.WATCHDOG_TICK_SECONDS / 4)
+        flusher = PeriodicFlusher(lambda: None, every_seconds=WATCHDOG_TICK_SECONDS / 4)
 
         def scripted_wait(*_: object, **kwargs: object) -> _WaitOutcome:
             seen_kwargs.append(kwargs)
@@ -398,7 +404,7 @@ class DescribeCollectPooledResults:
                 not_run_ids=set(),
             )
 
-        assert seen_kwargs[0]['timeout'] == pytest.approx(plugin.WATCHDOG_TICK_SECONDS / 4)
+        assert seen_kwargs[0]['timeout'] == pytest.approx(WATCHDOG_TICK_SECONDS / 4)
 
 
 @pytest.mark.small
@@ -438,7 +444,7 @@ def _collect_batches(
 @pytest.mark.small
 class DescribeCollectBatchResults:
     def it_caches_final_verdicts_from_every_batch(
-        self, gremlin_session: GremlinSession, cache: IncrementalCache, cache_calls: list[str]
+        self, gremlin_session: GremlinSession, cache: MagicMock, cache_calls: list[str]
     ) -> None:
         unconfirmed, cached = _collect_batches(
             [
@@ -454,7 +460,7 @@ class DescribeCollectBatchResults:
             ('g1', GremlinResultStatus.SURVIVED),
             ('g2', GremlinResultStatus.ZAPPED),
         ]
-        cache.flush.assert_called_once_with()  # type: ignore[attr-defined]
+        cache.flush.assert_called_once_with()
 
     def it_returns_a_timeout_unconfirmed_and_uncached(
         self, gremlin_session: GremlinSession, cache_calls: list[str]
@@ -500,7 +506,7 @@ class DescribeCollectBatchResults:
         assert [r.gremlin.gremlin_id for r in unconfirmed] == ['g1']
 
     def it_flushes_the_cache_when_a_later_batch_is_interrupted(
-        self, gremlin_session: GremlinSession, cache: IncrementalCache, cache_calls: list[str]
+        self, gremlin_session: GremlinSession, cache: MagicMock, cache_calls: list[str]
     ) -> None:
         def interrupted_after_one_batch() -> Iterator[list[WorkerResult]]:
             yield [WorkerResult('g1', GremlinResultStatus.SURVIVED)]
@@ -510,7 +516,7 @@ class DescribeCollectBatchResults:
             _collect_batches(interrupted_after_one_batch(), gremlin_session)
 
         assert cache_calls == ['g1']
-        cache.flush.assert_called_once_with()  # type: ignore[attr-defined]
+        cache.flush.assert_called_once_with()
 
     def it_closes_the_batch_source_when_an_interrupt_lands_between_yields(
         self, gremlin_session: GremlinSession
@@ -534,29 +540,35 @@ class DescribeCollectBatchResults:
 
     @pytest.mark.usefixtures('cache_calls')
     def it_flushes_the_cache_when_closing_the_batches_raises(
-        self, gremlin_session: GremlinSession, cache: IncrementalCache
+        self, gremlin_session: GremlinSession, cache: MagicMock
     ) -> None:
-        class BatchesWhoseCloseIsInterrupted:
-            def __iter__(self) -> Iterator[list[WorkerResult]]:
-                yield [WorkerResult('g1', GremlinResultStatus.SURVIVED)]
-                raise KeyboardInterrupt
+        class BatchesWhoseCloseIsInterrupted(Iterator[list[WorkerResult]]):
+            def __init__(self) -> None:
+                self.yielded_first_batch = False
+
+            @override
+            def __next__(self) -> list[WorkerResult]:
+                if self.yielded_first_batch:
+                    raise KeyboardInterrupt
+                self.yielded_first_batch = True
+                return [WorkerResult('g1', GremlinResultStatus.SURVIVED)]
 
             def close(self) -> None:
                 raise KeyboardInterrupt  # a second Ctrl-C lands while the workers are being killed
 
         with pytest.raises(KeyboardInterrupt):
-            _collect_batches(BatchesWhoseCloseIsInterrupted(), gremlin_session)  # type: ignore[arg-type]
+            _collect_batches(BatchesWhoseCloseIsInterrupted(), gremlin_session)
 
-        cache.flush.assert_called_once_with()  # type: ignore[attr-defined]
+        cache.flush.assert_called_once_with()
 
     def it_flushes_on_the_interval_after_a_batch_while_the_run_continues(
-        self, gremlin_session: GremlinSession, cache: IncrementalCache, cache_calls: list[str]
+        self, gremlin_session: GremlinSession, cache: MagicMock, cache_calls: list[str]
     ) -> None:
         flushes_before_second_batch: list[int] = []
 
         def two_batches() -> Iterator[list[WorkerResult]]:
             yield [WorkerResult('g1', GremlinResultStatus.SURVIVED)]
-            flushes_before_second_batch.append(cache.flush.call_count)  # type: ignore[attr-defined]
+            flushes_before_second_batch.append(cache.flush.call_count)
             yield [WorkerResult('g2', GremlinResultStatus.SURVIVED)]
 
         flusher = PeriodicFlusher(cache.flush, every_results=100, every_seconds=0.0)
@@ -568,13 +580,13 @@ class DescribeCollectBatchResults:
 
     @pytest.mark.usefixtures('cache_calls')
     def it_does_not_flush_the_cache_when_caching_is_off(
-        self, gremlin_session: GremlinSession, cache: IncrementalCache
+        self, gremlin_session: GremlinSession, cache: MagicMock
     ) -> None:
         gremlin_session.cache_enabled = False
 
         _collect_batches([[WorkerResult('g1', GremlinResultStatus.SURVIVED)]], gremlin_session)
 
-        cache.flush.assert_not_called()  # type: ignore[attr-defined]
+        cache.flush.assert_not_called()
 
 
 @pytest.mark.small

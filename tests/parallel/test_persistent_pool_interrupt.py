@@ -7,6 +7,7 @@ from concurrent.futures import ProcessPoolExecutor
 import logging
 from unittest.mock import (
     MagicMock,
+    NonCallableMagicMock,
     create_autospec,
     patch,
 )
@@ -20,14 +21,15 @@ WORKER_PIDS = {4101, 4102}
 
 
 @pytest.fixture
-def executor() -> MagicMock:
-    stand_in: MagicMock = create_autospec(ProcessPoolExecutor, instance=True)
+def executor() -> NonCallableMagicMock:
+    stand_in = create_autospec(ProcessPoolExecutor, instance=True)
+    assert isinstance(stand_in, NonCallableMagicMock)
     stand_in._processes = dict.fromkeys(WORKER_PIDS)
     return stand_in
 
 
 @pytest.fixture
-def pool(executor: MagicMock) -> PersistentWorkerPool:
+def pool(executor: NonCallableMagicMock) -> PersistentWorkerPool:
     pool = PersistentWorkerPool(max_workers=2)
     pool._executor = executor
     pool._running = True
@@ -51,7 +53,9 @@ def sigkilled_pids(kills: dict[str, MagicMock]) -> set[int]:
 @pytest.mark.small
 class DescribeLeavingThePoolOnAnError:
     @pytest.mark.usefixtures('kills')
-    def it_cancels_queued_work_without_waiting(self, pool: PersistentWorkerPool, executor: MagicMock) -> None:
+    def it_cancels_queued_work_without_waiting(
+        self, pool: PersistentWorkerPool, executor: NonCallableMagicMock
+    ) -> None:
         pool.__exit__(KeyboardInterrupt, KeyboardInterrupt(), None)
 
         executor.shutdown.assert_called_once_with(wait=False, cancel_futures=True)
@@ -86,7 +90,7 @@ class DescribeLeavingThePoolOnAnError:
         assert sigkilled_pids(kills) == WORKER_PIDS
 
     def it_cancels_queued_work_when_the_tree_kill_is_interrupted(
-        self, pool: PersistentWorkerPool, executor: MagicMock, kills: dict[str, MagicMock]
+        self, pool: PersistentWorkerPool, executor: NonCallableMagicMock, kills: dict[str, MagicMock]
     ) -> None:
         kills['trees'].side_effect = KeyboardInterrupt
 
@@ -143,7 +147,7 @@ class DescribeLeavingThePoolOnAnError:
         assert 'killing 2 pool worker(s) (pids [4101, 4102])' in caplog.text
 
     def it_cancels_queued_work_when_no_worker_process_exists_yet(
-        self, pool: PersistentWorkerPool, executor: MagicMock, kills: dict[str, MagicMock]
+        self, pool: PersistentWorkerPool, executor: NonCallableMagicMock, kills: dict[str, MagicMock]
     ) -> None:
         executor._processes = None
 
@@ -163,7 +167,7 @@ class DescribeLeavingThePoolOnAnError:
 @pytest.mark.small
 class DescribeLeavingThePoolNormally:
     def it_waits_for_the_workers_and_kills_nothing(
-        self, pool: PersistentWorkerPool, executor: MagicMock, kills: dict[str, MagicMock]
+        self, pool: PersistentWorkerPool, executor: NonCallableMagicMock, kills: dict[str, MagicMock]
     ) -> None:
         pool.__exit__(None, None, None)
 

@@ -16,19 +16,19 @@ if TYPE_CHECKING:
 class DescribeGremlinOperatorProtocol:
     """Test the GremlinOperator protocol interface."""
 
-    def it_protocol_defines_name_property(self):
+    def it_defines_a_name_property(self) -> None:
         assert hasattr(GremlinOperator, 'name')
 
-    def it_protocol_defines_description_property(self):
+    def it_defines_a_description_property(self) -> None:
         assert hasattr(GremlinOperator, 'description')
 
-    def it_protocol_defines_can_mutate_method(self):
+    def it_defines_a_can_mutate_method(self) -> None:
         assert hasattr(GremlinOperator, 'can_mutate')
 
-    def it_protocol_defines_mutate_method(self):
+    def it_defines_a_mutate_method(self) -> None:
         assert hasattr(GremlinOperator, 'mutate')
 
-    def it_protocol_is_runtime_checkable(self):
+    def it_is_runtime_checkable(self) -> None:
         class DummyOperator:
             @property
             def name(self) -> str:

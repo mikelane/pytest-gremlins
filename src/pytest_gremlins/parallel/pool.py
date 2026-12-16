@@ -42,6 +42,7 @@ from pytest_gremlins.parallel.exit_codes import (
 from pytest_gremlins.parallel.lightweight import (
     build_lightweight_command,
     describe_runner_error,
+    describe_timeout_output,
 )
 from pytest_gremlins.parallel.worker_kill import (
     kill_children_of,
@@ -65,6 +66,9 @@ DEADLINE_GRACE_SECONDS = 10.0
 The worker enforces the mutant timeout itself and normally returns within a moment of it. The margin covers
 the kill and the pipe drain after that, so a healthy timeout is never overtaken by the watchdog.
 """
+
+WATCHDOG_TICK_SECONDS = 1.0
+"""How often the loop that collects results checks the pool's per-gremlin deadlines (#976, #986)."""
 
 _StartReports = multiprocessing.queues.SimpleQueue[tuple[str, int, float]]
 """Queue of ``(gremlin_id, worker_pid, monotonic start time)`` reports, from the workers to the parent."""
@@ -226,12 +230,13 @@ def _run_gremlin_test(  # pragma: no cover
             execution_time_ms=execution_time_ms,
             error_output=error_output,
         )
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as expired:
         execution_time_ms = (time.monotonic() - start_time) * 1000
         return WorkerResult(
             gremlin_id=gremlin_id,
             status=GremlinResultStatus.TIMEOUT,
             execution_time_ms=execution_time_ms,
+            error_output=describe_timeout_output(expired),
         )
     except Exception as exc:
         logger.warning('Error testing gremlin %s: %s', gremlin_id, exc)

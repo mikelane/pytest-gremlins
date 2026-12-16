@@ -46,7 +46,7 @@ class DescribeRegisteredOptions:
 
         assert '--gremlin-other' in registered_flags()
 
-    def it_still_includes_the_gremlins_group_options(self):
+    def it_still_includes_the_gremlins_group_options(self) -> None:
         assert '--gremlins' in registered_flags()
 
 
@@ -304,7 +304,7 @@ class DescribeTomlDefaultCommentAttribution:
 
         assert toml_default_comments(page) == {}
 
-    def it_attributes_every_default_comment_on_the_real_configuration_page(self):
+    def it_attributes_every_default_comment_on_the_real_configuration_page(self) -> None:
         default_comment_count = sum(
             line.lstrip().startswith('# Default:')
             for line in CONFIGURATION_PAGE.read_text(encoding='utf-8').splitlines()

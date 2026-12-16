@@ -150,10 +150,10 @@ def _make_session_finish_mocks(
     mock_pluginmanager = MagicMock()  # PytestPluginManager: sets attrs dynamically; bare-mock: ok
     mock_pluginmanager.get_plugin.return_value = cov_plugin
 
-    # spec=['rootdir', 'pluginmanager'] prevents workerinput from existing on the
+    # spec=['rootpath', 'pluginmanager'] prevents workerinput from existing on the
     # mock, so _is_xdist_worker returns False (controller path, not worker path).
-    mock_config = MagicMock(spec=['rootdir', 'pluginmanager'])
-    mock_config.rootdir = tmp_path
+    mock_config = MagicMock(spec=['rootpath', 'pluginmanager'])
+    mock_config.rootpath = tmp_path
     mock_config.pluginmanager = mock_pluginmanager
 
     mock_session = MagicMock(spec=pytest.Session)
@@ -307,7 +307,7 @@ class DescribeOuterSessionCovNotSuppressed:
             patch('pytest_gremlins.plugin._set_session'),
         ):
             mock_merge.return_value = GremlinConfig()
-            config.rootdir = '.'
+            config.rootpath = Path()
             pytest_configure(config)
 
         # no_cov must remain False — gremlins must not suppress cov at configure time
@@ -328,7 +328,7 @@ class DescribeOuterSessionCovNotSuppressed:
         ):
             warnings.simplefilter('always')
             mock_merge.return_value = GremlinConfig()
-            config.rootdir = '.'
+            config.rootpath = Path()
             pytest_configure(config)
 
         suppression_warnings = [w for w in caught if 'suppressed --cov' in str(w.message)]

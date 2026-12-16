@@ -10,6 +10,7 @@ import pytest
 from pytest_gremlins.parallel import pool as pool_module
 from pytest_gremlins.parallel import worker_kill
 from pytest_gremlins.parallel.pool import WorkerPool
+from tests.parallel.executor_stand_ins import StandInExecutor
 
 
 class DescribeLeavingThePoolOnAnErrorWhenAbandoningFails:
@@ -56,15 +57,6 @@ class DescribeLeavingThePoolOnAnErrorWhenAbandoningFails:
         assert 'cannot list the workers' in caplog.text
 
 
-class _RecordingExecutor:
-    def __init__(self, worker_pids: list[int]) -> None:
-        self._processes = dict.fromkeys(worker_pids)
-        self.shutdowns: list[tuple[bool, bool]] = []
-
-    def shutdown(self, wait: bool = True, cancel_futures: bool = False) -> None:
-        self.shutdowns.append((wait, cancel_futures))
-
-
 @pytest.mark.small
 class DescribeAbandoningTheWorkersWhenTheTreeKillFails:
     def it_kills_each_workers_children_and_then_the_worker(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -78,8 +70,8 @@ class DescribeAbandoningTheWorkersWhenTheTreeKillFails:
         monkeypatch.setattr(worker_kill, 'descendants_of', lambda worker_pid: [worker_pid + 1])
         monkeypatch.setattr(os, 'kill', lambda pid, _signal: killed.append(pid))
         pool = WorkerPool(max_workers=1)
-        executor = _RecordingExecutor([100])
-        pool._executor = executor  # type: ignore[assignment]
+        executor = StandInExecutor([100])
+        pool._executor = executor
 
         pool._abandon_workers()
 
@@ -98,7 +90,7 @@ class DescribeAbandoningTheWorkersWhenTheTreeKillFails:
         monkeypatch.setattr(worker_kill, 'descendants_of', failing)
         monkeypatch.setattr(os, 'kill', lambda pid, _signal: killed.append(pid))
         pool = WorkerPool(max_workers=1)
-        pool._executor = _RecordingExecutor([100])  # type: ignore[assignment]
+        pool._executor = StandInExecutor([100])
 
         pool._abandon_workers()
 
@@ -109,7 +101,7 @@ class DescribeAbandoningTheWorkersWhenTheTreeKillFails:
         monkeypatch.setattr(pool_module, 'kill_process_trees', calls.append)
         monkeypatch.setattr(os, 'kill', lambda pid, _signal: calls.append(pid))
         pool = WorkerPool(max_workers=1)
-        pool._executor = _RecordingExecutor([100])  # type: ignore[assignment]
+        pool._executor = StandInExecutor([100])
         pool._abandon_workers()
         calls.clear()
 
@@ -131,8 +123,8 @@ class DescribeAbandoningTheWorkersWhenASecondInterruptArrives:
         monkeypatch.setattr(pool_module, 'sigkill_pids', lambda _pids: None)
         monkeypatch.setattr(pool_module, interrupted_helper, interrupted_kill)
         pool = WorkerPool(max_workers=1)
-        executor = _RecordingExecutor([100])
-        pool._executor = executor  # type: ignore[assignment]
+        executor = StandInExecutor([100])
+        pool._executor = executor
 
         with pytest.raises(KeyboardInterrupt):
             pool._abandon_workers()
@@ -147,8 +139,8 @@ class DescribeAbandoningTheWorkersWhenASecondInterruptArrives:
         monkeypatch.setattr(pool_module, 'kill_process_trees', interrupted_kill)
         monkeypatch.setattr(pool_module, 'sigkill_pids', killed.extend)
         pool = WorkerPool(max_workers=1)
-        executor = _RecordingExecutor([100, 200])
-        pool._executor = executor  # type: ignore[assignment]
+        executor = StandInExecutor([100, 200])
+        pool._executor = executor
 
         with pytest.raises(KeyboardInterrupt):
             pool._abandon_workers()
@@ -166,8 +158,8 @@ class DescribeAbandoningTheWorkersWhenInterruptedBeforeTheKills:
 
         monkeypatch.setattr(WorkerPool, '_worker_pids', interrupted)
         pool = WorkerPool(max_workers=1)
-        executor = _RecordingExecutor([100])
-        pool._executor = executor  # type: ignore[assignment]
+        executor = StandInExecutor([100])
+        pool._executor = executor
 
         with pytest.raises(KeyboardInterrupt):
             pool._abandon_workers()
@@ -182,8 +174,8 @@ class DescribeAbandoningTheWorkersWhenInterruptedBeforeTheKills:
         monkeypatch.setattr(pool_module, 'kill_process_trees', lambda _pids: None)
         monkeypatch.setattr(pool_module, 'sigkill_pids', lambda _pids: None)
         pool = WorkerPool(max_workers=1)
-        executor = _RecordingExecutor([100])
-        pool._executor = executor  # type: ignore[assignment]
+        executor = StandInExecutor([100])
+        pool._executor = executor
 
         with pytest.raises(KeyboardInterrupt):
             pool._abandon_workers()
@@ -201,8 +193,8 @@ class DescribeAbandoningTheWorkersWhenInterruptedBeforeTheKills:
         monkeypatch.setattr(pool_module, 'kill_process_trees', lambda _pids: None)
         monkeypatch.setattr(pool_module, 'sigkill_pids', killed.extend)
         pool = WorkerPool(max_workers=1)
-        executor = _RecordingExecutor([100, 200])
-        pool._executor = executor  # type: ignore[assignment]
+        executor = StandInExecutor([100, 200])
+        pool._executor = executor
 
         with pytest.raises(KeyboardInterrupt):
             pool._abandon_workers()
@@ -227,7 +219,7 @@ class DescribeAbandoningTheWorkersWhenADirectKillIsInterrupted:
         monkeypatch.setattr(pool_module, 'kill_process_trees', lambda _pids: None)
         monkeypatch.setattr(os, 'kill', interrupted_on_first)
         pool = WorkerPool(max_workers=2)
-        pool._executor = _RecordingExecutor([100, 200])  # type: ignore[assignment]
+        pool._executor = StandInExecutor([100, 200])
 
         with pytest.raises(KeyboardInterrupt):
             pool._abandon_workers()
@@ -245,7 +237,7 @@ class DescribeAbandoningTheWorkersWhenADirectKillIsInterrupted:
         monkeypatch.setattr(pool_module, 'kill_process_trees', lambda _pids: None)
         monkeypatch.setattr(os, 'kill', interrupted_every_time)
         pool = WorkerPool(max_workers=2)
-        pool._executor = _RecordingExecutor([100, 200])  # type: ignore[assignment]
+        pool._executor = StandInExecutor([100, 200])
 
         with pytest.raises(KeyboardInterrupt) as excinfo:
             pool._abandon_workers()

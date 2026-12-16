@@ -17,7 +17,7 @@ from pytest_gremlins.reporting.score import MutationScore
 
 @pytest.mark.small
 class DescribeReturnGremlinDiff:
-    def it_renders_a_diff_without_switch_code(self):
+    def it_renders_a_diff_without_switch_code(self) -> None:
         gremlins, _ = transform_source('def target(age):\n    return age >= 18\n', 'm.py')
         gremlin = next(g for g in gremlins if isinstance(g.original_node, ast.Return))
 

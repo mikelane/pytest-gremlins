@@ -17,22 +17,26 @@ Optimizations (PR #52):
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import (
+    Callable,
+    Iterator,
+    Sequence,
+)
 from concurrent.futures import (
     FIRST_COMPLETED,
     wait,
 )
 import os
-from typing import (
-    TYPE_CHECKING,
-    Self,
-)
+import time
+from typing import Self
 
 from pytest_gremlins.parallel.persistent_pool import PersistentWorkerPool
+from pytest_gremlins.parallel.pool import (
+    DEADLINE_GRACE_SECONDS,
+    WATCHDOG_TICK_SECONDS,
+    WorkerResult,
+)
 from pytest_gremlins.parallel.pool_config import PoolConfig
-
-if TYPE_CHECKING:
-    from pytest_gremlins.parallel.pool import WorkerResult
 
 
 class BatchExecutor:
@@ -62,6 +66,8 @@ class BatchExecutor:
         timeout: int = 30,
         *,
         config: PoolConfig | None = None,
+        grace_seconds: float = DEADLINE_GRACE_SECONDS,
+        worker_target: Callable[[str, list[str], str, dict[str, str], int], WorkerResult] | None = None,
     ) -> None:
         """Initialize the batch executor.
 
@@ -71,7 +77,11 @@ class BatchExecutor:
             timeout: Timeout in seconds for individual gremlin tests.
             config: Optional PoolConfig. If provided, batch_size, max_workers,
                 and timeout are taken from it (unless explicitly provided).
+            grace_seconds: Time past the mutant timeout before a gremlin's worker is treated as hung and killed.
+            worker_target: Function a worker runs for one gremlin; replaced only by tests.
         """
+        self._grace_seconds = grace_seconds
+        self._worker_target = worker_target
         if config is not None:
             self._config = config
             # Use config values, but allow explicit overrides
@@ -179,6 +189,7 @@ class BatchExecutor:
         env_vars: dict[str, str],
         *,
         idle_tick_seconds: float | None = None,
+        on_hung_gremlins: Callable[[Sequence[str]], None] | None = None,
     ) -> Iterator[list[WorkerResult]]:
         """Execute gremlin tests in batches, yielding each batch's results as that batch finishes.
 
@@ -195,6 +206,9 @@ class BatchExecutor:
             env_vars: Additional environment variables to set.
             idle_tick_seconds: When set, an empty list is yielded each time this long passes with no batch
                 finishing, so a caller can run its timers (a periodic cache flush) while a slow batch runs.
+            on_hung_gremlins: Called with the ids of the gremlins the hung-worker watchdog scored TIMEOUT (#986).
+                A worker that hangs outside its test command is killed ``timeout`` plus the grace margin after it
+                started a gremlin; the gremlins that batch had finished keep their results and the rest run again.
 
         Yields:
             The WorkerResult list of one batch, in the order batches complete; an empty list on an idle tick.
@@ -204,7 +218,9 @@ class BatchExecutor:
         if not batches:
             return
 
-        pool = PersistentWorkerPool.from_config(self._config)
+        pool = PersistentWorkerPool(
+            config=self._config, grace_seconds=self._grace_seconds, worker_target=self._worker_target
+        )
 
         with pool:
             futures = {
@@ -219,9 +235,18 @@ class BatchExecutor:
             }
 
             pending = set(futures)
+            wake_every = (
+                WATCHDOG_TICK_SECONDS if idle_tick_seconds is None else min(idle_tick_seconds, WATCHDOG_TICK_SECONDS)
+            )
+            last_yield = time.monotonic()
             while pending:
-                done, pending = wait(pending, timeout=idle_tick_seconds, return_when=FIRST_COMPLETED)
-                if not done:
+                hung = pool.service()
+                if hung and on_hung_gremlins is not None:
+                    on_hung_gremlins(hung)
+                done, pending = wait(pending, timeout=wake_every, return_when=FIRST_COMPLETED)
+                if not done and idle_tick_seconds is not None and time.monotonic() - last_yield >= idle_tick_seconds:
+                    last_yield = time.monotonic()
                     yield []
                 for future in done:
+                    last_yield = time.monotonic()
                     yield future.result()

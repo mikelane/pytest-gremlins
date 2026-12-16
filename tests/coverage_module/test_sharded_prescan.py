@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import (
     Iterator,
+    Mapping,
     Sequence,
 )
 import gc
@@ -17,19 +18,35 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import Any
+from typing import (
+    IO,
+    NotRequired,
+    TypedDict,
+    Unpack,
+    cast,
+)
 import warnings
 
 import coverage
 import coverage.control
 import pytest
 
+from pytest_gremlins import process_tree
 from pytest_gremlins.coverage import sharded_prescan
 from pytest_gremlins.coverage.sharded_prescan import (
     combine_shard_data,
     run_prescan_shards,
     run_sharded_prescan,
 )
+
+
+class _ShardRunOptions(TypedDict):
+    cwd: Path
+    timeout: float
+    env: Mapping[str, str]
+    scratch_dir: Path
+    basetemp_root: NotRequired[Path | None]
+
 
 # Stands in for ``coverage run -m pytest_gremlins.coverage.prescan_main``: it reads the shard's node-id file, whose
 # first id names the behaviour, and writes a data file where COVERAGE_FILE says.
@@ -61,16 +78,33 @@ sys.exit({'crash': 2, 'testsfail': 1}.get(behaviour, 0))
 
 @pytest.fixture
 def started_shards(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen[bytes]]:
+    # Recorded at process_tree.start_registered, not subprocess.Popen: ending a tree on Windows runs taskkill through
+    # subprocess.run, which a Popen recorder would count as a shard.
     started: list[subprocess.Popen[bytes]] = []
-    real_popen = subprocess.Popen
+    real_start_registered = process_tree.start_registered
 
-    def recording_popen(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
-        process: subprocess.Popen[bytes] = real_popen(*args, **kwargs)
+    def recording_start_registered(
+        command: Sequence[str], *, cwd: str, env: Mapping[str, str], output: IO[bytes]
+    ) -> subprocess.Popen[bytes]:
+        process = real_start_registered(command, cwd=cwd, env=env, output=output)
         started.append(process)
         return process
 
-    monkeypatch.setattr(subprocess, 'Popen', recording_popen)
+    monkeypatch.setattr(process_tree, 'start_registered', recording_start_registered)
     return started
+
+
+@pytest.fixture
+def ended_shards(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen[bytes]]:
+    ended: list[subprocess.Popen[bytes]] = []
+    real_end_registered = process_tree.end_registered
+
+    def recording_end_registered(process: subprocess.Popen[bytes]) -> None:
+        ended.append(process)
+        real_end_registered(process)
+
+    monkeypatch.setattr(process_tree, 'end_registered', recording_end_registered)
+    return ended
 
 
 @pytest.fixture
@@ -95,13 +129,20 @@ def _run(tmp_path: Path, shards: list[list[str]], *, timeout: int = 30) -> list[
 
 
 def _last_basetemp(data_file: Path) -> str:
-    argv: list[str] = json.loads(data_file.read_text(encoding='utf-8'))['argv']
+    argv = _recorded(data_file)['argv']
     return [argument for argument in argv if argument.startswith('--basetemp=')][-1]
 
 
-def _recorded(data_file: Path) -> dict[str, Any]:
-    recorded: dict[str, Any] = json.loads(data_file.read_text(encoding='utf-8'))
-    return recorded
+class _FakeShardRecord(TypedDict):
+    ids: list[str]
+    cwd: str
+    argv: list[str]
+    dont_write_bytecode: str | None
+
+
+def _recorded(data_file: Path) -> _FakeShardRecord:
+    # cast: json.loads returns Any; the fake shard writes exactly these four fields
+    return cast('_FakeShardRecord', json.loads(data_file.read_text(encoding='utf-8')))
 
 
 @pytest.mark.medium
@@ -135,7 +176,9 @@ class DescribeRunPrescanShards:
         real_run = sharded_prescan.run_prescan_shards
         basetemps: list[str] = []
 
-        def run_fake_shards(_command: Sequence[str], shards: Sequence[Sequence[str]], **kwargs: Any) -> None:
+        def run_fake_shards(
+            _command: Sequence[str], shards: Sequence[Sequence[str]], **kwargs: Unpack[_ShardRunOptions]
+        ) -> None:
             data_files = real_run([sys.executable, '-c', _FAKE_SHARD], shards, **kwargs)
             assert data_files is not None
             basetemps.extend(_last_basetemp(path).removeprefix('--basetemp=') for path in data_files)
@@ -159,12 +202,14 @@ class DescribeRunPrescanShards:
         assert max(len(path) for path in basetemps) <= len(str(pytest_default))
 
     def _shard_basetemps(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env: dict[str, str], **options: Any
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env: dict[str, str], user_basetemp: Path | None = None
     ) -> list[str]:
         real_run = sharded_prescan.run_prescan_shards
         basetemps: list[str] = []
 
-        def run_fake_shards(_command: Sequence[str], shards: Sequence[Sequence[str]], **kwargs: Any) -> None:
+        def run_fake_shards(
+            _command: Sequence[str], shards: Sequence[Sequence[str]], **kwargs: Unpack[_ShardRunOptions]
+        ) -> None:
             data_files = real_run([sys.executable, '-c', _FAKE_SHARD], shards, **kwargs)
             assert data_files is not None
             basetemps.extend(_last_basetemp(path).removeprefix('--basetemp=') for path in data_files)
@@ -179,7 +224,7 @@ class DescribeRunPrescanShards:
             timeout=30,
             env=env,
             combined=tmp_path / 'combined',
-            **options,
+            user_basetemp=user_basetemp,
         )
         return basetemps
 
@@ -306,22 +351,30 @@ class DescribeRunPrescanShards:
             _run(tmp_path, [['ok'], ['hang']], timeout=2)
 
     def it_kills_the_hung_shard_when_the_shards_outlast_the_limit(
-        self, tmp_path: Path, started_shards: list[subprocess.Popen[bytes]]
+        self,
+        tmp_path: Path,
+        started_shards: list[subprocess.Popen[bytes]],
+        ended_shards: list[subprocess.Popen[bytes]],
     ) -> None:
         with pytest.raises(subprocess.TimeoutExpired):
             _run(tmp_path, [['hang'], ['hang']], timeout=2)
 
+        assert ended_shards == started_shards
         assert [process.returncode == 0 for process in started_shards] == [False, False]
         assert [process.poll() is not None for process in started_shards] == [True, True]
 
     def it_kills_a_running_shard_when_a_later_shard_cannot_be_launched(
-        self, tmp_path: Path, started_shards: list[subprocess.Popen[bytes]]
+        self,
+        tmp_path: Path,
+        started_shards: list[subprocess.Popen[bytes]],
+        ended_shards: list[subprocess.Popen[bytes]],
     ) -> None:
         (tmp_path / 'scratch' / '1').mkdir(parents=True)
 
         with pytest.raises(FileExistsError):
             _run(tmp_path, [['hang'], ['ok']])
 
+        assert ended_shards == started_shards
         assert [process.returncode == 0 for process in started_shards] == [False]
         assert [process.poll() is not None for process in started_shards] == [True]
 
@@ -429,9 +482,11 @@ class DescribeRunShardedPrescan:
     ) -> None:
         real_warn = coverage.control.Coverage._warn
 
-        def warn_after_a_collection(instance: Any, *args: Any, **kwargs: Any) -> None:
+        def warn_after_a_collection(
+            instance: coverage.control.Coverage, msg: str, slug: str | None = None, once: bool = False
+        ) -> None:
             gc.collect()
-            real_warn(instance, *args, **kwargs)
+            real_warn(instance, msg, slug, once)
 
         monkeypatch.setattr(coverage.control.Coverage, '_warn', warn_after_a_collection)
 
@@ -443,9 +498,9 @@ class DescribeRunShardedPrescan:
     ) -> None:
         real_combine = sharded_prescan.combine_shard_data
 
-        def combine_after_an_automatic_collection(*args: Any, **kwargs: Any) -> None:
+        def combine_after_an_automatic_collection(data_files: Sequence[Path], combined: Path) -> None:
             gc.collect()
-            real_combine(*args, **kwargs)
+            real_combine(data_files, combined)
 
         monkeypatch.setattr(sharded_prescan, 'combine_shard_data', combine_after_an_automatic_collection)
         earlier_test_leak: list[object] = [sqlite3.connect(':memory:')]

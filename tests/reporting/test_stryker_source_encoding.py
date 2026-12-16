@@ -13,7 +13,6 @@ import logging
 import tokenize
 from typing import (
     TYPE_CHECKING,
-    Any,
     cast,
 )
 
@@ -34,6 +33,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pytest_gremlins.instrumentation.gremlin import Gremlin
+    from pytest_gremlins.reporting.types import (
+        StrykerFileResult,
+        StrykerMutant,
+        StrykerReport,
+    )
+    from tests.reporting.fixture_types import MakeGremlin
 
 UTF8_BOM = b'\xef\xbb\xbf'
 LATIN1_SOURCE = "# -*- coding: latin-1 -*-\ndef n(a):\n    s = 'é'; return a + 1\n"
@@ -46,22 +51,22 @@ def _instrument(path: Path) -> tuple[str, list[Gremlin]]:
     return decoded_source, gremlins
 
 
-def _export_file(path: Path, gremlins: list[Gremlin]) -> dict[str, Any]:
+def _export_file(path: Path, gremlins: list[Gremlin]) -> StrykerFileResult:
     results = [GremlinResult(gremlin=g, status=GremlinResultStatus.SURVIVED) for g in gremlins]
-    return cast(
-        'dict[str, Any]', json.loads(StrykerExporter().to_json(MutationScore.from_results(results)))['files'][str(path)]
-    )
+    report_text = StrykerExporter().to_json(MutationScore.from_results(results))
+    exported = cast('StrykerReport', json.loads(report_text))  # cast: to_json serializes a StrykerReport
+    return exported['files'][str(path)]
 
 
-def _exported_text(file_report: dict[str, Any], mutant: dict[str, Any]) -> str:
+def _exported_text(file_report: StrykerFileResult, mutant: StrykerMutant) -> str:
     start, end = mutant['location']['start'], mutant['location']['end']
     line = file_report['source'].splitlines()[start['line'] - 1]
-    return cast('str', line[start['column'] - 1 : end['column'] - 1])
+    return line[start['column'] - 1 : end['column'] - 1]
 
 
 @pytest.mark.medium
 class DescribeBomFiles:
-    def it_locates_a_line_one_mutant_in_a_utf8_bom_file(self, tmp_path):
+    def it_locates_a_line_one_mutant_in_a_utf8_bom_file(self, tmp_path: Path) -> None:
         path = tmp_path / 'bom.py'
         path.write_bytes(UTF8_BOM + b'def g(x): return x + 1\n')
         decoded_source, gremlins = _instrument(path)
@@ -73,7 +78,7 @@ class DescribeBomFiles:
         assert mutant['location']['start']['line'] == 1
         assert _exported_text(file_report, mutant) == ast.get_source_segment(decoded_source, node)
 
-    def it_exports_the_source_of_a_bom_file_without_the_bom(self, tmp_path):
+    def it_exports_the_source_of_a_bom_file_without_the_bom(self, tmp_path: Path) -> None:
         path = tmp_path / 'bom.py'
         path.write_bytes(UTF8_BOM + b'def g(x): return x + 1\n')
         _decoded_source, gremlins = _instrument(path)
@@ -85,7 +90,7 @@ class DescribeBomFiles:
 
 @pytest.mark.medium
 class DescribePep263Files:
-    def it_exports_the_source_of_a_latin1_declared_file(self, tmp_path):
+    def it_exports_the_source_of_a_latin1_declared_file(self, tmp_path: Path) -> None:
         path = tmp_path / 'latin1.py'
         path.write_bytes(LATIN1_SOURCE.encode('latin-1'))
         decoded_source, gremlins = _instrument(path)
@@ -94,7 +99,7 @@ class DescribePep263Files:
 
         assert file_report['source'] == decoded_source
 
-    def it_counts_columns_in_characters_for_a_latin1_declared_file(self, tmp_path):
+    def it_counts_columns_in_characters_for_a_latin1_declared_file(self, tmp_path: Path) -> None:
         path = tmp_path / 'latin1.py'
         path.write_bytes(LATIN1_SOURCE.encode('latin-1'))
         _decoded_source, gremlins = _instrument(path)
@@ -107,7 +112,7 @@ class DescribePep263Files:
 
 @pytest.mark.small
 class DescribeUnreadableSourceFallback:
-    def it_keeps_the_ast_columns_on_line_one_when_the_source_is_unavailable(self, make_gremlin):
+    def it_keeps_the_ast_columns_on_line_one_when_the_source_is_unavailable(self, make_gremlin: MakeGremlin) -> None:
         gremlin = make_gremlin(line_number=1, column_offset=10, end_line_number=1, end_column_offset=16)
         exporter = StrykerExporter(source_reader=lambda _path: '')
 
@@ -123,7 +128,9 @@ class DescribeUnreadableSourceFallback:
 
 @pytest.mark.small
 class DescribeUnreadableSourceWarning:
-    def it_warns_naming_the_path_and_exports_empty_source(self, monkeypatch, caplog):
+    def it_warns_naming_the_path_and_exports_empty_source(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         def fail_to_open(_path: str) -> None:
             raise PermissionError('denied')
 
@@ -139,7 +146,7 @@ class DescribeUnreadableSourceWarning:
 @pytest.mark.medium
 class DescribeNonTextCodecCookie:
     @pytest.mark.parametrize('codec', ['rot13', 'hex', 'base64', 'undefined'])
-    def it_exports_empty_source_when_the_cookie_names_a_non_text_codec(self, tmp_path, codec):
+    def it_exports_empty_source_when_the_cookie_names_a_non_text_codec(self, tmp_path: Path, codec: str) -> None:
         path = tmp_path / 'cookie.py'
         path.write_text(f'# coding: {codec}\nx = 1\n', encoding='ascii')
 

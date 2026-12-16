@@ -42,7 +42,7 @@ from pytest_gremlins.plugin import (
 class DescribeGremlinExplainOption:
     """Tests that --gremlin-explain CLI option is registered."""
 
-    def it_registers_gremlin_explain_option(self):
+    def it_registers_gremlin_explain_option(self) -> None:
         parser = MagicMock(spec=Parser)
         group = MagicMock(spec=OptionGroup)
         parser.getgroup.return_value = group
@@ -71,17 +71,17 @@ class DescribeGremlinExplainOption:
 class DescribeGremlinSessionExplainGremlinId:
     """Tests for explain_gremlin_id field on GremlinSession."""
 
-    def it_defaults_explain_gremlin_id_to_none(self):
+    def it_defaults_explain_gremlin_id_to_none(self) -> None:
         session = GremlinSession()
         assert session.explain_gremlin_id is None
 
-    def it_accepts_explain_gremlin_id_string(self):
+    def it_accepts_explain_gremlin_id_string(self) -> None:
         session = GremlinSession(explain_gremlin_id='g042')
         assert session.explain_gremlin_id == 'g042'
 
 
 @pytest.fixture
-def sample_gremlin():
+def sample_gremlin() -> Gremlin:
     return Gremlin(
         gremlin_id='g001',
         file_path='src/auth.py',
@@ -132,7 +132,7 @@ def _build_session_with_drift(sample_gremlin: Gremlin) -> GremlinSession:
 class DescribeEmitSelectionExplainerDrift:
     """Tests that the explainer surfaces node-ID drift when it exists."""
 
-    def it_prints_covering_and_selected_sets_when_drift_exists(self, sample_gremlin):
+    def it_prints_covering_and_selected_sets_when_drift_exists(self, sample_gremlin: Gremlin) -> None:
         session = _build_session_with_drift(sample_gremlin)
 
         buffer = io.StringIO()
@@ -153,7 +153,7 @@ class DescribeEmitSelectionExplainerDrift:
         assert 'Selected list (1 test):' in output
         assert "'tests/test_target.py::test_nonzero_case'" in output
 
-    def it_names_the_dropped_test_in_the_diff(self, sample_gremlin):
+    def it_names_the_dropped_test_in_the_diff(self, sample_gremlin: Gremlin) -> None:
         session = _build_session_with_drift(sample_gremlin)
 
         buffer = io.StringIO()
@@ -167,7 +167,7 @@ class DescribeEmitSelectionExplainerDrift:
         assert "dropped    : 'tests/test_target.py::test_zero_case [SMALL]'" in dropped_section
         assert "stripped   : 'tests/test_target.py::test_zero_case'" in dropped_section
 
-    def it_suggests_close_match_for_drifted_key(self, sample_gremlin):
+    def it_suggests_close_match_for_drifted_key(self, sample_gremlin: Gremlin) -> None:
         session = _build_session_with_drift(sample_gremlin)
 
         buffer = io.StringIO()
@@ -179,7 +179,7 @@ class DescribeEmitSelectionExplainerDrift:
         _, dropped_section = output.split('Covering minus selected', 1)
         assert "close match: 'tests/test_target.py::test_zero_case'" in dropped_section
 
-    def it_disables_gremlin_session_after_emitting(self, sample_gremlin):
+    def it_disables_gremlin_session_after_emitting(self, sample_gremlin: Gremlin) -> None:
         session = _build_session_with_drift(sample_gremlin)
         assert session.enabled is True
 
@@ -194,7 +194,7 @@ class DescribeEmitSelectionExplainerDrift:
 class DescribeEmitSelectionExplainerNoDrift:
     """Tests the explainer reports a clean run when coverage and selection agree."""
 
-    def it_reports_selection_is_consistent_when_no_drift(self, sample_gremlin):
+    def it_reports_selection_is_consistent_when_no_drift(self, sample_gremlin: Gremlin) -> None:
         collector = CoverageCollector()
         aligned_key = 'tests/test_target.py::test_zero_case'
         collector.record_test_coverage(
@@ -236,7 +236,7 @@ class DescribeEmitSelectionExplainerNoDrift:
 class DescribeEmitSelectionExplainerNoCoverageFilter:
     """Tests the explainer surfaces a mode-aware note when coverage filtering is disabled."""
 
-    def it_notes_coverage_filter_is_disabled(self, sample_gremlin):
+    def it_notes_coverage_filter_is_disabled(self, sample_gremlin: Gremlin) -> None:
         collector = CoverageCollector()
         covered_key = 'tests/test_target.py::test_zero_case'
         collector.record_test_coverage(
@@ -263,7 +263,7 @@ class DescribeEmitSelectionExplainerNoCoverageFilter:
         output = buffer.getvalue()
         assert 'coverage filter disabled -- all tests selected' in output
 
-    def it_omits_the_note_when_coverage_filter_is_enabled(self, sample_gremlin):
+    def it_omits_the_note_when_coverage_filter_is_enabled(self, sample_gremlin: Gremlin) -> None:
         collector = CoverageCollector()
         covered_key = 'tests/test_target.py::test_zero_case'
         collector.record_test_coverage(
@@ -296,7 +296,7 @@ class DescribeEmitSelectionExplainerNoCoverageFilter:
 class DescribeEmitSelectionExplainerMissingGremlin:
     """Tests behaviour when the requested gremlin_id is not in the session."""
 
-    def it_reports_unknown_gremlin_id_and_disables_session(self, sample_gremlin):
+    def it_reports_unknown_gremlin_id_and_disables_session(self, sample_gremlin: Gremlin) -> None:
         collector = CoverageCollector()
         mock_selector = create_autospec(PrioritizedSelector, instance=True)
         mock_selector.select_tests_prioritized.return_value = []
@@ -329,7 +329,7 @@ class DescribeEmitSelectionExplainerMissingGremlin:
 class DescribeEmitSelectionExplainerNotRequested:
     """Tests that the explainer no-ops when the user did not request it."""
 
-    def it_does_nothing_when_explain_gremlin_id_is_none(self, sample_gremlin):
+    def it_does_nothing_when_explain_gremlin_id_is_none(self, sample_gremlin: Gremlin) -> None:
         session = GremlinSession(
             enabled=True,
             gremlins=[sample_gremlin],
@@ -348,7 +348,7 @@ class DescribeEmitSelectionExplainerNotRequested:
 class DescribeCoveringTestsForGremlin:
     """Tests for _covering_tests_for_gremlin helper."""
 
-    def it_returns_empty_set_when_coverage_collector_is_none(self, sample_gremlin):
+    def it_returns_empty_set_when_coverage_collector_is_none(self, sample_gremlin: Gremlin) -> None:
         session = GremlinSession(
             enabled=True,
             gremlins=[sample_gremlin],
@@ -365,7 +365,7 @@ class DescribeCoveringTestsForGremlin:
 class DescribePrintUnrunnableSelections:
     """Tests for _print_unrunnable_selections helper."""
 
-    def it_prints_selected_tests_not_in_test_node_ids(self, sample_gremlin):
+    def it_prints_selected_tests_not_in_test_node_ids(self, sample_gremlin: Gremlin) -> None:
         # A selector returns a test key that is not present in test_node_ids —
         # the selected-but-not-runnable shape, distinct from covering-minus-selected.
         collector = CoverageCollector()
@@ -397,7 +397,7 @@ class DescribePrintUnrunnableSelections:
         assert 'Selected but not in test_node_ids' in output
         assert "'tests/test_target.py::test_orphan_case'" in output
 
-    def it_emits_nothing_when_orphans_list_is_empty(self):
+    def it_emits_nothing_when_orphans_list_is_empty(self) -> None:
         buffer = io.StringIO()
         with redirect_stdout(buffer):
             _print_unrunnable_selections([], runnable_candidates=[])
@@ -409,7 +409,7 @@ class DescribePrintUnrunnableSelections:
 class DescribePrintDroppedTests:
     """Tests for _print_dropped_tests helper."""
 
-    def it_emits_nothing_when_dropped_list_is_empty(self):
+    def it_emits_nothing_when_dropped_list_is_empty(self) -> None:
         buffer = io.StringIO()
         with redirect_stdout(buffer):
             _print_dropped_tests([], runnable_candidates=[])
@@ -421,21 +421,21 @@ class DescribePrintDroppedTests:
 class DescribePrintExplainerHeaderPluralization:
     """Tests that _print_explainer_header pluralizes the test count correctly."""
 
-    def it_uses_singular_test_for_a_single_covering_test(self, sample_gremlin):
+    def it_uses_singular_test_for_a_single_covering_test(self, sample_gremlin: Gremlin) -> None:
         buffer = io.StringIO()
         with redirect_stdout(buffer):
             _print_explainer_header(sample_gremlin, covering={'tests/test_target.py::test_zero_case'}, selected=[])
 
         assert 'Covering set (1 test):' in buffer.getvalue()
 
-    def it_uses_plural_tests_for_zero_covering_tests(self, sample_gremlin):
+    def it_uses_plural_tests_for_zero_covering_tests(self, sample_gremlin: Gremlin) -> None:
         buffer = io.StringIO()
         with redirect_stdout(buffer):
             _print_explainer_header(sample_gremlin, covering=set(), selected=[])
 
         assert 'Covering set (0 tests):' in buffer.getvalue()
 
-    def it_uses_plural_tests_for_two_selected_tests(self, sample_gremlin):
+    def it_uses_plural_tests_for_two_selected_tests(self, sample_gremlin: Gremlin) -> None:
         buffer = io.StringIO()
         with redirect_stdout(buffer):
             _print_explainer_header(
@@ -451,12 +451,12 @@ class DescribePrintExplainerHeaderPluralization:
 class DescribeCloseMatchesDisplay:
     """Tests for _close_matches_display helper."""
 
-    def it_returns_no_close_match_fallback_when_haystack_has_no_similar_entries(self):
+    def it_returns_no_close_match_fallback_when_haystack_has_no_similar_entries(self) -> None:
         result = _close_matches_display('tests/auth/test_login.py::test_admin', haystack=['tests/foo.py::test_bar'])
 
         assert result == '<no close match>'
 
-    def it_returns_repr_quoted_matches_when_close_entries_exist(self):
+    def it_returns_repr_quoted_matches_when_close_entries_exist(self) -> None:
         needle = 'tests/test_target.py::test_zero_case [SMALL]'
         haystack = ['tests/test_target.py::test_zero_case', 'tests/test_other.py::test_something']
 

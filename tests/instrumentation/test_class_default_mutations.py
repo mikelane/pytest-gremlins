@@ -22,7 +22,7 @@ from pytest_gremlins.operators.boolean import BooleanOperator
 class DescribeTransformerDetectsClassDefaultBooleans:
     """Verify the transformer creates gremlins for boolean defaults in class bodies."""
 
-    def it_creates_gremlin_for_false_default_in_dataclass(self):
+    def it_creates_gremlin_for_false_default_in_dataclass(self) -> None:
         source = """
 from dataclasses import dataclass
 
@@ -37,7 +37,7 @@ class Addr:
         assert len(boolean_gremlins) == 1
         assert boolean_gremlins[0].line_number == 7
 
-    def it_creates_gremlin_for_true_default_in_dataclass(self):
+    def it_creates_gremlin_for_true_default_in_dataclass(self) -> None:
         source = """
 from dataclasses import dataclass
 
@@ -52,7 +52,7 @@ class Range:
         assert len(boolean_gremlins) == 1
         assert boolean_gremlins[0].line_number == 7
 
-    def it_creates_gremlins_for_multiple_boolean_defaults(self):
+    def it_creates_gremlins_for_multiple_boolean_defaults(self) -> None:
         source = """
 from dataclasses import dataclass
 
@@ -66,7 +66,7 @@ class Config:
 
         assert len(gremlins) == 3
 
-    def it_creates_gremlin_for_plain_class_boolean_default(self):
+    def it_creates_gremlin_for_plain_class_boolean_default(self) -> None:
         source = """
 class MyClass:
     active: bool = False
@@ -86,7 +86,7 @@ class DescribeSwitchingExpressionWorksInClassBody:
     accessible from the class body's scope.
     """
 
-    def it_uses_original_when_no_gremlin_is_active(self):
+    def it_uses_original_when_no_gremlin_is_active(self) -> None:
         source = """
 from dataclasses import dataclass
 
@@ -104,10 +104,11 @@ class Addr:
         exec(code, exec_globals)  # noqa: S102
 
         Addr = exec_globals['Addr']  # noqa: N806
-        instance = Addr()  # type: ignore[operator]
+        assert isinstance(Addr, type)
+        instance = Addr()
         assert instance.last is False
 
-    def it_uses_mutation_when_gremlin_is_active(self):
+    def it_uses_mutation_when_gremlin_is_active(self) -> None:
         source = """
 from dataclasses import dataclass
 
@@ -126,10 +127,11 @@ class Addr:
         exec(code, exec_globals)  # noqa: S102
 
         Addr = exec_globals['Addr']  # noqa: N806
-        instance = Addr()  # type: ignore[operator]
+        assert isinstance(Addr, type)
+        instance = Addr()
         assert instance.last is True
 
-    def it_true_default_flips_to_false_when_gremlin_active(self):
+    def it_flips_a_true_default_to_false_when_gremlin_active(self) -> None:
         source = """
 from dataclasses import dataclass
 
@@ -147,5 +149,6 @@ class Range:
         exec(code, exec_globals)  # noqa: S102
 
         Range = exec_globals['Range']  # noqa: N806
-        instance = Range()  # type: ignore[operator]
+        assert isinstance(Range, type)
+        instance = Range()
         assert instance.from0 is False

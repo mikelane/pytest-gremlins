@@ -13,18 +13,27 @@ from pathlib import (
     PurePosixPath,
 )
 from types import SimpleNamespace
-from typing import cast
+from typing import (
+    TYPE_CHECKING,
+    cast,
+)
 
 import pytest
 
 from pytest_gremlins import plugin
 from pytest_gremlins.config import GremlinConfig
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from tests.conftest import StandInConfig
+
 
 @dataclass
 class _FakeOption:
     gremlin_max_pardons_pct: float | None = None
-    max_pardons: int | None = None
+    max_pardons: float | None = None
+    collectonly: bool = False
 
 
 @dataclass
@@ -32,8 +41,10 @@ class _FakeConfig:
     option: _FakeOption
 
 
-def _config(**option_values: float | None) -> pytest.Config:
-    return cast('pytest.Config', _FakeConfig(option=_FakeOption(**option_values)))  # type: ignore[arg-type]
+def _config(*, gremlin_max_pardons_pct: float | None = None, max_pardons: float | None = None) -> pytest.Config:
+    option = _FakeOption(gremlin_max_pardons_pct=gremlin_max_pardons_pct, max_pardons=max_pardons)
+    # cast: pytest.Config is final, so no fake can subclass it; the fake has what the code under test reads
+    return cast('pytest.Config', _FakeConfig(option=option))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
 
 
 @pytest.mark.small
@@ -128,11 +139,10 @@ class DescribeResolveTargetPaths:
 
 
 def _inactive_run_config(*, collectonly: bool, worker: bool = False) -> pytest.Config:
-    option = _FakeOption()
-    option.collectonly = collectonly  # type: ignore[attr-defined]
+    option = _FakeOption(collectonly=collectonly)
     extra: dict[str, dict[str, object]] = {'workerinput': {}} if worker else {}
-    fake = SimpleNamespace(option=option, stash=pytest.Stash(), **extra)
-    return cast('pytest.Config', fake)
+    # cast: pytest.Config is final, so no fake can subclass it; the fake has what the code under test reads
+    return cast('pytest.Config', SimpleNamespace(option=option, stash=pytest.Stash(), **extra))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
 
 
 @pytest.fixture
@@ -190,16 +200,32 @@ class DescribeMaybeShortCircuitForInactiveRun:
 @pytest.mark.usefixtures('isolated_session')
 class DescribeConfigureUnderCollectOnly:
     def it_disables_the_session_without_creating_the_cache(
-        self, tmp_path: Path, make_pytest_config: object, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: Path, make_pytest_config: Callable[..., StandInConfig], capsys: pytest.CaptureFixture[str]
     ) -> None:
         (tmp_path / 'pyproject.toml').write_text('[tool.pytest-gremlins]\ncache = true\n')
-        config = make_pytest_config(tmp_path)  # type: ignore[operator]
+        config = make_pytest_config(tmp_path)
         config.option.collectonly = True
 
-        plugin.pytest_configure(config)
+        # cast: pytest.Config is final, so StandInConfig cannot subclass it; it has what pytest_configure reads
+        plugin.pytest_configure(cast('pytest.Config', config))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
 
         session = plugin._get_session()
         assert session is not None
         assert session.enabled is False
         assert not (tmp_path / '.gremlins_cache').exists()
         assert 'skipping mutation testing' in capsys.readouterr().err
+
+
+@dataclass
+class _FakeRootpathConfig:
+    rootpath: Path
+
+
+@pytest.mark.small
+class DescribeGetRootdir:
+    def it_returns_the_session_rootpath(self) -> None:
+        session_root = Path('project') / 'root'
+        config = _FakeRootpathConfig(rootpath=session_root)
+
+        # cast: pytest.Config is final, so no fake can subclass it; _get_rootdir reads only rootpath
+        assert plugin._get_rootdir(cast('pytest.Config', config)) == session_root  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads

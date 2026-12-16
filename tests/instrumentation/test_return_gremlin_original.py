@@ -24,7 +24,7 @@ class DescribeReturnGremlinOriginal:
         'statement',
         ['return age >= 18', 'return True', 'return a + b', 'return a and not b'],
     )
-    def it_keeps_the_statement_as_written(self, statement):
+    def it_keeps_the_statement_as_written(self, statement: str) -> None:
         gremlins = _return_gremlins(statement)
 
         assert {ast.unparse(g.original_node) for g in gremlins} == {ast.unparse(ast.parse(statement))}
@@ -53,15 +53,15 @@ def _inventory(source: str) -> list[tuple[str, str, str, int]]:
 
 @pytest.mark.small
 class DescribeReturnGremlinIdentityMatchesMain:
-    def it_creates_the_same_gremlins_as_main_for_return_true(self):
+    def it_creates_the_same_gremlins_as_main_for_return_true(self) -> None:
         assert _inventory('def f():\n    return True\n') == MAIN_RETURN_TRUE
 
-    def it_keeps_later_gremlin_ids_stable_after_return_false(self):
+    def it_keeps_later_gremlin_ids_stable_after_return_false(self) -> None:
         source = 'def g():\n    return False\n\ndef h(age):\n    return age >= 18\n'
 
         assert _inventory(source) == MAIN_RETURN_FALSE_THEN_COMPARE
 
-    def it_keeps_the_return_node_position(self):
+    def it_keeps_the_return_node_position(self) -> None:
         gremlins = _return_gremlins('return age >= 18')
 
         assert {

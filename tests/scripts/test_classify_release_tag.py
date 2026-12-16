@@ -6,11 +6,20 @@ import importlib.util
 from pathlib import Path
 import subprocess
 import sys
-from types import ModuleType
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
+
+from tests.json_documents import (
+    json_object,
+    json_text,
+)
+
+if TYPE_CHECKING:
+    from types import ModuleType
+
+    from tests.json_documents import JsonObject
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'scripts' / 'classify_release_tag.py'
@@ -61,7 +70,7 @@ def _packaging_says_prerelease(tag: str) -> bool:
         return False
 
 
-def _release_steps() -> list[dict[str, Any]]:
+def _release_steps() -> list[JsonObject]:
     workflow = yaml.safe_load(RELEASE_WORKFLOW.read_text())
     return list(workflow['jobs']['github-release']['steps'])
 
@@ -123,8 +132,10 @@ class DescribeClassifyReleaseTagCli:
 class DescribeReleaseWorkflowPrereleaseFlag:
     def it_derives_the_prerelease_flag_from_a_classify_step_output(self) -> None:
         steps = _release_steps()
-        classify = next(step for step in steps if 'classify_release_tag.py' in str(step.get('run', '')))
-        create = next(step for step in steps if str(step.get('uses', '')).startswith('softprops/action-gh-release'))
+        classify = next(step for step in steps if 'classify_release_tag.py' in json_text(step.get('run', '')))
+        create = next(
+            step for step in steps if json_text(step.get('uses', '')).startswith('softprops/action-gh-release')
+        )
 
         assert steps.index(classify) < steps.index(create)
-        assert create['with']['prerelease'] == f'${{{{ steps.{classify["id"]}.outputs.prerelease }}}}'
+        assert json_object(create['with'])['prerelease'] == f'${{{{ steps.{classify["id"]}.outputs.prerelease }}}}'

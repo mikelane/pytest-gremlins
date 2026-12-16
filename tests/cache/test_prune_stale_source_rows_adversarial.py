@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
 
 from pytest_gremlins.cache.incremental import IncrementalCache
 from pytest_gremlins.instrumentation.transformer import gremlin_file_prefix
-from pytest_gremlins.plugin import _prune_stale_cache_rows
+from pytest_gremlins.plugin import (
+    GremlinSession,
+    _prune_stale_cache_rows,
+)
+
+from .cached_entries import partial_entry
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -24,10 +28,10 @@ class DescribeAdversarialPrune:
     def it_keeps_current_rows_of_a_non_colliding_file_left_out_of_this_run(self, tmp_path: Path) -> None:
         cache = IncrementalCache(tmp_path / 'cache')
         row_c = f'{gremlin_file_prefix(FILE_C)}_g000:HASH_C:{TAIL}'
-        cache._store.put(row_c, {'status': 'zapped'})  # type: ignore[typeddict-item]
-        session = SimpleNamespace(cache=cache, source_hashes={FILE_A: 'HASH_A'})
+        cache._store.put(row_c, partial_entry(status='zapped'))
+        session = GremlinSession(cache=cache, source_hashes={FILE_A: 'HASH_A'})
 
-        _prune_stale_cache_rows(session)  # type: ignore[arg-type]
+        _prune_stale_cache_rows(session)
 
         assert row_c in sorted(cache._store.keys())
         cache.close()
@@ -39,7 +43,7 @@ class DescribeAdversarialPrune:
         stale = f'{prefix}_g1:hXY:{TAIL}'
         lookalike = f'aXb+c_ab12_g1:old:{TAIL}'
         for key in (current, stale, lookalike):
-            cache._store.put(key, {'status': 'zapped'})  # type: ignore[typeddict-item]
+            cache._store.put(key, partial_entry(status='zapped'))
 
         cache.prune_stale_sources({prefix: {'h.*'}})
 
@@ -52,7 +56,7 @@ class DescribeAdversarialPrune:
         keep = [f'{prefix}_g{n}:H{n}:{TAIL}' for n in (1, 2, 1000)]
         drop = [f'{prefix}_g{n}:OLD:{TAIL}' for n in (1, 2, 1000)]
         for key in keep + drop:
-            cache._store.put(key, {'status': 'zapped'})  # type: ignore[typeddict-item]
+            cache._store.put(key, partial_entry(status='zapped'))
 
         cache.prune_stale_sources({prefix: {'H1', 'H2', 'H1000'}})
 
@@ -63,7 +67,7 @@ class DescribeAdversarialPrune:
         cache = IncrementalCache(tmp_path / 'cache')
         prefix = 'mod_ab12'
         stale = f'{prefix}_g1:abcdef:{TAIL}'
-        cache._store.put(stale, {'status': 'zapped'})  # type: ignore[typeddict-item]
+        cache._store.put(stale, partial_entry(status='zapped'))
 
         cache.prune_stale_sources({prefix: {'abc', 'abcdefg'}})
 

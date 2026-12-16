@@ -8,6 +8,8 @@ import re
 
 import pytest
 
+from .regex_groups import group_text
+
 GUIDE_DIR = Path(__file__).resolve().parents[2] / 'docs' / 'guide'
 
 
@@ -53,7 +55,7 @@ def _promised_swaps(docstring: str) -> list[tuple[str, str]]:
     for bullet in PROMISE_BULLET.finditer(docstring):
         shape = PROMISE_SHAPE.match(bullet.group('line'))
         assert shape is not None, f'unparseable promise: {bullet.group("line")!r}'
-        swaps.append((shape.group('source'), shape.group('target')))
+        swaps.append((group_text(shape, 'source'), group_text(shape, 'target')))
     return swaps
 
 
@@ -74,7 +76,7 @@ def _swaps_not_produced(operator_class: type, promised: list[tuple[str, str]]) -
 
 @pytest.mark.medium
 class DescribeDjangoOperatorDocExample:
-    def it_docs_django_operator_produces_the_mutations_its_docstring_promises(self) -> None:
+    def it_produces_every_mutation_the_documented_django_operator_promises(self) -> None:
         operator_class = _django_operator_example()
         promised = _promised_swaps(operator_class.__doc__ or '')
         assert promised

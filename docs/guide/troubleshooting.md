@@ -319,13 +319,13 @@ These warnings are printed this way:
 | `gremlin pragma at FILE:LINE has both a line-above and same-line pardon` | Two pragmas target one line; the same-line one wins. | Remove one. |
 | `Dead gremlin pragma at line N of FILE` | A pragma sits on a line with no gremlins. | Remove it. |
 | `Skipping A as a mutation target: it is the same file on disk as B` | Two targets are one file (a symlink or hard link); it is mutated once, under B. | List only one of them in the targets. |
-| `Failed to persist history to PATH for the report at PATH` | The HTML report was written, but its score history file could not be read or updated; the notice ends with the cause, such as `IsADirectoryError`. A corrupt `history.json` that is also not writable prints this notice only, ending `, and the existing history is corrupt`, with the write error (such as `PermissionError`) as the cause. One unreadable file prints this notice only. | Check that `history.json` next to the report is a writable file. When only the write fails, the report still shows the previous trend. |
+| `Failed to persist history to PATH for the report at PATH` | The HTML report was written, but its score history file could not be read or updated; the notice ends with the cause, such as `IsADirectoryError`. A corrupt `history.json` that is also not writable prints this notice only, ending `, and the existing history is corrupt`, with the write error (such as `PermissionError`) as the cause. One unreadable file prints this notice only. | Check that `history.json` next to the report is a writable file. When only the write fails, the report still shows the previous trend, and an existing `history.json` keeps its previous entries on disk: the new history is written to a temporary file next to it (next to the file a symlink points to) and only then replaces it. In a directory where no file can be created, the file is rewritten in place, so a write that fails partway there can still empty it. |
 | `Could not read existing history from PATH` or `Could not load history from PATH` | The history file is not valid JSON, not valid UTF-8 or nested too deeply to decode; the trend starts fresh. | Fix or delete the file. |
 | `Could not read FILE for the Stryker report` | The Stryker report holds an empty source for that file. | Check the file's permissions and encoding. |
 | `Could not run the unmutated control run` or `... to confirm a timeout` | The check that tells a real timeout from a slow machine could not start. | Check that the Python test command can be launched. |
 | `Not permitted to kill process N; it may outlive the run.` | The operating system refused to stop a worker process or a test command it started. | End the process yourself. |
 | `Cannot kill ...; it may outlive the run.` and `Cannot run taskkill ...` | A worker process could not be stopped and may keep running. | End the process yourself. |
-| `Cannot list the descendants of worker N; its test commands may outlive the run`, or `Cannot list the descendants of worker 100, 200, 300: neither ps nor /proc gave a process list; ...` | The process list could not be read, so the commands a worker started were not stopped. When the whole listing fails while an interrupted run abandons its workers, one warning names every worker, comma-separated. | End the leftover test commands yourself. |
+| `Cannot list the descendants of worker N; its test commands may outlive the run`, or `Cannot list the descendants of worker 100, 200, 300: neither ps, /proc nor the Windows process snapshot gave a process list; ...` | The process list could not be read, so the commands a worker started were not stopped. When the whole listing fails while an interrupted run abandons its workers, one warning names every worker, comma-separated. | End the leftover test commands yourself. |
 | `No time left to run taskkill on worker N; its test command may outlive it.` (Windows only) | The shared 10 second budget for walking process trees ran out before `taskkill` ran for this worker. | End the leftover test commands yourself. |
 | `Failed to read coverage data` | The coverage database could not be read, so test selection has less data. | Re-run; check disk space and permissions. |
 | `could not write finished results to the cache` | A cache flush failed; the run continues and retries. | Check disk space and permissions on `.gremlins_cache/`. |
@@ -537,6 +537,10 @@ Timeout: 5 gremlins (3%)
 ```
 
 In the JSON report these gremlins have `"status": "timeout"`.
+
+Their `error_output` field holds the last 1000 characters each of stdout and stderr that the run printed
+before it was killed. The last test it started, or the last line it printed, shows where it hung. Nothing
+is added to the console output.
 
 **Cause:** A test took longer than the configured timeout (default: 30 seconds) when running with a
 mutation active.

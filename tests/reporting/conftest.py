@@ -7,10 +7,10 @@ eliminating duplication across reporting test modules.
 from __future__ import annotations
 
 import ast
-from collections.abc import Callable
 import dataclasses
+import os
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -20,14 +20,16 @@ from pytest_gremlins.reporting.results import (
     GremlinResultStatus,
 )
 
-# Type aliases for factory fixture return types
-MakeGremlinFactory = Callable[..., Gremlin]
-MakeResultFactory = Callable[..., GremlinResult]
-FailHistoryWrite = Callable[..., None]
+if TYPE_CHECKING:
+    from tests.reporting.fixture_types import (
+        FailHistoryWrite,
+        MakeGremlin,
+        MakeResult,
+    )
 
 
 @pytest.fixture
-def make_gremlin() -> MakeGremlinFactory:
+def make_gremlin() -> MakeGremlin:
     """Factory fixture for creating test gremlins.
 
     Supports all parameters needed across reporting tests:
@@ -67,7 +69,7 @@ def make_gremlin() -> MakeGremlinFactory:
 
 
 @pytest.fixture
-def make_result(make_gremlin: MakeGremlinFactory) -> MakeResultFactory:
+def make_result(make_gremlin: MakeGremlin) -> MakeResult:
     """Factory fixture for creating test results.
 
     Supports all parameters needed across reporting tests:
@@ -116,19 +118,33 @@ def make_result(make_gremlin: MakeGremlinFactory) -> MakeResultFactory:
 def failing_history_write(monkeypatch: pytest.MonkeyPatch) -> FailHistoryWrite:
     """Make writes to one history file raise, while every other write keeps working.
 
-    Call it with the history path and the error to raise. ``leave_content`` is written to the file first, to
-    mimic a write that fails after it already truncated or clobbered the file.
+    Call it with the history path and the error to raise. A write to the history file itself fails, and so does
+    a write to its temporary sibling (``.<name>.*.tmp`` next to the symlink-resolved file). ``leave_content`` is
+    written to the file being written first, to mimic a write that fails after it already truncated or clobbered
+    that file.
     """
 
     def _fail(history_path: Path, error: OSError, *, leave_content: str | None = None) -> None:
         original_write_text = Path.write_text
+        real_history_path = Path(os.path.realpath(history_path))
 
-        def _write_text(self: Path, *args: Any, **kwargs: Any) -> int:
-            if self == history_path:
+        def _is_history_write(path: Path) -> bool:
+            if path == history_path:
+                return True
+            return (
+                path.parent == real_history_path.parent
+                and path.name.startswith(f'.{real_history_path.name}.')
+                and path.name.endswith('.tmp')
+            )
+
+        def _write_text(
+            self: Path, data: str, encoding: str | None = None, errors: str | None = None, newline: str | None = None
+        ) -> int:
+            if _is_history_write(self):
                 if leave_content is not None:
                     original_write_text(self, leave_content, encoding='utf-8')
                 raise error
-            return original_write_text(self, *args, **kwargs)
+            return original_write_text(self, data, encoding=encoding, errors=errors, newline=newline)
 
         monkeypatch.setattr(Path, 'write_text', _write_text)
 

@@ -38,10 +38,12 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
+from pytest_gremlins._typing_compat import override
+
 if TYPE_CHECKING:
     from collections.abc import (
         Callable,
-        Iterator,
+        Generator,
         Mapping,
         Sequence,
     )
@@ -151,7 +153,7 @@ class _InterruptDeferral:
 
 
 @contextlib.contextmanager
-def _interrupts_deferred() -> Iterator[_InterruptDeferral]:
+def _interrupts_deferred() -> Generator[_InterruptDeferral, None, None]:
     deferral = _InterruptDeferral()
     deferral.begin()
     try:
@@ -250,7 +252,7 @@ def _suppress_sigpipe_on_write(pipe: IO[bytes] | None) -> None:  # pragma: posix
 
 
 @contextlib.contextmanager
-def _sigpipe_blocked() -> Iterator[None]:  # pragma: posix cover
+def _sigpipe_blocked() -> Generator[None, None, None]:  # pragma: posix cover
     """Block SIGPIPE in this thread and consume one raised inside, restoring the mask even if interrupted.
 
     Linux delivers a pipe-write SIGPIPE to the writing thread, so blocking it there turns the signal into ``EPIPE``.
@@ -286,6 +288,7 @@ class _WatchdogProcess(subprocess.Popen[bytes]):  # pragma: posix cover
         )
         _suppress_sigpipe_on_write(self.stdin)
 
+    @override
     def __del__(self) -> None:
         if self.owner == os.getpid():
             super().__del__()
@@ -360,17 +363,15 @@ def _update_watchdog(action: str, group: int) -> tuple[int | None, OSError | Non
             died_pid = _watchdog.process.pid
             _watchdog.discard()
             _watchdog = None
-        is_new = _watchdog is None or _watchdog.owner != os.getpid()
-        if is_new:
+        current = _watchdog if _watchdog is not None and _watchdog.owner == os.getpid() else None
+        is_new = current is None
+        if current is None:
             if action == '-' and not _own_live_commands():
                 return died_pid, None
             try:
-                _watchdog = _Watchdog()
+                current = _watchdog = _Watchdog()
             except OSError as error:
                 return died_pid, error
-        current = _watchdog
-        if current is None:
-            return died_pid, None
         groups = [process.pid for process in _own_live_commands()] if is_new else [group]
         for known_group in groups:
             with contextlib.suppress(OSError, ValueError):
@@ -418,7 +419,7 @@ atexit.register(kill_live_commands)
 
 
 @contextlib.contextmanager
-def kill_live_commands_on_error() -> Iterator[None]:
+def kill_live_commands_on_error() -> Generator[None, None, None]:
     """End every running test command if the block raises, including on KeyboardInterrupt.
 
     Wrap a thread pool that runs commands: its ``with`` block waits for the threads before an interrupt
@@ -474,7 +475,7 @@ def install_worker_sigterm_cleanup() -> None:
 
 
 @contextlib.contextmanager
-def sigterm_cleanup() -> Iterator[None]:
+def sigterm_cleanup() -> Generator[None, None, None]:
     """End this process's test commands on SIGTERM, then hand the signal to the handler that was installed before.
 
     A previous handler is called; with none (or the default) the default action runs, so the exit status stays
@@ -515,24 +516,69 @@ if hasattr(os, 'register_at_fork'):
     os.register_at_fork(after_in_child=_forget_inherited_commands)  # pragma: posix cover
 
 
-def _start(command: Sequence[str], *, cwd: str, env: Mapping[str, str]) -> subprocess.Popen[bytes]:
+def _start(
+    command: Sequence[str],
+    *,
+    cwd: str,
+    env: Mapping[str, str],
+    stdout: int | IO[bytes] = subprocess.PIPE,
+    stderr: int | IO[bytes] = subprocess.PIPE,
+) -> subprocess.Popen[bytes]:
     if sys.platform == 'win32':
         return subprocess.Popen(  # Intentional: runs pytest test commands
             command,
             cwd=cwd,
             env=dict(env),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stdout=stdout,
+            stderr=stderr,
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
         )
     return subprocess.Popen(  # Intentional: runs pytest test commands  # pragma: posix cover
         command,
         cwd=cwd,
         env=dict(env),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stdout=stdout,
+        stderr=stderr,
         start_new_session=True,
     )
+
+
+def start_registered(
+    command: Sequence[str], *, cwd: str, env: Mapping[str, str], output: IO[bytes]
+) -> subprocess.Popen[bytes]:
+    """Start ``command`` in its own process group with stdout and stderr going to ``output``, and register it.
+
+    For a caller that runs several commands at once and polls them itself, which :func:`run_bounded` cannot do. The
+    command ends with its whole tree on SIGTERM or interpreter exit like any other, and the caller must pass it to
+    :func:`end_registered` once it is done with it, whether or not it exited.
+
+    Args:
+        command: The command line to run.
+        cwd: Working directory of the command.
+        env: Environment of the command.
+        output: Binary file object that receives both streams.
+
+    Returns:
+        The running command.
+    """
+    with _interrupts_deferred() as deferral:
+        process = _start(command, cwd=cwd, env=env, stdout=output, stderr=subprocess.STDOUT)
+        try:
+            _register(process)
+            deferral.replay()
+        except BaseException:
+            end_registered(process)
+            raise
+    return process
+
+
+def end_registered(process: subprocess.Popen[bytes]) -> None:
+    """Kill the process group of a command from :func:`start_registered`, reap it and unregister it."""
+    try:
+        _kill_tree(process)
+        process.wait()
+    finally:
+        _unregister(process)
 
 
 def _terminate_tree(process: subprocess.Popen[bytes]) -> None:

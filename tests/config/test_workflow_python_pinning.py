@@ -8,16 +8,29 @@ interpreter before running the suite. Jobs with no install step follow ``.python
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
 import re
 import shlex
 import subprocess
 import sys
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
+
+from tests.json_documents import (
+    json_object,
+    json_object_map,
+    json_objects,
+    json_text,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from tests.json_documents import (
+        JsonObject,
+    )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = REPO_ROOT / '.github' / 'workflows'
@@ -33,16 +46,20 @@ POSIX_ONLY = pytest.mark.skipif(
 )
 
 
-def _jobs(workflow_name: str) -> dict[str, dict[str, Any]]:
+def _jobs(workflow_name: str) -> dict[str, JsonObject]:
     workflow = yaml.safe_load((WORKFLOWS_DIR / workflow_name).read_text(encoding='utf-8'))
-    return dict(workflow['jobs'])
+    return json_object_map(workflow['jobs'])
 
 
-def _installed_versions(job: dict[str, Any]) -> list[str]:
-    return [match.group(1) for step in job.get('steps', []) for match in INSTALL_PATTERN.finditer(step.get('run', ''))]
+def _installed_versions(job: JsonObject) -> list[str]:
+    return [
+        match.group(1)
+        for step in json_objects(job.get('steps', []))
+        for match in INSTALL_PATTERN.finditer(json_text(step.get('run', '')))
+    ]
 
 
-def _installing_jobs() -> list[Any]:
+def _installing_jobs() -> list[pytest.ParameterSet]:
     return [
         pytest.param(job, id=f'{workflow.name}:{job_name}')
         for workflow in sorted(WORKFLOWS_DIR.glob('*.yml'))
@@ -54,23 +71,23 @@ def _installing_jobs() -> list[Any]:
 INSTALLING_JOBS = _installing_jobs()
 
 
-def _matrix_steps() -> list[dict[str, Any]]:
-    return list(_jobs('ci.yml')['test']['steps'])
+def _matrix_steps() -> list[JsonObject]:
+    return json_objects(_jobs('ci.yml')['test']['steps'])
 
 
-def _find_step(description: str, matches: Callable[[dict[str, Any]], bool]) -> dict[str, Any]:
+def _find_step(description: str, matches: Callable[[JsonObject], bool]) -> JsonObject:
     for step in _matrix_steps():
         if matches(step):
             return step
     return pytest.fail(f'no step {description} in the ci.yml test job')
 
 
-def _guard_step() -> dict[str, Any]:
+def _guard_step() -> JsonObject:
     return _find_step(f'named {GUARD_STEP_NAME!r}', lambda step: step.get('name') == GUARD_STEP_NAME)
 
 
-def _test_step() -> dict[str, Any]:
-    return _find_step(f'running {TEST_COMMAND!r}', lambda step: TEST_COMMAND in step.get('run', ''))
+def _test_step() -> JsonObject:
+    return _find_step(f'running {TEST_COMMAND!r}', lambda step: TEST_COMMAND in json_text(step.get('run', '')))
 
 
 def _python_overrides(run: str) -> list[str]:
@@ -97,7 +114,7 @@ def _run_guard(tmp_path: Path, expected_python: str) -> subprocess.CompletedProc
     )
     fake_uv.chmod(0o755)
     return subprocess.run(
-        ['bash', '-eo', 'pipefail', '-c', _guard_step()['run']],  # noqa: S607
+        ['bash', '-eo', 'pipefail', '-c', json_text(_guard_step()['run'])],  # noqa: S607
         cwd=tmp_path,
         env={
             'PATH': f'{bin_dir}:/usr/bin:/bin',
@@ -115,7 +132,7 @@ class DescribeWorkflowPythonPinning:
     def it_selects_the_matrix_python_for_the_test_job(self) -> None:
         job = _jobs('ci.yml')['test']
 
-        assert job['env']['UV_PYTHON'] == MATRIX_VERSION
+        assert json_object(job['env'])['UV_PYTHON'] == MATRIX_VERSION
 
     def it_finds_the_jobs_that_install_a_python(self) -> None:
         found = {param.id for param in INSTALLING_JOBS}
@@ -123,10 +140,10 @@ class DescribeWorkflowPythonPinning:
         assert found >= EXPECTED_INSTALLING_JOBS, f'jobs no longer found: {sorted(EXPECTED_INSTALLING_JOBS - found)}'
 
     @pytest.mark.parametrize('job', INSTALLING_JOBS)
-    def it_pins_uv_python_to_the_version_the_job_installs(self, job: dict[str, Any]) -> None:
+    def it_pins_uv_python_to_the_version_the_job_installs(self, job: JsonObject) -> None:
         installed = set(_installed_versions(job))
 
-        assert {(job.get('env') or {}).get('UV_PYTHON')} == installed, (
+        assert {json_object(job.get('env') or {}).get('UV_PYTHON')} == installed, (
             f'set job-level UV_PYTHON to the installed version {sorted(installed)}'
         )
 
@@ -161,9 +178,9 @@ class DescribeMatrixInterpreterGuard:
     def it_passes_the_matrix_version_to_a_bash_guard(self) -> None:
         guard = _guard_step()
 
-        assert guard['shell'] == 'bash'
-        assert guard['env']['EXPECTED_PYTHON'] == MATRIX_VERSION
-        assert 'uv run python' in guard['run']
+        assert json_text(guard['shell']) == 'bash'
+        assert json_object(guard['env'])['EXPECTED_PYTHON'] == MATRIX_VERSION
+        assert 'uv run python' in json_text(guard['run'])
 
     def it_runs_the_guard_before_the_tests(self) -> None:
         steps = _matrix_steps()
@@ -171,12 +188,12 @@ class DescribeMatrixInterpreterGuard:
         assert steps.index(_guard_step()) < steps.index(_test_step())
 
     def it_runs_every_test_command_through_uv_run(self) -> None:
-        commands = _test_step()['run'].splitlines()
+        commands = json_text(_test_step()['run']).splitlines()
 
         assert [command for command in commands if not command.startswith('uv run ')] == []
 
     def it_never_overrides_the_interpreter_in_the_test_step(self) -> None:
-        assert _python_overrides(_test_step()['run']) == []
+        assert _python_overrides(json_text(_test_step()['run'])) == []
 
     @pytest.mark.parametrize('option', ['--python 3.11', '--python=3.11', '-p 3.11', '-p3.11', '-p=3.11'])
     def it_detects_every_spelling_of_a_python_override(self, option: str) -> None:
@@ -201,7 +218,7 @@ class DescribeMatrixInterpreterGuard:
         assert _python_overrides('uv run \\\n  --frozen \\\n  coverage run -m pytest tests\n') == []
 
     def it_sets_no_step_level_uv_python_in_the_test_step(self) -> None:
-        assert 'UV_PYTHON' not in (_test_step().get('env') or {})
+        assert 'UV_PYTHON' not in json_object(_test_step().get('env') or {})
 
     def it_runs_the_guard_unconditionally_and_fails_the_job_on_a_mismatch(self) -> None:
         guard = _guard_step()

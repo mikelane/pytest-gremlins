@@ -45,8 +45,8 @@ def _validate_pragma(match: re.Match[str], *, lineno: int, file_path: str) -> tu
     Returns:
         ``(reason_code, justification)`` when valid, ``None`` otherwise.
     """
-    reason_code = match.group(1).strip()
-    justification = match.group(2).strip()
+    reason_code = str(match.group(1)).strip()
+    justification = str(match.group(2)).strip()
 
     if reason_code not in _VALID_REASON_CODES:
         logger.warning(

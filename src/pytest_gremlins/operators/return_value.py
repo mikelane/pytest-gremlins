@@ -86,5 +86,5 @@ class ReturnOperator:
         """Mutate return True/False to the opposite."""
         mutated = copy_ast(node)
         if isinstance(mutated.value, ast.Constant) and isinstance(node.value, ast.Constant):  # pragma: no branch
-            mutated.value.value = not node.value.value
+            mutated.value.value = node.value.value is not True
         return mutated

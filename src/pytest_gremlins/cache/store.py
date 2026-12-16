@@ -11,7 +11,10 @@ import json
 import logging
 import re
 import sqlite3
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+    cast,
+)
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -115,8 +118,8 @@ class ResultStore:
         row = cursor.fetchone()
         if row is None:
             return None
-        result: CachedGremlinResult = json.loads(row[0])
-        return result
+        # cast: this store wrote the JSON itself from a CachedGremlinResult
+        return cast('CachedGremlinResult', json.loads(row[0]))
 
     def put(self, cache_key: str, result: CachedGremlinResult) -> None:
         """Store a result in the cache.
@@ -268,8 +271,7 @@ class ResultStore:
             Total count of cached results.
         """
         cursor = self._conn.execute('SELECT COUNT(*) FROM results')
-        count: int = cursor.fetchone()[0]
-        return count
+        return int(cursor.fetchone()[0])
 
     def close(self) -> None:
         """Close the database connection.

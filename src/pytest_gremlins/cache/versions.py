@@ -55,7 +55,7 @@ _CONFTEST_FILE_NAME = 'conftest.py'
 
 def _metadata_field(dist: Distribution, field: str) -> str | None:
     values = dist.metadata.get_all(field)
-    return values[0] if values else None
+    return str(values[0]) if values is not None and len(values) > 0 else None
 
 
 def _distribution_label(dist: Distribution) -> str:
@@ -295,7 +295,7 @@ def _member_code_file(member: object) -> str | None:
     function = getattr(member, '__func__', None) or getattr(member, 'fget', None) or member
     function = inspect.unwrap(function) if callable(function) else function
     code = getattr(function, '__code__', None)
-    return code.co_filename if code is not None else None
+    return str(code.co_filename) if code is not None else None
 
 
 def _conftest_function_files(operator_class: type) -> list[Path]:
@@ -336,16 +336,16 @@ def _relative_import_candidates(importer: Path, node: ast.ImportFrom) -> list[Pa
     base = importer.parent
     for _ in range(node.level - 1):
         base = base.parent
-    stem = base.joinpath(*node.module.split('.')) if node.module else base
+    stem = base.joinpath(*node.module.split('.')) if node.module is not None else base
     names = [alias.name for alias in node.names]
-    paths = [stem.with_suffix('.py'), stem / '__init__.py'] if node.module else [stem / '__init__.py']
+    paths = [stem.with_suffix('.py'), stem / '__init__.py'] if node.module is not None else [stem / '__init__.py']
     paths += [path for name in names for path in (stem / f'{name}.py', stem / name / '__init__.py')]
     return [*paths, *_parent_package_inits(base, node.module)]
 
 
 def _parent_package_inits(base: Path, dotted_module: str | None) -> list[Path]:
     """``from .sub.deep import z`` runs ``base/__init__.py`` and ``base/sub/__init__.py`` before ``sub/deep.py``."""
-    parts = dotted_module.split('.') if dotted_module else []
+    parts = dotted_module.split('.') if dotted_module is not None else []
     return [base.joinpath(*parts[:depth]) / '__init__.py' for depth in range(len(parts))]
 
 
