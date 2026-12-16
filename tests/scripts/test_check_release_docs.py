@@ -58,14 +58,21 @@ MAX_CALLS_PER_BATCH = 100000
 # fills a batch, so slow work still runs once per batch plus that one call.
 CALIBRATION_CALLS = 5
 SLOW_FIRST_CALL_SECONDS = 0.001
-# Linear work grows by about TIMING_SIZE_FACTOR when its input does, quadratic work by the square of it (16). The bound
-# sits between them. Both timings come from one machine, so a slow or fast runner changes neither side of the ratio.
-MAX_LINEAR_GROWTH = 10
-# The backstop for pure-Python scans uses a wide size factor so the two curves are far apart: linear work grows by
-# about 8 and quadratic work by about 64. The bound of 40 leaves a 5x margin over linear growth for a noisy runner and
-# still sits below the quadratic growth of 64.
+# Linear work grows by about the size factor when its input does, quadratic work by its square. Both timings come from
+# one machine, so a slow or fast runner changes neither side of the ratio. The backstop for pure-Python scans uses a
+# wide size factor so the two curves are far apart: linear work grows by about 8 and quadratic work by about 64. The
+# bound of 40 leaves a 5x margin over linear growth for a noisy runner and still sits below the quadratic growth of 64.
 BACKSTOP_SIZE_FACTOR = 8
 MAX_BACKSTOP_GROWTH = 40
+# The backtracking check uses the same wide factor: linear growth is about 8 and quadratic about 64, so a bound of 32
+# keeps a 4x margin over linear and sits at half the quadratic growth. The base is small enough that a quadratic
+# pattern still finishes (and fails) in seconds instead of hanging.
+THEMATIC_BREAK_BASE_SIZE = 2500
+MAX_THEMATIC_BREAK_GROWTH = 32
+# Base and scaled times are measured separately, so one noisy sample can skew a single ratio. Growth is measured up to
+# MAX_GROWTH_ATTEMPTS times and the smallest ratio counts: noise only inflates a ratio, a real quadratic exceeds the
+# bound on every attempt, and the first attempt under the bound ends the measuring.
+MAX_GROWTH_ATTEMPTS = 5
 RUN_PATTERNS = [
     '````````a',
     '\\``a',
@@ -123,6 +130,16 @@ def _growth_when_input_scales(
     base = _best_seconds(prepare, base_size)
     scaled = _best_seconds(prepare, base_size * size_factor)
     return scaled / base
+
+
+def _least_growth(measure: Callable[[], float], bound: float) -> float:
+    """Return the smallest of up to ``MAX_GROWTH_ATTEMPTS`` growth ratios, stopping at the first one under ``bound``."""
+    least = float('inf')
+    for _ in range(MAX_GROWTH_ATTEMPTS):
+        least = min(least, measure())
+        if least < bound:
+            break
+    return least
 
 
 # The scanner's own loops are checked by counting the work its regular expressions are asked to do, not by timing it, so
@@ -1372,7 +1389,12 @@ class DescribeThematicBreakTiming:
             text = '=' + ' ' * size + 'x'
             return lambda: delimiter.match(text)
 
-        assert _growth_when_input_scales(prepare, 20000) < MAX_LINEAR_GROWTH
+        growth = _least_growth(
+            lambda: _growth_when_input_scales(prepare, THEMATIC_BREAK_BASE_SIZE, BACKSTOP_SIZE_FACTOR),
+            MAX_THEMATIC_BREAK_GROWTH,
+        )
+
+        assert growth < MAX_THEMATIC_BREAK_GROWTH
 
 
 @pytest.mark.small
@@ -2645,6 +2667,23 @@ class DescribeTimingHelpers:
 
         assert best < MIN_BATCH_SECONDS / 100
 
+    def it_stops_measuring_at_the_first_growth_under_the_bound(self) -> None:
+        measurements = iter([50.0, 9.0, 1.0])
+        taken: list[float] = []
+
+        def measure() -> float:
+            taken.append(next(measurements))
+            return taken[-1]
+
+        assert _least_growth(measure, 10) == 9.0
+        assert taken == [50.0, 9.0]
+
+    def it_gives_up_after_the_attempt_limit_and_returns_the_smallest_growth(self) -> None:
+        measurements = iter([60.0, 50.0, 70.0, 55.0, 65.0, 1.0])
+
+        assert _least_growth(lambda: next(measurements), 10) == 50.0
+        assert next(measurements) == 1.0
+
 
 @pytest.mark.small
 class DescribeRegexWorkCount:
@@ -2796,7 +2835,11 @@ class DescribeCodeSpanBackstop:
             text = '\\``a' * size
             return lambda: checker.code_spans(text)
 
-        assert _growth_when_input_scales(prepare, 1000, BACKSTOP_SIZE_FACTOR) < MAX_BACKSTOP_GROWTH
+        growth = _least_growth(
+            lambda: _growth_when_input_scales(prepare, 1000, BACKSTOP_SIZE_FACTOR), MAX_BACKSTOP_GROWTH
+        )
+
+        assert growth < MAX_BACKSTOP_GROWTH
 
 
 REGEX_CODE_SPAN = re.compile(r'(?<!\\)(`+).+?(?<!`)\1(?!`)', re.DOTALL)
