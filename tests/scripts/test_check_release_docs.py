@@ -11,10 +11,7 @@ import re
 import subprocess
 import sys
 import time
-from typing import (
-    TYPE_CHECKING,
-    Any,
-)
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
@@ -70,8 +67,9 @@ MAX_BACKSTOP_GROWTH = 40
 THEMATIC_BREAK_BASE_SIZE = 2500
 MAX_THEMATIC_BREAK_GROWTH = 32
 # Base and scaled times are measured separately, so one noisy sample can skew a single ratio. Growth is measured up to
-# MAX_GROWTH_ATTEMPTS times and the smallest ratio counts: noise only inflates a ratio, a real quadratic exceeds the
-# bound on every attempt, and the first attempt under the bound ends the measuring.
+# MAX_GROWTH_ATTEMPTS times and the smallest ratio counts. Noise can move a ratio either way: a slow base sample
+# deflates it, so the smallest of several attempts can understate growth. A real quadratic still exceeds the bound on
+# every attempt, as measured, and the first attempt under the bound ends the measuring.
 MAX_GROWTH_ATTEMPTS = 5
 RUN_PATTERNS = [
     '````````a',
@@ -195,7 +193,7 @@ class _CountingPattern:
         self._charge_window(string, pos, endpos)
         return self._pattern.finditer(string, pos, endpos)
 
-    def findall(self, string: str, pos: int = 0, endpos: int = NO_END) -> list[Any]:
+    def findall(self, string: str, pos: int = 0, endpos: int = NO_END) -> list[str] | list[tuple[str, ...]]:
         self._charge_window(string, pos, endpos)
         return self._pattern.findall(string, pos, endpos)
 
