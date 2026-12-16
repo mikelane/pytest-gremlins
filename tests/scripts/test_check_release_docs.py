@@ -193,9 +193,9 @@ class _CountingPattern:
         self._charge_window(string, pos, endpos)
         return self._pattern.finditer(string, pos, endpos)
 
-    def findall(self, string: str, pos: int = 0, endpos: int = NO_END) -> list[str] | list[tuple[str, ...]]:
+    def findall(self, string: str, pos: int = 0, endpos: int = NO_END) -> list[object]:
         self._charge_window(string, pos, endpos)
-        return self._pattern.findall(string, pos, endpos)
+        return [*self._pattern.findall(string, pos, endpos)]
 
     def __getattr__(self, name: str) -> object:
         method = getattr(self._pattern, name)
