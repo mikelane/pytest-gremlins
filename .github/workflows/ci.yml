@@ -579,6 +579,7 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           SRC_CHANGED: ${{ needs.changes.outputs.src }}
+          TYPED_CHANGED: ${{ needs.changes.outputs.typed }}
           DOCS_CHANGED: ${{ needs.changes.outputs.docs }}
           LINT_RESULT: ${{ needs.lint.result }}
           TYPECHECK_RESULT: ${{ needs.typecheck.result }}
@@ -602,13 +603,20 @@ jobs:
           # For docs-only changes, skip src-related checks
           if [[ "$SRC_CHANGED" == "true" ]]; then
             if [[ "$LINT_RESULT" != "success" ]] || \
-               [[ "$TYPECHECK_RESULT" != "success" ]] || \
                [[ "$TEST_RESULT" != "success" ]] || \
                [[ "$PYTEST_COMPAT_RESULT" != "success" ]] || \
                [[ "$SECURITY_RESULT" != "success" ]] || \
                [[ "$ATTRS_SMOKE_RESULT" != "success" ]] || \
                [[ "$VERDICT_CHANGES_RESULT" != "success" ]]; then
               echo "Source code checks failed"
+              exit 1
+            fi
+          fi
+
+          # Type Check also covers scripts, benchmarks, examples, demo and the root files, which the src filter misses
+          if [[ "$SRC_CHANGED" == "true" ]] || [[ "$TYPED_CHANGED" == "true" ]]; then
+            if [[ "$TYPECHECK_RESULT" != "success" ]]; then
+              echo "Type check failed: $TYPECHECK_RESULT"
               exit 1
             fi
           fi
