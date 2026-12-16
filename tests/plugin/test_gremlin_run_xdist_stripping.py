@@ -94,6 +94,18 @@ class DescribeBuildTestCommandForcingSingleProcess:
 
 
 @pytest.mark.small
+class DescribeAddoptsWithoutXdistRamp:
+    """pytest-xdist 3.9.0 added ``--ramp DURATION``; it is stripped whatever xdist version is installed."""
+
+    @pytest.mark.parametrize(
+        ('addopts', 'expected'),
+        [('--ramp 2', ''), ('--ramp=30s', ''), ('--ramp 5m -v', '-v'), ('-v --ramp 2', '-v')],
+    )
+    def it_strips_the_ramp_option_and_its_value(self, addopts: str, expected: str) -> None:
+        assert addopts_without_xdist(addopts) == expected
+
+
+@pytest.mark.small
 class DescribeAddoptsWithoutXdistEndOfOptions:
     def it_keeps_every_token_after_the_end_of_options_marker(self) -> None:
         assert addopts_without_xdist('-n 2 -- -n 3 --dist=load') == '-- -n 3 --dist=load'
