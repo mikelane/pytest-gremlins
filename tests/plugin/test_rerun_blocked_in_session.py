@@ -6,18 +6,18 @@ That covers a command-line ``-p no:rerunfailures``, ``--disable-plugin-autoload`
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-from rerun_samples import (  # type: ignore[import-not-found]
-    FLAKY_UNDER_GREMLINS_TEST,
-    GREMLIN_ARGS,
-    SAMPLE,
-    verdicts,
-)
 
 from pytest_gremlins import plugin
 from pytest_gremlins.cache.incremental import IncrementalCache
+from tests.rerun_samples import (
+    FLAKY_UNDER_GREMLINS_TEST,
+    GREMLIN_ARGS,
+    SAMPLE,
+    session_config_with,
+    verdicts,
+)
 
 # Kills every comparison mutant of ``classify`` on the first attempt.
 STEADY_TEST = """
@@ -47,31 +47,21 @@ PARALLEL_RERUNS_DELAY_SECONDS = 60
 AUTOLOAD_DISABLED = ('--disable-plugin-autoload', '-p', 'gremlins')
 
 
-def _session_with(*, loaded: tuple[str, ...] = ()) -> SimpleNamespace:
-    return SimpleNamespace(
-        pluginmanager=SimpleNamespace(hasplugin=lambda name: name in loaded),
-        option=SimpleNamespace(inifilename=None),
-        invocation_params=SimpleNamespace(args=(), dir=None),
-        rootpath=Path(),
-        getini=lambda name: [] if name == 'addopts' else None,
-    )
-
-
 @pytest.mark.small
 class DescribeRerunOptionsWhenTheSessionDidNotLoadThePlugin:
     def it_forwards_the_block_to_gremlin_runs(self) -> None:
         # ``-p no:rerunfailures``, ``-p no:pytest_rerunfailures`` with autoload off, and ``--disable-plugin-autoload``
         # all leave the session without the plugin; gremlin runs would still autoload it.
-        config = _session_with(loaded=())
+        config = session_config_with(loaded=())
 
-        assert plugin._rerun_options_for(config) == ['-p', 'no:rerunfailures']  # type: ignore[arg-type]
+        assert plugin._rerun_options_for(config) == ['-p', 'no:rerunfailures']
 
     @pytest.mark.parametrize('loaded_name', ['rerunfailures', 'pytest_rerunfailures'])
     def it_forwards_no_block_when_the_session_loaded_the_plugin(self, loaded_name: str) -> None:
         # ``-p no:pytest_rerunfailures`` blocks only the module name; the plugin still autoloads as ``rerunfailures``.
-        config = _session_with(loaded=(loaded_name,))
+        config = session_config_with(loaded=(loaded_name,))
 
-        assert plugin._rerun_options_for(config) == []  # type: ignore[arg-type]
+        assert plugin._rerun_options_for(config) == []
 
 
 @pytest.mark.medium

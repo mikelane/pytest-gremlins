@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+    cast,
+)
 from unittest.mock import (
     MagicMock,
     patch,
@@ -19,7 +22,8 @@ import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from typing import Any
+
+    from tests.conftest import StandInConfig
 
 from pytest_gremlins import plugin
 from pytest_gremlins.config import (
@@ -65,7 +69,7 @@ class DescribeMaxPardonsPct:
         assert opt_kwargs.get('type') is float
         assert opt_kwargs.get('default') is None
 
-    def it_no_exit_when_max_pardons_pct_is_none(self) -> None:
+    def it_does_not_exit_when_max_pardons_pct_is_none(self) -> None:
         mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
         session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons_pct=None)
         score = MutationScore(total=10, zapped=5, survived=3, timeout=0, error=0, pardoned=2, results=())
@@ -80,7 +84,7 @@ class DescribeMaxPardonsPct:
 
         mock_pytest.exit.assert_not_called()
 
-    def it_no_exit_when_pardoned_pct_within_limit(self) -> None:
+    def it_does_not_exit_when_the_pardoned_pct_is_within_the_limit(self) -> None:
         mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
         session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons_pct=20.0)
         # 2 pardoned of 10 total = 20.0% — exactly at limit, not exceeding
@@ -119,14 +123,14 @@ class DescribeMaxPardonsPct:
         assert '3 pardoned gremlins' in exit_message
         assert '--gremlin-max-pardons-pct' in exit_message
 
-    def it_cli_value_overrides_toml_value(self) -> None:
+    def it_prefers_the_cli_value_over_the_toml_value(self) -> None:
         file_config = GremlinConfig(max_pardons_pct=5.0)
 
         merged = merge_configs(file_config, cli_max_pardons_pct=15.0)
 
         assert merged.max_pardons_pct == 15.0
 
-    def it_no_exit_when_total_is_zero(self) -> None:
+    def it_does_not_exit_when_the_total_is_zero(self) -> None:
         mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
         session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons_pct=5.0)
         score = MutationScore(total=0, zapped=0, survived=0, timeout=0, error=0, pardoned=0, results=())
@@ -196,7 +200,7 @@ class DescribeMaxPardonsPct:
 
         mock_pytest.exit.assert_called_once()
 
-    def it_no_exit_when_all_pardoned_at_100_limit(self) -> None:
+    def it_does_not_exit_when_all_are_pardoned_at_a_100_pct_limit(self) -> None:
         mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
         session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons_pct=100.0)
         # 10 pardoned of 10 total = 100.0% — exactly at limit, not exceeding
@@ -225,15 +229,16 @@ class DescribeMaxPardonsPctFileIO:
 
         assert loaded_config.max_pardons_pct == 5.0
 
-    def it_toml_max_pardons_pct_flows_into_session(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., Any]
+    def it_carries_the_toml_max_pardons_pct_into_the_session(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., StandInConfig]
     ) -> None:
         pyproject = tmp_path / 'pyproject.toml'
         pyproject.write_text('[tool.pytest-gremlins]\nmax-pardons-pct = 7.5\n')
 
         monkeypatch.setattr('pytest_gremlins.plugin._gremlin_session', None)
 
-        pytest_configure(make_pytest_config(tmp_path))
+        # cast: pytest.Config is final, so StandInConfig cannot subclass it; it has what pytest_configure reads
+        pytest_configure(cast('pytest.Config', make_pytest_config(tmp_path)))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
 
         session = plugin._get_session()
         assert session is not None
@@ -276,12 +281,13 @@ class DescribeMaxPardonsPctFileIO:
         assert loaded_config.max_pardons_pct == 5
 
     def it_rejects_out_of_range_max_pardons_pct_via_cli(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., Any]
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_pytest_config: Callable[..., StandInConfig]
     ) -> None:
         monkeypatch.setattr('pytest_gremlins.plugin._gremlin_session', None)
 
         with patch('pytest_gremlins.plugin.pytest') as mock_pytest:
-            pytest_configure(make_pytest_config(tmp_path, gremlin_max_pardons_pct=150.0))
+            # cast: pytest.Config is final, so StandInConfig cannot subclass it; it has what pytest_configure reads
+            pytest_configure(cast('pytest.Config', make_pytest_config(tmp_path, gremlin_max_pardons_pct=150.0)))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
 
         mock_pytest.exit.assert_called_once()
         assert mock_pytest.exit.call_args.kwargs.get('returncode') == 4

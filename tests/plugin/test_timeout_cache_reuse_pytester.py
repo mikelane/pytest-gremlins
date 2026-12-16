@@ -22,7 +22,7 @@ def _run(pytester: pytest.Pytester, timeout: int, *extra: str) -> str:
         f'--gremlin-mutant-timeout={timeout}',
         *extra,
     )
-    return result.stdout.str()
+    return '\n'.join(result.outlines)
 
 
 @pytest.mark.medium
