@@ -76,6 +76,13 @@
     "ty_ignore": 0,
     "type_ignore": 0
   },
+  "tests/plugin": {
+    "any": 0,
+    "cast": 56,
+    "noqa_ann401": 0,
+    "ty_ignore": 36,
+    "type_ignore": 0
+  },
   "tests/scripts": {
     "any": 0,
     "cast": 0,

@@ -18,7 +18,9 @@ import pytest
 from pytest_gremlins.plugin import (
     GremlinSession,
     _set_session,
-    pytest_xdist_node_collection_finished,
+)
+from pytest_gremlins.plugin import (
+    pytest_xdist_node_collection_finished,  # ty: ignore[possibly-missing-import]  # xdist hooks are defined only when xdist is installed; this suite requires it
 )
 
 pytestmark = pytest.mark.usefixtures('hooks_read_global_session')

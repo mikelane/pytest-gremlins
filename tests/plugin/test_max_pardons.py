@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import (
+    TYPE_CHECKING,
+    cast,
+)
 from unittest.mock import (
     MagicMock,
     patch,
@@ -29,6 +33,11 @@ from pytest_gremlins.plugin import (
     pytest_terminal_summary,
 )
 from pytest_gremlins.reporting.score import MutationScore
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from tests.conftest import StandInConfig
 
 pytestmark = pytest.mark.usefixtures('hooks_read_global_session')
 
@@ -220,16 +229,17 @@ class DescribeMaxPardonsFileIO:
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
-        make_pytest_config: object,
+        make_pytest_config: Callable[..., StandInConfig],
     ) -> None:
         pyproject = tmp_path / 'pyproject.toml'
         pyproject.write_text('[tool.pytest-gremlins]\nmax_pardons = 4\n')
 
         monkeypatch.setattr('pytest_gremlins.plugin._gremlin_session', None)
 
-        config = make_pytest_config(tmp_path)  # type: ignore[operator]
+        config = make_pytest_config(tmp_path)
 
-        pytest_configure(config)
+        # cast: pytest.Config is final, so StandInConfig cannot subclass it; it has what pytest_configure reads
+        pytest_configure(cast('pytest.Config', config))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
 
         session = plugin._get_session()
         assert session is not None
@@ -293,14 +303,15 @@ class DescribeMaxPardonsFileIO:
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
-        make_pytest_config: object,
+        make_pytest_config: Callable[..., StandInConfig],
     ) -> None:
         monkeypatch.setattr('pytest_gremlins.plugin._gremlin_session', None)
 
-        config = make_pytest_config(tmp_path, max_pardons=-1)  # type: ignore[operator]
+        config = make_pytest_config(tmp_path, max_pardons=-1)
 
         with patch('pytest_gremlins.plugin.pytest') as mock_pytest:
-            pytest_configure(config)
+            # cast: pytest.Config is final, so StandInConfig cannot subclass it; it has what pytest_configure reads
+            pytest_configure(cast('pytest.Config', config))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
 
         mock_pytest.exit.assert_called_once()
         assert mock_pytest.exit.call_args.kwargs.get('returncode') == 4

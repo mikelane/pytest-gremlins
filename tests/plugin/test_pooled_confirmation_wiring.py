@@ -6,10 +6,10 @@ medium test. These tests drive a real tiny run in each mode and spy on the confi
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
-    Any,
 )
 
 import pytest
@@ -22,6 +22,7 @@ from pytest_gremlins.node_id_file import NODE_IDS_FILE_OPTION
 
 if TYPE_CHECKING:
     from pytest_gremlins.plugin import GremlinSession
+    from pytest_gremlins.reporting.results import GremlinResult
 
 MUTANT_TIMEOUT_SECONDS = 17
 
@@ -58,26 +59,34 @@ def _tests_the_command_runs(test_command: list[str]) -> str:
     return '\n'.join([*test_command, *(path.read_text() for path in node_id_files)])
 
 
+@dataclass(frozen=True)
+class _ConfirmationCall:
+    selected_tests: list[str]
+    command_tests: str
+    node_ids: list[str]
+    mutant_timeout: int | None
+
+
 @pytest.fixture
-def confirmation_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+def confirmation_calls(monkeypatch: pytest.MonkeyPatch) -> list[_ConfirmationCall]:
     """Record every call to ``_confirm_pooled_result`` while still running the real confirmation."""
-    calls: list[dict[str, Any]] = []
+    calls: list[_ConfirmationCall] = []
     real_confirm = verdicts._confirm_pooled_result
 
     def spy(
-        result: Any,
+        result: GremlinResult,
         test_command: list[str],
         node_ids: list[str],
         gremlin_session: GremlinSession,
-        rootdir: Any,
-    ) -> Any:
+        rootdir: Path,
+    ) -> GremlinResult:
         calls.append(
-            {
-                'selected_tests': list(result.selected_tests),
-                'command_tests': _tests_the_command_runs(test_command),
-                'node_ids': list(node_ids),
-                'mutant_timeout': gremlin_session.mutant_timeout,
-            }
+            _ConfirmationCall(
+                selected_tests=list(result.selected_tests),
+                command_tests=_tests_the_command_runs(test_command),
+                node_ids=list(node_ids),
+                mutant_timeout=gremlin_session.mutant_timeout,
+            )
         )
         return real_confirm(result, test_command, node_ids, gremlin_session, rootdir)
 
@@ -93,7 +102,7 @@ class DescribePooledRunsConfirmTheirResults:
     def it_confirms_every_result_with_the_covering_tests_and_the_effective_timeout(
         self,
         pytester_with_markers: pytest.Pytester,
-        confirmation_calls: list[dict[str, Any]],
+        confirmation_calls: list[_ConfirmationCall],
         mode: str,
     ) -> None:
         pytester_with_markers.makepyfile(sample=_SAMPLE)
@@ -111,14 +120,14 @@ class DescribePooledRunsConfirmTheirResults:
         )
 
         assert confirmation_calls
-        assert {call['mutant_timeout'] for call in confirmation_calls} == {MUTANT_TIMEOUT_SECONDS}
-        assert all(call['node_ids'] == ['test_sample.py::test_add'] for call in confirmation_calls)
-        assert all(call['selected_tests'] == ['test_sample.py::test_add'] for call in confirmation_calls)
+        assert {call.mutant_timeout for call in confirmation_calls} == {MUTANT_TIMEOUT_SECONDS}
+        assert all(call.node_ids == ['test_sample.py::test_add'] for call in confirmation_calls)
+        assert all(call.selected_tests == ['test_sample.py::test_add'] for call in confirmation_calls)
 
     def it_confirms_with_a_command_that_runs_only_the_gremlins_selection(
         self,
         pytester_with_markers: pytest.Pytester,
-        confirmation_calls: list[dict[str, Any]],
+        confirmation_calls: list[_ConfirmationCall],
         mode: str,
     ) -> None:
         pytester_with_markers.makepyfile(sample=_SAMPLE)
@@ -135,5 +144,5 @@ class DescribePooledRunsConfirmTheirResults:
         )
 
         assert confirmation_calls
-        assert all('test_sample.py::test_add' in call['command_tests'] for call in confirmation_calls)
-        assert all('test_unrelated' not in call['command_tests'] for call in confirmation_calls)
+        assert all('test_sample.py::test_add' in call.command_tests for call in confirmation_calls)
+        assert all('test_unrelated' not in call.command_tests for call in confirmation_calls)

@@ -7,7 +7,8 @@ runs.  With reruns honoured, the boundary mutant survives (1 zapped / 1 survived
 from __future__ import annotations
 
 import pytest
-from rerun_samples import (  # type: ignore[import-not-found]
+
+from tests.rerun_samples import (
     AUTOLOAD_ENV_VAR,
     FLAKY_UNDER_GREMLINS_TEST,
     GREMLIN_ARGS,

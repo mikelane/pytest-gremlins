@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-from types import SimpleNamespace
 from typing import (
     TYPE_CHECKING,
     cast,
@@ -293,7 +292,7 @@ class DescribeControlRunIgnoresUnrunnableGremlins:
         session = _session([UNMAPPED])
         session.instrumented_dir = tmp_path
 
-        _verify_suite_loads_unmutated(SimpleNamespace(config=None), session)  # type: ignore[arg-type]
+        _verify_suite_loads_unmutated(create_autospec(pytest.Session, instance=True), session)
 
         control.assert_not_called()
 
@@ -311,6 +310,7 @@ class DescribeCacheKeyAfterTheMarkerFix:
             'g001',
             'src',
             _build_test_hashes_for_gremlin([parametrized], before),
+            # cast: the test stores only the status the cache round trip reads; the TypedDict has more fields
             cast('CachedGremlinResult', {'status': 'survived'}),
         )
 

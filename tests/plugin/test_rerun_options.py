@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections.abc import (
     Callable,
+    Collection,
     Mapping,
+    Sequence,
 )
 import dataclasses
 from types import SimpleNamespace
-from typing import Any
 
 import pytest
 
@@ -22,16 +23,23 @@ from pytest_gremlins.rerun_options import (
 )
 
 
-def _overrides_of(read_ini: Callable[[str], object], **kwargs: Any) -> list[str]:
-    return list(resolve_rerun_ini(read_ini, **kwargs).overrides)
+def _overrides_of(
+    read_ini: Callable[[str], object], *, overridden_by: Sequence[str] = (), option_keys_set: Collection[str] = ()
+) -> list[str]:
+    return list(resolve_rerun_ini(read_ini, overridden_by=overridden_by, option_keys_set=option_keys_set).overrides)
 
 
-def _resets_of(read_ini: Callable[[str], object], **kwargs: Any) -> list[str]:
-    return list(resolve_rerun_ini(read_ini, **kwargs).resets)
+def _resets_of(
+    read_ini: Callable[[str], object], *, overridden_by: Sequence[str] = (), option_keys_set: Collection[str] = ()
+) -> list[str]:
+    return list(resolve_rerun_ini(read_ini, overridden_by=overridden_by, option_keys_set=option_keys_set).resets)
 
 
-def _unforwardable_of(read_ini: Callable[[str], object], **kwargs: Any) -> list[str]:
-    return list(resolve_rerun_ini(read_ini, **kwargs).unforwardable_keys)
+def _unforwardable_of(
+    read_ini: Callable[[str], object], *, overridden_by: Sequence[str] = (), option_keys_set: Collection[str] = ()
+) -> list[str]:
+    resolution = resolve_rerun_ini(read_ini, overridden_by=overridden_by, option_keys_set=option_keys_set)
+    return list(resolution.unforwardable_keys)
 
 
 @pytest.mark.small
@@ -192,7 +200,7 @@ class DescribeSurvivesOverrideIni:
         assert survives_override_ini(items) is False
 
 
-def _ini_reader(values: dict[str, str | list[str]]) -> Callable[[str], object]:
+def _ini_reader(values: Mapping[str, object]) -> Callable[[str], object]:
     """Return a ``config.getini`` stand-in that reads an unset list key as ``[]`` and any other as ``''``."""
     return lambda key: values.get(key, [] if key in ('only_rerun', 'rerun_except') else '')
 
@@ -269,12 +277,12 @@ class DescribeRerunResets:
     _reader = staticmethod(_ini_reader)
 
     def it_resets_each_key_that_is_unset(self) -> None:
-        assert _resets_of(self._reader({'reruns': '2'})) == _resets(
+        assert _resets_of(self._reader({'reruns': 2})) == _resets(
             'reruns_delay', 'reruns_delay_backoff_factor', 'only_rerun', 'rerun_except'
         )
 
     def it_resets_an_unset_delay_so_the_project_file_cannot_make_gremlin_runs_wait(self) -> None:
-        assert '--override-ini=reruns_delay=' in _resets_of(self._reader({'reruns': '2'}))
+        assert '--override-ini=reruns_delay=' in _resets_of(self._reader({'reruns': 2}))
 
     @pytest.mark.parametrize('unset', [None, '', []])
     def it_treats_every_empty_value_as_unset(self, unset: object) -> None:
@@ -437,10 +445,10 @@ class DescribeRerunIniOverrides:
         assert _keys_of(overrides) == ['reruns_delay', 'reruns_delay_backoff_factor', 'rerun_except']
 
     def it_keeps_a_zero_count_from_a_toml_file_so_it_still_overrides_the_gremlin_runs_own_config(self) -> None:
-        assert _overrides_of(self._reader({'reruns': 0})) == ['--override-ini=reruns=0']  # type: ignore[dict-item]
+        assert _overrides_of(self._reader({'reruns': 0})) == ['--override-ini=reruns=0']
 
     def it_converts_a_non_string_value_from_a_toml_file_to_text(self) -> None:
-        assert _overrides_of(self._reader({'reruns': 2})) == ['--override-ini=reruns=2']  # type: ignore[dict-item]
+        assert _overrides_of(self._reader({'reruns': 2})) == ['--override-ini=reruns=2']
 
 
 @pytest.mark.small
@@ -478,6 +486,7 @@ class DescribeResolveRerunIni:
 
     def it_is_frozen(self) -> None:
         resolution = resolve_rerun_ini(self._reader({}))
+        assigned_field = 'overrides'
 
         with pytest.raises(dataclasses.FrozenInstanceError):
-            resolution.overrides = ()  # type: ignore[misc]
+            setattr(resolution, assigned_field, ())

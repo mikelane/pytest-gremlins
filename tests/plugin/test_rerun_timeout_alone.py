@@ -53,8 +53,8 @@ def _gremlin() -> Gremlin:
         gremlin_id='g001',
         file_path='/path/to/source.py',
         line_number=1,
-        original_node=ast.parse('x > 0').body[0].value,  # type: ignore[attr-defined]
-        mutated_node=ast.parse('x >= 0').body[0].value,  # type: ignore[attr-defined]
+        original_node=ast.parse('x > 0', mode='eval').body,
+        mutated_node=ast.parse('x >= 0', mode='eval').body,
         operator_name='ComparisonOperatorSwap',
         description='> to >=',
     )
@@ -73,6 +73,7 @@ def session(tmp_path: Path) -> GremlinSession:
 def fake_solo_run(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     solo_run = create_autospec(_test_gremlin, return_value=_pooled(GremlinResultStatus.SURVIVED))
     monkeypatch.setattr('pytest_gremlins.verdicts._test_gremlin', solo_run)
+    # cast: create_autospec returns Any; the test reads the mock's call records, which the real function lacks
     return cast('MagicMock', solo_run)
 
 
@@ -80,6 +81,7 @@ def fake_solo_run(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 def fake_unmutated_run(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     unmutated_run = create_autospec(run_unmutated, return_value=FINISHES_QUICKLY)
     monkeypatch.setattr('pytest_gremlins.verdicts.run_unmutated', unmutated_run)
+    # cast: create_autospec returns Any; the test reads the mock's call records, which the real function lacks
     return cast('MagicMock', unmutated_run)
 
 
@@ -176,6 +178,7 @@ class DescribeCachingOfSoloRerunResults:
         session.source_hashes = {'/path/to/source.py': 'hash'}
         session.test_node_ids = {'t.py::test_a': 't.py::test_a'}
         session.test_hashes = {'t.py': 'test_hash'}
+        # cast: create_autospec returns Any; the test reads the mock's call records, which IncrementalCache lacks
         return cast('MagicMock', cache)
 
     @pytest.mark.parametrize(

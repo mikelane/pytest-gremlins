@@ -126,7 +126,12 @@ class DescribeMutantTimeoutCacheKey:
     def it_misses_when_the_timeout_differs(self, tmp_path: Path) -> None:
         cache = IncrementalCache(tmp_path / 'cache')
         cache.cache_result(
-            'g001', 'src', {'test_a': 'h'}, cast('CachedGremlinResult', {'status': 'timeout'}), mutant_timeout=1
+            'g001',
+            'src',
+            {'test_a': 'h'},
+            # cast: the test stores only the status the cache round trip reads; the TypedDict has more fields
+            cast('CachedGremlinResult', {'status': 'timeout'}),
+            mutant_timeout=1,
         )
 
         try:
@@ -137,10 +142,16 @@ class DescribeMutantTimeoutCacheKey:
     def it_hits_when_the_timeout_matches(self, tmp_path: Path) -> None:
         cache = IncrementalCache(tmp_path / 'cache')
         cache.cache_result(
-            'g001', 'src', {'test_a': 'h'}, cast('CachedGremlinResult', {'status': 'timeout'}), mutant_timeout=1
+            'g001',
+            'src',
+            {'test_a': 'h'},
+            # cast: the test stores only the status the cache round trip reads; the TypedDict has more fields
+            cast('CachedGremlinResult', {'status': 'timeout'}),
+            mutant_timeout=1,
         )
 
         try:
+            # cast: the test stores only the status the cache round trip reads; the TypedDict has more fields
             assert cache.get_cached_result('g001', 'src', {'test_a': 'h'}, mutant_timeout=1) == cast(
                 'CachedGremlinResult', {'status': 'timeout'}
             )

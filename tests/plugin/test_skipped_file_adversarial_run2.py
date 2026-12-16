@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 
 import pytest
 
-from pytest_gremlins import plugin
+from pytest_gremlins.instrumentation import transformer
+
+if TYPE_CHECKING:
+    import ast
+
+    from pytest_gremlins.instrumentation.gremlin import Gremlin
+    from pytest_gremlins.operators import GremlinOperator
 
 _GREMLIN_PROGRESS_RE = re.compile(r'Gremlin \d+/\d+: (\S+)')
 
@@ -21,13 +28,15 @@ AGE_TEST = (
 PYPROJECT = '[tool.pytest.ini_options]\npythonpath = ["src"]\n'
 SKIP_LINE = '*skipped *broken.py*could not instrument (ValueError: boom)*'
 
-_real_transform = plugin.transform_source  # type: ignore[attr-defined]
+_real_transform = transformer.transform_source
 
 
-def _explode_on_broken(source: str, file_path: str, *args: object, **kwargs: object) -> object:
+def _explode_on_broken(
+    source: str, file_path: str, operators: list[GremlinOperator] | None = None
+) -> tuple[list[Gremlin], ast.Module]:
     if file_path.endswith('broken.py'):
         raise ValueError('boom')
-    return _real_transform(source, file_path, *args, **kwargs)  # type: ignore[arg-type]
+    return _real_transform(source, file_path, operators)
 
 
 def _write_mixed_project(pytester: pytest.Pytester) -> None:
@@ -55,7 +64,9 @@ class DescribeMixedSkipWithExplain:
         bootstrap = pytester.runpytest_inprocess(
             '--gremlins', '--gremlin-targets', 'src/demo', '-p', 'no:test_categories'
         )
-        gremlin_id = _GREMLIN_PROGRESS_RE.search(bootstrap.stdout.str()).group(1)  # type: ignore[union-attr]
+        progress = _GREMLIN_PROGRESS_RE.search('\n'.join(bootstrap.outlines))
+        assert progress is not None
+        gremlin_id = progress.group(1)
 
         result = pytester.runpytest_inprocess(
             '--gremlins', '--gremlin-targets', 'src/demo', '--gremlin-explain', gremlin_id, '-p', 'no:test_categories'
