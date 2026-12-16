@@ -32,6 +32,7 @@ from collections.abc import (
 import json
 from pathlib import Path
 import re
+from typing import TypedDict
 
 from playwright.sync_api import (
     Page,
@@ -92,10 +93,17 @@ _ALL_HISTORY = [
 ]
 
 
-def _ms(timings: list[dict[str, str | float]], name: str) -> int:
+class _Segment(TypedDict):
+    """One narration segment from the timing file: its name and its audio length in seconds."""
+
+    name: str
+    duration: float
+
+
+def _ms(timings: list[_Segment], name: str) -> int:
     """Return segment duration in milliseconds."""
     seg = next(t for t in timings if t['name'] == name)
-    return round(float(seg['duration']) * 1000)
+    return round(seg['duration'] * 1000)
 
 
 def _set_history(page: Page, entries: Sequence[Mapping[str, object]]) -> None:

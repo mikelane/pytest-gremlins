@@ -138,7 +138,12 @@ repos:
         always_run: true
       - id: ty
         name: ty (Python 3.11 and 3.14)
-        entry: bash -c 'uv run --frozen ty check --color never src tests scripts benchmarks examples demo hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.11 && uv run --frozen ty check --color never src tests scripts benchmarks examples demo hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.14'
+        # Each run is labeled on stderr so a failure names the Python version it failed at.
+        entry: >-
+          bash -c 'echo "ty check at Python 3.11" >&2 &&
+          uv run --frozen ty check --color never src tests scripts benchmarks examples demo hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.11 &&
+          echo "ty check at Python 3.14" >&2 &&
+          uv run --frozen ty check --color never src tests scripts benchmarks examples demo hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.14'
         language: system
         stages: [pre-push]
         pass_filenames: false

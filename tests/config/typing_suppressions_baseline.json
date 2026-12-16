@@ -46,7 +46,7 @@
     "cast": 1,
     "noqa_ann401": 0,
     "ty_ignore": 2,
-    "type_ignore": 3
+    "type_ignore": 1
   },
   "tests/benchmark": {
     "any": 0,

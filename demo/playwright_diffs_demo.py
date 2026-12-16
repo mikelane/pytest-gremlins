@@ -28,6 +28,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+from typing import TypedDict
 
 from playwright.sync_api import sync_playwright
 
@@ -37,10 +38,17 @@ _VIDEO_DIR = Path('/tmp/epic-d-demo')  # noqa: S108  # nosec B108
 _HTTP_PORT = 8765
 
 
-def _ms(timings: list[dict[str, str | float]], name: str) -> int:
+class _Segment(TypedDict):
+    """One narration segment from the timing file: its name and its audio length in seconds."""
+
+    name: str
+    duration: float
+
+
+def _ms(timings: list[_Segment], name: str) -> int:
     """Return segment duration in milliseconds."""
     seg = next(t for t in timings if t['name'] == name)
-    return round(float(seg['duration']) * 1000)
+    return round(seg['duration'] * 1000)
 
 
 def _start_server() -> subprocess.Popen[bytes]:

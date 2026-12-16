@@ -12,6 +12,7 @@ Third-party imports here must stay covered by test_tox_testenv_provides_test_imp
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import TYPE_CHECKING
 
 # These imports couple the test to pre-commit internals (it has no public file-classification API);
@@ -32,7 +33,7 @@ from tests.ty_gated_paths import (
     TY_CHECKED_DIRECTORIES,
     TY_CHECKED_ROOT_FILES,
     TY_PYTHON_VERSIONS,
-    ty_check_command,
+    locked_ty_check_command,
 )
 
 if TYPE_CHECKING:
@@ -48,6 +49,7 @@ RUFF_HOOK_IDS = ['ruff-check-commit', 'ruff-format-commit']
 TY_COMMIT_HOOK_ID = 'ty-commit'
 TY_PUSH_HOOK_ID = 'ty'
 ALL_COMMIT_HOOK_IDS = [*RUFF_HOOK_IDS, TY_COMMIT_HOOK_ID]
+_OTHER_TYPE_CHECKER = re.compile(r'\b(?:mypy|pyright|pyre|pytype|basedpyright)\b')
 
 
 def _find_hook_by_id(hook_id: str) -> Hook:
@@ -65,8 +67,19 @@ def _find_hook_by_id(hook_id: str) -> Hook:
     return Hook.create('local', Prefix(str(PRE_COMMIT_CONFIG_PATH.parent)), hook_config)
 
 
-def _locked(command: str) -> str:
-    return command.replace('uv run', 'uv run --frozen', 1)
+def _labeled_ty_runs_chained_with_and() -> str:
+    """Return the pre-push entry: each version's run, labeled on stderr, joined by ``&&`` so any failure fails it."""
+    runs = [
+        part
+        for version in TY_PYTHON_VERSIONS
+        for part in (f'echo "ty check at Python {version}" >&2', locked_ty_check_command(version))
+    ]
+    return f"bash -c '{' && '.join(runs)}'"
+
+
+def _hook_text(hook: JsonObject) -> str:
+    """Return a hook's id and entry; a remote hook has no ``entry`` key, so its id is what names its tool."""
+    return f'{json_text(hook["id"])} {json_text(hook.get("entry", ""))}'
 
 
 def _hook_configs() -> list[JsonObject]:
@@ -133,7 +146,7 @@ class DescribeCommitStageUvHooks:
     def it_checks_the_gated_paths_at_the_oldest_python_in_the_commit_hook(self) -> None:
         entry = json_text(next(hook['entry'] for hook in _hook_configs() if hook['id'] == TY_COMMIT_HOOK_ID))
 
-        assert entry == _locked(ty_check_command(TY_PYTHON_VERSIONS[0]))
+        assert entry == locked_ty_check_command(TY_PYTHON_VERSIONS[0])
 
     def it_names_the_missing_hook_when_the_id_is_unknown(self) -> None:
         with pytest.raises(AssertionError, match="hook 'no-such-hook' missing"):
@@ -149,7 +162,23 @@ class DescribeCommitStageUvHooks:
     def it_runs_ty_at_each_python_version_in_the_pre_push_hook(self, python_version: str) -> None:
         entry = json_text(next(hook['entry'] for hook in _hook_configs() if hook['id'] == TY_PUSH_HOOK_ID))
 
-        assert _locked(ty_check_command(python_version)) in entry
+        assert locked_ty_check_command(python_version) in entry
+
+    def it_fails_the_pre_push_hook_when_ty_fails_at_either_python_version(self) -> None:
+        # Pinned whole: a substring check passes ``A; B`` or ``A && B || true``, which hide a 3.11 failure.
+        entry = json_text(next(hook['entry'] for hook in _hook_configs() if hook['id'] == TY_PUSH_HOOK_ID))
+
+        assert entry == _labeled_ty_runs_chained_with_and()
+
+    def it_runs_the_ty_commit_hook_at_commit_time_on_the_whole_tree(self) -> None:
+        hook = next(hook for hook in _hook_configs() if hook['id'] == TY_COMMIT_HOOK_ID)
+
+        assert (hook['stages'], hook['pass_filenames']) == (['pre-commit'], False)
+
+    def it_runs_no_type_checker_but_ty(self) -> None:
+        other_checkers = [hook['id'] for hook in _hook_configs() if _OTHER_TYPE_CHECKER.search(_hook_text(hook))]
+
+        assert other_checkers == []
 
     def it_runs_the_ty_pre_push_hook_on_every_push_without_filenames(self) -> None:
         hook = next(hook for hook in _hook_configs() if hook['id'] == TY_PUSH_HOOK_ID)

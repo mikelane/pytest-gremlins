@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import TypedDict
 
 from playwright.sync_api import (
     Page,
@@ -46,10 +47,17 @@ _VIDEO_DIR = Path('/tmp/epic-f-demo')  # noqa: S108  # nosec B108
 _CHART_RENDER_MS = 4000
 
 
-def _ms(timings: list[dict[str, str | float]], name: str) -> int:
+class _Segment(TypedDict):
+    """One narration segment from the timing file: its name and its audio length in seconds."""
+
+    name: str
+    duration: float
+
+
+def _ms(timings: list[_Segment], name: str) -> int:
     """Return segment duration in milliseconds."""
     seg = next(t for t in timings if t['name'] == name)
-    return round(float(seg['duration']) * 1000)
+    return round(seg['duration'] * 1000)
 
 
 def _load_report(page: Page) -> None:

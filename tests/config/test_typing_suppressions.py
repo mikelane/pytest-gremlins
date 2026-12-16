@@ -29,6 +29,10 @@ import pytest
 
 from pytest_gremlins._typing_compat import override
 from tests.json_documents import json_object_map
+from tests.ty_gated_paths import (
+    TY_CHECKED_DIRECTORIES,
+    TY_CHECKED_ROOT_FILES,
+)
 
 if TYPE_CHECKING:
     from tests.json_documents import JsonObject
@@ -68,7 +72,7 @@ ANY_WORD = re.compile(r'\bAny\b')
 ANY_MARKER = re.compile(r'^any:\s*(?P<reason>.*)$')
 CAST_MARKER = re.compile(r'^cast:\s*(?P<reason>.*)$')
 TOOL_DIRECTIVE = re.compile(
-    r'^(?:(?:noqa|nosec|pragma|pyre-ignore|pyre-fixme)\b|(?:type|ty|fmt|pyright|pylint|isort|ruff|flake8)\s*:)',
+    r'^(?:(?:noqa|nosec|pragma|pyre-ignore|pyre-fixme)\b|(?:type|ty|fmt|pyright|mypy|pylint|isort|ruff|flake8)\s*:)',
     re.IGNORECASE,
 )
 
@@ -488,6 +492,18 @@ class DescribeSuppressionCheckEvasion:
             'x = f()  # type: ignore[attr-defined]  # fmt: skip and some more words\n',
             'x = f()  # type: ignore[attr-defined]  # NOQA: E501 long enough words\n',
             'x = f()  # type: ignore[attr-defined]  # nosec B101 B102 B103 B104\n',
+            # One case per remaining directive, so dropping any of them from TOOL_DIRECTIVE fails a case. A directive
+            # for a tool the project no longer runs (mypy) is still not a reason.
+            'x = f()  # type: ignore[attr-defined]  # mypy: disable-error-code=attr-defined\n',
+            'x = f()  # type: ignore[attr-defined]  # pyre-ignore[16] and more words here\n',
+            'x = f()  # type: ignore[attr-defined]  # pyre-fixme[16] and more words here\n',
+            'x = f()  # ty: ignore[unresolved-attribute]  # type: int and some more words\n',
+            'x = f()  # type: ignore[attr-defined]  # ty: some directive of length\n',
+            'x = f()  # type: ignore[attr-defined]  # pyright: basic and more words\n',
+            'x = f()  # type: ignore[attr-defined]  # pylint: disable=no-member\n',
+            'x = f()  # type: ignore[attr-defined]  # isort: skip and more words\n',
+            'x = f()  # type: ignore[attr-defined]  # ruff: noqa: E501 more words\n',
+            'x = f()  # type: ignore[attr-defined]  # flake8: noqa and more words\n',
         ],
     )
     def it_does_not_take_a_tool_directive_as_the_reason_for_an_ignore(self, source: str) -> None:
@@ -577,6 +593,16 @@ class DescribeTypingSuppressionsInTheRepository:
         }
 
         assert subdirectories_with_python - set(SCANNED_DIRECTORIES) == set()
+
+    @pytest.mark.parametrize('directory', TY_CHECKED_DIRECTORIES)
+    def it_scans_every_directory_ty_gates(self, directory: str) -> None:
+        # ``tests`` is scanned as its root files plus one entry per subdirectory, so either form counts.
+        assert {directory, f'{directory}/*.py'} & set(SCANNED_DIRECTORIES)
+
+    @pytest.mark.parametrize('filename', TY_CHECKED_ROOT_FILES)
+    def it_scans_every_root_file_ty_gates(self, filename: str) -> None:
+        assert './*.py' in SCANNED_DIRECTORIES
+        assert (REPO_ROOT / filename).is_file()
 
     def it_records_the_baseline_for_exactly_the_scanned_directories(self) -> None:
         assert sorted(_load_baseline()) == sorted(SCANNED_DIRECTORIES)

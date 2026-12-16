@@ -11,6 +11,7 @@ every tracked ``.py`` path is checked at both ends of the supported Python range
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
 from typing import (
     TYPE_CHECKING,
 )
@@ -44,7 +45,6 @@ AGGREGATE_JOB = 'all-checks'
 RELEASE_PR_JOB = 'release-pr'
 TYPECHECK_JOB = 'typecheck'
 TYPED_FILTER = 'typed'
-NOT_CANCELLED = '${{ !cancelled() }}'
 AGGREGATE_JOB_NAME = 'All Checks Passed'
 PR_ONLY_CONTEXTS = ('github.event.pull_request', 'github.head_ref', 'github.base_ref')
 
@@ -64,6 +64,17 @@ def _concurrency() -> JsonObject:
 def _typecheck_ty_steps() -> list[JsonObject]:
     steps = json_objects(_jobs()[TYPECHECK_JOB]['steps'])
     return [step for step in steps if json_text(step.get('name', '')).startswith('Run ty')]
+
+
+def _top_level_directories_with_tracked_python() -> set[str]:
+    listing = subprocess.run(
+        ['git', 'ls-files', '--', '*.py', '*.pyi'],  # noqa: S607
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return {path.split('/', 1)[0] for path in listing.splitlines() if '/' in path}
 
 
 def _paths_filter_patterns(filter_name: str) -> list[str]:
@@ -172,7 +183,7 @@ class DescribeTypecheckJobTyGate:
 
     def it_runs_the_typecheck_job_when_a_typed_path_changes(self) -> None:
         # An alternative of the ``||`` chain, so a change to ``&&`` or an appended ``&& false`` fails here.
-        alternatives = json_text(_jobs()['typecheck']['if']).split(' || ')
+        alternatives = json_text(_jobs()[TYPECHECK_JOB]['if']).split(' || ')
 
         assert f"needs.changes.outputs.{TYPED_FILTER} == 'true'" in alternatives
 
@@ -180,7 +191,7 @@ class DescribeTypecheckJobTyGate:
         # The suppression scan globs ``./*.py``; a new root file must join the ty command and the typed filter too.
         assert sorted(path.name for path in REPO_ROOT.glob('*.py')) == sorted(TY_CHECKED_ROOT_FILES)
 
-    @pytest.mark.parametrize('python_version', ['3.11', '3.14'])
+    @pytest.mark.parametrize('python_version', TY_PYTHON_VERSIONS)
     def it_runs_ty_on_every_gated_path_at_each_python_version(self, python_version: str) -> None:
         commands = [json_text(step['run']).strip() for step in _typecheck_ty_steps()]
 
@@ -191,5 +202,13 @@ class DescribeTypecheckJobTyGate:
 
         assert [(step.get('continue-on-error', False), step.get('if')) for step in steps] == [(False, None)] * 2
 
+    def it_does_not_let_the_typecheck_job_fail_quietly(self) -> None:
+        # Job-level continue-on-error reports success to ``needs``, so the aggregate would pass a ty failure.
+        assert 'continue-on-error' not in _jobs()[TYPECHECK_JOB]
+
+    def it_gates_every_top_level_directory_that_holds_tracked_python(self) -> None:
+        # Anchors the shared path list to the tree: CI, pre-commit and tox are each compared only to that list.
+        assert _top_level_directories_with_tracked_python() == set(TY_CHECKED_DIRECTORIES)
+
     def it_keeps_the_typecheck_job_required_by_the_aggregate(self) -> None:
-        assert 'typecheck' in json_list(_jobs()[AGGREGATE_JOB]['needs'])
+        assert TYPECHECK_JOB in json_list(_jobs()[AGGREGATE_JOB]['needs'])

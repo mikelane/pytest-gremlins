@@ -114,7 +114,6 @@ venv.bak/
 # mkdocs documentation
 site/
 
-
 # Pyre type checker
 .pyre/
 

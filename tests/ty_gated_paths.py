@@ -11,3 +11,8 @@ TY_PYTHON_VERSIONS = ('3.11', '3.14')
 def ty_check_command(python_version: str) -> str:
     """Return the ty invocation every gate runs for one end of the supported Python range."""
     return f'uv run ty check --color never {" ".join(TY_GATED_PATHS)} --python-version {python_version}'
+
+
+def locked_ty_check_command(python_version: str) -> str:
+    """Return the ty invocation the local gates (pre-commit, tox) run from uv.lock with ``--frozen``."""
+    return ty_check_command(python_version).replace('uv run', 'uv run --frozen', 1)
