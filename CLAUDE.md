@@ -68,7 +68,7 @@ pytest-gremlins/
 ├── docs/
 │   └── design/               # Design documents
 ├── .github/workflows/        # CI/CD
-├── pyproject.toml            # Project config (uv, ruff, mypy, pytest)
+├── pyproject.toml            # Project config (uv, ruff, ty, pytest)
 ├── tox.ini                   # Multi-version testing
 └── .pre-commit-config.yaml   # Pre-commit hooks
 ```
@@ -92,8 +92,8 @@ uv run pytest
 # Never put -n in pyproject addopts: it would leak into pytester and user-like child runs.
 uv run pytest tests -m "small or medium and not wip" -n auto --dist loadgroup
 
-# Type checking (strict; pyproject.toml points it at src and tests)
-uv run mypy
+# Type checking (ty, the only type gate; CI runs it at Python 3.11 and 3.14)
+uv run ty check --color never src tests scripts benchmarks examples demo hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.11
 
 # Linting
 uv run ruff check src tests
@@ -164,13 +164,13 @@ the next run only re-tests what changed.
 
 - **Quotes:** Single quotes
 - **Line length:** 120 characters
-- **Type hints:** Required (strict mypy)
+- **Type hints:** Required (every ty rule is an error)
 - **Docstrings:** Google style with doctests
 - **Test names:** No "should" - use declarative statements
 
 ## Key Files
 
-- `pyproject.toml` - All tool configuration (ruff, mypy, pytest, coverage, commitizen)
+- `pyproject.toml` - All tool configuration (ruff, ty, pytest, coverage, commitizen)
 - `tox.ini` - Multi-Python version testing (3.11-3.14)
 - `.pre-commit-config.yaml` - Pre-commit hooks
 - `.github/workflows/ci.yml` - CI pipeline

@@ -47,7 +47,7 @@ A PR that changes user-facing behavior without touching docs/ is a MEDIUM review
 
 <!-- Verify you've completed these items -->
 
-- [ ] Code follows project style guidelines (ruff, mypy pass)
+- [ ] Code follows project style guidelines (ruff and ty pass)
 - [ ] Self-reviewed my own code
 - [ ] Tests written FIRST (TDD)
 - [ ] Documentation updated if needed

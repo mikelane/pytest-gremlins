@@ -29,6 +29,7 @@ from tests.json_documents import (
 from tests.ty_gated_paths import (
     TY_CHECKED_DIRECTORIES,
     TY_CHECKED_ROOT_FILES,
+    TY_PYTHON_VERSIONS,
     ty_check_command,
 )
 
@@ -153,10 +154,15 @@ class DescribeTypecheckJobTyGate:
     def it_has_no_non_blocking_type_report_job(self) -> None:
         assert 'type-report' not in _jobs()
 
-    def it_runs_no_type_checker_other_than_ty(self) -> None:
-        runs = ' '.join(json_text(step.get('run', '')) for step in json_objects(_jobs()[TYPECHECK_JOB]['steps']))
+    def it_runs_nothing_but_setup_and_ty(self) -> None:
+        steps = json_objects(_jobs()[TYPECHECK_JOB]['steps'])
+        runs = {json_text(step['run']).strip() for step in steps if 'run' in step}
 
-        assert 'mypy' not in runs
+        assert runs == {
+            'uv python install 3.12',
+            'uv sync',
+            *(ty_check_command(version) for version in TY_PYTHON_VERSIONS),
+        }
 
     def it_names_a_ty_step_for_each_python_version(self) -> None:
         assert [json_text(step['name']) for step in _typecheck_ty_steps()] == [

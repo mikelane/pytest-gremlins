@@ -68,7 +68,7 @@ ANY_WORD = re.compile(r'\bAny\b')
 ANY_MARKER = re.compile(r'^any:\s*(?P<reason>.*)$')
 CAST_MARKER = re.compile(r'^cast:\s*(?P<reason>.*)$')
 TOOL_DIRECTIVE = re.compile(
-    r'^(?:(?:noqa|nosec|pragma|pyre-ignore|pyre-fixme)\b|(?:type|ty|fmt|pyright|mypy|pylint|isort|ruff|flake8)\s*:)',
+    r'^(?:(?:noqa|nosec|pragma|pyre-ignore|pyre-fixme)\b|(?:type|ty|fmt|pyright|pylint|isort|ruff|flake8)\s*:)',
     re.IGNORECASE,
 )
 
@@ -457,8 +457,8 @@ class DescribeSuppressionCheckEvasion:
                 "value = cast(typ='Any', val=load())  # cast: json was validated by the schema\n",
                 id='cast-typ-keyword',
             ),
-            pytest.param('value = load()  # type: dict[str, Any]\n', id='mypy-type-comment'),
-            pytest.param('def f(a):\n    # type: (Any) -> None\n    pass\n', id='mypy-signature-type-comment'),
+            pytest.param('value = load()  # type: dict[str, Any]\n', id='pep484-type-comment'),
+            pytest.param('def f(a):\n    # type: (Any) -> None\n    pass\n', id='pep484-signature-type-comment'),
             pytest.param(
                 'import typing\nA = typing.Any  # any: data loaded from json before validation\nvalue: A = load()\n',
                 id='assigned-alias-of-any',

@@ -135,9 +135,6 @@ class DescribeCommitStageUvHooks:
 
         assert entry == _locked(ty_check_command(TY_PYTHON_VERSIONS[0]))
 
-    def it_has_no_mypy_hook(self) -> None:
-        assert [hook['id'] for hook in _hook_configs() if 'mypy' in json_text(hook['id'])] == []
-
     def it_names_the_missing_hook_when_the_id_is_unknown(self) -> None:
         with pytest.raises(AssertionError, match="hook 'no-such-hook' missing"):
             _find_hook_by_id('no-such-hook')
