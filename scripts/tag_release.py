@@ -521,7 +521,7 @@ def _fail(args: argparse.Namespace, status: int, message: str) -> int:
 def _write_step_summary(args: argparse.Namespace, outcome: str, message: str) -> None:
     """Append the outcome to ``$GITHUB_STEP_SUMMARY`` when set; a failed write only warns and keeps the exit status."""
     path = os.environ.get('GITHUB_STEP_SUMMARY')
-    if not path:
+    if path is None or path == '':
         return
     block = (
         f'## Tag release\n\n- Outcome: {outcome}\n- Commit: `{args.sha}`\n'

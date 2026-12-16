@@ -165,13 +165,23 @@ class DescribeTaskkillWarningIsTerminalNotice:
     def it_marks_a_taskkill_that_cannot_run_as_a_terminal_notice(
         self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        signalled: list[int] = []
+
+        def record_kill(pid: int, _sent: int) -> None:
+            signalled.append(pid)
+
+        # With taskkill unable to run the root is terminated directly (#1174), so os.kill is stubbed: pid 4242 must
+        # never be a real process on the host.
         monkeypatch.setattr(worker_kill, '_IS_WINDOWS', True)
+        monkeypatch.setattr(worker_kill, '_suspend_windows_process', lambda _pid: None)
         monkeypatch.setattr(worker_kill, '_parent_links_from_windows_snapshot', lambda: [(4242, 1)])
         monkeypatch.setattr(subprocess, 'run', _refuse_to_launch)
+        monkeypatch.setattr(os, 'kill', record_kill)
         caplog.set_level(logging.WARNING, logger='pytest_gremlins.parallel.worker_kill')
 
         worker_kill.kill_process_trees([4242])
 
+        assert signalled == [4242]
         record = _only_warning(caplog)
         assert record.getMessage() == 'Cannot run taskkill on worker 4242; its test command may outlive it.'
         assert _is_terminal_notice(record)
