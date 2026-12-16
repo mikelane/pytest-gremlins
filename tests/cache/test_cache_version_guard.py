@@ -195,7 +195,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'verdicts.py': '4beb2c4f44a52bcaf1ab8b3f95a84ea5aa2ac038ec337aca23ccaeeb693abe0a',  # pragma: allowlist secret
     # --
-    'xdist_options.py': '7f8d6cb78badd89966c2b1a9b43325f44a18ae6efc913910757588ae8f842a18',  # pragma: allowlist secret
+    'xdist_options.py': 'ffdc762891ef3bb903bf08352a4649289cd0fbe228a7eb9ddf3173151229171f',  # pragma: allowlist secret
 }
 
 
