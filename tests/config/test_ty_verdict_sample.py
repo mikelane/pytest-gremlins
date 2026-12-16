@@ -54,7 +54,15 @@ class DescribeTyVerdictSample:
     def it_fails_and_names_the_file_when_a_type_error_is_planted(
         self, tmp_path: Path, file_name: str, planted_code: str
     ) -> None:
-        copied_fixture = tmp_path / 'verdict_sample'
+        # The repository's pyproject.toml sits above the copy, as in the real layout: its [tool.ty.src] exclude hides
+        # the fixture unless the fixture's own ty.toml makes it a project. Without that root config this test would
+        # pass even with ty.toml deleted.
+        copied_root = tmp_path / 'repo'
+        # ty fails with exit 2, not 1, when an [tool.ty.environment] extra-paths directory is missing, so create them.
+        (copied_root / 'src').mkdir(parents=True)
+        (copied_root / 'scripts').mkdir()
+        shutil.copy(REPO_ROOT / 'pyproject.toml', copied_root / 'pyproject.toml')
+        copied_fixture = copied_root / 'tests' / 'fixtures' / 'verdict_sample'
         shutil.copytree(FIXTURE_DIRECTORY, copied_fixture)
         planted_file = copied_fixture / file_name
         planted_file.write_text(planted_file.read_text(encoding='utf-8') + planted_code, encoding='utf-8')
