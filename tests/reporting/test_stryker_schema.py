@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
-    Any,
+    cast,
 )
 
 import jsonschema  # type: ignore[import-untyped]  # jsonschema ships no type information
@@ -26,6 +26,7 @@ from pytest_gremlins.reporting.score import MutationScore
 from pytest_gremlins.reporting.stryker_export import StrykerExporter
 
 if TYPE_CHECKING:
+    from pytest_gremlins.reporting.types import StrykerReport
     from tests.reporting.factories import (
         MakeGremlinFactory,
         MakeResultFactory,
@@ -34,16 +35,13 @@ if TYPE_CHECKING:
 SCHEMA = json.loads((Path(__file__).parent / 'data' / 'mutation-testing-report-schema.json').read_text())
 
 
-def _export(
-    *results: GremlinResult, exporter: StrykerExporter | None = None
-) -> dict[str, Any]:  # any: JSON has no fixed shape
+def _export(*results: GremlinResult, exporter: StrykerExporter | None = None) -> StrykerReport:
     exporter = exporter or StrykerExporter(source_reader=lambda _path: '')
     report_text = exporter.to_json(MutationScore.from_results(list(results)))
-    report: dict[str, Any] = json.loads(report_text)  # any: JSON has no fixed shape
-    return report
+    return cast('StrykerReport', json.loads(report_text))  # cast: to_json serializes a StrykerReport
 
 
-def _export_reading_disk(result: GremlinResult) -> dict[str, Any]:  # any: JSON has no fixed shape
+def _export_reading_disk(result: GremlinResult) -> StrykerReport:
     return _export(result, exporter=StrykerExporter())
 
 

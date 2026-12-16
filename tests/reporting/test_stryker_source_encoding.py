@@ -13,7 +13,7 @@ import logging
 import tokenize
 from typing import (
     TYPE_CHECKING,
-    Any,
+    cast,
 )
 
 import pytest
@@ -33,6 +33,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pytest_gremlins.instrumentation.gremlin import Gremlin
+    from pytest_gremlins.reporting.types import (
+        StrykerFileResult,
+        StrykerMutant,
+        StrykerReport,
+    )
     from tests.reporting.factories import MakeGremlinFactory
 
 UTF8_BOM = b'\xef\xbb\xbf'
@@ -46,17 +51,17 @@ def _instrument(path: Path) -> tuple[str, list[Gremlin]]:
     return decoded_source, gremlins
 
 
-def _export_file(path: Path, gremlins: list[Gremlin]) -> dict[str, Any]:  # any: JSON has no fixed shape
+def _export_file(path: Path, gremlins: list[Gremlin]) -> StrykerFileResult:
     results = [GremlinResult(gremlin=g, status=GremlinResultStatus.SURVIVED) for g in gremlins]
-    exported = json.loads(StrykerExporter().to_json(MutationScore.from_results(results)))
-    file_report: dict[str, Any] = exported['files'][str(path)]  # any: JSON has no fixed shape
-    return file_report
+    report_text = StrykerExporter().to_json(MutationScore.from_results(results))
+    exported = cast('StrykerReport', json.loads(report_text))  # cast: to_json serializes a StrykerReport
+    return exported['files'][str(path)]
 
 
-def _exported_text(file_report: dict[str, Any], mutant: dict[str, Any]) -> str:  # any: JSON has no fixed shape
+def _exported_text(file_report: StrykerFileResult, mutant: StrykerMutant) -> str:
     start, end = mutant['location']['start'], mutant['location']['end']
     line = file_report['source'].splitlines()[start['line'] - 1]
-    return str(line[start['column'] - 1 : end['column'] - 1])
+    return line[start['column'] - 1 : end['column'] - 1]
 
 
 @pytest.mark.medium

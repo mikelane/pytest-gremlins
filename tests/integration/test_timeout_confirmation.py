@@ -9,10 +9,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import (
-    Any,
+    TYPE_CHECKING,
+    cast,
 )
 
 import pytest
+
+if TYPE_CHECKING:
+    from pytest_gremlins.reporting.types import JsonReport
 
 pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
@@ -66,10 +70,9 @@ _MODES = {
 }
 
 
-def _json_report(pytester: pytest.Pytester) -> dict[str, Any]:  # any: JSON has no fixed shape
+def _json_report(pytester: pytest.Pytester) -> JsonReport:
     report_text = Path(pytester.path, 'coverage', 'gremlins', 'gremlins.json').read_text()
-    report: dict[str, Any] = json.loads(report_text)  # any: JSON has no fixed shape
-    return report
+    return cast('JsonReport', json.loads(report_text))  # cast: the plugin writes this file from a JsonReport
 
 
 @pytest.mark.parametrize(

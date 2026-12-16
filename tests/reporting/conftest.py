@@ -137,12 +137,14 @@ def failing_history_write(monkeypatch: pytest.MonkeyPatch) -> FailHistoryWrite:
                 and path.name.endswith('.tmp')
             )
 
-        def _write_text(self: Path, data: str, encoding: str | None = None, errors: str | None = None) -> int:
+        def _write_text(
+            self: Path, data: str, encoding: str | None = None, errors: str | None = None, newline: str | None = None
+        ) -> int:
             if _is_history_write(self):
                 if leave_content is not None:
                     original_write_text(self, leave_content, encoding='utf-8')
                 raise error
-            return original_write_text(self, data, encoding=encoding, errors=errors)
+            return original_write_text(self, data, encoding=encoding, errors=errors, newline=newline)
 
         monkeypatch.setattr(Path, 'write_text', _write_text)
 

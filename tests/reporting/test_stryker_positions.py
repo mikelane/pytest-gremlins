@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 from typing import (
     TYPE_CHECKING,
-    Any,
     get_type_hints,
 )
 
@@ -30,11 +29,14 @@ from pytest_gremlins.reporting.types import (
     StrykerMutant,
     StrykerPosition,
 )
+from tests.json_documents import (
+    JsonObject,
+    json_object,
+    json_object_map,
+    json_objects,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from pytest_gremlins.instrumentation.gremlin import Gremlin
     from tests.reporting.factories import MakeGremlinFactory
 
 EMOJI = '\U0001f600'
@@ -42,14 +44,14 @@ FILE_PATH = 'positions.py'
 
 
 def _location_for(
-    make_gremlin: Callable[..., Gremlin], source: str, **gremlin_args: int | None
-) -> dict[str, Any]:  # any: JSON has no fixed shape
-    gremlin = make_gremlin(file_path=FILE_PATH, **gremlin_args)
+    make_gremlin: MakeGremlinFactory, source: str, *, column_offset: int, end_column_offset: int
+) -> JsonObject:
+    gremlin = make_gremlin(file_path=FILE_PATH, column_offset=column_offset, end_column_offset=end_column_offset)
     exporter = StrykerExporter(source_reader=lambda _path: source)
     score = MutationScore.from_results([GremlinResult(gremlin=gremlin, status=GremlinResultStatus.ZAPPED)])
-    exported = json.loads(exporter.to_json(score))
-    location: dict[str, Any] = exported['files'][FILE_PATH]['mutants'][0]['location']  # any: JSON has no fixed shape
-    return location
+    exported = json_object(json.loads(exporter.to_json(score)))
+    file_report = json_object_map(exported['files'])[FILE_PATH]
+    return json_object(json_objects(file_report['mutants'])[0]['location'])
 
 
 @pytest.mark.small
