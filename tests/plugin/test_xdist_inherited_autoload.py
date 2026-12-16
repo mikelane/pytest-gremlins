@@ -13,6 +13,8 @@ from cov_samples import (  # type: ignore[import-not-found]
 )
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 
 @pytest.fixture(autouse=True)
 def autoload_enabled(monkeypatch: pytest.MonkeyPatch) -> None:

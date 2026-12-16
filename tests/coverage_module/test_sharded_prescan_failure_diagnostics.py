@@ -14,6 +14,8 @@ import pytest
 from pytest_gremlins.coverage import sharded_prescan
 from pytest_gremlins.coverage.sharded_prescan import run_prescan_shards
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 _IN_SHARD = "os.environ.get('COVERAGE_FILE', '').endswith('coverage.data')"
 
 _PASSING_TEST = 'def test_ok():\n    assert True\n'

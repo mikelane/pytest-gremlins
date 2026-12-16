@@ -12,6 +12,8 @@ import pytest
 
 from . import _helpers
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 _COMMON_ARGS = ('--gremlins', '--gremlin-operators=comparison', '-p', 'no:cacheprovider')
 
 _PACKAGE_INIT = """

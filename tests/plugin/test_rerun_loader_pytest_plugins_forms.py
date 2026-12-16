@@ -16,6 +16,8 @@ from rerun_samples import (  # type: ignore[import-not-found]
     verdicts,
 )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 SESSION_ARGS = ('--disable-plugin-autoload', '-p', 'gremlins', '-p', 'pytest_rerunfailures')
 EXPECTED = {'Zapped': 1, 'Survived': 1, 'Error': 0}
 COMMA_SEPARATED_LOADER = "pytest_plugins = 'otherplug,pytest_rerunfailures'\n"

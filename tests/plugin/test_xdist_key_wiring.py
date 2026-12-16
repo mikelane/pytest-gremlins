@@ -11,6 +11,8 @@ import pytest
 from pytest_gremlins.cache.incremental import XDIST_KEY_PART
 from pytest_gremlins.cache.store import ResultStore
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 
 @pytest.fixture
 def autoload_disabled(monkeypatch: pytest.MonkeyPatch) -> None:

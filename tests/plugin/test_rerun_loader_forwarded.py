@@ -29,6 +29,8 @@ from pytest_gremlins.cache.incremental import IncrementalCache
 if TYPE_CHECKING:
     from pytest_gremlins.cache.types import CachedGremlinResult
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 LOAD_PLUGINS = ('-p', 'gremlins', '-p', 'pytest_rerunfailures')
 
 

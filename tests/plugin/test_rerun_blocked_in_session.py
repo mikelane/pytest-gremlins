@@ -19,6 +19,8 @@ from rerun_samples import (  # type: ignore[import-not-found]
 from pytest_gremlins import plugin
 from pytest_gremlins.cache.incremental import IncrementalCache
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 # Kills every comparison mutant of ``classify`` on the first attempt.
 STEADY_TEST = """
 from sample import classify

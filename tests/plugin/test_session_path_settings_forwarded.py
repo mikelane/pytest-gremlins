@@ -22,6 +22,8 @@ from pytest_gremlins.plugin import _path_ini_overrides
 if TYPE_CHECKING:
     from pathlib import Path
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 GREMLIN_ARGS = (
     '--gremlins',
     '--gremlin-targets=src/sample.py',

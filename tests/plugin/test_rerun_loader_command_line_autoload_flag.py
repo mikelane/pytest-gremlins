@@ -16,6 +16,8 @@ from rerun_samples import (  # type: ignore[import-not-found]
     verdicts,
 )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 SESSION_ARGS = ('--disable-plugin-autoload', '-p', 'gremlins')
 # Inherited, so gremlin runs (which pass ``--no-cov`` when pytest-cov is installed) still know that option.
 COV_ADDOPTS = '-p pytest_cov.plugin'

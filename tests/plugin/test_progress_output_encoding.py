@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 ADD_MODULE_SOURCE = 'def add(a, b):\n    return a + b\n'
 TEST_IMPORTING_NON_ASCII_MODULE = (
     'import pytest\nfrom café import add\n\n\n@pytest.mark.small\ndef test_add():\n    assert add(1, 2) == 3\n'

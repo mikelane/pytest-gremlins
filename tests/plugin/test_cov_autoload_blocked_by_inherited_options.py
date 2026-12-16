@@ -16,6 +16,8 @@ from tests.cov_samples import (
     write_project,
 )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 
 @pytest.fixture
 def autoload_enabled(monkeypatch: pytest.MonkeyPatch) -> None:

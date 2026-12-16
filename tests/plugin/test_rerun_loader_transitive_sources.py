@@ -16,6 +16,8 @@ from rerun_samples import (  # type: ignore[import-not-found]
     verdicts,
 )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 SESSION_ARGS = ('--disable-plugin-autoload', '-p', 'gremlins')
 EXPECTED = {'Zapped': 1, 'Survived': 1, 'Error': 0}
 

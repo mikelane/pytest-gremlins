@@ -13,6 +13,8 @@ from rerun_samples import SAMPLE  # type: ignore[import-not-found]
 
 from pytest_gremlins import plugin
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 WORKER_ID_TEST = """
 from sample import classify
 

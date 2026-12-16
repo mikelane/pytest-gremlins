@@ -18,6 +18,8 @@ from pytest_gremlins.plugin import (
     _run_tests_with_coverage,
 )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 _TARGET = """\
 def classify(code):
     if code < 400:

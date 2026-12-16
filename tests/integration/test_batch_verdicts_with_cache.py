@@ -10,6 +10,8 @@ import re
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 _CALC = """
 def add(a, b):
     return a + b

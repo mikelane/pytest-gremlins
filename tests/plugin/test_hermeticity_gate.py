@@ -13,6 +13,8 @@ import tomllib
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 SWALLOWED_SUBPROCESS_TEST = """

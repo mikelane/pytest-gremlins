@@ -25,6 +25,8 @@ from pytest_gremlins.verdicts import (
     _build_test_command,
 )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 AUTOLOAD_OFF_FLAG = '--disable-plugin-autoload'
 NO_XDIST: tuple[list[str], bool] = ([], False)
 

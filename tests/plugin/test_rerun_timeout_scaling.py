@@ -21,6 +21,8 @@ from pytest_gremlins.rerun_options import (
     session_rerun_budget,
 )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 
 @pytest.mark.small
 class DescribeScaledMutantTimeout:

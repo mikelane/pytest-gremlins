@@ -14,6 +14,8 @@ import shutil
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 
 def _find_old_python() -> str | None:
     pyenv_versions = Path.home() / '.pyenv' / 'versions'

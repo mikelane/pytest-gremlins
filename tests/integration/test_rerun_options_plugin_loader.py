@@ -26,6 +26,8 @@ from rerun_samples import (  # type: ignore[import-not-found]
     write_flaky_project,
 )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 
 @pytest.mark.medium
 class DescribeRerunfailuresLoadedWithPOnTheCommandLine:
