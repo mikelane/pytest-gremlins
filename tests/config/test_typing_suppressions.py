@@ -601,6 +601,17 @@ class DescribeTypingSuppressionsInTheRepository:
             'pkg/top.py:1: cast() needs a "# cast: <reason>" of 15+ characters here or above'
         ]
 
+    def it_names_root_files_without_a_dot_prefix_for_the_root_key(self, tmp_path: Path) -> None:
+        (tmp_path / 'pkg').mkdir()
+        (tmp_path / 'top.py').write_text('y = cast(int, v)\n', encoding='utf-8')
+        (tmp_path / 'pkg' / 'nested.py').write_text('y = cast(int, v)\n', encoding='utf-8')
+
+        scan = scan_directory('./*.py', root=tmp_path)
+
+        assert [str(finding) for finding in scan.findings] == [
+            'top.py:1: cast() needs a "# cast: <reason>" of 15+ characters here or above'
+        ]
+
     @pytest.mark.parametrize('key', ['missing', 'missing/*.py'])
     def it_counts_nothing_for_a_directory_that_holds_no_python_files_yet(self, tmp_path: Path, key: str) -> None:
         scan = scan_directory(key, root=tmp_path)

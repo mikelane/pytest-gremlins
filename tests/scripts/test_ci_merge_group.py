@@ -32,7 +32,8 @@ if TYPE_CHECKING:
         JsonObject,
     )
 
-CI_WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'ci.yml'
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CI_WORKFLOW = REPO_ROOT / '.github' / 'workflows' / 'ci.yml'
 AGGREGATE_JOB = 'all-checks'
 RELEASE_PR_JOB = 'release-pr'
 TYPE_REPORT_JOB = 'type-report'
@@ -183,13 +184,23 @@ class DescribeTypeReportJob:
     def it_lists_every_root_file_ty_checks_in_the_typed_filter(self, root_file: str) -> None:
         assert root_file in _paths_filter_patterns(TYPED_FILTER)
 
-    def it_runs_the_typecheck_job_when_a_typed_path_changes(self) -> None:
-        assert f"needs.changes.outputs.{TYPED_FILTER} == 'true'" in json_text(_jobs()['typecheck']['if'])
-
 
 @pytest.mark.medium
 class DescribeTypecheckJobTyGate:
-    """Every Python path is clean under every ty rule, so the required ``typecheck`` job gates on all of them."""
+    """Every typed Python path is clean under every ty rule, so the required ``typecheck`` job gates on all of them.
+
+    ``demo/`` holds recording scripts outside the typed scope of #1149 and is not checked.
+    """
+
+    def it_runs_the_typecheck_job_when_a_typed_path_changes(self) -> None:
+        # An alternative of the ``||`` chain, so a change to ``&&`` or an appended ``&& false`` fails here.
+        alternatives = json_text(_jobs()['typecheck']['if']).split(' || ')
+
+        assert f"needs.changes.outputs.{TYPED_FILTER} == 'true'" in alternatives
+
+    def it_checks_every_python_file_at_the_repository_root(self) -> None:
+        # The suppression scan globs ``./*.py``; a new root file must join the ty command and the typed filter too.
+        assert sorted(path.name for path in REPO_ROOT.glob('*.py')) == sorted(TY_ROOT_FILES)
 
     @pytest.mark.parametrize('python_version', ['3.11', '3.14'])
     def it_runs_ty_on_every_python_path_at_each_python_version(self, python_version: str) -> None:

@@ -129,7 +129,7 @@ jobs:
 
   # Non-blocking report. Every path is a gate through the typecheck job (#1147, #1149, #1160); mypy stays a gate too.
   # Each ty step and the job set continue-on-error, so the check concludes success while the log shows every diagnostic.
-  # Drop them when ty becomes the gate (#1150).
+  # It checks a subset of the typecheck job's paths, so it is redundant; #1150 removes it with mypy.
   # Both Python versions run so the log shows each, even when the first reports diagnostics.
   type-report:
     name: Type check report (ty)
