@@ -46,10 +46,10 @@ _VIDEO_DIR = Path('/tmp/epic-f-demo')  # noqa: S108  # nosec B108
 _CHART_RENDER_MS = 4000
 
 
-def _ms(timings: list[dict], name: str) -> int:
+def _ms(timings: list[dict[str, str | float]], name: str) -> int:
     """Return segment duration in milliseconds."""
     seg = next(t for t in timings if t['name'] == name)
-    return round(seg['duration'] * 1000)
+    return round(float(seg['duration']) * 1000)
 
 
 def _load_report(page: Page) -> None:
@@ -133,7 +133,12 @@ def run_demo() -> None:
         # -- outro (12028ms + 4000ms buffer): hold on history, video outlasts audio --
         page.wait_for_timeout(_ms(timings, 'outro') + 4000)
 
-        video_path = page.video.path()
+        video = page.video
+
+        if video is None:
+            raise RuntimeError('video recording is off for this page')
+
+        video_path = video.path()
         context.close()
         browser.close()
 

@@ -37,13 +37,13 @@ _VIDEO_DIR = Path('/tmp/epic-d-demo')  # noqa: S108  # nosec B108
 _HTTP_PORT = 8765
 
 
-def _ms(timings: list[dict], name: str) -> int:
+def _ms(timings: list[dict[str, str | float]], name: str) -> int:
     """Return segment duration in milliseconds."""
     seg = next(t for t in timings if t['name'] == name)
-    return round(seg['duration'] * 1000)
+    return round(float(seg['duration']) * 1000)
 
 
-def _start_server() -> subprocess.Popen:  # type: ignore[type-arg]
+def _start_server() -> subprocess.Popen[bytes]:
     """Start a local HTTP server to serve the report (avoids file:// CSP issues)."""
     server = subprocess.Popen(  # nosec B603
         [sys.executable, '-m', 'http.server', str(_HTTP_PORT), '--directory', str(_REPORT_DIR)],
@@ -110,7 +110,12 @@ def run_demo() -> None:
             # -- outro (11.66s + 4s buffer): hold final state, video outlasts narration --
             page.wait_for_timeout(_ms(timings, 'outro') + 4000)
 
-            video_path = page.video.path()
+            video = page.video
+
+            if video is None:
+                raise RuntimeError('video recording is off for this page')
+
+            video_path = video.path()
             context.close()
             browser.close()
     finally:

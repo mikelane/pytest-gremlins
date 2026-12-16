@@ -32,10 +32,10 @@ _REPORT_PATH = Path('/tmp/gremlin-demo-epicb/report/index.html')  # noqa: S108  
 _VIDEO_DIR = Path('/tmp/epic-b-demo')  # noqa: S108  # nosec B108
 
 
-def _ms(timings: list[dict], name: str) -> int:
+def _ms(timings: list[dict[str, str | float]], name: str) -> int:
     """Return segment duration in milliseconds."""
     seg = next(t for t in timings if t['name'] == name)
-    return round(seg['duration'] * 1000)
+    return round(float(seg['duration']) * 1000)
 
 
 def run_demo() -> None:
@@ -77,7 +77,12 @@ def run_demo() -> None:
         # -- outro (11.9s + 4s buffer): hold final state, video outlasts narration --
         page.wait_for_timeout(_ms(timings, 'outro') + 4000)
 
-        video_path = page.video.path()
+        video = page.video
+
+        if video is None:
+            raise RuntimeError('video recording is off for this page')
+
+        video_path = video.path()
         context.close()
         browser.close()
 

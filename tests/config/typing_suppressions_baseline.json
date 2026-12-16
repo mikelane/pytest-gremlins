@@ -13,6 +13,13 @@
     "ty_ignore": 2,
     "type_ignore": 1
   },
+  "demo": {
+    "any": 0,
+    "cast": 0,
+    "noqa_ann401": 0,
+    "ty_ignore": 0,
+    "type_ignore": 0
+  },
   "examples": {
     "any": 0,
     "cast": 0,

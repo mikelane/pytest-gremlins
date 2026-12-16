@@ -38,6 +38,7 @@ BASELINE_PATH = Path(__file__).with_name('typing_suppressions_baseline.json')
 SCANNED_DIRECTORIES = (
     './*.py',
     'benchmarks',
+    'demo',
     'examples',
     'scripts',
     'src',

@@ -25,6 +25,10 @@ Combine with narration:
 
 from __future__ import annotations
 
+from collections.abc import (
+    Mapping,
+    Sequence,
+)
 import json
 from pathlib import Path
 import re
@@ -88,13 +92,13 @@ _ALL_HISTORY = [
 ]
 
 
-def _ms(timings: list[dict], name: str) -> int:
+def _ms(timings: list[dict[str, str | float]], name: str) -> int:
     """Return segment duration in milliseconds."""
     seg = next(t for t in timings if t['name'] == name)
-    return round(seg['duration'] * 1000)
+    return round(float(seg['duration']) * 1000)
 
 
-def _set_history(page: Page, entries: list[dict]) -> None:
+def _set_history(page: Page, entries: Sequence[Mapping[str, object]]) -> None:
     """Inject history entries into the historyChart canvas data-history attribute.
 
     Writes the JSON directly to disk and reloads so Chart.js picks up
@@ -166,7 +170,12 @@ def run_demo() -> None:
         # -- outro (8.7s + 4s buffer): hold final state, video outlasts narration --
         page.wait_for_timeout(_ms(timings, 'outro') + 4000)
 
-        video_path = page.video.path()
+        video = page.video
+
+        if video is None:
+            raise RuntimeError('video recording is off for this page')
+
+        video_path = video.path()
         context.close()
         browser.close()
 
