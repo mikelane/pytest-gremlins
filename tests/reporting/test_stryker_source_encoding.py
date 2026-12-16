@@ -38,7 +38,7 @@ if TYPE_CHECKING:
         StrykerMutant,
         StrykerReport,
     )
-    from tests.reporting.factories import MakeGremlinFactory
+    from tests.reporting.fixture_types import MakeGremlin
 
 UTF8_BOM = b'\xef\xbb\xbf'
 LATIN1_SOURCE = "# -*- coding: latin-1 -*-\ndef n(a):\n    s = 'é'; return a + 1\n"
@@ -112,9 +112,7 @@ class DescribePep263Files:
 
 @pytest.mark.small
 class DescribeUnreadableSourceFallback:
-    def it_keeps_the_ast_columns_on_line_one_when_the_source_is_unavailable(
-        self, make_gremlin: MakeGremlinFactory
-    ) -> None:
+    def it_keeps_the_ast_columns_on_line_one_when_the_source_is_unavailable(self, make_gremlin: MakeGremlin) -> None:
         gremlin = make_gremlin(line_number=1, column_offset=10, end_line_number=1, end_column_offset=16)
         exporter = StrykerExporter(source_reader=lambda _path: '')
 

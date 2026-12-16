@@ -21,15 +21,15 @@ from pytest_gremlins.reporting.results import (
 )
 
 if TYPE_CHECKING:
-    from tests.reporting.factories import (
+    from tests.reporting.fixture_types import (
         FailHistoryWrite,
-        MakeGremlinFactory,
-        MakeResultFactory,
+        MakeGremlin,
+        MakeResult,
     )
 
 
 @pytest.fixture
-def make_gremlin() -> MakeGremlinFactory:
+def make_gremlin() -> MakeGremlin:
     """Factory fixture for creating test gremlins.
 
     Supports all parameters needed across reporting tests:
@@ -69,7 +69,7 @@ def make_gremlin() -> MakeGremlinFactory:
 
 
 @pytest.fixture
-def make_result(make_gremlin: MakeGremlinFactory) -> MakeResultFactory:
+def make_result(make_gremlin: MakeGremlin) -> MakeResult:
     """Factory fixture for creating test results.
 
     Supports all parameters needed across reporting tests:

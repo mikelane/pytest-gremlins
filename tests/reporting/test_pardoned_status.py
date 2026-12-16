@@ -9,7 +9,7 @@ import pytest
 from pytest_gremlins.reporting.results import GremlinResultStatus
 
 if TYPE_CHECKING:
-    from tests.reporting.factories import MakeResultFactory
+    from tests.reporting.fixture_types import MakeResult
 
 
 # Declared as the enum, not the literal member, so mypy compares two statuses instead of two distinct literals.
@@ -23,10 +23,10 @@ class DescribeGremlinResultStatusPardoned:
     def it_has_pardoned_status(self) -> None:
         assert GremlinResultStatus.PARDONED.value == 'pardoned'
 
-    def it_pardoned_is_distinct_from_survived(self) -> None:
+    def it_keeps_pardoned_distinct_from_survived(self) -> None:
         assert PARDONED_STATUS != GremlinResultStatus.SURVIVED
 
-    def it_pardoned_is_distinct_from_zapped(self) -> None:
+    def it_keeps_pardoned_distinct_from_zapped(self) -> None:
         assert PARDONED_STATUS != GremlinResultStatus.ZAPPED
 
 
@@ -34,10 +34,10 @@ class DescribeGremlinResultStatusPardoned:
 class DescribeGremlinResultWithPardonedStatus:
     """Tests for GremlinResult using PARDONED status."""
 
-    def it_is_not_zapped_when_pardoned(self, make_result: MakeResultFactory) -> None:
+    def it_is_not_zapped_when_pardoned(self, make_result: MakeResult) -> None:
         result = make_result(GremlinResultStatus.PARDONED)
         assert result.is_zapped is False
 
-    def it_is_not_survived_when_pardoned(self, make_result: MakeResultFactory) -> None:
+    def it_is_not_survived_when_pardoned(self, make_result: MakeResult) -> None:
         result = make_result(GremlinResultStatus.PARDONED)
         assert result.is_survived is False

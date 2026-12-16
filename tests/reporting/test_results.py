@@ -22,19 +22,19 @@ from pytest_gremlins.rerun_options import scaled_mutant_timeout
 class DescribeGremlinResultStatus:
     """Tests for GremlinResultStatus enum."""
 
-    def it_status_has_zapped_value(self) -> None:
+    def it_has_a_zapped_status(self) -> None:
         assert GremlinResultStatus.ZAPPED.value == 'zapped'
 
-    def it_status_has_survived_value(self) -> None:
+    def it_has_a_survived_status(self) -> None:
         assert GremlinResultStatus.SURVIVED.value == 'survived'
 
-    def it_status_has_timeout_value(self) -> None:
+    def it_has_a_timeout_status(self) -> None:
         assert GremlinResultStatus.TIMEOUT.value == 'timeout'
 
-    def it_status_has_error_value(self) -> None:
+    def it_has_an_error_status(self) -> None:
         assert GremlinResultStatus.ERROR.value == 'error'
 
-    def it_status_has_pardoned_value(self) -> None:
+    def it_has_a_pardoned_status(self) -> None:
         assert GremlinResultStatus.PARDONED.value == 'pardoned'
 
 
@@ -77,7 +77,7 @@ class DescribeGremlinResultCreation:
         )
         assert result.killing_test == 'test_age_boundary'
 
-    def it_result_killing_test_defaults_to_none(self, sample_gremlin: Gremlin) -> None:
+    def it_defaults_the_killing_test_to_none(self, sample_gremlin: Gremlin) -> None:
         result = GremlinResult(
             gremlin=sample_gremlin,
             status=GremlinResultStatus.SURVIVED,
@@ -92,14 +92,14 @@ class DescribeGremlinResultCreation:
         )
         assert result.execution_time_ms == 42.5
 
-    def it_result_execution_time_defaults_to_none(self, sample_gremlin: Gremlin) -> None:
+    def it_defaults_the_execution_time_to_none(self, sample_gremlin: Gremlin) -> None:
         result = GremlinResult(
             gremlin=sample_gremlin,
             status=GremlinResultStatus.ZAPPED,
         )
         assert result.execution_time_ms is None
 
-    def it_result_is_immutable(self, sample_gremlin: Gremlin) -> None:
+    def it_rejects_assignment_to_a_field(self, sample_gremlin: Gremlin) -> None:
         result = GremlinResult(
             gremlin=sample_gremlin,
             status=GremlinResultStatus.ZAPPED,
@@ -113,28 +113,28 @@ class DescribeGremlinResultCreation:
 class DescribeGremlinResultProperties:
     """Tests for computed properties on GremlinResult."""
 
-    def it_is_zapped_returns_true_when_zapped(self, sample_gremlin: Gremlin) -> None:
+    def it_reports_is_zapped_for_a_zapped_result(self, sample_gremlin: Gremlin) -> None:
         result = GremlinResult(
             gremlin=sample_gremlin,
             status=GremlinResultStatus.ZAPPED,
         )
         assert result.is_zapped is True
 
-    def it_is_zapped_returns_false_when_survived(self, sample_gremlin: Gremlin) -> None:
+    def it_does_not_report_is_zapped_for_a_survivor(self, sample_gremlin: Gremlin) -> None:
         result = GremlinResult(
             gremlin=sample_gremlin,
             status=GremlinResultStatus.SURVIVED,
         )
         assert result.is_zapped is False
 
-    def it_is_survived_returns_true_when_survived(self, sample_gremlin: Gremlin) -> None:
+    def it_reports_is_survived_for_a_survivor(self, sample_gremlin: Gremlin) -> None:
         result = GremlinResult(
             gremlin=sample_gremlin,
             status=GremlinResultStatus.SURVIVED,
         )
         assert result.is_survived is True
 
-    def it_is_survived_returns_false_when_zapped(self, sample_gremlin: Gremlin) -> None:
+    def it_does_not_report_is_survived_for_a_zapped_result(self, sample_gremlin: Gremlin) -> None:
         result = GremlinResult(
             gremlin=sample_gremlin,
             status=GremlinResultStatus.ZAPPED,

@@ -16,14 +16,14 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from pytest_gremlins.reporting.results import GremlinResult
+    from tests.reporting.fixture_types import MakeResult
 
 
 @pytest.mark.medium
 class DescribeHistoryNoticeAdversarial:
     def it_logs_one_notice_when_history_is_corrupt_json_and_cannot_be_written(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
         failing_history_write: Callable[..., None],
         caplog: pytest.LogCaptureFixture,
@@ -42,7 +42,7 @@ class DescribeHistoryNoticeAdversarial:
 
     def it_names_the_write_error_as_the_cause_of_the_one_notice(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
         failing_history_write: Callable[..., None],
         caplog: pytest.LogCaptureFixture,
@@ -62,7 +62,7 @@ class DescribeHistoryNoticeAdversarial:
         assert isinstance(exc_info[1], PermissionError)
 
     def it_writes_the_report_when_history_is_json_nested_too_deeply_to_decode(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path, caplog: pytest.LogCaptureFixture
+        self, make_result: MakeResult, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         output_path = tmp_path / 'index.html'
@@ -80,7 +80,7 @@ class DescribeHistoryNoticeAdversarial:
 
     def it_logs_one_notice_when_the_history_write_fails_after_truncating_the_file(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
         failing_history_write: Callable[..., None],
         caplog: pytest.LogCaptureFixture,
@@ -100,7 +100,7 @@ class DescribeHistoryNoticeAdversarial:
 
     def it_names_the_original_os_error_as_the_cause_when_only_the_history_write_fails(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
         failing_history_write: Callable[..., None],
         caplog: pytest.LogCaptureFixture,

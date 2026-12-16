@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from pytest_gremlins.reporting.results import GremlinResult
 
 
-class MakeGremlinFactory(Protocol):
+class MakeGremlin(Protocol):
     """Builds a ``Gremlin`` for ``x >= 0`` at the given position."""
 
     def __call__(
@@ -38,7 +38,7 @@ class MakeGremlinFactory(Protocol):
         ...
 
 
-class MakeResultFactory(Protocol):
+class MakeResult(Protocol):
     """Builds a ``GremlinResult`` around a fresh gremlin."""
 
     def __call__(

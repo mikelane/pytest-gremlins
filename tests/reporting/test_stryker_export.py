@@ -26,9 +26,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from tests.reporting.factories import (
-        MakeGremlinFactory,
-        MakeResultFactory,
+    from tests.reporting.fixture_types import (
+        MakeGremlin,
+        MakeResult,
     )
 
 
@@ -42,7 +42,7 @@ def _no_source_reads(monkeypatch: pytest.MonkeyPatch) -> None:
 class DescribeStrykerExporterSchemaCompliance:
     """Tests that output complies with mutation-testing-report-schema."""
 
-    def it_produces_valid_json(self, make_result: MakeResultFactory) -> None:
+    def it_produces_valid_json(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         exporter = StrykerExporter()
@@ -52,7 +52,7 @@ class DescribeStrykerExporterSchemaCompliance:
         parsed = json.loads(json_str)
         assert isinstance(parsed, dict)
 
-    def it_includes_schema_version(self, make_result: MakeResultFactory) -> None:
+    def it_includes_schema_version(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         exporter = StrykerExporter()
@@ -62,7 +62,7 @@ class DescribeStrykerExporterSchemaCompliance:
         assert 'schemaVersion' in data
         assert data['schemaVersion'] == '1.0'
 
-    def it_includes_thresholds(self, make_result: MakeResultFactory) -> None:
+    def it_includes_thresholds(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         exporter = StrykerExporter()
@@ -75,7 +75,7 @@ class DescribeStrykerExporterSchemaCompliance:
         assert isinstance(data['thresholds']['high'], int)
         assert isinstance(data['thresholds']['low'], int)
 
-    def it_includes_files_section(self, make_result: MakeResultFactory) -> None:
+    def it_includes_files_section(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED, file_path='src/auth.py')]
         score = MutationScore.from_results(results)
         exporter = StrykerExporter()
@@ -90,7 +90,7 @@ class DescribeStrykerExporterSchemaCompliance:
 class DescribeStrykerExporterFileFormat:
     """Tests for per-file format in Stryker schema."""
 
-    def it_includes_language_in_file_output(self, make_result: MakeResultFactory) -> None:
+    def it_includes_language_in_file_output(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED, file_path='src/auth.py')]
         score = MutationScore.from_results(results)
         exporter = StrykerExporter()
@@ -99,7 +99,7 @@ class DescribeStrykerExporterFileFormat:
 
         assert data['files']['src/auth.py']['language'] == 'python'
 
-    def it_includes_mutants_array_in_file_output(self, make_result: MakeResultFactory) -> None:
+    def it_includes_mutants_array_in_file_output(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED, file_path='src/auth.py')]
         score = MutationScore.from_results(results)
         exporter = StrykerExporter()
@@ -115,7 +115,7 @@ class DescribeStrykerExporterFileFormat:
 class DescribeStrykerExporterMutantFormat:
     """Tests for individual mutant format in Stryker schema."""
 
-    def it_mutant_includes_id(self, make_result: MakeResultFactory) -> None:
+    def it_gives_each_mutant_an_id(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         exporter = StrykerExporter()
@@ -126,7 +126,7 @@ class DescribeStrykerExporterMutantFormat:
         assert 'id' in mutant
         assert mutant['id'] == 'g001'
 
-    def it_mutant_includes_mutator_name(self, make_result: MakeResultFactory) -> None:
+    def it_gives_each_mutant_a_mutator_name(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED, operator_name='comparison')]
         score = MutationScore.from_results(results)
         exporter = StrykerExporter()
@@ -137,7 +137,7 @@ class DescribeStrykerExporterMutantFormat:
         assert 'mutatorName' in mutant
         assert mutant['mutatorName'] == 'comparison'
 
-    def it_mutant_includes_location(self, make_gremlin: MakeGremlinFactory) -> None:
+    def it_gives_each_mutant_a_location(self, make_gremlin: MakeGremlin) -> None:
         gremlin = make_gremlin(file_path='test.py', line_number=10, column_offset=4)
         result = GremlinResult(gremlin=gremlin, status=GremlinResultStatus.ZAPPED)
         score = MutationScore.from_results([result])
@@ -151,7 +151,7 @@ class DescribeStrykerExporterMutantFormat:
         assert mutant['location']['start']['line'] == 10
         assert mutant['location']['start']['column'] == 5
 
-    def it_mutant_includes_description(self, make_result: MakeResultFactory) -> None:
+    def it_gives_each_mutant_a_description(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED, description='>= to >')]
         score = MutationScore.from_results(results)
         exporter = StrykerExporter()
@@ -178,7 +178,7 @@ class DescribeStrykerExporterStatus:
         ],
     )
     def it_maps_gremlin_status_to_stryker_status(
-        self, make_result: MakeResultFactory, gremlin_status: GremlinResultStatus, stryker_status: str
+        self, make_result: MakeResult, gremlin_status: GremlinResultStatus, stryker_status: str
     ) -> None:
         results = [make_result(gremlin_status)]
         score = MutationScore.from_results(results)
@@ -194,7 +194,7 @@ class DescribeStrykerExporterStatus:
 class DescribeStrykerExporterOptionalFields:
     """Tests for optional fields in Stryker schema."""
 
-    def it_includes_killed_by_when_test_zapped(self, make_result: MakeResultFactory) -> None:
+    def it_includes_killed_by_when_test_zapped(self, make_result: MakeResult) -> None:
         results = [
             make_result(
                 GremlinResultStatus.ZAPPED,
@@ -210,7 +210,7 @@ class DescribeStrykerExporterOptionalFields:
         assert 'killedBy' in mutant
         assert mutant['killedBy'] == ['test_auth::test_login_validates_age']
 
-    def it_excludes_killed_by_when_survived(self, make_result: MakeResultFactory) -> None:
+    def it_excludes_killed_by_when_survived(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED)]
         score = MutationScore.from_results(results)
         exporter = StrykerExporter()
@@ -220,7 +220,7 @@ class DescribeStrykerExporterOptionalFields:
 
         assert 'killedBy' not in mutant
 
-    def it_includes_duration_when_available(self, make_result: MakeResultFactory) -> None:
+    def it_includes_duration_when_available(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED, execution_time_ms=123.45)]
         score = MutationScore.from_results(results)
         exporter = StrykerExporter()
@@ -231,7 +231,7 @@ class DescribeStrykerExporterOptionalFields:
         assert 'duration' in mutant
         assert mutant['duration'] == 123
 
-    def it_excludes_duration_when_not_available(self, make_result: MakeResultFactory) -> None:
+    def it_excludes_duration_when_not_available(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED, execution_time_ms=None)]
         score = MutationScore.from_results(results)
         exporter = StrykerExporter()
@@ -263,7 +263,7 @@ class DescribeStrykerExporterFileOutput:
 class DescribeStrykerExporterFrameworkInfo:
     """Tests for optional framework metadata."""
 
-    def it_includes_framework_info(self, make_result: MakeResultFactory) -> None:
+    def it_includes_framework_info(self, make_result: MakeResult) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         exporter = StrykerExporter()
@@ -279,7 +279,7 @@ class DescribeStrykerExporterFrameworkInfo:
 class DescribeStrykerExporterMutationScoreOnly:
     """Tests for simple mutation score export (for badge only)."""
 
-    def it_exports_score_only_format(self, make_result: MakeResultFactory) -> None:
+    def it_exports_score_only_format(self, make_result: MakeResult) -> None:
         results = [
             make_result(GremlinResultStatus.ZAPPED),
             make_result(GremlinResultStatus.SURVIVED),
@@ -299,7 +299,7 @@ class DescribeStrykerExporterOwnScore:
     """Tests for the pytest-gremlins score embedded under the schema's free-form ``config`` object."""
 
     @pytest.fixture
-    def score_with_errors(self, make_result: MakeResultFactory) -> MutationScore:
+    def score_with_errors(self, make_result: MakeResult) -> MutationScore:
         results = [
             make_result(GremlinResultStatus.ZAPPED),
             make_result(GremlinResultStatus.TIMEOUT),

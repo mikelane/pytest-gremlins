@@ -37,15 +37,13 @@ from tests.json_documents import (
 )
 
 if TYPE_CHECKING:
-    from tests.reporting.factories import MakeGremlinFactory
+    from tests.reporting.fixture_types import MakeGremlin
 
 EMOJI = '\U0001f600'
 FILE_PATH = 'positions.py'
 
 
-def _location_for(
-    make_gremlin: MakeGremlinFactory, source: str, *, column_offset: int, end_column_offset: int
-) -> JsonObject:
+def _location_for(make_gremlin: MakeGremlin, source: str, *, column_offset: int, end_column_offset: int) -> JsonObject:
     gremlin = make_gremlin(file_path=FILE_PATH, column_offset=column_offset, end_column_offset=end_column_offset)
     exporter = StrykerExporter(source_reader=lambda _path: source)
     score = MutationScore.from_results([GremlinResult(gremlin=gremlin, status=GremlinResultStatus.ZAPPED)])
@@ -85,7 +83,7 @@ class DescribeUtf16Column:
 
 @pytest.mark.small
 class DescribeExportedColumns:
-    def it_shifts_columns_after_an_astral_character_by_two_units(self, make_gremlin: MakeGremlinFactory) -> None:
+    def it_shifts_columns_after_an_astral_character_by_two_units(self, make_gremlin: MakeGremlin) -> None:
         source = f"s = '{EMOJI}'; a + 1"
         byte_start = len(f"s = '{EMOJI}'; ".encode())
 
@@ -94,14 +92,14 @@ class DescribeExportedColumns:
         # The prefix is 9 code points but 10 UTF-16 units, so the 1-based column is 11.
         assert location == {'start': {'line': 1, 'column': 11}, 'end': {'line': 1, 'column': 16}}
 
-    def it_counts_an_astral_character_inside_the_range_as_two_units(self, make_gremlin: MakeGremlinFactory) -> None:
+    def it_counts_an_astral_character_inside_the_range_as_two_units(self, make_gremlin: MakeGremlin) -> None:
         source = f"'{EMOJI}'"
 
         location = _location_for(make_gremlin, source, column_offset=0, end_column_offset=len(source.encode()))
 
         assert location == {'start': {'line': 1, 'column': 1}, 'end': {'line': 1, 'column': 5}}
 
-    def it_keeps_bmp_non_ascii_columns_one_unit_per_character(self, make_gremlin: MakeGremlinFactory) -> None:
+    def it_keeps_bmp_non_ascii_columns_one_unit_per_character(self, make_gremlin: MakeGremlin) -> None:
         source = "s = 'é'; a + 1"
         byte_start = len("s = 'é'; ".encode())
 
