@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.16.1 (2026-12-16)
+
+**A failed write no longer empties `history.json`, Windows parallel runs no longer leave test commands running after
+teardown, and pytest-xdist 3.9.0's new `--ramp` option no longer reaches gremlin subprocesses.**
+
+(cache kept: the guarded source changed in ways that cannot change a verdict or which gremlins exist: type annotations
+and type-checker comments across `src` (#1153, #1161, #1191), invalid-input errors that no run can reach (#1153), the
+session root read through the typed `config.rootpath` (#1162), the history write (#1171), the xdist option strip for
+child processes (#1177) and the Windows pool teardown that runs after verdicts are scored (#1181); each change was
+reviewed in its own PR with no cache marker raised)
+
+### Fix
+
+- **A history write that failed partway lost the saved score history.** `history.json` is now written to a
+  temporary file next to it and then replaces it, so a full disk or an I/O error leaves the previous entries on
+  disk. (#1171)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/troubleshooting/#terminal-notices)
+- **On Windows, a test command could outlive a parallel run's pool.** A worker could start a test command after the
+  teardown had listed its process tree, and that command was then missed. The teardown now suspends every worker
+  before it lists their trees, and a worker that `taskkill` cannot end is ended directly. (#1174, #1181)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/configuration/#a-hung-worker-cannot-stall-a-parallel-run)
+- **pytest-xdist 3.9.0's `--ramp` option reached the coverage pre-scan and the gremlin subprocesses.** A `--ramp` in
+  `addopts` or `PYTEST_ADDOPTS` is now stripped with its value, like the other xdist options. (#1172, #1177)
+  (no docs: restores the documented behavior that xdist options do not reach gremlin subprocesses)
+
+### Internal
+
+- ty 1.4.0, with every rule an error, is now the only type checker. It gates `src`, `tests`, `scripts`,
+  `benchmarks`, `examples`, `demo` and the root helper files in CI at Python 3.11 and 3.14, and in the pre-commit,
+  pre-push and tox `typecheck` hooks. mypy and every `# type: ignore` comment are removed. (#1145, #1152, #1153,
+  #1161-#1164, #1166, #1167, #1180, #1182, #1185, #1187, #1188, #1190, #1191)
+- `All Checks Passed` now fails when Type Check fails on a change outside `src`. (#1191)
+- The plugin reads the session root from the typed `config.rootpath` instead of the legacy `config.rootdir`; the
+  path is the same. (#1162)
+- Test robustness: every `runpytest_subprocess` caller shares `utf8_child_output`, with a guard (#1176, #1184), and
+  the code-span linearity checks count regex work instead of timing it (#1183).
+- Bumped pytest-xdist to 3.9.0, ruff to 0.17.7 and types-pyyaml to 6.0.12.20261206. (#1168, #1169, #1170)
+
 ## v1.16.0 (2026-12-11)
 
 **A gremlin that hangs inside a `--gremlin-batch` batch no longer holds up the whole batch, a timed-out gremlin now
