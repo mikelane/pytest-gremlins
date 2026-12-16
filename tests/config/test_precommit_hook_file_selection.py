@@ -1,7 +1,7 @@
 """Commit-stage uv hooks (issue #583) select the files the remote hooks they replaced did.
 
-The remote hooks issue #583 replaced declared ``types_or: [python, pyi]`` (mirrors-mypy, limited to
-``src/`` by the local ``files`` filter) and ``types_or: [python, pyi, jupyter]`` (ruff-pre-commit).
+The remote hooks issue #583 replaced declared ``types_or: [python, pyi]`` (the type-check hook, which issue #1150
+then replaced with ty) and ``types_or: [python, pyi, jupyter]`` (ruff-pre-commit).
 Selection is decided by pre-commit's own ``Classifier`` over hooks loaded with ``load_config``, so
 the config's ``files``, ``exclude``, ``types``, ``types_or`` and ``exclude_types`` are applied exactly
 as ``pre-commit run`` applies them.
@@ -28,6 +28,12 @@ from tests.json_documents import (
     json_objects,
     json_text,
 )
+from tests.ty_gated_paths import (
+    TY_CHECKED_DIRECTORIES,
+    TY_CHECKED_ROOT_FILES,
+    TY_PYTHON_VERSIONS,
+    ty_check_command,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -39,7 +45,9 @@ if TYPE_CHECKING:
 PRE_COMMIT_CONFIG_PATH = Path(__file__).resolve().parents[2] / '.pre-commit-config.yaml'
 
 RUFF_HOOK_IDS = ['ruff-check-commit', 'ruff-format-commit']
-ALL_COMMIT_HOOK_IDS = [*RUFF_HOOK_IDS, 'mypy-commit']
+TY_COMMIT_HOOK_ID = 'ty-commit'
+TY_PUSH_HOOK_ID = 'ty'
+ALL_COMMIT_HOOK_IDS = [*RUFF_HOOK_IDS, TY_COMMIT_HOOK_ID]
 
 
 def _find_hook_by_id(hook_id: str) -> Hook:
@@ -55,6 +63,10 @@ def _find_hook_by_id(hook_id: str) -> Hook:
     )
     assert hook_config is not None, f'hook {hook_id!r} missing from .pre-commit-config.yaml'
     return Hook.create('local', Prefix(str(PRE_COMMIT_CONFIG_PATH.parent)), hook_config)
+
+
+def _locked(command: str) -> str:
+    return command.replace('uv run', 'uv run --frozen', 1)
 
 
 def _hook_configs() -> list[JsonObject]:
@@ -100,11 +112,31 @@ class DescribeCommitStageUvHooks:
     ) -> None:
         assert _selected_filenames(hook_id, filename, tmp_path, monkeypatch) == []
 
-    @pytest.mark.parametrize('filename', ['src/pytest_gremlins/notes.md', 'docs/conf.py'])
-    def it_skips_files_mypy_does_not_check(
+    @pytest.mark.parametrize('directory', TY_CHECKED_DIRECTORIES)
+    def it_selects_python_files_under_every_directory_ty_gates(
+        self, directory: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        filename = f'{directory}/_mod.py'
+
+        assert _selected_filenames(TY_COMMIT_HOOK_ID, filename, tmp_path, monkeypatch) == [filename]
+
+    @pytest.mark.parametrize('filename', TY_CHECKED_ROOT_FILES)
+    def it_selects_every_root_file_ty_gates(
         self, filename: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        assert _selected_filenames('mypy-commit', filename, tmp_path, monkeypatch) == []
+        assert _selected_filenames(TY_COMMIT_HOOK_ID, filename, tmp_path, monkeypatch) == [filename]
+
+    @pytest.mark.parametrize('filename', ['src/pytest_gremlins/notes.md', 'docs/conf.py', 'noxfile.py'])
+    def it_skips_files_ty_does_not_check(self, filename: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        assert _selected_filenames(TY_COMMIT_HOOK_ID, filename, tmp_path, monkeypatch) == []
+
+    def it_checks_the_gated_paths_at_the_oldest_python_in_the_commit_hook(self) -> None:
+        entry = json_text(next(hook['entry'] for hook in _hook_configs() if hook['id'] == TY_COMMIT_HOOK_ID))
+
+        assert entry == _locked(ty_check_command(TY_PYTHON_VERSIONS[0]))
+
+    def it_has_no_mypy_hook(self) -> None:
+        assert [hook['id'] for hook in _hook_configs() if 'mypy' in json_text(hook['id'])] == []
 
     def it_names_the_missing_hook_when_the_id_is_unknown(self) -> None:
         with pytest.raises(AssertionError, match="hook 'no-such-hook' missing"):
@@ -115,6 +147,17 @@ class DescribeCommitStageUvHooks:
         entry = json_text(next(hook['entry'] for hook in _hook_configs() if hook['id'] == hook_id))
 
         assert entry.startswith('uv run --frozen '), f'{hook_id} must run its tool from uv.lock, got {entry!r}'
+
+    @pytest.mark.parametrize('python_version', TY_PYTHON_VERSIONS)
+    def it_runs_ty_at_each_python_version_in_the_pre_push_hook(self, python_version: str) -> None:
+        entry = json_text(next(hook['entry'] for hook in _hook_configs() if hook['id'] == TY_PUSH_HOOK_ID))
+
+        assert _locked(ty_check_command(python_version)) in entry
+
+    def it_runs_the_ty_pre_push_hook_on_every_push_without_filenames(self) -> None:
+        hook = next(hook for hook in _hook_configs() if hook['id'] == TY_PUSH_HOOK_ID)
+
+        assert (hook['stages'], hook['always_run'], hook['pass_filenames']) == (['pre-push'], True, False)
 
     def it_lists_only_existing_hook_ids_in_ci_skip(self) -> None:
         assert _stale_ci_skip_ids(load_config(str(PRE_COMMIT_CONFIG_PATH))) == []

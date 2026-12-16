@@ -50,10 +50,9 @@ def _local_hook_entries(repos: list[JsonObject]) -> dict[str, str]:
 
 @pytest.mark.medium
 class DescribeAgentGuidelinesPrecommitSample:
-    @pytest.mark.parametrize('retired_repo', ['ruff-pre-commit', 'mirrors-mypy'])
-    def it_omits_the_remote_repos_that_the_uv_local_hooks_replaced(self, retired_repo: str) -> None:
+    def it_omits_the_remote_repo_that_the_uv_local_hooks_replaced(self) -> None:
         sample_repo_urls = [json_text(repo['repo']) for repo in _load_sample_repos()]
-        assert not any(retired_repo in url for url in sample_repo_urls)
+        assert not any('ruff-pre-commit' in url for url in sample_repo_urls)
 
     def it_pins_every_remote_repo_to_the_rev_in_the_real_config(self) -> None:
         real_revs = _remote_revs(_load_real_repos())

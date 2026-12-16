@@ -26,6 +26,11 @@ from tests.json_documents import (
     json_text,
     yaml_mapping,
 )
+from tests.ty_gated_paths import (
+    TY_CHECKED_DIRECTORIES,
+    TY_CHECKED_ROOT_FILES,
+    ty_check_command,
+)
 
 if TYPE_CHECKING:
     from tests.json_documents import (
@@ -38,9 +43,6 @@ AGGREGATE_JOB = 'all-checks'
 RELEASE_PR_JOB = 'release-pr'
 TYPECHECK_JOB = 'typecheck'
 TYPED_FILTER = 'typed'
-TY_CHECKED_DIRECTORIES = ('src', 'tests', 'scripts', 'benchmarks', 'examples', 'demo')
-TY_CHECKED_ROOT_FILES = ('hermeticity_gate.py', 'conftest.py', 'sitecustomize.py')
-TY_GATED_PATHS = (*TY_CHECKED_DIRECTORIES, *TY_CHECKED_ROOT_FILES)
 NOT_CANCELLED = '${{ !cancelled() }}'
 AGGREGATE_JOB_NAME = 'All Checks Passed'
 PR_ONLY_CONTEXTS = ('github.event.pull_request', 'github.head_ref', 'github.base_ref')
@@ -176,7 +178,7 @@ class DescribeTypecheckJobTyGate:
     def it_runs_ty_on_every_gated_path_at_each_python_version(self, python_version: str) -> None:
         commands = [json_text(step['run']).strip() for step in _typecheck_ty_steps()]
 
-        assert f'uv run ty check --color never {" ".join(TY_GATED_PATHS)} --python-version {python_version}' in commands
+        assert ty_check_command(python_version) in commands
 
     def it_does_not_let_a_ty_step_fail_quietly(self) -> None:
         steps = _typecheck_ty_steps()
