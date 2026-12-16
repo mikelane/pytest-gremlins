@@ -7,8 +7,12 @@ strong variant also pins the boundary and catches them all.
 
 from __future__ import annotations
 
+from pathlib import Path
 import re
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+    cast,
+)
 
 if TYPE_CHECKING:
     import pytest
@@ -95,3 +99,43 @@ def write_flaky_project(pytester: pytest.Pytester, tests: str = FLAKY_WEAK_TEST)
 def run_gremlins(pytester: pytest.Pytester, *extra_args: str, tests: str = FLAKY_WEAK_TEST) -> pytest.RunResult:
     write_flaky_project(pytester, tests)
     return pytester.runpytest_subprocess(*GREMLIN_ARGS, *extra_args)
+
+
+class FakePluginManager:
+    def __init__(self, loaded: tuple[str, ...]) -> None:
+        self._loaded = loaded
+
+    def hasplugin(self, name: str) -> bool:
+        return name in self._loaded
+
+
+class FakeOption:
+    inifilename: str | None = None
+
+
+class FakeInvocationParams:
+    dir: Path | None = None
+
+    def __init__(self, args: tuple[str, ...]) -> None:
+        self.args = args
+
+
+class FakeSessionConfig:
+    """The ``pytest.Config`` attributes ``_rerun_options_for`` reads."""
+
+    def __init__(self, *, loaded: tuple[str, ...], addopts: tuple[str, ...], args: tuple[str, ...]) -> None:
+        self.pluginmanager = FakePluginManager(loaded)
+        self.option = FakeOption()
+        self.invocation_params = FakeInvocationParams(args)
+        self.rootpath = Path()
+        self._addopts = list(addopts)
+
+    def getini(self, name: str) -> list[str] | None:
+        return self._addopts if name == 'addopts' else None
+
+
+def session_config_with(
+    *, loaded: tuple[str, ...] = (), addopts: tuple[str, ...] = (), args: tuple[str, ...] = ()
+) -> pytest.Config:
+    # cast: pytest.Config is final, so no fake can subclass it; the fake has what _rerun_options_for reads
+    return cast('pytest.Config', FakeSessionConfig(loaded=loaded, addopts=addopts, args=args))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads

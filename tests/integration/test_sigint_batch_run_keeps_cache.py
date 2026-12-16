@@ -6,12 +6,10 @@ main process alone, as soon as other gremlins have reached the cache file, the w
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from contextlib import (
     closing,
 )
 import os
-from pathlib import Path
 import re
 import select
 import signal
@@ -19,13 +17,19 @@ import sqlite3
 import subprocess
 import sys
 import time
+from typing import TYPE_CHECKING
 
-from process_helpers import (  # type: ignore[import-not-found]
+import pytest
+
+from tests.process_helpers import (
     kill_all_quietly,
     kill_process_group,
     wait_until_no_process_has_env_marker,
 )
-import pytest
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
 
 pytestmark = pytest.mark.usefixtures('utf8_child_output')
 

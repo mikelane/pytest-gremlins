@@ -10,13 +10,16 @@ from __future__ import annotations
 
 from contextlib import closing
 import json
-from pathlib import Path
 import sqlite3
 import sys
+from typing import TYPE_CHECKING
 
 import pytest
 
 from tests.integration._helpers import verdicts
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 pytestmark = [
     pytest.mark.usefixtures('utf8_child_output'),

@@ -8,7 +8,8 @@ import subprocess
 import sys
 
 import pytest
-from secret_env_scrub import (  # type: ignore[import-not-found]
+
+from tests.secret_env_scrub import (
     is_secret_env_name,
     scrub_secret_env,
 )

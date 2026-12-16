@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-from typing import Literal
+from typing import (
+    Literal,
+    cast,
+)
 
 import pytest
 
@@ -106,10 +108,18 @@ def _failed_report(node_id: str, when: Literal['setup', 'call', 'teardown']) -> 
     return pytest.TestReport(node_id, (node_id, 0, node_id), {}, 'failed', None, when)
 
 
+class _StashOnlyConfig:
+    """The one ``pytest.Config`` attribute ``_BaselineRecorder`` reads: the stash holding the session."""
+
+    def __init__(self) -> None:
+        self.stash = pytest.Stash()
+
+
 def _recorder_for(gremlin_session: GremlinSession) -> _BaselineRecorder:
-    config = SimpleNamespace(stash=pytest.Stash())
+    config = _StashOnlyConfig()
     config.stash[_own_session_key] = gremlin_session
-    return _BaselineRecorder(config)  # type: ignore[arg-type]
+    # cast: pytest.Config is final, so no fake can subclass it; the fake has what the code under test reads
+    return _BaselineRecorder(cast('pytest.Config', config))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
 
 
 @pytest.mark.small

@@ -14,9 +14,7 @@ from pytest_gremlins.reporting.score import MutationScore
 from pytest_gremlins.reporting.stryker_export import StrykerExporter
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from pytest_gremlins.reporting.results import GremlinResult
+    from tests.reporting.fixture_types import MakeResult
 
 
 @pytest.fixture(autouse=True)
@@ -26,9 +24,7 @@ def _no_source_reads(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.small
 class DescribeStrykerTimeoutStatusReason:
-    def it_keeps_the_stderr_tail_of_a_timeout_in_the_status_reason(
-        self, make_result: Callable[..., GremlinResult]
-    ) -> None:
+    def it_keeps_the_stderr_tail_of_a_timeout_in_the_status_reason(self, make_result: MakeResult) -> None:
         expired = subprocess.TimeoutExpired(
             ['pytest'], 1, output=b'o' * 1000, stderr=b'HUNG_IN tests/test_slow.py::test_loop'
         )
@@ -40,9 +36,7 @@ class DescribeStrykerTimeoutStatusReason:
 
         assert 'HUNG_IN tests/test_slow.py::test_loop' in mutant['statusReason']
 
-    def it_keeps_the_stdout_tail_of_a_timeout_that_printed_only_stdout(
-        self, make_result: Callable[..., GremlinResult]
-    ) -> None:
+    def it_keeps_the_stdout_tail_of_a_timeout_that_printed_only_stdout(self, make_result: MakeResult) -> None:
         expired = subprocess.TimeoutExpired(['pytest'], 1, output=b'x' * 1500 + b'LAST_LINE', stderr=None)
         result = make_result(GremlinResultStatus.TIMEOUT, error_output=describe_timeout_output(expired))
         score = MutationScore.from_results([result])
@@ -53,9 +47,7 @@ class DescribeStrykerTimeoutStatusReason:
         assert reason.endswith('LAST_LINE')
         assert len(reason) == 500
 
-    def it_keeps_the_head_of_a_long_error_output_in_the_status_reason(
-        self, make_result: Callable[..., GremlinResult]
-    ) -> None:
+    def it_keeps_the_head_of_a_long_error_output_in_the_status_reason(self, make_result: MakeResult) -> None:
         output = 'ValueError: boom' + 'x' * 1500 + 'TAIL_MARKER'
         result = make_result(GremlinResultStatus.ERROR, error_output=output)
         score = MutationScore.from_results([result])

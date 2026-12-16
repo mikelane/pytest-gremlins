@@ -13,7 +13,10 @@ See: https://github.com/mikelane/pytest-gremlins/issues/113
 from __future__ import annotations
 
 import subprocess
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+    cast,
+)
 from unittest.mock import patch
 
 import pytest
@@ -30,7 +33,10 @@ from pytest_gremlins.verdicts import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
+
+    from tests.conftest import StandInConfig
 
 
 @pytest.mark.small
@@ -191,15 +197,16 @@ class DescribePytestConfigureStoresPreservedAddopts:
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
-        make_pytest_config: object,
+        make_pytest_config: Callable[..., StandInConfig],
     ) -> None:
         monkeypatch.setattr(plugin_module, '_gremlin_session', None)
-        config = make_pytest_config(  # type: ignore[operator]
+        config = make_pytest_config(
             tmp_path,
             addopts=['--cov=mypkg', '--import-mode=importlib'],
         )
 
-        pytest_configure(config)
+        # cast: pytest.Config is final, so StandInConfig cannot subclass it; it has what pytest_configure reads
+        pytest_configure(cast('pytest.Config', config))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
 
         session = _get_session()
         assert session is not None

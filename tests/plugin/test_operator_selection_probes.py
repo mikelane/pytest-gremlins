@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import textwrap
 
+from packaging.version import Version
 import pytest
 
 from tests.plugin.test_operator_entry_points import (
@@ -107,7 +108,7 @@ OPERATOR_WARNING_SUBCLASS_CONSTRUCTOR = textwrap.dedent(
 )
 
 requires_configure_time_warning_filters = pytest.mark.skipif(
-    pytest.version_tuple < (9, 2),
+    Version(pytest.__version__).release < (9, 2),
     reason='pytest applies -W and filterwarnings during pytest_configure only from 9.2.0',
 )
 

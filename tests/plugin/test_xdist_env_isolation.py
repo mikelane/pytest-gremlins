@@ -14,7 +14,8 @@ import subprocess
 import sys
 
 import pytest
-from xdist_env import XDIST_WORKER_ENV_NAMES  # type: ignore[import-not-found]
+
+from tests.xdist_env import XDIST_WORKER_ENV_NAMES
 
 pytestmark = pytest.mark.usefixtures('utf8_child_output')
 

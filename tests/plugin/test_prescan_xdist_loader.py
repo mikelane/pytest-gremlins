@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
-from cov_samples import (  # type: ignore[import-not-found]
+import pytest
+
+from pytest_gremlins import plugin
+from tests.cov_samples import (
     SESSION_ARGS,
     assert_gremlins_ran_cleanly,
 )
-import pytest
-from rerun_samples import SAMPLE  # type: ignore[import-not-found]
-
-from pytest_gremlins import plugin
+from tests.rerun_samples import SAMPLE
 
 pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
@@ -33,7 +34,9 @@ def test_runs_without_asserting():
 """
 
 
-def _prescan_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **kwargs: object) -> list[str]:
+def _prescan_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, xdist_loader_options: Sequence[str] = ()
+) -> list[str]:
     captured: list[list[str]] = []
 
     def capture(cmd: list[str], *_args: object) -> None:
@@ -42,7 +45,7 @@ def _prescan_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **kwargs: 
 
     monkeypatch.setattr(plugin, '_launch_prescan', capture)
     with pytest.raises(plugin.CoveragePrescanLaunchError):
-        plugin._run_tests_with_coverage([], tmp_path, preserved_addopts='-q', **kwargs)  # type: ignore[arg-type]
+        plugin._run_tests_with_coverage([], tmp_path, preserved_addopts='-q', xdist_loader_options=xdist_loader_options)
     return captured[0]
 
 

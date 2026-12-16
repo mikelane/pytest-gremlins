@@ -8,8 +8,10 @@ catch.  The test is deliberately weak: it leaves some mutants of ``classify`` al
 
 from __future__ import annotations
 
+from packaging.version import Version
 import pytest
-from rerun_samples import (  # type: ignore[import-not-found]
+
+from tests.rerun_samples import (
     FLAKY_STRONG_TEST,
     FLAKY_WEAK_TEST,
     GREMLIN_ARGS,
@@ -129,7 +131,7 @@ class DescribeRerunIniKeysInAConfigFileNamedOnTheCommandLine:
 
 
 @pytest.mark.skipif(
-    pytest.version_tuple >= (9, 2),
+    Version(pytest.__version__).release >= (9, 2),
     reason='pytest 9.2 type-checks native TOML ini values and rejects an integer for the string-typed '
     '`reruns` option before gremlins starts, so the integer reaches no plugin code.',
 )
@@ -149,7 +151,7 @@ class DescribeNumericRerunSettingsInNativeToml:
 
 
 @pytest.mark.skipif(
-    pytest.version_tuple < (9, 0),
+    Version(pytest.__version__).release < (9, 0),
     reason='pytest < 9 does not read the native [tool.pytest] table, so reruns = "2" is ignored and the flake '
     'fails the baseline.',
 )

@@ -9,7 +9,8 @@ registration and every gremlin errors unless gremlin runs are told to disable au
 from __future__ import annotations
 
 import pytest
-from rerun_samples import (  # type: ignore[import-not-found]
+
+from tests.rerun_samples import (
     FLAKY_UNDER_GREMLINS_TEST,
     GREMLIN_ARGS,
     SAMPLE,

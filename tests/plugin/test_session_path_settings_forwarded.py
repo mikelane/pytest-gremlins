@@ -8,16 +8,18 @@ Pytest resolves a relative ``paths`` ini value against the directory of that fil
 from __future__ import annotations
 
 import shlex
-from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+    cast,
+)
 
 import pytest
-from rerun_samples import (  # type: ignore[import-not-found]
+
+from pytest_gremlins.plugin import _path_ini_overrides
+from tests.rerun_samples import (
     SAMPLE,
     verdicts,
 )
-
-from pytest_gremlins.plugin import _path_ini_overrides
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -57,6 +59,12 @@ def src_layout_project(pytester_with_markers: pytest.Pytester) -> Path:
     (root / 'src' / 'sample.py').write_text(SAMPLE, encoding='utf-8')
     (root / 'test_sample.py').write_text(TEST_FILE, encoding='utf-8')
     return root
+
+
+class _ConfigWithoutParser:
+    """A config with no private ``_parser``, as on a pytest without the ini type registry."""
+
+    inipath = None
 
 
 @pytest.mark.medium
@@ -134,6 +142,7 @@ class DescribePathIniOverrides:
         assert _path_ini_overrides(config) == ['-o', 'plugin_dirs=']
 
     def it_forwards_nothing_when_pytest_has_no_ini_type_registry(self) -> None:
-        config = SimpleNamespace(inipath=None)
+        config = _ConfigWithoutParser()
 
-        assert _path_ini_overrides(config) == []  # type: ignore[arg-type]
+        # cast: pytest.Config is final, so no fake can subclass it; the fake has what _path_ini_overrides reads
+        assert _path_ini_overrides(cast('pytest.Config', config)) == []  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads

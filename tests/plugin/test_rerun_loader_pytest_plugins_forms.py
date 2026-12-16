@@ -9,7 +9,8 @@ names ``-p pytest_rerunfailures`` on its command line only.
 from __future__ import annotations
 
 import pytest
-from rerun_samples import (  # type: ignore[import-not-found]
+
+from tests.rerun_samples import (
     FLAKY_UNDER_GREMLINS_TEST,
     GREMLIN_ARGS,
     SAMPLE,
@@ -36,7 +37,7 @@ def _write_project(
 
 
 def _run(pytester: pytest.Pytester) -> str:
-    return pytester.runpytest_subprocess(*GREMLIN_ARGS, *SESSION_ARGS).stdout.str()
+    return '\n'.join(pytester.runpytest_subprocess(*GREMLIN_ARGS, *SESSION_ARGS).outlines)
 
 
 @pytest.mark.medium

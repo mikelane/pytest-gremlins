@@ -12,14 +12,14 @@ from pytest_gremlins.reporting.history import (
     load_history,
 )
 from pytest_gremlins.reporting.results import (
-    GremlinResult,
     GremlinResultStatus,
 )
 from pytest_gremlins.reporting.score import MutationScore
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
+
+    from tests.reporting.fixture_types import MakeResult
 
 
 @pytest.mark.medium
@@ -43,9 +43,7 @@ class DescribeLoadHistoryFileIO:
 
 @pytest.mark.medium
 class DescribeAppendHistoryEntryCorruptRecovery:
-    def it_starts_fresh_when_existing_file_is_corrupt(
-        self, make_result: Callable[..., GremlinResult], tmp_path: Path
-    ) -> None:
+    def it_starts_fresh_when_existing_file_is_corrupt(self, make_result: MakeResult, tmp_path: Path) -> None:
         corrupt = tmp_path / 'history.json'
         corrupt.write_text('not valid json', encoding='utf-8')
         results = [make_result(GremlinResultStatus.ZAPPED)]

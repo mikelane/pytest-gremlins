@@ -27,7 +27,7 @@ from pytest_gremlins.plugin import (
 class DescribeNoCoverageFilterOption:
     """Tests that --gremlin-no-coverage-filter CLI option is registered."""
 
-    def it_registers_gremlin_no_coverage_filter_option(self):
+    def it_registers_gremlin_no_coverage_filter_option(self) -> None:
         parser = MagicMock(spec=Parser)
         group = MagicMock(spec=OptionGroup)
         parser.getgroup.return_value = group
@@ -42,17 +42,17 @@ class DescribeNoCoverageFilterOption:
 class DescribeGremlinSessionNoCoverageFilter:
     """Tests for no_coverage_filter field on GremlinSession."""
 
-    def it_defaults_no_coverage_filter_to_false(self):
+    def it_defaults_no_coverage_filter_to_false(self) -> None:
         session = GremlinSession()
         assert session.no_coverage_filter is False
 
-    def it_accepts_no_coverage_filter_true(self):
+    def it_accepts_no_coverage_filter_true(self) -> None:
         session = GremlinSession(no_coverage_filter=True)
         assert session.no_coverage_filter is True
 
 
 @pytest.fixture
-def sample_gremlin():
+def sample_gremlin() -> Gremlin:
     return Gremlin(
         gremlin_id='g001',
         file_path='src/auth.py',
@@ -68,7 +68,7 @@ def sample_gremlin():
 class DescribeSelectTestsWithNoCoverageFilter:
     """Tests that no_coverage_filter bypasses coverage-guided selection."""
 
-    def it_returns_all_tests_when_no_coverage_filter_is_true(self, sample_gremlin):
+    def it_returns_all_tests_when_no_coverage_filter_is_true(self, sample_gremlin: Gremlin) -> None:
         mock_selector = create_autospec(PrioritizedSelector, instance=True)
         mock_selector.select_tests_prioritized.return_value = ['test_specific']
         session = GremlinSession(
@@ -82,7 +82,7 @@ class DescribeSelectTestsWithNoCoverageFilter:
         assert sorted(result) == ['test_a', 'test_b']
         mock_selector.select_tests_prioritized.assert_not_called()
 
-    def it_uses_prioritized_selector_when_no_coverage_filter_is_false(self, sample_gremlin):
+    def it_uses_prioritized_selector_when_no_coverage_filter_is_false(self, sample_gremlin: Gremlin) -> None:
         mock_selector = create_autospec(PrioritizedSelector, instance=True)
         mock_selector.select_tests_prioritized.return_value = ['test_specific']
         session = GremlinSession(
