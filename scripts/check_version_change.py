@@ -278,7 +278,7 @@ def check_version_change(
             f'a version change may touch only {allowed_files}, but it also changes: {", ".join(files_outside_release)}'
         )
     changelog_problem = _changelog_problem(changelog, head_version)
-    if changelog_problem:
+    if changelog_problem is not None and changelog_problem != '':
         problems.append(changelog_problem)
     return problems
 
@@ -397,7 +397,7 @@ def _write_outputs(path: Path | None, *, changed: bool, version: str) -> None:
 
 def _run(args: argparse.Namespace) -> tuple[list[str], str]:
     """Run the guard; return the broken rules and the message to print on a pass."""
-    repo: Path = args.repo
+    repo = Path(args.repo)
     head_version = project_version(_read_text_head_blob(repo, 'pyproject.toml'))
     head_module_version = module_version(_read_head_blob(repo, INIT_PATH))
     merge_base = _git(repo, 'merge-base', args.base_ref, 'HEAD').strip()

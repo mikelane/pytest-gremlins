@@ -110,7 +110,21 @@ from pathlib import Path
 import posixpath
 import re
 import sys
-from typing import Protocol
+from typing import (
+    TYPE_CHECKING,
+    Protocol,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from typing_extensions import override
+else:
+
+    def override(method: Callable[..., object]) -> Callable[..., object]:
+        """Stand in for ``typing.override`` (3.12+): the gate runs on 3.11 with the standard library only."""
+        return method
+
 
 GATED_SECTIONS = ('Upgrade notes', 'Feature', 'Fix')
 EXEMPT_SECTIONS = ('Internal', 'Documentation')
@@ -623,7 +637,8 @@ def _starts_html_tag(text: str) -> bool:
 def _marker_of(match: re.Match[str] | None) -> str | None:
     if match is None:
         return None
-    marker, info = match.groups()
+    marker = str(match.group(1))
+    info = str(match.group(2))
     return None if marker[0] == '`' and '`' in info else marker
 
 
@@ -859,7 +874,7 @@ class _Scanner:
         if len(text) > MAX_LINE_LENGTH:
             self.diagnostics.append((number, f'line {number} is longer than {MAX_LINE_LENGTH} characters'))
             text = ''
-        if run_cap_problem := _backtick_run_cap_problem(number, text):
+        if (run_cap_problem := _backtick_run_cap_problem(number, text)) is not None and run_cap_problem != '':
             self.diagnostics.append((number, run_cap_problem))
         if self.open_region is not None and _shallow_title(text, SECTION_LEVEL) is not None:
             self.hidden_headings.append((self.open_region, number))
@@ -877,7 +892,7 @@ class _Scanner:
         if neutralized:
             return False
         nested = _nested_fence_marker(text, in_list_item=self._in_list_item)
-        if nested:
+        if nested is not None and nested != '':
             reason = NESTED_FENCE_UNDER_LIST_ITEM if self._in_list_item else NESTED_FENCE_FOUR_COLUMNS
             self._open_unsupported_fence(
                 number,
@@ -887,7 +902,7 @@ class _Scanner:
             self._feed_text(number, text, neutralized=True)
             return True
         marker = _outer_fence_marker(text)
-        if marker:
+        if marker is not None and marker != '':
             self._in_list_item = False
             self._fence = marker
             self.fenced_lines.add(number)
@@ -895,7 +910,7 @@ class _Scanner:
             self.lines.append(_Line(number, text, opens_fence=True))
             return True
         container_marker = _container_fence_marker(text)
-        if container_marker:
+        if container_marker is not None and container_marker != '':
             self._open_unsupported_fence(
                 number,
                 container_marker,
@@ -961,7 +976,7 @@ class _Scanner:
             self._comment_is_block = text.startswith(COMMENT_OPEN)
         in_block_comment = (opened or self._in_comment) and self._comment_is_block
         backtick_problem = None if neutralized else _backtick_problem(number, text, visible, in_block_comment)
-        if backtick_problem:
+        if backtick_problem is not None and backtick_problem != '':
             self.diagnostics.append((number, backtick_problem))
         if not neutralized:
             self.tag_openers.extend(_tag_openers(number, text, comments.visible_spans))
@@ -1245,7 +1260,7 @@ class _EntryReader:
     def _read_gated_line(self, line: _Line) -> None:
         self._report_hidden_text(line)
         reason = 'a code fence' if line.opens_fence else _unsupported_shape(line.text)
-        if reason:
+        if reason is not None and reason != '':
             self._open = None
             self._reject(line.number, reason)
         elif not line.text.strip():
@@ -1303,7 +1318,7 @@ def newest_version(changelog: str) -> str:
                 f'the topmost "##" heading, "{line.text.strip()}" at line {line.number}, is not a "## vX.Y.Z" entry'
             )
         _refuse_an_overlong_line_above(changelog, line.number)
-        return heading.group(1)
+        return str(heading.group(1))
     _refuse_an_overlong_line_above(changelog, sys.maxsize)
     raise CannotCheckError('CHANGELOG.md has no "## vX.Y.Z" entry')
 
@@ -1391,7 +1406,7 @@ def _bullet_problems(item: _Item, site: Site) -> list[str]:
     if not references and not exemptions:
         return [f'{label} has no docs reference and no "(no docs: <reason>)" exemption']
     problems = (_reference_problem(reference, site) for reference in references)
-    return [f'{label}: {problem}' for problem in problems if problem]
+    return [f'{label}: {problem}' for problem in problems if problem is not None and problem != '']
 
 
 def find_problems(changelog: str, version: str, site: Site) -> list[str]:
@@ -1513,9 +1528,12 @@ class _AnchorCollector(HTMLParser):
         super().__init__()
         self.anchors: set[str] = set()
 
+    @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         fragment_attributes = ('id', 'name') if tag == 'a' else ('id',)
-        self.anchors.update(value for name, value in attrs if name in fragment_attributes and value)
+        self.anchors.update(
+            value for name, value in attrs if name in fragment_attributes and value is not None and value != ''
+        )
 
 
 class BuiltSite:
@@ -1566,7 +1584,7 @@ def _write_notes(path: Path, notes: str) -> None:
 
 def _check(args: argparse.Namespace) -> tuple[str, list[str]]:
     changelog = _read_changelog(args.changelog)
-    version = newest_version(changelog) if args.newest else args.version
+    version = newest_version(changelog) if args.newest else str(args.version)
     if not version.removeprefix('v'):
         raise CannotCheckError('the version is empty')
     problems = find_problems(changelog, version, BuiltSite(args.site_dir))
