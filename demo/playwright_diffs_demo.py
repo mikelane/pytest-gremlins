@@ -28,8 +28,12 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+from typing import TypedDict
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import (
+    Page,
+    sync_playwright,
+)
 
 _TIMING_PATH = Path(__file__).parent / 'narration' / 'epic-d-timing.json'
 _REPORT_DIR = Path('/tmp/gremlin-demo-epicd/report')  # noqa: S108  # nosec B108
@@ -37,13 +41,20 @@ _VIDEO_DIR = Path('/tmp/epic-d-demo')  # noqa: S108  # nosec B108
 _HTTP_PORT = 8765
 
 
-def _ms(timings: list[dict], name: str) -> int:
+class _Segment(TypedDict):
+    """One narration segment from the timing file: its name and its audio length in seconds."""
+
+    name: str
+    duration: float
+
+
+def _ms(timings: list[_Segment], name: str) -> int:
     """Return segment duration in milliseconds."""
     seg = next(t for t in timings if t['name'] == name)
     return round(seg['duration'] * 1000)
 
 
-def _start_server() -> subprocess.Popen:  # type: ignore[type-arg]
+def _start_server() -> subprocess.Popen[bytes]:
     """Start a local HTTP server to serve the report (avoids file:// CSP issues)."""
     server = subprocess.Popen(  # nosec B603
         [sys.executable, '-m', 'http.server', str(_HTTP_PORT), '--directory', str(_REPORT_DIR)],
@@ -52,6 +63,14 @@ def _start_server() -> subprocess.Popen:  # type: ignore[type-arg]
     )
     time.sleep(1)
     return server
+
+
+def _video_path(page: Page) -> Path:
+    """Return where the recording of ``page`` will land, or fail when recording was never switched on."""
+    video = page.video
+    if video is None:
+        raise RuntimeError('video recording is off: set record_video_dir on the browser context')
+    return video.path()
 
 
 def run_demo() -> None:
@@ -110,7 +129,7 @@ def run_demo() -> None:
             # -- outro (11.66s + 4s buffer): hold final state, video outlasts narration --
             page.wait_for_timeout(_ms(timings, 'outro') + 4000)
 
-            video_path = page.video.path()
+            video_path = _video_path(page)
             context.close()
             browser.close()
     finally:

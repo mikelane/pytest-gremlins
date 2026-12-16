@@ -22,7 +22,7 @@ try:
         ViolationType,
     )
 except ImportError:  # older pytest-test-categories releases (CI compat jobs) lack the tracker
-    ViolationTracker = ViolationType = None  # type: ignore[assignment,misc]  # absent in older releases
+    ViolationTracker = ViolationType = None  # absent in older releases
 
 
 if TYPE_CHECKING:

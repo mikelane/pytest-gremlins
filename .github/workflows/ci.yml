@@ -47,6 +47,7 @@ jobs:
               - 'scripts/**'
               - 'benchmarks/**'
               - 'examples/**'
+              - 'demo/**'
               - 'conftest.py'
               - 'hermeticity_gate.py'
               - 'sitecustomize.py'
@@ -115,69 +116,15 @@ jobs:
       - name: Install dependencies
         run: uv sync
 
-      - name: Run mypy
-        run: uv run mypy
-
-      # The typed paths are clean under every ty rule (#1147, #1148, #1149): src, tests, scripts, benchmarks,
-      # examples and the three root .py files. demo/ is not checked yet (#1150). The tree has sys.version_info
-      # branches, so both ends are checked. tests/fixtures/verdict_sample is its own ty project; tests/config/test_ty_verdict_sample.py checks it.
-      - name: Run ty on the typed paths (Python 3.11)
-        run: uv run ty check src tests scripts benchmarks examples hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.11 --color never
-
-      - name: Run ty on the typed paths (Python 3.14)
-        run: uv run ty check src tests scripts benchmarks examples hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.14 --color never
-
-  # Non-blocking report. The typed paths are a gate through the typecheck job (#1147, #1149, #1160); demo/ is not checked yet (#1150); mypy stays a gate too.
-  # Each ty step and the job set continue-on-error, so the check concludes success while the log shows every diagnostic.
-  # It checks a subset of the typecheck job's paths, so it is redundant; #1150 removes it with mypy.
-  # Both Python versions run so the log shows each, even when the first reports diagnostics.
-  type-report:
-    name: Type check report (ty)
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.typed == 'true'
-    continue-on-error: true
-    env:
-      UV_PYTHON: '3.12'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: ">=0.13.0"
-          enable-cache: true
-          prune-cache: true
-
-      - name: Set up Python
-        run: uv python install 3.12
-
-      - name: Install dependencies
-        run: uv sync
-
+      # ty is the only type gate (#1150). Every tracked .py path is clean under every ty rule: src, tests, scripts,
+      # benchmarks, examples, demo and the three root .py files. The tree has sys.version_info branches, so both ends
+      # of the supported range are checked. tests/fixtures/verdict_sample is its own ty project;
+      # tests/config/test_ty_verdict_sample.py checks it.
       - name: Run ty (Python 3.11)
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        # The job concludes success either way, so the count goes to the run summary where a reader sees it.
-        run: |
-          set +e
-          uv run ty check src tests scripts benchmarks examples --python-version 3.11 --color never 2>&1 | tee "$RUNNER_TEMP/ty.log"
-          status=${PIPESTATUS[0]}
-          summary=$(grep -E '^(Found [0-9]+ diagnostics?|All checks passed!)$' "$RUNNER_TEMP/ty.log" || echo "no summary line")
-          echo "ty (Python 3.11): $summary (exit $status)" >> "$GITHUB_STEP_SUMMARY"
-          exit "$status"
+        run: uv run ty check --color never src tests scripts benchmarks examples demo hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.11
 
       - name: Run ty (Python 3.14)
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        # The job concludes success either way, so the count goes to the run summary where a reader sees it.
-        run: |
-          set +e
-          uv run ty check src tests scripts benchmarks examples --python-version 3.14 --color never 2>&1 | tee "$RUNNER_TEMP/ty.log"
-          status=${PIPESTATUS[0]}
-          summary=$(grep -E '^(Found [0-9]+ diagnostics?|All checks passed!)$' "$RUNNER_TEMP/ty.log" || echo "no summary line")
-          echo "ty (Python 3.14): $summary (exit $status)" >> "$GITHUB_STEP_SUMMARY"
-          exit "$status"
+        run: uv run ty check --color never src tests scripts benchmarks examples demo hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.14
 
   # The large tier runs on ubuntu only (see large-tier.yml), so this matrix runs the small and medium tiers on every OS.
   # PRs run the full matrix because the PR run is the last gate before main, and a reduced matrix would let a failure
@@ -632,6 +579,7 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           SRC_CHANGED: ${{ needs.changes.outputs.src }}
+          TYPED_CHANGED: ${{ needs.changes.outputs.typed }}
           DOCS_CHANGED: ${{ needs.changes.outputs.docs }}
           LINT_RESULT: ${{ needs.lint.result }}
           TYPECHECK_RESULT: ${{ needs.typecheck.result }}
@@ -655,13 +603,20 @@ jobs:
           # For docs-only changes, skip src-related checks
           if [[ "$SRC_CHANGED" == "true" ]]; then
             if [[ "$LINT_RESULT" != "success" ]] || \
-               [[ "$TYPECHECK_RESULT" != "success" ]] || \
                [[ "$TEST_RESULT" != "success" ]] || \
                [[ "$PYTEST_COMPAT_RESULT" != "success" ]] || \
                [[ "$SECURITY_RESULT" != "success" ]] || \
                [[ "$ATTRS_SMOKE_RESULT" != "success" ]] || \
                [[ "$VERDICT_CHANGES_RESULT" != "success" ]]; then
               echo "Source code checks failed"
+              exit 1
+            fi
+          fi
+
+          # Type Check also covers scripts, benchmarks, examples, demo and the root files, which the src filter misses
+          if [[ "$SRC_CHANGED" == "true" ]] || [[ "$TYPED_CHANGED" == "true" ]]; then
+            if [[ "$TYPECHECK_RESULT" != "success" ]]; then
+              echo "Type check failed: $TYPECHECK_RESULT"
               exit 1
             fi
           fi

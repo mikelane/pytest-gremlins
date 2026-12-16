@@ -14,6 +14,7 @@ import pathlib
 
 from playwright.sync_api import (
     Page,
+    ViewportSize,
     sync_playwright,
 )
 
@@ -21,7 +22,7 @@ TIMING_FILE = pathlib.Path(__file__).parent / 'timing.json'
 NORMAL_REPORT = 'file:///tmp/gremlin-demo-epicc/report-normal/index.html'  # nosec B108
 PERFECT_REPORT = 'file:///tmp/perfect/report-perfect/index.html'  # nosec B108
 VIDEO_OUT_DIR = '/tmp/epic-c-video'  # noqa: S108  # nosec B108
-VIEWPORT = {'width': 1920, 'height': 1080}
+VIEWPORT: ViewportSize = {'width': 1920, 'height': 1080}
 
 
 def ms(seconds: float) -> int:

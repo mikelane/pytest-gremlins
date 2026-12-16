@@ -356,25 +356,23 @@ pytest-gremlins/
 └── LICENSE
 ```
 
-### Type Checking (mypy)
+### Type Checking (ty)
 
-**Strict mode from day one.** No `# type: ignore` without justification.
+**Strict from day one.** ty is the only type gate, and every rule is an error. No `# ty: ignore[rule]` without a
+reason.
 
 ```toml
 # pyproject.toml
-[tool.mypy]
-python_version = "3.11"
-strict = true
-warn_return_any = true
-warn_unused_ignores = true
-disallow_untyped_defs = true
-disallow_incomplete_defs = true
-check_untyped_defs = true
-disallow_untyped_decorators = true
-no_implicit_optional = true
-warn_redundant_casts = true
-warn_unused_configs = true
+[tool.ty.environment]
+python-version = "3.11"
+
+[tool.ty.rules]
+all = "error"
 ```
+
+CI runs `uv run ty check --color never <paths> --python-version 3.11`, then the same at 3.14, over every tracked
+Python path (`src`, `tests`, `scripts`, `benchmarks`, `examples`, `demo` and the root `.py` files). Missing
+annotations stay a ruff finding (`ANN`), because ty has no rule for them.
 
 ### Linting (Ruff)
 
@@ -436,8 +434,8 @@ from pytest_gremlins.operators import ArithmeticOperator, BooleanOperator, Compa
 
 ### Pre-commit
 
-Ruff and mypy run from the uv environment (`uv run --frozen`), so `uv.lock` is the single source of
-truth for their versions. There are no `ruff-pre-commit` or `mirrors-mypy` entries. This is an excerpt;
+Ruff and ty run from the uv environment (`uv run --frozen`), so `uv.lock` is the single source of
+truth for their versions. There is no `ruff-pre-commit` entry. This is an excerpt;
 the full config is `.pre-commit-config.yaml`.
 
 ```yaml
@@ -469,11 +467,14 @@ repos:
         types_or: [python, pyi, jupyter]
         require_serial: true
         stages: [pre-commit]
-      - id: mypy-commit
-        name: mypy (strict, commit)
-        entry: uv run --frozen mypy
+      - id: ty-commit
+        name: ty check (gated paths, Python 3.11)
+        entry: >-
+          uv run --frozen ty check --color never
+          src tests scripts benchmarks examples demo hermeticity_gate.py conftest.py sitecustomize.py
+          --python-version 3.11
         language: system
-        files: ^(src|tests)/
+        files: ^((src|tests|scripts|benchmarks|examples|demo)/|(hermeticity_gate|conftest|sitecustomize)\.py$)
         types_or: [python, pyi]
         pass_filenames: false
         stages: [pre-commit]

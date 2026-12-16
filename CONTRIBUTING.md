@@ -66,7 +66,7 @@ uv run pre-commit install --hook-type commit-msg
 uv run pytest tests/small
 ```
 
-The ruff and mypy pre-commit hooks run through `uv run --frozen`, so `uv.lock` pins the same
+The ruff and ty pre-commit hooks run through `uv run --frozen`, so `uv.lock` pins the same
 versions CI uses. They need `uv` on your PATH; re-run `uv sync --dev` after pulling changes to
 `uv.lock`.
 
@@ -204,16 +204,10 @@ See `pyproject.toml` `[tool.coverage]` for full configuration.
 uv run ruff check src tests
 uv run ruff format --check src tests
 
-# Type checking
-uv run mypy
-
-# ty is blocking on src, tests, scripts, benchmarks, examples and the root .py files (demo/ is not checked yet, #1150):
-# CI's `typecheck` job runs it at Python 3.11 and 3.14 with every rule at error
-uv run ty check src tests scripts benchmarks examples hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.11
-uv run ty check src tests scripts benchmarks examples hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.14
-
-# Non-blocking ty report (CI runs it as `type-report` until mypy and the report are removed in #1150; it does not gate merges)
-uv run ty check src tests scripts benchmarks examples
+# Type checking: ty is the only type gate, blocking on every tracked .py path.
+# CI's `typecheck` job runs it at Python 3.11 and 3.14 with every rule at error.
+uv run ty check --color never src tests scripts benchmarks examples demo hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.11
+uv run ty check --color never src tests scripts benchmarks examples demo hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.14
 
 # Run all checks (pre-commit runs these)
 uv run pre-commit run --all-files
@@ -251,7 +245,7 @@ Before submitting a PR, ensure:
 
 - [ ] Tests written FIRST (TDD)
 - [ ] All tests pass (`uv run pytest`)
-- [ ] Type checking passes (`uv run mypy`)
+- [ ] Type checking passes (`uv run ty check`, see Code Quality Checks)
 - [ ] Linting passes (`uv run ruff check .`)
 - [ ] Formatting correct (`uv run ruff format --check .`)
 - [ ] Docstrings added/updated for public APIs

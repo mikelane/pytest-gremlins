@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import TypedDict
 
 from playwright.sync_api import (
     Page,
@@ -46,7 +47,14 @@ _VIDEO_DIR = Path('/tmp/epic-f-demo')  # noqa: S108  # nosec B108
 _CHART_RENDER_MS = 4000
 
 
-def _ms(timings: list[dict], name: str) -> int:
+class _Segment(TypedDict):
+    """One narration segment from the timing file: its name and its audio length in seconds."""
+
+    name: str
+    duration: float
+
+
+def _ms(timings: list[_Segment], name: str) -> int:
     """Return segment duration in milliseconds."""
     seg = next(t for t in timings if t['name'] == name)
     return round(seg['duration'] * 1000)
@@ -57,6 +65,14 @@ def _load_report(page: Page) -> None:
     page.goto(_REPORT_PATH.resolve().as_uri())
     page.wait_for_load_state('networkidle')
     page.wait_for_timeout(_CHART_RENDER_MS)
+
+
+def _video_path(page: Page) -> Path:
+    """Return where the recording of ``page`` will land, or fail when recording was never switched on."""
+    video = page.video
+    if video is None:
+        raise RuntimeError('video recording is off: set record_video_dir on the browser context')
+    return video.path()
 
 
 def run_demo() -> None:
@@ -133,7 +149,7 @@ def run_demo() -> None:
         # -- outro (12028ms + 4000ms buffer): hold on history, video outlasts audio --
         page.wait_for_timeout(_ms(timings, 'outro') + 4000)
 
-        video_path = page.video.path()
+        video_path = _video_path(page)
         context.close()
         browser.close()
 

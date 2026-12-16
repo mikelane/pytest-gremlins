@@ -18,9 +18,9 @@ from unittest.mock import MagicMock
 import pytest
 
 # A test copies this conftest beside these two modules into a bare directory (tests/plugin/test_secret_env_scrub.py),
-# so they are imported by bare name. ty finds them through its tests extra-path; mypy has no such root.
-from secret_env_scrub import scrub_secret_env  # type: ignore[import-not-found]  # copied with conftest
-from xdist_env import (  # type: ignore[import-not-found]  # noqa: F401  # copied with conftest
+# so they are imported by bare name. ty finds them through its tests extra-path.
+from secret_env_scrub import scrub_secret_env
+from xdist_env import (  # noqa: F401  # copied with conftest
     hide_outer_xdist_worker_env,
 )
 
