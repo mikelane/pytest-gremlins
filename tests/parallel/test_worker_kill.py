@@ -314,9 +314,13 @@ class DescribeKillingOnWindows:
         def missing_taskkill(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
             raise FileNotFoundError(command[0])
 
+        # With taskkill missing the root is terminated directly (#1174), so os.kill is stubbed: pid 100 must never be
+        # a real process on the host.
         monkeypatch.setattr(worker_kill, '_IS_WINDOWS', True)
+        monkeypatch.setattr(worker_kill, '_suspend_windows_process', lambda _pid: None)
         monkeypatch.setattr(worker_kill, '_parent_links_from_windows_snapshot', lambda: [(100, 1)])
         monkeypatch.setattr(subprocess, 'run', missing_taskkill)
+        monkeypatch.setattr(os, 'kill', lambda _pid, _sent: None)
 
         worker_kill.kill_process_trees([100])
 
