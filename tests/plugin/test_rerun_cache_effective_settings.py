@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 CALC = 'def add(a, b):\n    return a + b\n'
 # Fails once under a mutation with a message the 'xyz ' pattern matches, then passes on the rerun.
 FLAKY_UNDER_MUTATION = (

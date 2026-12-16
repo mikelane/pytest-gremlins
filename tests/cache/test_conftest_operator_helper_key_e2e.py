@@ -10,6 +10,8 @@ import pytest
 if TYPE_CHECKING:
     from pathlib import Path
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 OPERATOR_BODY = textwrap.dedent(
     """
     import ast
@@ -43,12 +45,6 @@ HIT_EVERYTHING = 'Cache: 1 hits, 0 misses (100% hit rate)'
 
 def _operator_conftest(import_line: str) -> str:
     return OPERATOR_BODY.format(import_line=import_line)
-
-
-@pytest.fixture(autouse=True)
-def _utf8_child_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make the child pytest sessions write UTF-8, so Windows cp1252 bullets decode."""
-    monkeypatch.setenv('PYTHONIOENCODING', 'utf-8')
 
 
 @pytest.fixture

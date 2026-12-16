@@ -6,6 +6,8 @@ import re
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 TARGET = 'def add(a, b):\n    return a + b\n'
 TEST_WITH_NON_ASCII_NAME = (
     'import pytest\nfrom target import add\n\n\n@pytest.mark.small\ndef test_café():\n    assert add(1, 2) == 3\n'

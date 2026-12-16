@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 TRACKING_URL = 'https://github.com/mikelane/pytest-gremlins/issues/532'
 USAGE_ERROR_EXIT_CODE = 4
 

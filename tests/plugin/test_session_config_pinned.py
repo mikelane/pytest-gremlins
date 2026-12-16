@@ -21,6 +21,8 @@ from tests.rerun_samples import (
 if TYPE_CHECKING:
     from pathlib import Path
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 ROOT_FIXTURE = """
 
 @pytest.fixture
@@ -53,12 +55,6 @@ def test_big(root_value, request):
     assert classify(11) == 'big'
     assert classify(10) == 'small'
 """
-
-
-@pytest.fixture(autouse=True)
-def utf8_child_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make child pytest processes write UTF-8 so the parent decodes their output on any platform."""
-    monkeypatch.setenv('PYTHONIOENCODING', 'utf-8')
 
 
 @pytest.fixture

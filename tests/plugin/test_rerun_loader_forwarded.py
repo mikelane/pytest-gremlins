@@ -23,6 +23,8 @@ from tests.rerun_samples import (
     verdicts,
 )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 LOAD_PLUGINS = ('-p', 'gremlins', '-p', 'pytest_rerunfailures')
 
 

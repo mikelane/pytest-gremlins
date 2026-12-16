@@ -21,6 +21,8 @@ from .module_name_runs import (
     verdicts,
 )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 _CORE = """
 def positive(n):
     return n > 0

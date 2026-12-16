@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 PROBE = Path(__file__).with_name('test_conftest_operator_imports_label_relative.py')
 
 REPARSING_WALK = """
