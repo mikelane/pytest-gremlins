@@ -136,12 +136,91 @@ class DescribeKillingOnWindows:
         # Windows has no SIGSTOP in os.kill. A worker left running can start its next test command after the
         # listing, and by then taskkill /T cannot find it: the executor's manager has already ended the worker (#1174).
         events: list[str] = []
-        _record_windows_kills(monkeypatch, events, links=[(100, 1), (200, 1)])
+        _record_windows_kills(monkeypatch, events, links=[(100, 1), (101, 100), (200, 1)])
         monkeypatch.setattr(worker_kill, '_suspend_windows_process', lambda pid: events.append(f'suspend {pid}'))
 
         worker_kill.kill_process_trees([100, 200])
 
-        assert events == ['suspend 100', 'suspend 200', 'list', 'taskkill 100', 'taskkill 200']
+        assert events == ['suspend 100', 'suspend 200', 'list', 'kill 101', 'taskkill 100', 'taskkill 200']
+
+    def it_still_lists_and_runs_taskkill_on_every_worker_when_a_suspend_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        events: list[str] = []
+        real_suspend = worker_kill._suspend_windows_process
+        _record_windows_kills(monkeypatch, events, links=[(100, 1), (200, 1)])
+        monkeypatch.setattr(worker_kill, '_suspend_windows_process', real_suspend)
+
+        def kernel32_missing() -> None:
+            raise OSError('kernel32 cannot be loaded')
+
+        monkeypatch.setattr(worker_kill, '_load_windows_dlls', kernel32_missing)
+
+        worker_kill.kill_process_trees([100, 200])
+
+        assert events == ['list', 'taskkill 100', 'taskkill 200']
+
+    def it_runs_taskkill_on_every_worker_even_when_listing_the_trees_raises(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        events: list[str] = []
+        _record_windows_kills(monkeypatch, events, links=[])
+
+        def listing_blows_up(_roots: list[int], _deadline: float) -> dict[int, list[int]]:
+            raise RuntimeError('listing failed')
+
+        monkeypatch.setattr(worker_kill, '_descendants_by_root', listing_blows_up)
+
+        with pytest.raises(RuntimeError, match='listing failed'):
+            worker_kill.kill_process_trees([100, 200])
+
+        assert events == ['taskkill 100', 'taskkill 200']
+
+    @pytest.mark.parametrize('failure', [FileNotFoundError('taskkill'), subprocess.TimeoutExpired('taskkill', 1)])
+    def it_terminates_a_worker_directly_when_taskkill_cannot_run(
+        self, monkeypatch: pytest.MonkeyPatch, failure: Exception
+    ) -> None:
+        # A suspended worker that outlives the call would hang the executor's shutdown(wait=True).
+        events: list[str] = []
+        _record_windows_kills(monkeypatch, events, links=[(100, 1)])
+
+        def taskkill_failing(_command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+            raise failure
+
+        monkeypatch.setattr(subprocess, 'run', taskkill_failing)
+
+        worker_kill.kill_process_trees([100])
+
+        assert events == ['list', 'kill 100']
+
+    def it_terminates_a_worker_directly_when_taskkill_fails_to_end_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        events: list[str] = []
+        _record_windows_kills(monkeypatch, events, links=[(100, 1)])
+
+        def taskkill_denied(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+            events.append(f'taskkill {command[2]}')
+            return subprocess.CompletedProcess(command, returncode=1)
+
+        monkeypatch.setattr(subprocess, 'run', taskkill_denied)
+
+        worker_kill.kill_process_trees([100])
+
+        assert events == ['list', 'taskkill 100', 'kill 100']
+
+    def it_leaves_a_worker_alone_when_taskkill_reports_it_already_gone(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Exit 128 is "not found"; the pid may already belong to an unrelated process, so it is not terminated.
+        events: list[str] = []
+        _record_windows_kills(monkeypatch, events, links=[(100, 1)])
+
+        def taskkill_not_found(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+            events.append(f'taskkill {command[2]}')
+            return subprocess.CompletedProcess(command, returncode=128)
+
+        monkeypatch.setattr(subprocess, 'run', taskkill_not_found)
+
+        worker_kill.kill_process_trees([100])
+
+        assert events == ['list', 'taskkill 100']
 
     def it_kills_the_children_of_a_test_command_before_the_test_command(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # Ending a test command first can make its own child exit, and that child's pid would then be ended after
@@ -405,6 +484,101 @@ class DescribeDeclaringKernel32Signatures:
         assert getattr(kernel32, function_name).restype is restype
 
 
+class _FakeFunction:
+    def __init__(self, result: object, events: list[str] | None = None, name: str = '') -> None:
+        self._result = result
+        self._events = events
+        self._name = name
+        self.argtypes: object = None
+        self.restype: object = None
+
+    def __call__(self, *args: object) -> object:
+        if self._events is not None:
+            self._events.append(f'{self._name} {args[-1] if self._name == "CloseHandle" else ""}'.strip())
+        if isinstance(self._result, BaseException):
+            raise self._result
+        return self._result
+
+
+def _fake_dlls(events: list[str], *, handle: int, status: object = 0) -> tuple[SimpleNamespace, SimpleNamespace]:
+    kernel32 = SimpleNamespace(
+        OpenProcess=_FakeFunction(handle, events, 'OpenProcess'),
+        CloseHandle=_FakeFunction(True, events, 'CloseHandle'),
+    )
+    ntdll = SimpleNamespace(NtSuspendProcess=_FakeFunction(status, events, 'NtSuspendProcess'))
+    return kernel32, ntdll
+
+
+@pytest.mark.small
+class DescribeSuspendingAWindowsProcess:
+    def it_suspends_the_process_and_closes_its_handle(self) -> None:
+        events: list[str] = []
+        kernel32, ntdll = _fake_dlls(events, handle=77)
+
+        worker_kill._suspend_with(kernel32, ntdll, 100, lambda: 0)
+
+        assert events == ['OpenProcess', 'NtSuspendProcess', 'CloseHandle 77']
+
+    def it_logs_the_last_error_and_returns_when_the_process_cannot_be_opened(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.DEBUG, logger=worker_kill.logger.name)
+        events: list[str] = []
+        kernel32, ntdll = _fake_dlls(events, handle=0)
+
+        worker_kill._suspend_with(kernel32, ntdll, 100, lambda: 5)
+
+        assert events == ['OpenProcess']
+        assert 'Cannot open process 100' in caplog.text
+        assert 'error 5' in caplog.text
+
+    def it_logs_a_nonzero_status_and_still_closes_the_handle(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level(logging.DEBUG, logger=worker_kill.logger.name)
+        events: list[str] = []
+        kernel32, ntdll = _fake_dlls(events, handle=77, status=-1073741790)
+
+        worker_kill._suspend_with(kernel32, ntdll, 100, lambda: 0)
+
+        assert 'NtSuspendProcess' in caplog.text
+        assert '0xc0000022' in caplog.text
+        assert events[-1] == 'CloseHandle 77'
+
+    def it_closes_the_handle_when_the_suspend_call_raises(self) -> None:
+        events: list[str] = []
+        kernel32, ntdll = _fake_dlls(events, handle=77, status=OSError('boom'))
+
+        with pytest.raises(OSError, match='boom'):
+            worker_kill._suspend_with(kernel32, ntdll, 100, lambda: 0)
+
+        assert events[-1] == 'CloseHandle 77'
+
+    def it_declares_the_handle_and_status_types_it_calls_with(self) -> None:
+        kernel32, ntdll = _fake_dlls([], handle=77)
+
+        worker_kill._suspend_with(kernel32, ntdll, 100, lambda: 0)
+
+        assert kernel32.OpenProcess.argtypes == (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        assert kernel32.OpenProcess.restype is wintypes.HANDLE
+        assert kernel32.CloseHandle.argtypes == (wintypes.HANDLE,)
+        assert ntdll.NtSuspendProcess.argtypes == (wintypes.HANDLE,)
+        assert ntdll.NtSuspendProcess.restype is ctypes.c_long
+
+    @pytest.mark.parametrize('failure', [OSError('no ntdll'), AttributeError('no NtSuspendProcess')])
+    def it_logs_and_returns_when_the_libraries_cannot_be_used(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, failure: Exception
+    ) -> None:
+        caplog.set_level(logging.DEBUG, logger=worker_kill.logger.name)
+
+        def failing_load() -> None:
+            raise failure
+
+        monkeypatch.setattr(worker_kill, '_load_windows_dlls', failing_load)
+
+        worker_kill._suspend_windows_process(100)
+
+        assert 'Cannot suspend process 100' in caplog.text
+
+
 def _record_windows_kills(
     monkeypatch: pytest.MonkeyPatch, events: list[str], links: list[tuple[int, int]] | None
 ) -> None:
@@ -417,6 +591,7 @@ def _record_windows_kills(
         return subprocess.CompletedProcess(command, returncode=0)
 
     monkeypatch.setattr(worker_kill, '_IS_WINDOWS', True)
+    # The real suspend needs kernel32; tests that exercise it replace this stub.
     monkeypatch.setattr(worker_kill, '_suspend_windows_process', lambda _pid: None)
     monkeypatch.setattr(worker_kill, '_parent_links_from_windows_snapshot', list_snapshot)
     monkeypatch.setattr(subprocess, 'run', record_taskkill)
