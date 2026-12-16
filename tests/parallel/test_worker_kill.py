@@ -11,10 +11,16 @@ from pathlib import Path
 import subprocess
 import sys
 from types import SimpleNamespace
+from typing import (
+    Generic,
+    TypeVar,
+)
 
 import pytest
 
 from pytest_gremlins.parallel import worker_kill
+
+_Result = TypeVar('_Result')
 
 
 def _fake_proc(root: Path, processes: dict[int, tuple[str, int]]) -> None:
@@ -522,15 +528,15 @@ class DescribeDeclaringKernel32Signatures:
         assert getattr(kernel32, function_name).restype is restype
 
 
-class _FakeFunction:
-    def __init__(self, result: object, events: list[str] | None = None, name: str = '') -> None:
+class _FakeFunction(Generic[_Result]):
+    def __init__(self, result: _Result | BaseException, events: list[str] | None = None, name: str = '') -> None:
         self._result = result
         self._events = events
         self._name = name
         self.argtypes: object = None
         self.restype: object = None
 
-    def __call__(self, *args: object) -> object:
+    def __call__(self, *args: object, **_keywords: object) -> _Result:
         if self._events is not None:
             self._events.append(
                 ' '.join([self._name, *map(str, args[-1:])]) if self._name == 'CloseHandle' else self._name
@@ -540,13 +546,34 @@ class _FakeFunction:
         return self._result
 
 
-def _fake_dlls(events: list[str], *, handle: int, status: object = 0) -> tuple[SimpleNamespace, SimpleNamespace]:
-    kernel32 = SimpleNamespace(
-        OpenProcess=_FakeFunction(handle, events, 'OpenProcess'),
-        CloseHandle=_FakeFunction(True, events, 'CloseHandle'),
-    )
-    ntdll = SimpleNamespace(NtSuspendProcess=_FakeFunction(status, events, 'NtSuspendProcess'))
-    return kernel32, ntdll
+class _FakeKernel32:
+    """The kernel32 surface ``_suspend_with`` touches; the process-listing calls it never makes just report failure."""
+
+    OpenProcess: _FakeFunction[int]
+    CloseHandle: _FakeFunction[bool]
+    CreateToolhelp32Snapshot: _FakeFunction[int]
+    Process32FirstW: _FakeFunction[bool]
+    Process32NextW: _FakeFunction[bool]
+    GetProcessTimes: _FakeFunction[bool]
+
+    def __init__(self, events: list[str], handle: int) -> None:
+        self.OpenProcess = _FakeFunction(handle, events, 'OpenProcess')
+        self.CloseHandle = _FakeFunction(True, events, 'CloseHandle')
+        self.CreateToolhelp32Snapshot = _FakeFunction(0)
+        self.Process32FirstW = _FakeFunction(False)
+        self.Process32NextW = _FakeFunction(False)
+        self.GetProcessTimes = _FakeFunction(False)
+
+
+class _FakeNtdll:
+    NtSuspendProcess: _FakeFunction[int]
+
+    def __init__(self, events: list[str], status: int | BaseException) -> None:
+        self.NtSuspendProcess = _FakeFunction(status, events, 'NtSuspendProcess')
+
+
+def _fake_dlls(events: list[str], *, handle: int, status: int | BaseException = 0) -> tuple[_FakeKernel32, _FakeNtdll]:
+    return _FakeKernel32(events, handle), _FakeNtdll(events, status)
 
 
 @pytest.mark.small
