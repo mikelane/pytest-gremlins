@@ -15,12 +15,15 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from typing import TypeGuard
 
 import pytest
 
 TESTS_DIR = Path(__file__).resolve().parents[1]
 FIXTURE_NAME = 'utf8_child_output'
 SUBPROCESS_RUNNER = 'runpytest_subprocess'
+# The suite holds well over 100 modules; a count below this means the scan stopped finding them.
+MIN_EXPECTED_MODULES = 100
 
 MODULE_MARK = "import pytest\npytestmark = pytest.mark.usefixtures('utf8_child_output')\n"
 MODULE_MARK_IN_LIST = "import pytest\npytestmark = [pytest.mark.medium, pytest.mark.usefixtures('utf8_child_output')]\n"
@@ -34,7 +37,32 @@ RUN_IN_NESTED_FUNCTION = (
 HELPER_IMPORT = 'from rerun_samples import run_gremlins\n'
 PACKAGE_HELPER_IMPORT = 'from tests.rerun_samples import run_gremlins\n'
 
+ALIASED_RUNNER = "def it_runs(pytester):\n    run = pytester.runpytest_subprocess\n    run('-q')\n"
+CONDITIONAL_RUNNER = (
+    'def it_runs(pytester, flag):\n    run = pytester.runpytest if flag else pytester.runpytest_subprocess\n'
+    "    run('-q')\n"
+)
+HELPER_ONLY_FUNCTION_MARK = (
+    HELPER_IMPORT + "import pytest\n@pytest.mark.usefixtures('utf8_child_output')\ndef it_runs(pytester):\n    pass\n"
+)
+
+# Each case is (source, line of the first offence), written out rather than computed from the code under test.
 UNCOVERED_MODULES = {
+    'a bare function': (RUN, 2),
+    'a method of an unmarked class': (RUN_IN_CLASS_METHOD, 3),
+    'a nested function in an unmarked function': (RUN_IN_NESTED_FUNCTION, 3),
+    'a mark that names another fixture': ("import pytest\npytestmark = pytest.mark.usefixtures('tmp_path')\n" + RUN, 4),
+    'a fixture defined locally under another name': (
+        'import pytest\n@pytest.fixture(autouse=True)\ndef _utf8_child_output(monkeypatch):\n    pass\n' + RUN,
+        6,
+    ),
+    'an importer of a runner helper with only a function-level mark': (HELPER_ONLY_FUNCTION_MARK, 1),
+    'a runner aliased to a name': (ALIASED_RUNNER, 2),
+    'a runner chosen by a conditional expression': (CONDITIONAL_RUNNER, 2),
+    'a helper module imported from a package': ('from tests import rerun_samples\n', 1),
+    'a helper module imported from the current package': ('from . import rerun_samples\n', 1),
+}
+COVERED_MODULES = {
     'a bare function': RUN,
     'a method of an unmarked class': RUN_IN_CLASS_METHOD,
     'a nested function in an unmarked function': RUN_IN_NESTED_FUNCTION,
@@ -70,6 +98,9 @@ COVERED_MODULES = {
     'an importer of a runner helper with a module-level mark': MODULE_MARK + HELPER_IMPORT,
     'a package importer of a runner helper with a module-level mark': MODULE_MARK + PACKAGE_HELPER_IMPORT,
     'a module that does not import the helper': 'from other import run_gremlins\n',
+    'a package importer of a helper module with a module-level mark': (
+        MODULE_MARK + 'from tests import rerun_samples\n'
+    ),
 }
 
 
@@ -108,6 +139,11 @@ def _scope_requests_fixture(scope: ast.AST) -> bool:
     return False
 
 
+def _is_runner_reference(node: ast.AST) -> TypeGuard[ast.Attribute]:
+    """Whether ``node`` names ``runpytest_subprocess``, whether it is called, aliased or chosen conditionally."""
+    return isinstance(node, ast.Attribute) and node.attr == SUBPROCESS_RUNNER
+
+
 def _subprocess_run_lines(tree: ast.Module) -> list[int]:
     """Line numbers of the ``runpytest_subprocess`` calls whose enclosing scopes do not request the fixture."""
     uncovered: list[int] = []
@@ -115,12 +151,7 @@ def _subprocess_run_lines(tree: ast.Module) -> list[int]:
     def visit(node: ast.AST, covered: bool) -> None:
         for child in ast.iter_child_nodes(node):
             child_covered = covered or _scope_requests_fixture(child)
-            if (
-                isinstance(child, ast.Call)
-                and isinstance(child.func, ast.Attribute)
-                and child.func.attr == SUBPROCESS_RUNNER
-                and not child_covered
-            ):
+            if _is_runner_reference(child) and not child_covered:
                 uncovered.append(child.lineno)
             visit(child, child_covered)
 
@@ -128,11 +159,18 @@ def _subprocess_run_lines(tree: ast.Module) -> list[int]:
     return uncovered
 
 
+def _from_import_names(node: ast.ImportFrom) -> set[str]:
+    """Dotted names a ``from`` import may bring in: the module itself and each imported name under it."""
+    if node.module is None:
+        return {alias.name for alias in node.names}
+    return {node.module, *(f'{node.module}.{alias.name}' for alias in node.names)}
+
+
 def _imported_modules(tree: ast.Module) -> set[str]:
     names: set[str] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module:
-            names.add(node.module)
+        if isinstance(node, ast.ImportFrom):
+            names.update(_from_import_names(node))
         elif isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
     return names
@@ -148,10 +186,7 @@ def _runner_helper_names(sources: dict[Path, str]) -> set[str]:
 
 
 def _calls_runner(tree: ast.Module) -> bool:
-    return any(
-        isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == SUBPROCESS_RUNNER
-        for node in ast.walk(tree)
-    )
+    return any(_is_runner_reference(node) for node in ast.walk(tree))
 
 
 def offending_modules(sources: dict[Path, str]) -> list[str]:
@@ -179,11 +214,11 @@ def _helper_and_test_sources(test_source: str) -> dict[Path, str]:
 
 @pytest.mark.small
 class DescribeUtf8ChildOutputGuardOnSyntheticModules:
-    @pytest.mark.parametrize('source', UNCOVERED_MODULES.values(), ids=UNCOVERED_MODULES.keys())
-    def it_flags_a_module_whose_subprocess_run_the_fixture_does_not_reach(self, source: str) -> None:
-        assert offending_modules(_helper_and_test_sources(source)) == [
-            'test_x.py:' + str(_first_offending_line(source))
-        ]
+    @pytest.mark.parametrize(('source', 'expected_line'), UNCOVERED_MODULES.values(), ids=UNCOVERED_MODULES.keys())
+    def it_flags_a_module_whose_subprocess_run_the_fixture_does_not_reach(
+        self, source: str, expected_line: int
+    ) -> None:
+        assert offending_modules(_helper_and_test_sources(source)) == [f'test_x.py:{expected_line}']
 
     @pytest.mark.parametrize('source', COVERED_MODULES.values(), ids=COVERED_MODULES.keys())
     def it_accepts_a_module_whose_subprocess_run_the_fixture_reaches(self, source: str) -> None:
@@ -195,17 +230,10 @@ class DescribeUtf8ChildOutputGuardOnSyntheticModules:
         assert offending_modules(sources) == ['test_a.py:2', 'test_b.py:2']
 
 
-def _first_offending_line(source: str) -> int:
-    helper_import_only = HELPER_IMPORT in source and SUBPROCESS_RUNNER not in source
-    if helper_import_only:
-        return 1
-    return _subprocess_run_lines(ast.parse(source))[0]
-
-
 @pytest.mark.medium
 class DescribeUtf8ChildOutputGuardOnTheTestSuite:
     def it_finds_the_test_modules_to_check(self) -> None:
-        assert len(_suite_sources()) > 100
+        assert len(_suite_sources()) > MIN_EXPECTED_MODULES
 
     def it_finds_the_modules_that_run_a_subprocess(self) -> None:
         assert 'rerun_samples' in _runner_helper_names(_suite_sources())
