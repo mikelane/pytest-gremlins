@@ -132,6 +132,17 @@ class DescribeKillingOnWindows:
         assert sorted(events[1:4]) == ['kill 101', 'kill 201', 'kill 202']
         assert events[4:] == ['taskkill 100', 'taskkill 200']
 
+    def it_freezes_every_worker_before_it_lists_any_tree(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Windows has no SIGSTOP in os.kill. A worker left running can start its next test command after the
+        # listing, and by then taskkill /T cannot find it: the executor's manager has already ended the worker (#1174).
+        events: list[str] = []
+        _record_windows_kills(monkeypatch, events, links=[(100, 1), (200, 1)])
+        monkeypatch.setattr(worker_kill, '_suspend_windows_process', lambda pid: events.append(f'suspend {pid}'))
+
+        worker_kill.kill_process_trees([100, 200])
+
+        assert events == ['suspend 100', 'suspend 200', 'list', 'taskkill 100', 'taskkill 200']
+
     def it_kills_the_children_of_a_test_command_before_the_test_command(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # Ending a test command first can make its own child exit, and that child's pid would then be ended after
         # its process may be gone.
@@ -406,6 +417,7 @@ def _record_windows_kills(
         return subprocess.CompletedProcess(command, returncode=0)
 
     monkeypatch.setattr(worker_kill, '_IS_WINDOWS', True)
+    monkeypatch.setattr(worker_kill, '_suspend_windows_process', lambda _pid: None)
     monkeypatch.setattr(worker_kill, '_parent_links_from_windows_snapshot', list_snapshot)
     monkeypatch.setattr(subprocess, 'run', record_taskkill)
     monkeypatch.setattr(os, 'kill', lambda pid, _sent: events.append(f'kill {pid}'))

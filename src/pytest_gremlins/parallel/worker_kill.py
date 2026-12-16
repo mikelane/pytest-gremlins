@@ -5,7 +5,8 @@ worker would leave them running, so the whole tree goes: the workers are stopped
 command, the descendants are listed (they are reparented the moment their parent dies), then their process groups
 and every process are killed. A process that starts
 its own session escapes, and so does one that left the command's group after its parent died. On Windows the listed
-descendants are ended first, children before their parents, and then ``taskkill /T /F`` ends each worker's tree.
+workers are suspended first, the listed descendants are ended, children before their parents, and then
+``taskkill /T /F`` ends each worker's tree.
 """
 
 from __future__ import annotations
@@ -48,6 +49,7 @@ _WINERROR_INVALID_PARAMETER = 87
 """What Windows ``os.kill`` raises, as a plain OSError, for a pid that has already exited."""
 _TH32CS_SNAPPROCESS = 0x2
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_PROCESS_SUSPEND_RESUME = 0x0800
 _MAX_PATH = 260
 _FILETIME_FIELDS_OF_GET_PROCESS_TIMES = 4
 KERNEL32_FUNCTIONS = (
@@ -128,7 +130,11 @@ def kill_process_trees(root_pids: Iterable[int]) -> None:
 
 
 def _kill_windows_trees(roots: list[int], deadline: float) -> None:
-    """List every tree, end each listed descendant, children before parents, then ``taskkill /T /F`` each root.
+    """Freeze each root, list every tree, end each listed descendant, children first, then ``taskkill /T /F`` each root.
+
+    The roots are suspended first, as ``kill_process_trees`` stops them with SIGSTOP elsewhere: a running worker
+    can start its next test command after the listing, and once the executor's manager has ended it, ``taskkill /T``
+    cannot reach that command (#1174).
 
     ``taskkill /T`` finds a tree only from a root that is still running, and killing one worker lets the
     executor's manager terminate the others first. Windows never reparents, so the listing taken before any kill
@@ -139,6 +145,8 @@ def _kill_windows_trees(roots: list[int], deadline: float) -> None:
     before any ``taskkill`` ends a tree, and a child before its parent, whose death could make the child exit; the
     ``taskkill`` after still catches what a worker started after the listing.
     """
+    for root_pid in roots:
+        _suspend_windows_process(root_pid)
     descendants_by_root = _descendants_by_root(roots, deadline)
     sigkill_pids(pid for descendants in descendants_by_root.values() for pid in reversed(descendants))
     for root_pid in roots:
@@ -183,6 +191,30 @@ def _stop_each(pids: list[int]) -> None:
             os.kill(pid, stop_signal)
         except OSError:
             logger.debug('Cannot stop process %s before listing its tree', pid)
+
+
+def _suspend_windows_process(pid: int) -> None:  # pragma: win32 cover
+    """Suspend every thread of ``pid`` (the Windows SIGSTOP); one that is gone or refuses is left to the kill after."""
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+
+    try:
+        kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)  # type: ignore[attr-defined,unused-ignore]  # ty: ignore[missing-attribute, unsound-assignment]  # typed only on Windows
+        ntdll = ctypes.WinDLL('ntdll')  # type: ignore[attr-defined,unused-ignore]  # ty: ignore[missing-attribute, unsound-assignment]  # typed only on Windows
+        kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        ntdll.NtSuspendProcess.argtypes = (wintypes.HANDLE,)
+        handle = kernel32.OpenProcess(_PROCESS_SUSPEND_RESUME, False, pid)
+        if not handle:
+            logger.debug('Cannot open process %s to suspend it before listing its tree', pid)
+            return
+        try:
+            ntdll.NtSuspendProcess(handle)
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        logger.debug('Cannot suspend process %s before listing its tree', pid, exc_info=True)
 
 
 def _kill_signal() -> int:
