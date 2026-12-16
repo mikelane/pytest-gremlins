@@ -8,9 +8,9 @@
   },
   "tests/*.py": {
     "any": 0,
-    "cast": 0,
+    "cast": 1,
     "noqa_ann401": 0,
-    "ty_ignore": 1,
+    "ty_ignore": 2,
     "type_ignore": 3
   },
   "tests/benchmark": {
@@ -62,6 +62,13 @@
     "ty_ignore": 0,
     "type_ignore": 0
   },
+  "tests/integration": {
+    "any": 0,
+    "cast": 1,
+    "noqa_ann401": 0,
+    "ty_ignore": 0,
+    "type_ignore": 0
+  },
   "tests/operators": {
     "any": 0,
     "cast": 0,
@@ -76,14 +83,21 @@
     "ty_ignore": 0,
     "type_ignore": 0
   },
-  "tests/scripts": {
+  "tests/plugin": {
     "any": 0,
-    "cast": 0,
+    "cast": 49,
     "noqa_ann401": 0,
-    "ty_ignore": 0,
+    "ty_ignore": 34,
     "type_ignore": 0
   },
-  "tests/small": {
+  "tests/reporting": {
+    "any": 0,
+    "cast": 2,
+    "noqa_ann401": 0,
+    "ty_ignore": 0,
+    "type_ignore": 2
+  },
+  "tests/scripts": {
     "any": 0,
     "cast": 0,
     "noqa_ann401": 0,

@@ -6,11 +6,14 @@ Asserts error rate < 10% and at least some gremlins are zapped/survived.
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
 import subprocess
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 MAX_ERROR_RATE_PERCENT = 10.0
 

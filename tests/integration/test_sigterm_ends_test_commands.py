@@ -7,13 +7,14 @@ import signal
 import subprocess
 import sys
 
-from process_helpers import (  # type: ignore[import-not-found]
+import pytest
+
+from tests.process_helpers import (
     STARTUP_DEADLINE_SECONDS,
     is_gone,
     kill_quietly,
     wait_for_pid,
 )
-import pytest
 
 pytest_plugins = ['pytester']
 

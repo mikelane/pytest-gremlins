@@ -9,7 +9,6 @@ import pickle
 import sys
 from typing import (
     TYPE_CHECKING,
-    Any,
 )
 
 import pytest
@@ -27,16 +26,19 @@ from pytest_gremlins.reporting.score import MutationScore
 
 if TYPE_CHECKING:
     from collections.abc import (
-        Callable,
         Iterator,
     )
 
-    from pytest_gremlins.reporting.results import GremlinResult
+    from tests.reporting.fixture_types import (
+        FailHistoryWrite,
+        MakeResult,
+    )
+
 
 DIRECTORY_OPEN_ERROR = PermissionError if sys.platform == 'win32' else IsADirectoryError
 
 
-def _entry(score: float) -> dict[str, Any]:
+def _entry(score: float) -> dict[str, object]:
     return {'timestamp': '2020-01-01T00:00:00+00:00', 'score': score, 'by_file': {}, 'by_operator': {}}
 
 
@@ -56,9 +58,9 @@ def terminal_lines() -> Iterator[list[str]]:
 class DescribeHistoryWriteErrorAdversarial:
     def it_caps_the_entries_at_the_history_limit_with_the_current_run_last(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history_path = tmp_path / 'history.json'
@@ -73,9 +75,9 @@ class DescribeHistoryWriteErrorAdversarial:
 
     def it_holds_only_the_current_run_at_a_history_limit_of_one(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.SURVIVED)])
         history_path = tmp_path / 'history.json'
@@ -89,9 +91,9 @@ class DescribeHistoryWriteErrorAdversarial:
 
     def it_holds_the_current_run_when_a_new_history_file_cannot_be_created(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history_path = tmp_path / 'history.json'
@@ -105,9 +107,9 @@ class DescribeHistoryWriteErrorAdversarial:
 
     def it_is_still_an_os_error_for_callers_that_catch_os_error(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history_path = tmp_path / 'history.json'
@@ -118,9 +120,9 @@ class DescribeHistoryWriteErrorAdversarial:
 
     def it_does_not_read_history_json_again_when_the_write_fails(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
@@ -140,9 +142,9 @@ class DescribeHistoryWriteErrorAdversarial:
 
     def it_renders_the_capped_entries_without_the_dropped_oldest_run(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history_path = tmp_path / 'history.json'
@@ -157,9 +159,9 @@ class DescribeHistoryWriteErrorAdversarial:
 
     def it_ends_the_terminal_notice_with_the_write_error(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
         terminal_lines: list[str],
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
@@ -174,9 +176,9 @@ class DescribeHistoryWriteErrorAdversarial:
 
     def it_ends_the_terminal_notice_with_the_write_error_for_a_corrupt_unwritable_file(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
         terminal_lines: list[str],
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
@@ -191,7 +193,7 @@ class DescribeHistoryWriteErrorAdversarial:
 
     def it_ends_the_terminal_notice_with_the_read_error_for_a_directory(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
         terminal_lines: list[str],
     ) -> None:
@@ -207,7 +209,7 @@ class DescribeHistoryWriteErrorAdversarial:
 
     def it_writes_the_report_when_history_json_holds_a_json_object(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
         terminal_lines: list[str],
     ) -> None:
@@ -222,9 +224,9 @@ class DescribeHistoryWriteErrorAdversarial:
 
     def it_writes_the_report_when_history_json_holds_a_list_of_non_objects(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history_path = tmp_path / 'history.json'
@@ -238,7 +240,7 @@ class DescribeHistoryWriteErrorAdversarial:
 
     def it_renders_the_trend_and_keeps_the_file_when_a_read_only_history_file_cannot_be_written(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
         terminal_lines: list[str],
     ) -> None:
@@ -259,9 +261,9 @@ class DescribeHistoryWriteErrorAdversarial:
     @pytest.mark.parametrize('prior', ['[{}]', '[{"score": null}]', '[{"score": "x", "timestamp": 5}]'])
     def it_writes_the_report_for_malformed_prior_entries_when_the_write_fails(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
         prior: str,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
@@ -276,9 +278,9 @@ class DescribeHistoryWriteErrorAdversarial:
 
     def it_keeps_the_errno_of_the_write_error(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history_path = tmp_path / 'history.json'
@@ -291,9 +293,9 @@ class DescribeHistoryWriteErrorAdversarial:
 
     def it_keeps_the_strerror_and_filename_of_the_write_error(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history_path = tmp_path / 'history.json'
@@ -319,9 +321,9 @@ class DescribeHistoryWriteErrorAdversarial:
 
     def it_says_the_existing_history_is_corrupt_in_the_one_notice_when_it_cannot_be_replaced(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
         terminal_lines: list[str],
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
@@ -337,9 +339,9 @@ class DescribeHistoryWriteErrorAdversarial:
 
     def it_does_not_call_a_readable_history_corrupt_when_only_the_write_fails(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
         terminal_lines: list[str],
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
@@ -357,10 +359,10 @@ class DescribeHistoryWriteErrorAdversarial:
         history_path = tmp_path / 'history.json'
         original_exists = Path.exists
 
-        def _exists(self: Path, *args: Any, **kwargs: Any) -> bool:
+        def _exists(self: Path) -> bool:
             if self == history_path:
                 raise PermissionError(13, 'Permission denied', str(history_path))
-            return original_exists(self, *args, **kwargs)
+            return original_exists(self)
 
         monkeypatch.setattr(Path, 'exists', _exists)
 
@@ -368,7 +370,7 @@ class DescribeHistoryWriteErrorAdversarial:
 
     def it_writes_the_report_when_checking_for_the_history_file_raises_a_permission_error(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -376,10 +378,10 @@ class DescribeHistoryWriteErrorAdversarial:
         history_path = tmp_path / 'history.json'
         original_exists = Path.exists
 
-        def _exists(self: Path, *args: Any, **kwargs: Any) -> bool:
+        def _exists(self: Path) -> bool:
             if self == history_path:
                 raise PermissionError(13, 'Permission denied', str(history_path))
-            return original_exists(self, *args, **kwargs)
+            return original_exists(self)
 
         monkeypatch.setattr(Path, 'exists', _exists)
         output_path = tmp_path / 'index.html'

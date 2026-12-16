@@ -48,8 +48,8 @@ def _gremlin(gremlin_id: str) -> Gremlin:
         gremlin_id=gremlin_id,
         file_path='/path/to/source.py',
         line_number=1,
-        original_node=ast.parse('x > 0').body[0].value,  # type: ignore[attr-defined]
-        mutated_node=ast.parse('x >= 0').body[0].value,  # type: ignore[attr-defined]
+        original_node=ast.parse('x > 0', mode='eval').body,
+        mutated_node=ast.parse('x >= 0', mode='eval').body,
         operator_name='ComparisonOperatorSwap',
         description='> to >=',
     )
@@ -71,6 +71,7 @@ def _session(tmp_path: Path, workers: int | None) -> GremlinSession:
 def fake_control(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     control = create_autospec(run_control, return_value=LOADS)
     monkeypatch.setattr('pytest_gremlins.verdicts.run_control', control)
+    # cast: create_autospec returns Any; the test reads the mock's call records, which the real function lacks
     return cast('MagicMock', control)
 
 
