@@ -50,7 +50,6 @@ SCANNED_DIRECTORIES = (
     'tests/plugin',
     'tests/reporting',
     'tests/scripts',
-    'tests/small',
 )
 MINIMUM_REASON_LENGTH = 15
 KINDS = ('ty_ignore', 'type_ignore', 'noqa_ann401', 'cast', 'any')
@@ -559,6 +558,19 @@ class DescribeTypingSuppressionsInTheRepository:
             f'(the baseline only ever moves down):\n{json.dumps(actual, indent=2, sort_keys=True)}\n'
             + '\n'.join(differences)
         )
+
+    @pytest.mark.parametrize('directory', [d for d in SCANNED_DIRECTORIES if '*' not in d])
+    def it_scans_only_directories_that_exist(self, directory: str) -> None:
+        assert (REPO_ROOT / directory).is_dir()
+
+    def it_scans_every_tests_subdirectory_that_holds_python_files(self) -> None:
+        subdirectories_with_python = {
+            f'tests/{child.name}'
+            for child in (REPO_ROOT / 'tests').iterdir()
+            if child.is_dir() and any(child.rglob('*.py'))
+        }
+
+        assert subdirectories_with_python - set(SCANNED_DIRECTORIES) == set()
 
     def it_records_the_baseline_for_exactly_the_scanned_directories(self) -> None:
         assert sorted(_load_baseline()) == sorted(SCANNED_DIRECTORIES)
