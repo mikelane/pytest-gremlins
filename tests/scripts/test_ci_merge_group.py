@@ -180,13 +180,13 @@ class DescribeTypeReportJob:
 
 @pytest.mark.medium
 class DescribeTypecheckJobTyGate:
-    """``src`` is clean under every ty rule (#1147), so the required ``typecheck`` job runs ty on it as a gate."""
+    """``src`` and ``tests`` are clean under every ty rule, so the required ``typecheck`` job gates on both."""
 
     @pytest.mark.parametrize('python_version', ['3.11', '3.14'])
-    def it_runs_ty_on_src_at_each_python_version(self, python_version: str) -> None:
+    def it_runs_ty_on_src_and_tests_at_each_python_version(self, python_version: str) -> None:
         commands = [json_text(step['run']).strip() for step in _typecheck_ty_steps()]
 
-        assert f'uv run ty check src --python-version {python_version} --color never' in commands
+        assert f'uv run ty check src tests --python-version {python_version} --color never' in commands
 
     def it_does_not_let_a_ty_step_fail_quietly(self) -> None:
         steps = _typecheck_ty_steps()
