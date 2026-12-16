@@ -147,9 +147,9 @@ def previous_release_tag(version: str | None, repo: Path = REPO_ROOT) -> str | N
     Returns:
         The tag name, or ``None`` when no release tag is reachable.
     """
-    excluded = ['--exclude', f'v{version.removeprefix("v")}'] if version else []
+    excluded = ['--exclude', f'v{version.removeprefix("v")}'] if version is not None and version != '' else []
     tag = git_output(repo, 'describe', '--tags', '--abbrev=0', '--match', RELEASE_TAG_PATTERN, *excluded, 'HEAD')
-    return tag.strip() if tag else None
+    return tag.strip() if tag is not None and tag != '' else None
 
 
 def _is_tagged(version: str, repo: Path = REPO_ROOT) -> bool:
@@ -193,7 +193,7 @@ def _preamble(changelog: str, version: str) -> str:
 def _check(args: argparse.Namespace) -> tuple[str, list[str], str]:
     """Run the check for the parsed arguments; return the version checked, its problems and the message on a pass."""
     changelog = _read_changelog(args.changelog)
-    version: str = newest_version(changelog) if args.newest else args.version
+    version = newest_version(changelog) if args.newest else str(args.version)
     version = version.removeprefix('v')
     if not version:
         raise CannotCheckError('the version is empty')

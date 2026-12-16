@@ -83,7 +83,7 @@ def upload_to_dashboard(
         True if upload succeeded, False otherwise.
     """
     url = f'{DASHBOARD_URL}/{project}/{version}'
-    if module:
+    if module is not None and module != '':
         url += f'?module={module}'
 
     headers = {
@@ -143,8 +143,8 @@ def main() -> int:
     args = parser.parse_args()
 
     # Get API key
-    api_key = args.api_key or os.environ.get('STRYKER_DASHBOARD_API_KEY')
-    if not api_key and not args.dry_run:
+    api_key = str(args.api_key) if args.api_key else os.environ.get('STRYKER_DASHBOARD_API_KEY', '')
+    if api_key == '' and not args.dry_run:
         print('Error: API key required. Set STRYKER_DASHBOARD_API_KEY or use --api-key')
         return 1
 

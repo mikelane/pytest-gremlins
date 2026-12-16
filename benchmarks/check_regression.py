@@ -5,7 +5,7 @@ This script compares current benchmark results against a baseline and
 exits non-zero if any configuration regressed beyond the threshold.
 
 Usage:
-    python benchmarks/check_regression.py \\
+    uv run python benchmarks/check_regression.py \\
         --baseline benchmarks/baseline.json \\
         --current benchmarks/results/benchmark_YYYYMMDD.json \\
         --threshold 10
@@ -24,6 +24,8 @@ import json
 from pathlib import Path
 import sys
 
+from pytest_gremlins._typing_compat import override
+
 
 @dataclass
 class RegressionDetail:
@@ -41,6 +43,7 @@ class RegressionDetail:
     current_time: float
     change_percent: float
 
+    @override
     def __str__(self) -> str:
         """Format for human-readable output."""
         sign = '+' if self.change_percent >= 0 else ''
@@ -93,14 +96,14 @@ def load_benchmark_results(path: Path) -> dict[str, float]:
 
     # Check for full benchmark format with summaries
     if isinstance(data, dict) and 'summaries' in data:
-        results = {}
+        results: dict[str, float] = {}
         for summary in data['summaries']:
             tool = summary.get('tool', 'unknown')
             config = summary.get('config', 'unknown')
             mean_time = summary.get('mean_time', 0.0)
             # Create key like "gremlins_sequential" or "mutmut_default"
             key = f'{tool}_{config}'
-            results[key] = mean_time
+            results[key] = float(mean_time)
         return results
 
     # Simple format: direct key-value pairs

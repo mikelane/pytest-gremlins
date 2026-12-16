@@ -15,6 +15,7 @@ RELEASE_GATE_SCRIPTS = (
     'check_version_change',
     'check_release_docs',
     'check_no_release_blockers',
+    'check_ci_passed',
 )
 IMPORT_FROM_SCRIPTS_DIRECTORY = (
     'import importlib, sys; sys.path.insert(0, sys.argv[1]); importlib.import_module(sys.argv[2])'

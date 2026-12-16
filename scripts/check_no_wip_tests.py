@@ -113,7 +113,9 @@ def find_wip_tests(repo: Path) -> list[str]:
     return collected_ids
 
 
-def _tagged_nodes(node: object) -> Iterator[dict[str, Any]]:
+def _tagged_nodes(
+    node: object,
+) -> Iterator[dict[str, Any]]:  # any: a Gherkin AST node is parsed JSON with no fixed shape
     """Yield every dict in a Gherkin AST that carries a ``tags`` list: Feature, Rule, Scenario and Examples."""
     if isinstance(node, dict):
         if 'tags' in node:

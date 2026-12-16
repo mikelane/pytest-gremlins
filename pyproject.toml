@@ -177,7 +177,6 @@ line-ending = "auto"
 # Every path under tests/ is annotated and ty-checked (#1148), so tests/ has no ANN ignore.
 "benchmarks/**/*.py" = [
     "D",       # No docstrings required in benchmarks (already has module docs)
-    "ANN",     # No type annotations required in benchmarks
     "PLR2004", # Magic values OK in benchmarks
     "PLC0415", # Import at top - benchmarks use conditional imports
     "C901",    # Complexity - benchmarks can be complex
@@ -277,7 +276,7 @@ module = "tests.config.*"
 disable_error_code = ["import-untyped"]
 
 # =============================================================================
-# ty (blocks on src and tests in CI; mypy still runs until #1150)
+# ty (blocks in CI on src, tests, scripts, benchmarks, examples and the root files; mypy still runs until #1150)
 # =============================================================================
 [tool.ty.environment]
 python-version = "3.11"

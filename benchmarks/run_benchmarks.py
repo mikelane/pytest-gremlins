@@ -173,7 +173,7 @@ def get_environment_info() -> EnvironmentInfo:
     Returns:
         EnvironmentInfo with system details.
     """
-    import psutil  # type: ignore[import-untyped]
+    import psutil  # type: ignore[import-untyped]  # ty: ignore[import-not-found]  # benchmark-only dependency
 
     # Get mutmut version
     mutmut_version = 'not installed'
@@ -731,7 +731,7 @@ def run_mutmut(
     """
     # Check Python version compatibility
     version_error = check_python_version_for_mutmut()
-    if version_error:
+    if version_error is not None and version_error != '':
         return BenchmarkResult(
             tool='mutmut',
             project='synthetic',
@@ -1017,7 +1017,7 @@ def run_benchmark_suite(
             result = run_mutmut(project_dir, config_name, extra_args)
             result.run_number = run
             results.append(result)
-            if result.error:
+            if result.error is not None and result.error != '':
                 print(f'ERROR: {result.error}')
             else:
                 print(f'{result.wall_time_seconds:.2f}s')
@@ -1031,7 +1031,7 @@ def run_benchmark_suite(
             result = run_gremlins(project_dir, config_name, extra_args)
             result.run_number = run
             results.append(result)
-            if result.error:
+            if result.error is not None and result.error != '':
                 print(f'ERROR: {result.error}')
             else:
                 print(f'{result.wall_time_seconds:.2f}s')
@@ -1053,7 +1053,7 @@ def compute_summaries(results: list[BenchmarkResult]) -> list[BenchmarkSummary]:
     # Group by (tool, project, config)
     groups: dict[tuple[str, str, str], list[BenchmarkResult]] = {}
     for result in results:
-        if result.error:
+        if result.error is not None and result.error != '':
             continue
         key = (result.tool, result.project, result.config)
         if key not in groups:
@@ -1238,7 +1238,7 @@ def main() -> int:
 
     # Check for required dependencies
     try:
-        import psutil  # noqa: F401
+        import psutil  # noqa: F401  # ty: ignore[import-not-found]  # psutil is a benchmark-only dependency
     except ImportError:
         print('Error: psutil is required. Install with: pip install psutil')
         return 1
