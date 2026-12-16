@@ -207,7 +207,8 @@ uv run ruff format --check src tests
 # Type checking
 uv run mypy
 
-# ty is blocking on every Python path: CI's `typecheck` job runs it at Python 3.11 and 3.14 with every rule at error
+# ty is blocking on src, tests, scripts, benchmarks, examples and the root .py files (demo/ is not checked yet, #1150):
+# CI's `typecheck` job runs it at Python 3.11 and 3.14 with every rule at error
 uv run ty check src tests scripts benchmarks examples hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.11
 uv run ty check src tests scripts benchmarks examples hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.14
 

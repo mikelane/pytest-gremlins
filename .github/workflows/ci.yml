@@ -127,7 +127,7 @@ jobs:
       - name: Run ty on the typed paths (Python 3.14)
         run: uv run ty check src tests scripts benchmarks examples hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.14 --color never
 
-  # Non-blocking report. Every path is a gate through the typecheck job (#1147, #1149, #1160); mypy stays a gate too.
+  # Non-blocking report. The typed paths are a gate through the typecheck job (#1147, #1149, #1160); demo/ is not checked yet (#1150); mypy stays a gate too.
   # Each ty step and the job set continue-on-error, so the check concludes success while the log shows every diagnostic.
   # It checks a subset of the typecheck job's paths, so it is redundant; #1150 removes it with mypy.
   # Both Python versions run so the log shows each, even when the first reports diagnostics.
