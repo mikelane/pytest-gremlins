@@ -276,7 +276,7 @@ module = "tests.config.*"
 disable_error_code = ["import-untyped"]
 
 # =============================================================================
-# ty (blocks on src and tests in CI; mypy still runs until #1150)
+# ty (blocks in CI on src, tests, scripts, benchmarks, examples and the root files; mypy still runs until #1150)
 # =============================================================================
 [tool.ty.environment]
 python-version = "3.11"
