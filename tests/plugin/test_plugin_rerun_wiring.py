@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
-from typing import cast
+from typing import (
+    Literal,
+    cast,
+)
 
 import pytest
 
@@ -46,6 +48,56 @@ class DescribeBuildTestCommandWithRerunOptions:
         assert not any(arg.startswith('--rerun') for arg in _build_test_command(None))
 
 
+class _FakePluginManager:
+    def __init__(self, registered_plugin: str | None) -> None:
+        self._registered_plugin = registered_plugin
+
+    def hasplugin(self, name: str) -> bool:
+        return name == self._registered_plugin
+
+
+class _FakeInvocationParams:
+    def __init__(self, args: list[str]) -> None:
+        self.args = tuple(args)
+        self.dir = Path()
+
+
+class _FakeKnownArgs:
+    confcutdir = '.'
+
+
+class _FakeOption:
+    def __init__(self, inifilename: str | None, parsed_options: dict[str, object]) -> None:
+        self.inifilename = inifilename
+        for name, value in parsed_options.items():
+            setattr(self, name, value)
+
+
+class _FakeConfig:
+    """The ``pytest.Config`` attributes the rerun option readers use."""
+
+    def __init__(
+        self,
+        *,
+        registered_plugin: str | None,
+        args: list[str],
+        ini: dict[str, str | list[str]],
+        inifilename: str | None,
+        inipath: Path | None,
+        parsed_options: dict[str, object],
+    ) -> None:
+        self.pluginmanager = _FakePluginManager(registered_plugin)
+        self.invocation_params = _FakeInvocationParams(args)
+        self.rootpath = Path()
+        self.known_args_namespace = _FakeKnownArgs()
+        self.inipath = inipath
+        self.option = _FakeOption(inifilename, parsed_options)
+        self._ini = ini
+
+    def getini(self, name: str) -> str | list[str]:
+        return self._ini.get(name, [] if name in ('only_rerun', 'rerun_except') else '')
+
+
 def _config(
     *,
     registered_plugin: str | None,
@@ -55,19 +107,16 @@ def _config(
     inipath: Path | None = None,
     parsed_options: dict[str, object] | None = None,
 ) -> pytest.Config:
-    pluginmanager = SimpleNamespace(hasplugin=lambda name: name == registered_plugin)
-    ini_values = ini or {}
-    fake = SimpleNamespace(
-        pluginmanager=pluginmanager,
-        invocation_params=SimpleNamespace(args=tuple(args), dir=Path()),
-        rootdir=Path(),
-        rootpath=Path(),
-        known_args_namespace=SimpleNamespace(confcutdir='.'),
+    fake = _FakeConfig(
+        registered_plugin=registered_plugin,
+        args=args,
+        ini=ini or {},
+        inifilename=inifilename,
         inipath=inipath,
-        getini=lambda name: ini_values.get(name, [] if name in ('only_rerun', 'rerun_except') else ''),
-        option=SimpleNamespace(inifilename=inifilename, **(parsed_options or {})),
+        parsed_options=parsed_options or {},
     )
-    return cast('pytest.Config', fake)
+    # cast: pytest.Config is final, so no fake can subclass it; the fake has what the code under test reads
+    return cast('pytest.Config', fake)  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
 
 
 @pytest.mark.small
@@ -253,14 +302,24 @@ class DescribeRerunIniSettingsUnderAConfigFileOption:
         assert _rerun_ini_warnings_for(config) == []
 
 
-def _report(node_id: str, outcome: str) -> pytest.TestReport:
-    return pytest.TestReport(node_id, (node_id, 0, node_id), {}, outcome, None, 'call')  # type: ignore[arg-type]
+def _report(node_id: str, outcome: Literal['passed', 'rerun']) -> pytest.TestReport:
+    # cast: pytest-rerunfailures reports the outcome 'rerun', which pytest's own Literal for outcomes does not list
+    reported_outcome = cast("Literal['passed', 'failed', 'skipped']", outcome)
+    return pytest.TestReport(node_id, (node_id, 0, node_id), {}, reported_outcome, None, 'call')
+
+
+class _StashOnlyConfig:
+    """The one ``pytest.Config`` attribute ``_BaselineRecorder`` reads: the stash holding the session."""
+
+    def __init__(self) -> None:
+        self.stash = pytest.Stash()
 
 
 def _recorder_for(gremlin_session: GremlinSession) -> _BaselineRecorder:
-    config = SimpleNamespace(stash=pytest.Stash())
+    config = _StashOnlyConfig()
     config.stash[_own_session_key] = gremlin_session
-    return _BaselineRecorder(config)  # type: ignore[arg-type]
+    # cast: pytest.Config is final, so no fake can subclass it; the fake has what the code under test reads
+    return _BaselineRecorder(cast('pytest.Config', config))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
 
 
 @pytest.mark.small

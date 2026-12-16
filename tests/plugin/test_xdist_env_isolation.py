@@ -14,7 +14,8 @@ import subprocess
 import sys
 
 import pytest
-from xdist_env import XDIST_WORKER_ENV_NAMES  # type: ignore[import-not-found]
+
+from tests.xdist_env import XDIST_WORKER_ENV_NAMES
 
 _TESTS_DIR = Path(__file__).parents[1]
 

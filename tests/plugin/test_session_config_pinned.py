@@ -12,7 +12,8 @@ import json
 from typing import TYPE_CHECKING
 
 import pytest
-from rerun_samples import (  # type: ignore[import-not-found]
+
+from tests.rerun_samples import (
     SAMPLE,
     verdicts,
 )

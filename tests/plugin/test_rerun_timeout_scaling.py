@@ -199,29 +199,44 @@ class DescribeSessionRerunBackoffFactor:
         assert session_rerun_backoff_factor(option, lambda _key: None) == 1.0
 
 
+class _FakePluginManager:
+    def hasplugin(self, _name: str) -> bool:
+        return True
+
+
+class _FakeConfig:
+    """The ``pytest.Config`` attributes ``_rerun_scaled_timeout`` reads."""
+
+    def __init__(self, option: SimpleNamespace) -> None:
+        self.option = option
+        self.pluginmanager = _FakePluginManager()
+
+    def getini(self, _key: str) -> None:
+        return None
+
+
+def _rerun_config(option: SimpleNamespace) -> pytest.Config:
+    # cast: pytest.Config is final, so no fake can subclass it; the fake has what the code under test reads
+    return cast('pytest.Config', _FakeConfig(option))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
+
+
 @pytest.mark.small
 class DescribeRerunScaledMutantTimeoutLog:
     def it_logs_the_scaled_timeout_at_debug_level(self, caplog: pytest.LogCaptureFixture) -> None:
-        config = SimpleNamespace(
-            option=SimpleNamespace(force_reruns=None, reruns=2, reruns_delay=20.0),
-            getini=lambda _key: None,
-            pluginmanager=SimpleNamespace(hasplugin=lambda _name: True),
-        )
+        config = _rerun_config(SimpleNamespace(force_reruns=None, reruns=2, reruns_delay=20.0))
 
         with caplog.at_level(logging.DEBUG, logger=plugin.logger.name):
-            plugin._rerun_scaled_timeout(cast('pytest.Config', config), 30, label='Mutant')
+            plugin._rerun_scaled_timeout(config, 30, label='Mutant')
 
         assert '-> 130s' in caplog.text
 
     def it_logs_the_backoff_factor(self, caplog: pytest.LogCaptureFixture) -> None:
-        config = SimpleNamespace(
-            option=SimpleNamespace(force_reruns=None, reruns=2, reruns_delay=1.0, reruns_delay_backoff_factor=3.0),
-            getini=lambda _key: None,
-            pluginmanager=SimpleNamespace(hasplugin=lambda _name: True),
+        config = _rerun_config(
+            SimpleNamespace(force_reruns=None, reruns=2, reruns_delay=1.0, reruns_delay_backoff_factor=3.0)
         )
 
         with caplog.at_level(logging.DEBUG, logger=plugin.logger.name):
-            plugin._rerun_scaled_timeout(cast('pytest.Config', config), 30, label='Mutant')
+            plugin._rerun_scaled_timeout(config, 30, label='Mutant')
 
         assert 'backoff_factor=3.0' in caplog.text
         assert '-> 94s' in caplog.text
