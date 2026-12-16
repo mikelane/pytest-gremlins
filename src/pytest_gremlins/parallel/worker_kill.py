@@ -5,7 +5,8 @@ worker would leave them running, so the whole tree goes: the workers are stopped
 command, the descendants are listed (they are reparented the moment their parent dies), then their process groups
 and every process are killed. A process that starts
 its own session escapes, and so does one that left the command's group after its parent died. On Windows the listed
-descendants are ended first, children before their parents, and then ``taskkill /T /F`` ends each worker's tree.
+workers are suspended first, the listed descendants are ended, children before their parents, and then
+``taskkill /T /F`` ends each worker's tree.
 """
 
 from __future__ import annotations
@@ -48,8 +49,11 @@ _WINERROR_INVALID_PARAMETER = 87
 """What Windows ``os.kill`` raises, as a plain OSError, for a pid that has already exited."""
 _TH32CS_SNAPPROCESS = 0x2
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_PROCESS_SUSPEND_RESUME = 0x0800
 _MAX_PATH = 260
 _FILETIME_FIELDS_OF_GET_PROCESS_TIMES = 4
+_TASKKILL_PROCESS_NOT_FOUND = 128
+_NTSTATUS_MASK = 0xFFFFFFFF
 KERNEL32_FUNCTIONS = (
     'CreateToolhelp32Snapshot',
     'Process32FirstW',
@@ -69,6 +73,12 @@ class _Kernel32(Protocol):
     def OpenProcess(self, access: int, inherit: bool, pid: int) -> int: ...  # noqa: N802
     def GetProcessTimes(self, handle: int, *times: object) -> bool: ...  # noqa: N802
     def CloseHandle(self, handle: int) -> bool: ...  # noqa: N802
+
+
+class _Ntdll(Protocol):
+    """The one ntdll function this module calls, as the loaded ``ctypes.WinDLL`` offers it."""
+
+    def NtSuspendProcess(self, handle: int) -> int: ...  # noqa: N802
 
 
 _clock: Callable[[], float] = time.monotonic
@@ -128,7 +138,11 @@ def kill_process_trees(root_pids: Iterable[int]) -> None:
 
 
 def _kill_windows_trees(roots: list[int], deadline: float) -> None:
-    """List every tree, end each listed descendant, children before parents, then ``taskkill /T /F`` each root.
+    """Freeze each root, list every tree, end each listed descendant, children first, then ``taskkill /T /F`` each root.
+
+    The roots are suspended first, as ``kill_process_trees`` stops them with SIGSTOP elsewhere: a running worker
+    can start its next test command after the listing, and once the executor's manager has ended it, ``taskkill /T``
+    cannot reach that command (#1174).
 
     ``taskkill /T`` finds a tree only from a root that is still running, and killing one worker lets the
     executor's manager terminate the others first. Windows never reparents, so the listing taken before any kill
@@ -138,11 +152,36 @@ def _kill_windows_trees(roots: list[int], deadline: float) -> None:
     process, and ``os.kill`` (TerminateProcess) would end that one. The listed descendants are therefore ended
     before any ``taskkill`` ends a tree, and a child before its parent, whose death could make the child exit; the
     ``taskkill`` after still catches what a worker started after the listing.
+
+    The ``taskkill`` of every root runs even when the suspend or the listing raises. A suspended root must never
+    outlive this call, because it would hang the pool's ``shutdown(wait=True)``, so a root that ``taskkill`` could
+    not end is terminated directly.
     """
-    descendants_by_root = _descendants_by_root(roots, deadline)
-    sigkill_pids(pid for descendants in descendants_by_root.values() for pid in reversed(descendants))
+    try:
+        for root_pid in roots:
+            _suspend_windows_process(root_pid)
+        descendants_by_root = _descendants_by_root(roots, deadline)
+        sigkill_pids(pid for descendants in descendants_by_root.values() for pid in reversed(descendants))
+    finally:
+        _end_roots(roots, deadline)
+
+
+def _end_roots(roots: list[int], deadline: float) -> None:
+    """End every root, however an earlier one fared; re-raise the first unexpected failure once all were tried."""
+    first_failure: Exception | None = None
     for root_pid in roots:
-        _taskkill_tree(root_pid, deadline)
+        try:
+            _end_root(root_pid, deadline)
+        except Exception as failure:
+            first_failure = first_failure or failure
+    if first_failure is not None:
+        raise first_failure
+
+
+def _end_root(root_pid: int, deadline: float) -> None:
+    if not _taskkill_tree(root_pid, deadline):
+        logger.debug('Terminating worker %s directly after taskkill did not end it', root_pid)
+        sigkill_pids([root_pid])
 
 
 def _descendants_by_root(roots: list[int], deadline: float) -> dict[int, list[int]]:
@@ -183,6 +222,50 @@ def _stop_each(pids: list[int]) -> None:
             os.kill(pid, stop_signal)
         except OSError:
             logger.debug('Cannot stop process %s before listing its tree', pid)
+
+
+def _suspend_windows_process(pid: int) -> None:  # pragma: win32 cover
+    """Suspend every thread of ``pid`` (the Windows SIGSTOP); one that is gone or refuses is left to the kill after."""
+    import ctypes  # noqa: PLC0415
+
+    # ctypes raises OSError when a library cannot be loaded, AttributeError when an export is missing and
+    # ArgumentError for a handle it cannot pass; anything else is a bug and must surface.
+    try:
+        kernel32, ntdll = _load_windows_dlls()
+        _suspend_with(kernel32, ntdll, pid, _windows_last_error_code)
+    except (OSError, AttributeError, ctypes.ArgumentError):
+        logger.debug('Cannot suspend process %s before listing its tree', pid, exc_info=True)
+
+
+def _load_windows_dlls() -> tuple[_Kernel32, _Ntdll]:  # pragma: win32 cover
+    import ctypes  # noqa: PLC0415
+
+    if sys.platform != 'win32':
+        raise OSError('The Windows libraries load only on Windows')
+    return ctypes.WinDLL('kernel32', use_last_error=True), ctypes.WinDLL('ntdll')
+
+
+def _windows_last_error_code() -> int:  # pragma: win32 cover
+    import ctypes  # noqa: PLC0415
+
+    if sys.platform != 'win32':
+        raise OSError('The Windows last error exists only on Windows')
+    return int(ctypes.get_last_error())
+
+
+def _suspend_with(kernel32: _Kernel32, ntdll: _Ntdll, pid: int, last_error: Callable[[], int]) -> None:
+    """Suspend ``pid`` through the given libraries, logging (not raising) a refusal; the handle is always closed."""
+    declare_suspend_signatures(kernel32, ntdll)
+    handle = kernel32.OpenProcess(_PROCESS_SUSPEND_RESUME, False, pid)
+    if not handle:
+        logger.debug('Cannot open process %s to suspend it before listing its tree (error %s)', pid, last_error())
+        return
+    try:
+        status = ntdll.NtSuspendProcess(handle)
+        if status != 0:
+            logger.debug('NtSuspendProcess failed for process %s with status %#x', pid, status & _NTSTATUS_MASK)
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 def _kill_signal() -> int:
@@ -319,7 +402,8 @@ def _parent_links_from_proc() -> list[tuple[int, int]] | None:
     return links
 
 
-def _taskkill_tree(root_pid: int, deadline: float) -> None:
+def _taskkill_tree(root_pid: int, deadline: float) -> bool:
+    """Run ``taskkill /T /F`` on the root; ``False`` when it did not run or failed, so the root may still be alive."""
     time_left = deadline - _clock()
     if time_left <= 0:
         logger.warning(
@@ -327,9 +411,9 @@ def _taskkill_tree(root_pid: int, deadline: float) -> None:
             root_pid,
             extra=TERMINAL_NOTICE,
         )
-        return
+        return False
     try:
-        subprocess.run(  # Intentional: ends a Windows process tree
+        result = subprocess.run(  # Intentional: ends a Windows process tree
             ['taskkill', '/PID', str(root_pid), '/T', '/F'],  # noqa: S607  # nosec B607
             capture_output=True,
             timeout=time_left,
@@ -342,6 +426,16 @@ def _taskkill_tree(root_pid: int, deadline: float) -> None:
             exc_info=True,
             extra=TERMINAL_NOTICE,
         )
+        return False
+    if result.returncode in (0, _TASKKILL_PROCESS_NOT_FOUND):
+        return True
+    logger.debug(
+        'taskkill /PID %s exited %s: %s',
+        root_pid,
+        result.returncode,
+        (result.stderr or b'').decode(errors='replace').strip(),
+    )
+    return False
 
 
 def _parent_links_from_windows_snapshot() -> list[tuple[int, int]] | None:
@@ -384,6 +478,32 @@ def parent_links_with_start_times(
     return links_no_older_than_parent(parent_links, created_at)
 
 
+def _process_handle_signatures() -> dict[str, tuple[Sequence[object], object]]:
+    from ctypes import wintypes  # noqa: PLC0415
+
+    return {
+        'OpenProcess': ((wintypes.DWORD, wintypes.BOOL, wintypes.DWORD), wintypes.HANDLE),
+        'CloseHandle': ((wintypes.HANDLE,), wintypes.BOOL),
+    }
+
+
+def _ntdll_signatures() -> dict[str, tuple[Sequence[object], object]]:
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+
+    return {'NtSuspendProcess': ((wintypes.HANDLE,), ctypes.c_long)}
+
+
+def declare_suspend_signatures(kernel32: object, ntdll: object) -> None:
+    """Declare the types of the calls that suspend a process, so no 64-bit HANDLE is cut to 32 bits."""
+    for name, (argtypes, restype) in _process_handle_signatures().items():
+        function = getattr(kernel32, name)
+        function.argtypes, function.restype = argtypes, restype
+    for name, (argtypes, restype) in _ntdll_signatures().items():
+        function = getattr(ntdll, name)
+        function.argtypes, function.restype = argtypes, restype
+
+
 def declare_kernel32_signatures(kernel32: object, process_entry_type: type[ctypes.Structure]) -> None:
     """Declare the argument and result types of each kernel32 function used, so no 64-bit HANDLE is cut to 32 bits."""
     import ctypes  # noqa: PLC0415
@@ -395,9 +515,8 @@ def declare_kernel32_signatures(kernel32: object, process_entry_type: type[ctype
         'CreateToolhelp32Snapshot': ((wintypes.DWORD, wintypes.DWORD), wintypes.HANDLE),
         'Process32FirstW': ((wintypes.HANDLE, entry_pointer), wintypes.BOOL),
         'Process32NextW': ((wintypes.HANDLE, entry_pointer), wintypes.BOOL),
-        'OpenProcess': ((wintypes.DWORD, wintypes.BOOL, wintypes.DWORD), wintypes.HANDLE),
         'GetProcessTimes': ((wintypes.HANDLE, *filetime_pointers), wintypes.BOOL),
-        'CloseHandle': ((wintypes.HANDLE,), wintypes.BOOL),
+        **_process_handle_signatures(),
     }
     for name in KERNEL32_FUNCTIONS:
         function = getattr(kernel32, name)
