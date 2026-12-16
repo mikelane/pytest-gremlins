@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import ctypes
 from ctypes import wintypes
 import logging
@@ -178,7 +179,7 @@ class DescribeKillingOnWindows:
 
     @pytest.mark.parametrize('failure', [FileNotFoundError('taskkill'), subprocess.TimeoutExpired('taskkill', 1)])
     def it_terminates_a_worker_directly_when_taskkill_cannot_run(
-        self, monkeypatch: pytest.MonkeyPatch, failure: Exception
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, failure: Exception
     ) -> None:
         # A suspended worker that outlives the call would hang the executor's shutdown(wait=True).
         events: list[str] = []
@@ -192,20 +193,57 @@ class DescribeKillingOnWindows:
         worker_kill.kill_process_trees([100])
 
         assert events == ['list', 'kill 100']
+        assert 'Cannot run taskkill on worker 100' in caplog.text
 
-    def it_terminates_a_worker_directly_when_taskkill_fails_to_end_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def it_terminates_a_worker_directly_when_taskkill_fails_to_end_it(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.DEBUG, logger=worker_kill.logger.name)
         events: list[str] = []
         _record_windows_kills(monkeypatch, events, links=[(100, 1)])
 
         def taskkill_denied(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
             events.append(f'taskkill {command[2]}')
-            return subprocess.CompletedProcess(command, returncode=1)
+            return subprocess.CompletedProcess(command, returncode=1, stderr=b'ERROR: Access is denied.\r\n')
 
         monkeypatch.setattr(subprocess, 'run', taskkill_denied)
 
         worker_kill.kill_process_trees([100])
 
         assert events == ['list', 'taskkill 100', 'kill 100']
+        assert 'taskkill /PID 100 exited 1: ERROR: Access is denied.' in caplog.text
+        assert 'Terminating worker 100 directly' in caplog.text
+
+    def it_terminates_a_worker_directly_when_the_tree_walk_deadline_is_spent(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        events: list[str] = []
+        _record_windows_kills(monkeypatch, events, links=[(100, 1)])
+        monkeypatch.setattr(worker_kill, '_clock', lambda: 1000.0)
+
+        worker_kill._kill_windows_trees([100], deadline=0.0)
+
+        assert events == ['list', 'kill 100']
+
+    def it_ends_every_worker_even_when_terminating_one_directly_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        terminated: list[int] = []
+
+        def terminate(pids: Iterable[int]) -> None:
+            for pid in pids:
+                terminated.append(pid)
+                if pid == 100:
+                    raise RuntimeError('cannot terminate 100')
+
+        monkeypatch.setattr(worker_kill, '_IS_WINDOWS', True)
+        monkeypatch.setattr(worker_kill, '_suspend_windows_process', lambda _pid: None)
+        monkeypatch.setattr(worker_kill, '_parent_links_from_windows_snapshot', list)
+        monkeypatch.setattr(worker_kill, '_taskkill_tree', lambda _pid, _deadline: False)
+        monkeypatch.setattr(worker_kill, 'sigkill_pids', terminate)
+
+        with pytest.raises(RuntimeError, match='cannot terminate 100'):
+            worker_kill._kill_windows_trees([100, 200], deadline=1e12)
+
+        assert terminated == [100, 200]
 
     def it_leaves_a_worker_alone_when_taskkill_reports_it_already_gone(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # Exit 128 is "not found"; the pid may already belong to an unrelated process, so it is not terminated.
@@ -494,7 +532,9 @@ class _FakeFunction:
 
     def __call__(self, *args: object) -> object:
         if self._events is not None:
-            self._events.append(f'{self._name} {args[-1] if self._name == "CloseHandle" else ""}'.strip())
+            self._events.append(
+                ' '.join([self._name, *map(str, args[-1:])]) if self._name == 'CloseHandle' else self._name
+            )
         if isinstance(self._result, BaseException):
             raise self._result
         return self._result

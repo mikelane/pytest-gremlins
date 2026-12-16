@@ -163,9 +163,25 @@ def _kill_windows_trees(roots: list[int], deadline: float) -> None:
         descendants_by_root = _descendants_by_root(roots, deadline)
         sigkill_pids(pid for descendants in descendants_by_root.values() for pid in reversed(descendants))
     finally:
-        for root_pid in roots:
-            if not _taskkill_tree(root_pid, deadline):
-                sigkill_pids([root_pid])
+        _end_roots(roots, deadline)
+
+
+def _end_roots(roots: list[int], deadline: float) -> None:
+    """End every root, however an earlier one fared; re-raise the first unexpected failure once all were tried."""
+    first_failure: Exception | None = None
+    for root_pid in roots:
+        try:
+            _end_root(root_pid, deadline)
+        except Exception as failure:
+            first_failure = first_failure or failure
+    if first_failure is not None:
+        raise first_failure
+
+
+def _end_root(root_pid: int, deadline: float) -> None:
+    if not _taskkill_tree(root_pid, deadline):
+        logger.debug('Terminating worker %s directly after taskkill did not end it', root_pid)
+        sigkill_pids([root_pid])
 
 
 def _descendants_by_root(roots: list[int], deadline: float) -> dict[int, list[int]]:
@@ -224,15 +240,17 @@ def _suspend_windows_process(pid: int) -> None:  # pragma: win32 cover
 def _load_windows_dlls() -> tuple[_Kernel32, _Ntdll]:  # pragma: win32 cover
     import ctypes  # noqa: PLC0415
 
-    kernel32: _Kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)  # type: ignore[attr-defined,unused-ignore]  # ty: ignore[missing-attribute, unsound-assignment]  # typed only on Windows
-    ntdll: _Ntdll = ctypes.WinDLL('ntdll')  # type: ignore[attr-defined,unused-ignore]  # ty: ignore[missing-attribute, unsound-assignment]  # typed only on Windows
-    return kernel32, ntdll
+    if sys.platform != 'win32':
+        raise OSError('The Windows libraries load only on Windows')
+    return ctypes.WinDLL('kernel32', use_last_error=True), ctypes.WinDLL('ntdll')
 
 
 def _windows_last_error_code() -> int:  # pragma: win32 cover
     import ctypes  # noqa: PLC0415
 
-    return int(ctypes.get_last_error())  # type: ignore[attr-defined,unused-ignore]  # ty: ignore[missing-attribute]  # typed only on Windows
+    if sys.platform != 'win32':
+        raise OSError('The Windows last error exists only on Windows')
+    return int(ctypes.get_last_error())
 
 
 def _suspend_with(kernel32: _Kernel32, ntdll: _Ntdll, pid: int, last_error: Callable[[], int]) -> None:
@@ -409,7 +427,15 @@ def _taskkill_tree(root_pid: int, deadline: float) -> bool:
             extra=TERMINAL_NOTICE,
         )
         return False
-    return result.returncode in (0, _TASKKILL_PROCESS_NOT_FOUND)
+    if result.returncode in (0, _TASKKILL_PROCESS_NOT_FOUND):
+        return True
+    logger.debug(
+        'taskkill /PID %s exited %s: %s',
+        root_pid,
+        result.returncode,
+        (result.stderr or b'').decode(errors='replace').strip(),
+    )
+    return False
 
 
 def _parent_links_from_windows_snapshot() -> list[tuple[int, int]] | None:
@@ -461,16 +487,21 @@ def _process_handle_signatures() -> dict[str, tuple[Sequence[object], object]]:
     }
 
 
-def declare_suspend_signatures(kernel32: object, ntdll: object) -> None:
-    """Declare the types of the calls that suspend a process, so no 64-bit HANDLE is cut to 32 bits."""
+def _ntdll_signatures() -> dict[str, tuple[Sequence[object], object]]:
     import ctypes  # noqa: PLC0415
     from ctypes import wintypes  # noqa: PLC0415
 
+    return {'NtSuspendProcess': ((wintypes.HANDLE,), ctypes.c_long)}
+
+
+def declare_suspend_signatures(kernel32: object, ntdll: object) -> None:
+    """Declare the types of the calls that suspend a process, so no 64-bit HANDLE is cut to 32 bits."""
     for name, (argtypes, restype) in _process_handle_signatures().items():
         function = getattr(kernel32, name)
         function.argtypes, function.restype = argtypes, restype
-    ntdll.NtSuspendProcess.argtypes = (wintypes.HANDLE,)  # type: ignore[attr-defined]
-    ntdll.NtSuspendProcess.restype = ctypes.c_long  # type: ignore[attr-defined]
+    for name, (argtypes, restype) in _ntdll_signatures().items():
+        function = getattr(ntdll, name)
+        function.argtypes, function.restype = argtypes, restype
 
 
 def declare_kernel32_signatures(kernel32: object, process_entry_type: type[ctypes.Structure]) -> None:
