@@ -697,6 +697,16 @@ class DescribeRealRepository:
         assert guard_exit == 0
 
 
+@pytest.mark.small
+class DescribeMajorVersionReading:
+    def it_refuses_a_version_with_no_leading_digits(self) -> None:
+        with pytest.raises(prepare.ReleaseRefusedError, match='cannot read the major version'):
+            prepare._major('abc')
+
+    def it_reads_the_major_from_a_full_version(self) -> None:
+        assert prepare._major('12.3.4') == 12
+
+
 @pytest.mark.medium
 class DescribeAdversarialEntryGate:
     @pytest.mark.parametrize('subject', ['fix:repair the parser', 'feat:add a thing', 'Revert "feat: add a thing"'])

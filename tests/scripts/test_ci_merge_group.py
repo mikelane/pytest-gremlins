@@ -40,8 +40,8 @@ TYPE_REPORT_JOB = 'type-report'
 NON_BLOCKING_REPORT_JOBS = frozenset({TYPE_REPORT_JOB})
 TYPED_FILTER = 'typed'
 TY_CHECKED_DIRECTORIES = ('src', 'tests', 'scripts', 'benchmarks', 'examples')
-TY_ROOT_FILES = ('hermeticity_gate.py', 'conftest.py', 'sitecustomize.py')
-TY_GATED_PATHS = (*TY_CHECKED_DIRECTORIES, *TY_ROOT_FILES)
+TY_CHECKED_ROOT_FILES = ('hermeticity_gate.py', 'conftest.py', 'sitecustomize.py')
+TY_GATED_PATHS = (*TY_CHECKED_DIRECTORIES, *TY_CHECKED_ROOT_FILES)
 NOT_CANCELLED = '${{ !cancelled() }}'
 AGGREGATE_JOB_NAME = 'All Checks Passed'
 PR_ONLY_CONTEXTS = ('github.event.pull_request', 'github.head_ref', 'github.base_ref')
@@ -66,7 +66,7 @@ def _ty_steps() -> list[JsonObject]:
 
 def _typecheck_ty_steps() -> list[JsonObject]:
     steps = json_objects(_jobs()['typecheck']['steps'])
-    return [step for step in steps if json_text(step.get('name', '')).startswith('Run ty on every Python path')]
+    return [step for step in steps if json_text(step.get('name', '')).startswith('Run ty on the typed paths')]
 
 
 def _paths_filter_patterns(filter_name: str) -> list[str]:
@@ -180,14 +180,14 @@ class DescribeTypeReportJob:
     def it_lists_every_directory_ty_checks_in_the_typed_filter(self, directory: str) -> None:
         assert f'{directory}/**' in _paths_filter_patterns(TYPED_FILTER)
 
-    @pytest.mark.parametrize('root_file', TY_ROOT_FILES)
+    @pytest.mark.parametrize('root_file', TY_CHECKED_ROOT_FILES)
     def it_lists_every_root_file_ty_checks_in_the_typed_filter(self, root_file: str) -> None:
         assert root_file in _paths_filter_patterns(TYPED_FILTER)
 
 
 @pytest.mark.medium
 class DescribeTypecheckJobTyGate:
-    """Every typed Python path is clean under every ty rule, so the required ``typecheck`` job gates on all of them.
+    """The typed paths are clean under every ty rule, so the required ``typecheck`` job gates on all of them.
 
     ``demo/`` holds recording scripts outside the typed scope of #1149 and is not checked.
     """
@@ -200,10 +200,10 @@ class DescribeTypecheckJobTyGate:
 
     def it_checks_every_python_file_at_the_repository_root(self) -> None:
         # The suppression scan globs ``./*.py``; a new root file must join the ty command and the typed filter too.
-        assert sorted(path.name for path in REPO_ROOT.glob('*.py')) == sorted(TY_ROOT_FILES)
+        assert sorted(path.name for path in REPO_ROOT.glob('*.py')) == sorted(TY_CHECKED_ROOT_FILES)
 
     @pytest.mark.parametrize('python_version', ['3.11', '3.14'])
-    def it_runs_ty_on_every_python_path_at_each_python_version(self, python_version: str) -> None:
+    def it_runs_ty_on_every_gated_path_at_each_python_version(self, python_version: str) -> None:
         commands = [json_text(step['run']).strip() for step in _typecheck_ty_steps()]
 
         assert f'uv run ty check {" ".join(TY_GATED_PATHS)} --python-version {python_version} --color never' in commands

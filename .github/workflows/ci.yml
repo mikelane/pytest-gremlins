@@ -118,13 +118,13 @@ jobs:
       - name: Run mypy
         run: uv run mypy
 
-      # Every Python file in the repository is clean under every ty rule (#1147, #1148, #1149): src, tests, scripts,
-      # benchmarks, examples and the three root files. The tree has sys.version_info branches, so both ends are
-      # checked. tests/fixtures/verdict_sample is its own ty project; tests/config/test_ty_verdict_sample.py checks it.
-      - name: Run ty on every Python path (Python 3.11)
+      # The typed paths are clean under every ty rule (#1147, #1148, #1149): src, tests, scripts, benchmarks,
+      # examples and the three root .py files. demo/ is not checked yet (#1150). The tree has sys.version_info
+      # branches, so both ends are checked. tests/fixtures/verdict_sample is its own ty project; tests/config/test_ty_verdict_sample.py checks it.
+      - name: Run ty on the typed paths (Python 3.11)
         run: uv run ty check src tests scripts benchmarks examples hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.11 --color never
 
-      - name: Run ty on every Python path (Python 3.14)
+      - name: Run ty on the typed paths (Python 3.14)
         run: uv run ty check src tests scripts benchmarks examples hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.14 --color never
 
   # Non-blocking report. Every path is a gate through the typecheck job (#1147, #1149, #1160); mypy stays a gate too.

@@ -22,7 +22,7 @@ from pathlib import Path
 import re
 import sys
 
-import yaml  # type: ignore[import-untyped]  # PyYAML ships no type stubs
+import yaml
 
 INPUTS_HEADING = 'Action Inputs'
 OUTPUTS_HEADING = 'Action Outputs'

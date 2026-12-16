@@ -5,7 +5,7 @@ This script compares current benchmark results against a baseline and
 exits non-zero if any configuration regressed beyond the threshold.
 
 Usage:
-    python benchmarks/check_regression.py \\
+    uv run python benchmarks/check_regression.py \\
         --baseline benchmarks/baseline.json \\
         --current benchmarks/results/benchmark_YYYYMMDD.json \\
         --threshold 10

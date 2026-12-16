@@ -456,10 +456,10 @@ def _current_version(repo: Path) -> str:
 
 
 def _major(version: str) -> int:
-    leading_digits = re.match(r'\d+', version)
-    if leading_digits is None:
+    major_match = re.match(r'\d+', version)
+    if major_match is None:
         raise ReleaseRefusedError(f'cannot read the major version from {version!r}')
-    return int(leading_digits[0])
+    return int(major_match[0])
 
 
 def _bump_files(run: CommandRunner, repo: Path, version: str, flags: list[str]) -> None:

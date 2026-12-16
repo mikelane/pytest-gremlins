@@ -25,7 +25,7 @@
     "cast": 0,
     "noqa_ann401": 1,
     "ty_ignore": 0,
-    "type_ignore": 1
+    "type_ignore": 0
   },
   "src": {
     "any": 4,
