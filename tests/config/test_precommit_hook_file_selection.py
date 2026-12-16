@@ -30,8 +30,8 @@ from tests.json_documents import (
     json_text,
 )
 from tests.ty_gated_paths import (
-    TY_CHECKED_DIRECTORIES,
-    TY_CHECKED_ROOT_FILES,
+    TY_GATED_DIRECTORIES,
+    TY_GATED_ROOT_FILES,
     TY_PYTHON_VERSIONS,
     locked_ty_check_command,
 )
@@ -125,7 +125,7 @@ class DescribeCommitStageUvHooks:
     ) -> None:
         assert _selected_filenames(hook_id, filename, tmp_path, monkeypatch) == []
 
-    @pytest.mark.parametrize('directory', TY_CHECKED_DIRECTORIES)
+    @pytest.mark.parametrize('directory', TY_GATED_DIRECTORIES)
     def it_selects_python_files_under_every_directory_ty_gates(
         self, directory: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -133,7 +133,7 @@ class DescribeCommitStageUvHooks:
 
         assert _selected_filenames(TY_COMMIT_HOOK_ID, filename, tmp_path, monkeypatch) == [filename]
 
-    @pytest.mark.parametrize('filename', TY_CHECKED_ROOT_FILES)
+    @pytest.mark.parametrize('filename', TY_GATED_ROOT_FILES)
     def it_selects_every_root_file_ty_gates(
         self, filename: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-TY_CHECKED_DIRECTORIES = ('src', 'tests', 'scripts', 'benchmarks', 'examples', 'demo')
-TY_CHECKED_ROOT_FILES = ('hermeticity_gate.py', 'conftest.py', 'sitecustomize.py')
-TY_GATED_PATHS = (*TY_CHECKED_DIRECTORIES, *TY_CHECKED_ROOT_FILES)
+TY_GATED_DIRECTORIES = ('src', 'tests', 'scripts', 'benchmarks', 'examples', 'demo')
+TY_GATED_ROOT_FILES = ('hermeticity_gate.py', 'conftest.py', 'sitecustomize.py')
+TY_GATED_PATHS = (*TY_GATED_DIRECTORIES, *TY_GATED_ROOT_FILES)
 TY_PYTHON_VERSIONS = ('3.11', '3.14')
 
 

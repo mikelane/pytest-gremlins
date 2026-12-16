@@ -26,7 +26,10 @@ import json
 from pathlib import Path
 from typing import TypedDict
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import (
+    Page,
+    sync_playwright,
+)
 
 _TIMING_PATH = Path(__file__).parent / 'narration' / 'epic-b-timing.json'
 _REPORT_PATH = Path('/tmp/gremlin-demo-epicb/report/index.html')  # noqa: S108  # nosec B108
@@ -44,6 +47,14 @@ def _ms(timings: list[_Segment], name: str) -> int:
     """Return segment duration in milliseconds."""
     seg = next(t for t in timings if t['name'] == name)
     return round(seg['duration'] * 1000)
+
+
+def _video_path(page: Page) -> Path:
+    """Return where the recording of ``page`` will land, or fail when recording was never switched on."""
+    video = page.video
+    if video is None:
+        raise RuntimeError('video recording is off: set record_video_dir on the browser context')
+    return video.path()
 
 
 def run_demo() -> None:
@@ -85,12 +96,7 @@ def run_demo() -> None:
         # -- outro (11.9s + 4s buffer): hold final state, video outlasts narration --
         page.wait_for_timeout(_ms(timings, 'outro') + 4000)
 
-        video = page.video
-
-        if video is None:
-            raise RuntimeError('video recording is off for this page')
-
-        video_path = video.path()
+        video_path = _video_path(page)
         context.close()
         browser.close()
 

@@ -30,8 +30,8 @@ import pytest
 from pytest_gremlins._typing_compat import override
 from tests.json_documents import json_object_map
 from tests.ty_gated_paths import (
-    TY_CHECKED_DIRECTORIES,
-    TY_CHECKED_ROOT_FILES,
+    TY_GATED_DIRECTORIES,
+    TY_GATED_ROOT_FILES,
 )
 
 if TYPE_CHECKING:
@@ -594,12 +594,12 @@ class DescribeTypingSuppressionsInTheRepository:
 
         assert subdirectories_with_python - set(SCANNED_DIRECTORIES) == set()
 
-    @pytest.mark.parametrize('directory', TY_CHECKED_DIRECTORIES)
+    @pytest.mark.parametrize('directory', TY_GATED_DIRECTORIES)
     def it_scans_every_directory_ty_gates(self, directory: str) -> None:
         # ``tests`` is scanned as its root files plus one entry per subdirectory, so either form counts.
         assert {directory, f'{directory}/*.py'} & set(SCANNED_DIRECTORIES)
 
-    @pytest.mark.parametrize('filename', TY_CHECKED_ROOT_FILES)
+    @pytest.mark.parametrize('filename', TY_GATED_ROOT_FILES)
     def it_scans_every_root_file_ty_gates(self, filename: str) -> None:
         assert './*.py' in SCANNED_DIRECTORIES
         assert (REPO_ROOT / filename).is_file()

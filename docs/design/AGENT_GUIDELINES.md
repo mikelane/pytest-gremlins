@@ -468,7 +468,7 @@ repos:
         require_serial: true
         stages: [pre-commit]
       - id: ty-commit
-        name: ty (commit)
+        name: ty check (gated paths, Python 3.11)
         entry: >-
           uv run --frozen ty check --color never
           src tests scripts benchmarks examples demo hermeticity_gate.py conftest.py sitecustomize.py

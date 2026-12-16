@@ -67,6 +67,14 @@ def _load_report(page: Page) -> None:
     page.wait_for_timeout(_CHART_RENDER_MS)
 
 
+def _video_path(page: Page) -> Path:
+    """Return where the recording of ``page`` will land, or fail when recording was never switched on."""
+    video = page.video
+    if video is None:
+        raise RuntimeError('video recording is off: set record_video_dir on the browser context')
+    return video.path()
+
+
 def run_demo() -> None:
     """Record narration-synced video of the Epic F capstone demo."""
     timings = json.loads(_TIMING_PATH.read_text())
@@ -141,12 +149,7 @@ def run_demo() -> None:
         # -- outro (12028ms + 4000ms buffer): hold on history, video outlasts audio --
         page.wait_for_timeout(_ms(timings, 'outro') + 4000)
 
-        video = page.video
-
-        if video is None:
-            raise RuntimeError('video recording is off for this page')
-
-        video_path = video.path()
+        video_path = _video_path(page)
         context.close()
         browser.close()
 

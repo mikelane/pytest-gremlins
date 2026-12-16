@@ -28,8 +28,8 @@ from tests.json_documents import (
     yaml_mapping,
 )
 from tests.ty_gated_paths import (
-    TY_CHECKED_DIRECTORIES,
-    TY_CHECKED_ROOT_FILES,
+    TY_GATED_DIRECTORIES,
+    TY_GATED_ROOT_FILES,
     TY_PYTHON_VERSIONS,
     ty_check_command,
 )
@@ -149,11 +149,11 @@ class DescribeTypedFilter:
             == f'${{{{ steps.filter.outputs.{TYPED_FILTER} }}}}'
         )
 
-    @pytest.mark.parametrize('directory', TY_CHECKED_DIRECTORIES)
+    @pytest.mark.parametrize('directory', TY_GATED_DIRECTORIES)
     def it_lists_every_directory_ty_checks_in_the_typed_filter(self, directory: str) -> None:
         assert f'{directory}/**' in _paths_filter_patterns(TYPED_FILTER)
 
-    @pytest.mark.parametrize('root_file', TY_CHECKED_ROOT_FILES)
+    @pytest.mark.parametrize('root_file', TY_GATED_ROOT_FILES)
     def it_lists_every_root_file_ty_checks_in_the_typed_filter(self, root_file: str) -> None:
         assert root_file in _paths_filter_patterns(TYPED_FILTER)
 
@@ -189,7 +189,7 @@ class DescribeTypecheckJobTyGate:
 
     def it_checks_every_python_file_at_the_repository_root(self) -> None:
         # The suppression scan globs ``./*.py``; a new root file must join the ty command and the typed filter too.
-        assert sorted(path.name for path in REPO_ROOT.glob('*.py')) == sorted(TY_CHECKED_ROOT_FILES)
+        assert sorted(path.name for path in REPO_ROOT.glob('*.py')) == sorted(TY_GATED_ROOT_FILES)
 
     @pytest.mark.parametrize('python_version', TY_PYTHON_VERSIONS)
     def it_runs_ty_on_every_gated_path_at_each_python_version(self, python_version: str) -> None:
@@ -208,7 +208,7 @@ class DescribeTypecheckJobTyGate:
 
     def it_gates_every_top_level_directory_that_holds_tracked_python(self) -> None:
         # Anchors the shared path list to the tree: CI, pre-commit and tox are each compared only to that list.
-        assert _top_level_directories_with_tracked_python() == set(TY_CHECKED_DIRECTORIES)
+        assert _top_level_directories_with_tracked_python() == set(TY_GATED_DIRECTORIES)
 
     def it_keeps_the_typecheck_job_required_by_the_aggregate(self) -> None:
         assert TYPECHECK_JOB in json_list(_jobs()[AGGREGATE_JOB]['needs'])

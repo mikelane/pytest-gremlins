@@ -173,7 +173,7 @@ def get_environment_info() -> EnvironmentInfo:
     Returns:
         EnvironmentInfo with system details.
     """
-    import psutil  # type: ignore[import-untyped]  # ty: ignore[import-not-found]  # benchmark-only dependency
+    import psutil  # ty: ignore[import-not-found]  # benchmark-only dependency
 
     # Get mutmut version
     mutmut_version = 'not installed'

@@ -129,6 +129,14 @@ def _set_history(page: Page, entries: Sequence[Mapping[str, object]]) -> None:
     page.wait_for_load_state('networkidle')
 
 
+def _video_path(page: Page) -> Path:
+    """Return where the recording of ``page`` will land, or fail when recording was never switched on."""
+    video = page.video
+    if video is None:
+        raise RuntimeError('video recording is off: set record_video_dir on the browser context')
+    return video.path()
+
+
 def run_demo() -> None:
     """Record narration-synced video of the Epic E history trend demo."""
     timings = json.loads(_TIMING_PATH.read_text())
@@ -178,12 +186,7 @@ def run_demo() -> None:
         # -- outro (8.7s + 4s buffer): hold final state, video outlasts narration --
         page.wait_for_timeout(_ms(timings, 'outro') + 4000)
 
-        video = page.video
-
-        if video is None:
-            raise RuntimeError('video recording is off for this page')
-
-        video_path = video.path()
+        video_path = _video_path(page)
         context.close()
         browser.close()
 

@@ -526,7 +526,7 @@ def declare_kernel32_signatures(kernel32: object, process_entry_type: type[ctype
 def _last_windows_error() -> OSError:  # pragma: win32 cover
     import ctypes  # noqa: PLC0415
 
-    return ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined,no-any-return,unused-ignore]  # ty: ignore[missing-attribute, unsound-return]  # typed only on Windows
+    return ctypes.WinError(ctypes.get_last_error())  # ty: ignore[missing-attribute, unsound-return]  # typed only on Windows
 
 
 def _read_windows_parent_links() -> list[tuple[int, int]] | None:  # pragma: win32 cover
@@ -547,7 +547,7 @@ def _read_windows_parent_links() -> list[tuple[int, int]] | None:  # pragma: win
             ('szExeFile', wintypes.WCHAR * _MAX_PATH),
         )
 
-    kernel32: _Kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)  # type: ignore[attr-defined,unused-ignore]  # ty: ignore[missing-attribute, unsound-assignment]  # typed only on Windows
+    kernel32: _Kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)  # ty: ignore[missing-attribute, unsound-assignment]  # typed only on Windows
     declare_kernel32_signatures(kernel32, ProcessEntry)
     snapshot = kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
     if snapshot in (None, ctypes.c_void_p(-1).value):

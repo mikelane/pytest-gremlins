@@ -30,7 +30,10 @@ import sys
 import time
 from typing import TypedDict
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import (
+    Page,
+    sync_playwright,
+)
 
 _TIMING_PATH = Path(__file__).parent / 'narration' / 'epic-d-timing.json'
 _REPORT_DIR = Path('/tmp/gremlin-demo-epicd/report')  # noqa: S108  # nosec B108
@@ -60,6 +63,14 @@ def _start_server() -> subprocess.Popen[bytes]:
     )
     time.sleep(1)
     return server
+
+
+def _video_path(page: Page) -> Path:
+    """Return where the recording of ``page`` will land, or fail when recording was never switched on."""
+    video = page.video
+    if video is None:
+        raise RuntimeError('video recording is off: set record_video_dir on the browser context')
+    return video.path()
 
 
 def run_demo() -> None:
@@ -118,12 +129,7 @@ def run_demo() -> None:
             # -- outro (11.66s + 4s buffer): hold final state, video outlasts narration --
             page.wait_for_timeout(_ms(timings, 'outro') + 4000)
 
-            video = page.video
-
-            if video is None:
-                raise RuntimeError('video recording is off for this page')
-
-            video_path = video.path()
+            video_path = _video_path(page)
             context.close()
             browser.close()
     finally:

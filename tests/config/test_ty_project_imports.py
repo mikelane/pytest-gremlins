@@ -16,12 +16,13 @@ import subprocess
 
 import pytest
 
+from tests.ty_gated_paths import TY_GATED_DIRECTORIES
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
-TY_CHECKED_DIRECTORIES = ('src', 'tests', 'scripts', 'benchmarks', 'examples')
 # The group holds the whole module as ty prints it; a relative import (``.sibling``) starts with a dot.
 UNRESOLVED_IMPORT_PATTERN = re.compile(r'error\[import-not-found\] Cannot resolve imported module `([^`]+)`')
 PROJECT_MODULE_NAMES = {'pytest_gremlins', 'tests', 'scripts', 'benchmarks'} | {
-    path.stem for directory in TY_CHECKED_DIRECTORIES for path in (REPO_ROOT / directory).rglob('*.py')
+    path.stem for directory in TY_GATED_DIRECTORIES for path in (REPO_ROOT / directory).rglob('*.py')
 }
 TY_SUMMARY_PATTERN = re.compile(r'^(Found \d+ diagnostics?|All checks passed!)$', re.MULTILINE)
 
@@ -60,7 +61,7 @@ def _is_project_module(module: str) -> bool:
 
 @pytest.mark.medium
 class DescribeTyProjectImports:
-    @pytest.mark.parametrize('directory', TY_CHECKED_DIRECTORIES)
+    @pytest.mark.parametrize('directory', TY_GATED_DIRECTORIES)
     def it_resolves_every_import_of_a_project_module(self, directory: str) -> None:
         unresolved = _unresolved_project_imports(directory)
 
