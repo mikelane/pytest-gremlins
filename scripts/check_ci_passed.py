@@ -301,7 +301,7 @@ def _require_inputs(args: argparse.Namespace) -> str:
     if SHA_PATTERN.fullmatch(args.sha) is None:
         raise CannotCheckError(f'{args.sha!r} is not a full 40-character commit SHA')
     token = os.environ.get('GITHUB_TOKEN')
-    if not token or not args.repo:
+    if token is None or token == '' or not args.repo:
         raise CannotCheckError('GITHUB_TOKEN and a repository (--repo or GITHUB_REPOSITORY) are required')
     return token
 

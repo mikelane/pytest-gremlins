@@ -169,7 +169,7 @@ def _rules_from(settings: BaseConfig) -> BumpRules:
     increments = (
         committer.bump_map_major_version_zero if settings.settings['major_version_zero'] else committer.bump_map
     )
-    if not committer.bump_pattern or not increments:
+    if committer.bump_pattern is None or committer.bump_pattern == '' or increments is None or len(increments) == 0:
         raise ReleaseRefusedError(f'commitizen rule {settings.settings["name"]!r} does not support bump')
     return BumpRules(pattern=committer.bump_pattern, increments=increments)
 
@@ -334,9 +334,9 @@ def _detail(result: CommandResult) -> str:
 
 def _flags(increment: str | None, prerelease: str | None) -> list[str]:
     flags: list[str] = []
-    if increment:
+    if increment is not None and increment != '':
         flags += ['--increment', increment.upper()]
-    if prerelease:
+    if prerelease is not None and prerelease != '':
         flags += ['--prerelease', prerelease]
     return flags
 
@@ -456,7 +456,10 @@ def _current_version(repo: Path) -> str:
 
 
 def _major(version: str) -> int:
-    return int(re.match(r'\d+', version)[0])  # type: ignore[index]
+    leading_digits = re.match(r'\d+', version)
+    if leading_digits is None:
+        raise ReleaseRefusedError(f'cannot read the major version from {version!r}')
+    return int(leading_digits[0])
 
 
 def _bump_files(run: CommandRunner, repo: Path, version: str, flags: list[str]) -> None:
@@ -485,7 +488,7 @@ def prepare_release(
             the version would only be a patch, or the bump is inconsistent. Nothing is changed before the branch is
             created.
     """
-    increment = increment.upper() if increment else None
+    increment = increment.upper() if increment is not None and increment != '' else None
     _refuse_unsafe_start(run)
     current_version = _current_version(repo)
     compared = cache_marker_lookup(repo)

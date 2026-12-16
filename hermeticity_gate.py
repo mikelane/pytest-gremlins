@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 def _enforcement_is_strict(config: pytest.Config) -> bool:
     cli_value = config.getoption('--test-categories-enforcement', default=None)
-    return (cli_value or config.getini('test_categories_enforcement')) == 'strict'
+    return bool((cli_value or config.getini('test_categories_enforcement')) == 'strict')
 
 
 def _violating_nodeids(config: pytest.Config) -> set[str]:
