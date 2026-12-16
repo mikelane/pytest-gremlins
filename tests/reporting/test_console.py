@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from io import StringIO
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -10,12 +11,15 @@ from pytest_gremlins.reporting.console import ConsoleReporter
 from pytest_gremlins.reporting.results import GremlinResultStatus
 from pytest_gremlins.reporting.score import MutationScore
 
+if TYPE_CHECKING:
+    from tests.reporting.factories import MakeResultFactory
+
 
 @pytest.mark.small
 class DescribeConsoleReporter:
     """Tests for console reporter output."""
 
-    def it_reporter_writes_header(self, make_result):
+    def it_reporter_writes_header(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         output = StringIO()
@@ -26,7 +30,7 @@ class DescribeConsoleReporter:
         output_text = output.getvalue()
         assert 'pytest-gremlins mutation report' in output_text
 
-    def it_reporter_writes_summary_line(self, make_result):
+    def it_reporter_writes_summary_line(self, make_result: MakeResultFactory) -> None:
         results = [
             make_result(GremlinResultStatus.ZAPPED),
             make_result(GremlinResultStatus.ZAPPED),
@@ -43,7 +47,7 @@ class DescribeConsoleReporter:
         # 66.67% rounds to 67%
         assert '67%' in output_text or '66%' in output_text
 
-    def it_reporter_writes_survived_count(self, make_result):
+    def it_reporter_writes_survived_count(self, make_result: MakeResultFactory) -> None:
         results = [
             make_result(GremlinResultStatus.ZAPPED),
             make_result(GremlinResultStatus.SURVIVED),
@@ -68,7 +72,7 @@ class DescribeConsoleReporter:
 
         assert output.getvalue() == ''
 
-    def it_reporter_writes_top_survivors(self, make_result):
+    def it_reporter_writes_top_survivors(self, make_result: MakeResultFactory) -> None:
         results = [
             make_result(
                 GremlinResultStatus.SURVIVED,
@@ -94,7 +98,7 @@ class DescribeConsoleReporter:
         assert 'src/auth.py:42' in output_text
         assert 'src/utils.py:17' in output_text
 
-    def it_reporter_omits_survivors_section_when_none(self, make_result):
+    def it_reporter_omits_survivors_section_when_none(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED) for _ in range(5)]
         score = MutationScore.from_results(results)
         output = StringIO()
@@ -105,7 +109,7 @@ class DescribeConsoleReporter:
         output_text = output.getvalue()
         assert 'Top surviving gremlins:' not in output_text
 
-    def it_reporter_writes_footer(self, make_result):
+    def it_reporter_writes_footer(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         output = StringIO()
@@ -122,7 +126,7 @@ class DescribeConsoleReporter:
 class DescribeConsoleReporterFormatting:
     """Tests for console reporter formatting details."""
 
-    def it_formats_percentage_with_rounding(self, make_result):
+    def it_formats_percentage_with_rounding(self, make_result: MakeResultFactory) -> None:
         # Create 3 results: 2 zapped, 1 survived = 66.67%
         results = [
             make_result(GremlinResultStatus.ZAPPED),
@@ -139,7 +143,7 @@ class DescribeConsoleReporterFormatting:
         # Should round to whole number or one decimal
         assert '67%' in output_text or '66.7%' in output_text or '66%' in output_text
 
-    def it_outputs_no_gremlins_message_for_empty_results(self):
+    def it_outputs_no_gremlins_message_for_empty_results(self) -> None:
         score = MutationScore.from_results([])
         output = StringIO()
         reporter = ConsoleReporter(output=output)
@@ -149,7 +153,7 @@ class DescribeConsoleReporterFormatting:
         output_text = output.getvalue()
         assert 'No gremlins tested' in output_text or '0 gremlins' in output_text
 
-    def it_includes_hint_for_detailed_report(self, make_result):
+    def it_includes_hint_for_detailed_report(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED)]
         score = MutationScore.from_results(results)
         output = StringIO()
@@ -165,7 +169,7 @@ class DescribeConsoleReporterFormatting:
 class DescribeConsoleReporterAllOutcomeCategories:
     """Tests for all mutation outcome categories (zapped, survived, timeout, error)."""
 
-    def it_displays_all_four_categories_with_mixed_results(self, make_result):
+    def it_displays_all_four_categories_with_mixed_results(self, make_result: MakeResultFactory) -> None:
         """It displays zapped, survived, timeout, and error with correct counts and percentages."""
         results = [
             make_result(GremlinResultStatus.ZAPPED),
@@ -191,7 +195,7 @@ class DescribeConsoleReporterAllOutcomeCategories:
         assert 'Timeout: 3 gremlins (30%)' in output_text
         assert 'Error: 1 gremlins (10%)' in output_text
 
-    def it_omits_timeout_line_when_zero_timeouts(self, make_result):
+    def it_omits_timeout_line_when_zero_timeouts(self, make_result: MakeResultFactory) -> None:
         """It omits the timeout line when there are no timeouts."""
         results = [
             make_result(GremlinResultStatus.ZAPPED),
@@ -210,7 +214,7 @@ class DescribeConsoleReporterAllOutcomeCategories:
         assert 'Error:' in output_text
         assert 'Timeout:' not in output_text
 
-    def it_omits_error_line_when_zero_errors(self, make_result):
+    def it_omits_error_line_when_zero_errors(self, make_result: MakeResultFactory) -> None:
         """It omits the error line when there are no errors."""
         results = [
             make_result(GremlinResultStatus.ZAPPED),
@@ -229,7 +233,7 @@ class DescribeConsoleReporterAllOutcomeCategories:
         assert 'Timeout:' in output_text
         assert 'Error:' not in output_text
 
-    def it_percentages_computed_from_own_counts_not_complement(self, make_result):
+    def it_percentages_computed_from_own_counts_not_complement(self, make_result: MakeResultFactory) -> None:
         """It computes each percentage from its own count, not as 100 - other_percent."""
         # 5 zapped (50%), 1 survived (10%), 2 timeout (20%), 2 error (20%) = 10 total
         results = [

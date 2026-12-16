@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -15,6 +14,7 @@ from pytest_gremlins.reporting.score import MutationScore
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from pytest_gremlins.reporting.results import GremlinResult
 
@@ -57,8 +57,9 @@ class DescribeHistoryNoticeAdversarial:
 
         record = caplog.records[0]
         assert str(history_path) in record.getMessage()
-        assert record.exc_info is not None
-        assert isinstance(record.exc_info[1], PermissionError)
+        exc_info = record.exc_info
+        assert isinstance(exc_info, tuple)
+        assert isinstance(exc_info[1], PermissionError)
 
     def it_writes_the_report_when_history_is_json_nested_too_deeply_to_decode(
         self, make_result: Callable[..., GremlinResult], tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -112,5 +113,6 @@ class DescribeHistoryNoticeAdversarial:
         with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
             HtmlReporter().write_report(score, tmp_path / 'index.html')
 
-        assert caplog.records[0].exc_info is not None
-        assert isinstance(caplog.records[0].exc_info[1], PermissionError)
+        exc_info = caplog.records[0].exc_info
+        assert isinstance(exc_info, tuple)
+        assert isinstance(exc_info[1], PermissionError)

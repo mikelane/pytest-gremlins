@@ -6,7 +6,6 @@ import json
 import logging
 from typing import (
     TYPE_CHECKING,
-    Any,
 )
 
 import pytest
@@ -26,7 +25,7 @@ if TYPE_CHECKING:
     from pytest_gremlins.reporting.results import GremlinResult
 
 
-def _entry(score: float) -> dict[str, Any]:
+def _entry(score: float) -> dict[str, object]:
     return {'timestamp': '2020-01-01T00:00:00+00:00', 'score': score, 'by_file': {}, 'by_operator': {}}
 
 

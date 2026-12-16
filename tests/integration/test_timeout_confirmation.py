@@ -10,7 +10,6 @@ import json
 from pathlib import Path
 from typing import (
     Any,
-    cast,
 )
 
 import pytest
@@ -67,8 +66,10 @@ _MODES = {
 }
 
 
-def _json_report(pytester: pytest.Pytester) -> dict[str, Any]:
-    return cast('dict[Any, Any]', json.loads(Path(pytester.path, 'coverage', 'gremlins', 'gremlins.json').read_text()))
+def _json_report(pytester: pytest.Pytester) -> dict[str, Any]:  # any: JSON has no fixed shape
+    report_text = Path(pytester.path, 'coverage', 'gremlins', 'gremlins.json').read_text()
+    report: dict[str, Any] = json.loads(report_text)  # any: JSON has no fixed shape
+    return report
 
 
 @pytest.mark.parametrize(

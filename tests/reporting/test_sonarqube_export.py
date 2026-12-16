@@ -25,12 +25,14 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from tests.reporting.factories import MakeResultFactory
+
 
 @pytest.mark.small
 class DescribeSonarQubeExporterOutput:
     """Tests for SonarQube generic issue format output."""
 
-    def it_produces_valid_json(self, make_result):
+    def it_produces_valid_json(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED)]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter()
@@ -40,7 +42,7 @@ class DescribeSonarQubeExporterOutput:
         parsed = json.loads(json_str)
         assert isinstance(parsed, dict)
 
-    def it_includes_issues_array(self, make_result):
+    def it_includes_issues_array(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED)]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter()
@@ -55,7 +57,7 @@ class DescribeSonarQubeExporterOutput:
 class DescribeSonarQubeExporterFiltering:
     """Tests for filtering which mutants become issues."""
 
-    def it_exports_survived_mutants(self, make_result):
+    def it_exports_survived_mutants(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED)]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter()
@@ -64,7 +66,7 @@ class DescribeSonarQubeExporterFiltering:
 
         assert len(data['issues']) == 1
 
-    def it_does_not_export_zapped_mutants(self, make_result):
+    def it_does_not_export_zapped_mutants(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.ZAPPED)]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter()
@@ -73,7 +75,7 @@ class DescribeSonarQubeExporterFiltering:
 
         assert len(data['issues']) == 0
 
-    def it_does_not_export_timeout_mutants(self, make_result):
+    def it_does_not_export_timeout_mutants(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.TIMEOUT)]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter()
@@ -82,7 +84,7 @@ class DescribeSonarQubeExporterFiltering:
 
         assert len(data['issues']) == 0
 
-    def it_does_not_export_error_mutants(self, make_result):
+    def it_does_not_export_error_mutants(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.ERROR)]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter()
@@ -91,7 +93,7 @@ class DescribeSonarQubeExporterFiltering:
 
         assert len(data['issues']) == 0
 
-    def it_filters_mixed_results(self, make_result):
+    def it_filters_mixed_results(self, make_result: MakeResultFactory) -> None:
         results = [
             make_result(GremlinResultStatus.SURVIVED),
             make_result(GremlinResultStatus.ZAPPED),
@@ -110,7 +112,7 @@ class DescribeSonarQubeExporterFiltering:
 class DescribeSonarQubeExporterIssueFormat:
     """Tests for individual issue format."""
 
-    def it_issue_includes_engine_id(self, make_result):
+    def it_issue_includes_engine_id(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED)]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter()
@@ -120,7 +122,7 @@ class DescribeSonarQubeExporterIssueFormat:
 
         assert issue['engineId'] == 'pytest-gremlins'
 
-    def it_issue_includes_rule_id(self, make_result):
+    def it_issue_includes_rule_id(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED, operator_name='comparison')]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter()
@@ -130,7 +132,7 @@ class DescribeSonarQubeExporterIssueFormat:
 
         assert issue['ruleId'] == 'mutant-survived-comparison'
 
-    def it_issue_includes_severity(self, make_result):
+    def it_issue_includes_severity(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED)]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter()
@@ -140,7 +142,7 @@ class DescribeSonarQubeExporterIssueFormat:
 
         assert issue['severity'] == 'MAJOR'
 
-    def it_issue_includes_type(self, make_result):
+    def it_issue_includes_type(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED)]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter()
@@ -150,7 +152,7 @@ class DescribeSonarQubeExporterIssueFormat:
 
         assert issue['type'] == 'CODE_SMELL'
 
-    def it_issue_includes_primary_location(self, make_result):
+    def it_issue_includes_primary_location(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED, file_path='src/auth.py', line_number=42)]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter()
@@ -161,7 +163,7 @@ class DescribeSonarQubeExporterIssueFormat:
         assert 'primaryLocation' in issue
         assert issue['primaryLocation']['filePath'] == 'src/auth.py'
 
-    def it_issue_includes_text_range(self, make_result):
+    def it_issue_includes_text_range(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED, line_number=42)]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter()
@@ -172,7 +174,7 @@ class DescribeSonarQubeExporterIssueFormat:
         assert 'textRange' in location
         assert location['textRange']['startLine'] == 42
 
-    def it_issue_includes_message(self, make_result):
+    def it_issue_includes_message(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED, description='>= to >')]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter()
@@ -183,7 +185,7 @@ class DescribeSonarQubeExporterIssueFormat:
         assert 'message' in location
         assert '>= to >' in location['message']
 
-    def it_issue_includes_effort_minutes(self, make_result):
+    def it_issue_includes_effort_minutes(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED)]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter()
@@ -215,7 +217,7 @@ class DescribeSonarQubeExporterFileOutput:
 class DescribeSonarQubeExporterProjectRoot:
     """Tests for project root path handling."""
 
-    def it_strips_project_root_from_paths(self, make_result):
+    def it_strips_project_root_from_paths(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED, file_path='/home/user/project/src/auth.py')]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter(project_root='/home/user/project')
@@ -225,7 +227,7 @@ class DescribeSonarQubeExporterProjectRoot:
 
         assert issue['primaryLocation']['filePath'] == 'src/auth.py'
 
-    def it_preserves_relative_paths_unchanged(self, make_result):
+    def it_preserves_relative_paths_unchanged(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.SURVIVED, file_path='src/auth.py')]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter(project_root='/home/user/project')
@@ -240,7 +242,7 @@ class DescribeSonarQubeExporterProjectRoot:
 class DescribeSonarQubeExporterErrorOutput:
     """Tests for surfacing error_output as issues. References: #337."""
 
-    def it_exports_an_issue_for_an_errored_gremlin_with_error_output(self, make_result):
+    def it_exports_an_issue_for_an_errored_gremlin_with_error_output(self, make_result: MakeResultFactory) -> None:
         results = [
             make_result(
                 GremlinResultStatus.ERROR,
@@ -255,7 +257,7 @@ class DescribeSonarQubeExporterErrorOutput:
         assert len(data['issues']) == 1
         assert 'ImportError: No module named foo' in data['issues'][0]['primaryLocation']['message']
 
-    def it_omits_an_issue_for_an_errored_gremlin_with_no_error_output(self, make_result):
+    def it_omits_an_issue_for_an_errored_gremlin_with_no_error_output(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.ERROR, error_output='')]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter()
@@ -264,7 +266,7 @@ class DescribeSonarQubeExporterErrorOutput:
 
         assert len(data['issues']) == 0
 
-    def it_truncates_error_output_to_500_characters(self, make_result):
+    def it_truncates_error_output_to_500_characters(self, make_result: MakeResultFactory) -> None:
         results = [make_result(GremlinResultStatus.ERROR, error_output='x' * 1000)]
         score = MutationScore.from_results(results)
         exporter = SonarQubeExporter()

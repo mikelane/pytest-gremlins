@@ -62,6 +62,13 @@
     "ty_ignore": 0,
     "type_ignore": 0
   },
+  "tests/integration": {
+    "any": 2,
+    "cast": 0,
+    "noqa_ann401": 0,
+    "ty_ignore": 0,
+    "type_ignore": 0
+  },
   "tests/operators": {
     "any": 0,
     "cast": 0,
@@ -75,6 +82,13 @@
     "noqa_ann401": 0,
     "ty_ignore": 0,
     "type_ignore": 0
+  },
+  "tests/reporting": {
+    "any": 10,
+    "cast": 0,
+    "noqa_ann401": 0,
+    "ty_ignore": 0,
+    "type_ignore": 2
   },
   "tests/scripts": {
     "any": 0,

@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-from pathlib import Path
 import stat
 import sys
 from typing import (
@@ -24,6 +23,7 @@ from pytest_gremlins.reporting.score import MutationScore
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from pytest_gremlins.reporting.results import GremlinResult
 

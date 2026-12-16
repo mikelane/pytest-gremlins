@@ -9,7 +9,6 @@ import pickle
 import sys
 from typing import (
     TYPE_CHECKING,
-    Any,
 )
 
 import pytest
@@ -36,7 +35,7 @@ if TYPE_CHECKING:
 DIRECTORY_OPEN_ERROR = PermissionError if sys.platform == 'win32' else IsADirectoryError
 
 
-def _entry(score: float) -> dict[str, Any]:
+def _entry(score: float) -> dict[str, object]:
     return {'timestamp': '2020-01-01T00:00:00+00:00', 'score': score, 'by_file': {}, 'by_operator': {}}
 
 
@@ -357,10 +356,10 @@ class DescribeHistoryWriteErrorAdversarial:
         history_path = tmp_path / 'history.json'
         original_exists = Path.exists
 
-        def _exists(self: Path, *args: Any, **kwargs: Any) -> bool:
+        def _exists(self: Path) -> bool:
             if self == history_path:
                 raise PermissionError(13, 'Permission denied', str(history_path))
-            return original_exists(self, *args, **kwargs)
+            return original_exists(self)
 
         monkeypatch.setattr(Path, 'exists', _exists)
 
@@ -376,10 +375,10 @@ class DescribeHistoryWriteErrorAdversarial:
         history_path = tmp_path / 'history.json'
         original_exists = Path.exists
 
-        def _exists(self: Path, *args: Any, **kwargs: Any) -> bool:
+        def _exists(self: Path) -> bool:
             if self == history_path:
                 raise PermissionError(13, 'Permission denied', str(history_path))
-            return original_exists(self, *args, **kwargs)
+            return original_exists(self)
 
         monkeypatch.setattr(Path, 'exists', _exists)
         output_path = tmp_path / 'index.html'
