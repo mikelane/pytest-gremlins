@@ -19,10 +19,12 @@ from pytest_gremlins.reporting.results import GremlinResultStatus
 from pytest_gremlins.reporting.score import MutationScore
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
 
-    from pytest_gremlins.reporting.results import GremlinResult
+    from tests.reporting.fixture_types import (
+        FailHistoryWrite,
+        MakeResult,
+    )
 
 
 def _entry(score: float) -> dict[str, object]:
@@ -33,9 +35,9 @@ def _entry(score: float) -> dict[str, object]:
 class DescribeHistoryFailedWrite:
     def it_keeps_the_prior_entries_on_disk_when_the_write_fails_partway(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
@@ -51,9 +53,9 @@ class DescribeHistoryFailedWrite:
 
     def it_leaves_no_temporary_file_behind_when_the_write_fails(
         self,
-        make_result: Callable[..., GremlinResult],
+        make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
         history_path = tmp_path / 'history.json'

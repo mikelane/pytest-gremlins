@@ -14,8 +14,6 @@ from pytest_gremlins.reporting.results import (
 from pytest_gremlins.reporting.score import MutationScore
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from tests.reporting.fixture_types import MakeResult
 
 
@@ -189,7 +187,7 @@ class DescribeMutationScoreWithDowngradedTimeouts:
     """A timeout downgraded to an error stays in the denominator and is reported."""
 
     @staticmethod
-    def _downgraded(make_result: Callable[..., GremlinResult]) -> GremlinResult:
+    def _downgraded(make_result: MakeResult) -> GremlinResult:
         return make_result(GremlinResultStatus.ERROR, error_output=f'{TIMEOUT_NOT_CONFIRMED_PREFIX} (3s) ...')
 
     def it_scores_nine_downgraded_timeouts_and_one_kill_as_ten_percent(self, make_result: MakeResult) -> None:

@@ -13,10 +13,12 @@ from pytest_gremlins.reporting.results import GremlinResultStatus
 from pytest_gremlins.reporting.score import MutationScore
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
 
-    from tests.reporting.fixture_types import MakeResult
+    from tests.reporting.fixture_types import (
+        FailHistoryWrite,
+        MakeResult,
+    )
 
 
 @pytest.mark.medium
@@ -25,7 +27,7 @@ class DescribeHistoryNoticeAdversarial:
         self,
         make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
@@ -44,7 +46,7 @@ class DescribeHistoryNoticeAdversarial:
         self,
         make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
@@ -82,7 +84,7 @@ class DescribeHistoryNoticeAdversarial:
         self,
         make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
@@ -102,7 +104,7 @@ class DescribeHistoryNoticeAdversarial:
         self,
         make_result: MakeResult,
         tmp_path: Path,
-        failing_history_write: Callable[..., None],
+        failing_history_write: FailHistoryWrite,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
