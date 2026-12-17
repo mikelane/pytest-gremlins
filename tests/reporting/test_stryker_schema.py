@@ -15,7 +15,7 @@ from typing import (
     cast,
 )
 
-import jsonschema  # type: ignore[import-untyped]  # jsonschema ships no type information
+import jsonschema  # jsonschema ships no type information
 import pytest
 
 from pytest_gremlins.reporting.results import (

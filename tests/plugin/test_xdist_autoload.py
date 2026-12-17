@@ -25,6 +25,8 @@ from tests.cov_samples import (
     write_project,
 )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 AUTOLOAD_OFF_FLAG = '--disable-plugin-autoload'
 NO_XDIST: tuple[list[str], bool] = ([], False)
 

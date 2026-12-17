@@ -28,14 +28,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 DEFAULT_TIMEOUT_SECONDS = 30
 TIMED_OUT = CachedGremlinResult(status='timeout', killing_test=None, execution_time_ms=None)
-
-
-@pytest.fixture(autouse=True)
-def _utf8_child_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make every pytest child these tests spawn write its output as UTF-8."""
-    monkeypatch.setenv('PYTHONIOENCODING', 'utf-8')
 
 
 @pytest.mark.small

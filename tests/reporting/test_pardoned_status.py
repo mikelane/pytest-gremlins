@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from tests.reporting.fixture_types import MakeResult
 
 
-# Declared as the enum, not the literal member, so mypy compares two statuses instead of two distinct literals.
+# Declared as the enum, not the literal member, so ty compares two statuses instead of two distinct literals.
 PARDONED_STATUS: GremlinResultStatus = GremlinResultStatus.PARDONED
 
 

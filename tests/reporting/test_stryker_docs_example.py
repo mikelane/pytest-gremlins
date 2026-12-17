@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import jsonschema  # type: ignore[import-untyped]  # jsonschema ships no type information
+import jsonschema  # jsonschema ships no type information
 import pytest
 
 from tests.json_documents import (

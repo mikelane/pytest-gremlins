@@ -6,6 +6,8 @@ import re
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 _SAMPLE = """
 def classify(n):
     if n > 10:
@@ -53,12 +55,6 @@ def _count(output: str, label: str) -> int:
 def _from_cache(output: str) -> int:
     match = re.search(r'(\d+) gremlins from cache', output)
     return int(match.group(1)) if match else 0
-
-
-@pytest.fixture(autouse=True)
-def _utf8_child_output(utf8_child_output: None) -> None:
-    """Child pytest processes print non-ASCII; make them write UTF-8 so Pytester decodes them on Windows."""
-    del utf8_child_output
 
 
 @pytest.fixture

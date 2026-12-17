@@ -114,7 +114,7 @@ class DescribeTerminalNoticeMarker:
         key = 'terminal_notice'
 
         with pytest.raises(TypeError):
-            TERMINAL_NOTICE[key] = False  # type: ignore[index]  # ty: ignore[invalid-assignment]  # proves it read-only
+            TERMINAL_NOTICE[key] = False  # ty: ignore[invalid-assignment]  # proves it read-only
 
 
 class _RecordingHandler(logging.Handler):

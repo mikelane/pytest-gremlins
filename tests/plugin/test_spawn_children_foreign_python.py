@@ -13,6 +13,8 @@ import sys
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 FOREIGN_PYTHON = shutil.which('python3.11')
 
 _TARGET = """\

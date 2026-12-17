@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 _NO_CATEGORIES = ('-p', 'no:test_categories')
 _EMPTY_OPERATORS_WARNING = '[tool.pytest-gremlins].operators is empty'
 _TARGET = 'def add(a, b):\n    return a + b\n'

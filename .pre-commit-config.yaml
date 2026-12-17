@@ -32,7 +32,7 @@ repos:
       - id: isort
         files: ^(src|tests)/
 
-  # Ruff and mypy run from the uv environment so uv.lock is the single source of
+  # Ruff and ty run from the uv environment so uv.lock is the single source of
   # truth for tool versions: the commit hook, the pre-push hook and GitHub Actions
   # CI all run the versions locked in uv.lock. Prerequisite: `uv` installed
   # (see CONTRIBUTING.md).
@@ -52,11 +52,14 @@ repos:
         types_or: [python, pyi, jupyter]
         require_serial: true
         stages: [pre-commit]
-      - id: mypy-commit
-        name: mypy (strict, commit)
-        entry: uv run --frozen mypy
+      - id: ty-commit
+        name: ty check (gated paths, Python 3.11)
+        entry: >-
+          uv run --frozen ty check --color never
+          src tests scripts benchmarks examples demo hermeticity_gate.py conftest.py sitecustomize.py
+          --python-version 3.11
         language: system
-        files: ^(src|tests)/
+        files: ^((src|tests|scripts|benchmarks|examples|demo)/|(hermeticity_gate|conftest|sitecustomize)\.py$)
         types_or: [python, pyi]
         pass_filenames: false
         stages: [pre-commit]
@@ -133,9 +136,14 @@ repos:
         stages: [pre-push]
         pass_filenames: false
         always_run: true
-      - id: mypy-strict
-        name: mypy (strict)
-        entry: uv run --frozen mypy
+      - id: ty
+        name: ty (Python 3.11 and 3.14)
+        # Each run is labeled on stderr so a failure names the Python version it failed at.
+        entry: >-
+          bash -c 'echo "ty check at Python 3.11" >&2 &&
+          uv run --frozen ty check --color never src tests scripts benchmarks examples demo hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.11 &&
+          echo "ty check at Python 3.14" >&2 &&
+          uv run --frozen ty check --color never src tests scripts benchmarks examples demo hermeticity_gate.py conftest.py sitecustomize.py --python-version 3.14'
         language: system
         stages: [pre-push]
         pass_filenames: false
@@ -158,5 +166,5 @@ ci:
   autoupdate_commit_msg: 'chore: update pre-commit hook versions'
   autoupdate_schedule: weekly
   # uv-based hooks need uv + the project env (absent on pre-commit.ci); cspell may have dict issues there
-  skip: [ruff-check-commit, ruff-format-commit, mypy-commit, cspell]
+  skip: [ruff-check-commit, ruff-format-commit, ty-commit, cspell]
   submodules: false

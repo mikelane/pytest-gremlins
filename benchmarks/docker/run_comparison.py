@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import TypedDict
 
 
 @dataclass
@@ -32,6 +33,17 @@ class BenchmarkResult:
     mutations_total: int
     mutations_killed: int
     error: str | None = None
+
+
+class ConfigSummary(TypedDict):
+    """Mean timing and mutation counts for one tool and configuration."""
+
+    tool: str
+    config: str
+    mean: float
+    stddev: float
+    mutations: int
+    killed: int
 
 
 def create_synthetic_project(work_dir: Path) -> Path:
@@ -749,18 +761,18 @@ def main() -> int:
 
     groups: dict[tuple[str, str], list[BenchmarkResult]] = {}
     for r in all_results:
-        if r.error:
+        if r.error is not None and r.error != '':
             continue
         key = (r.tool, r.config)
         if key not in groups:
             groups[key] = []
         groups[key].append(r)
 
-    summaries = []
+    summaries: list[ConfigSummary] = []
     for (tool, config), group in sorted(groups.items()):
         times = [r.wall_time_seconds for r in group]
         mean_time = statistics.mean(times)
-        stddev = statistics.stdev(times) if len(times) > 1 else 0
+        stddev: float = statistics.stdev(times) if len(times) > 1 else 0
         mutations = group[-1].mutations_total
         killed = group[-1].mutations_killed
         summaries.append(
@@ -779,7 +791,7 @@ def main() -> int:
 
     # Compute speedups
     mutmut_time = next((s['mean'] for s in summaries if s['tool'] == 'mutmut'), None)
-    if mutmut_time:
+    if mutmut_time is not None and mutmut_time != 0:
         print('Speedup vs mutmut:')
         for s in summaries:
             if s['tool'] == 'gremlins':

@@ -20,6 +20,8 @@ from . import _helpers
 if TYPE_CHECKING:
     from pathlib import Path
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 _TARGET = """
 def plain_flag(code):
     if code < 400:

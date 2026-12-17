@@ -10,6 +10,8 @@ import textwrap
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 OPERATOR_TEMPLATE = textwrap.dedent(
     """
     import ast

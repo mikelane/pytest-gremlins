@@ -6,6 +6,8 @@ import pytest
 
 from . import _helpers
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 _TARGET = """
 from pathlib import Path
 

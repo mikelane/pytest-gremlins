@@ -21,6 +21,7 @@ import pytest
 pytestmark = [
     pytest.mark.medium,
     pytest.mark.skipif(sys.version_info < (3, 14), reason='sysmon is the default coverage core only on Python 3.14+'),
+    pytest.mark.usefixtures('utf8_child_output'),
 ]
 
 CALC_MODULE_SOURCE = 'def add(a, b):\n    return a + b\n'

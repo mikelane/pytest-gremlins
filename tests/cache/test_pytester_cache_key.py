@@ -17,6 +17,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 TEST_HASHES = {'tests/test_x.py::test_a': 'hash_a'}
 SURVIVED = CachedGremlinResult(status='survived', killing_test=None, execution_time_ms=None)
 
