@@ -4,6 +4,8 @@
 session installs a fresh assertion-rewrite hook at the front of ``sys.meta_path`` with no ``FinderFronter`` of
 its own, so a target the hook claims (a ``python_files`` match here) could be served by the hook and never
 instrumented.
+
+Calling ``pytest.main`` directly installs the same hook even when neither session loads pytester (#894).
 """
 
 from __future__ import annotations
