@@ -14,6 +14,8 @@ from .module_name_runs import (
     verdicts,
 )
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 _UTIL_INIT = """
 from .core import positive
 

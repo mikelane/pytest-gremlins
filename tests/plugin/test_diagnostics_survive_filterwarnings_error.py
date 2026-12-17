@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 PYTEST_INI_WITH_ESCALATED_WARNINGS = '[pytest]\nfilterwarnings =\n    error\n'
 TARGET = 'def add(a, b):\n    return a + b\n'
 FAST_TEST = (

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from pytest_gremlins._typing_compat import override
 from pytest_gremlins.plugin import _describe_exception
 
 AGE_SOURCE = 'def is_adult(age):\n    return age >= 18\n'
@@ -12,6 +13,7 @@ PYPROJECT = '[tool.pytest.ini_options]\npythonpath = ["src"]\n'
 
 
 class UnprintableError(Exception):
+    @override
     def __str__(self) -> str:
         raise RuntimeError('str() is broken')
 

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from cov_samples import (  # type: ignore[import-not-found]
-    SESSION_ARGS,
-    write_project,
-)
 import pytest
 
 from pytest_gremlins.cache.incremental import XDIST_KEY_PART
 from pytest_gremlins.cache.store import ResultStore
+from tests.cov_samples import (
+    SESSION_ARGS,
+    write_project,
+)
+
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
 
 @pytest.fixture

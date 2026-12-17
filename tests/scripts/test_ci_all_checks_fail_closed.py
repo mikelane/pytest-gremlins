@@ -57,15 +57,20 @@ def _run_verify_script(
     check_result: str,
     event_name: str = 'push',
     release_pr_result: str = 'skipped',
+    typed: str = 'false',
+    typecheck_result: str | None = None,
 ) -> int:
     environment = {
         'EVENT_NAME': event_name,
         'RELEASE_PR_RESULT': release_pr_result,
         'SRC_CHANGED': src,
+        'TYPED_CHANGED': typed,
         'DOCS_CHANGED': docs,
         'CHANGES_RESULT': changes_result,
         **dict.fromkeys(CHECK_RESULT_VARIABLES, check_result),
     }
+    if typecheck_result is not None:
+        environment['TYPECHECK_RESULT'] = typecheck_result
     completed = subprocess.run(
         ['bash', '-c', json_text(_verify_step()['run'])],  # noqa: S607
         env=environment,
@@ -146,6 +151,62 @@ class DescribeAllChecksFailClosed:
 
         assert env['EVENT_NAME'] == '${{ github.event_name }}'
         assert env['RELEASE_PR_RESULT'] == '${{ needs.release-pr.result }}'
+
+
+@pytest.mark.medium
+@POSIX_ONLY
+class DescribeAllChecksOnATypedOnlyChange:
+    """A ty diagnostic anywhere in the gated paths fails All Checks Passed (#1150), not only one under src."""
+
+    def it_passes_the_typed_filter_output_to_the_script(self) -> None:
+        assert json_object(_verify_step()['env'])['TYPED_CHANGED'] == '${{ needs.changes.outputs.typed }}'
+
+    def it_fails_when_type_check_failed_on_a_change_outside_the_src_filter(self) -> None:
+        exit_code = _run_verify_script(
+            changes_result='success',
+            src='false',
+            typed='true',
+            docs='false',
+            check_result='skipped',
+            typecheck_result='failure',
+        )
+
+        assert exit_code == 1
+
+    def it_passes_when_type_check_succeeded_on_a_change_outside_the_src_filter(self) -> None:
+        exit_code = _run_verify_script(
+            changes_result='success',
+            src='false',
+            typed='true',
+            docs='false',
+            check_result='skipped',
+            typecheck_result='success',
+        )
+
+        assert exit_code == 0
+
+    def it_still_fails_when_type_check_failed_on_a_src_change(self) -> None:
+        exit_code = _run_verify_script(
+            changes_result='success',
+            src='true',
+            typed='false',
+            docs='false',
+            check_result='success',
+            typecheck_result='failure',
+        )
+
+        assert exit_code == 1
+
+    def it_passes_when_type_check_was_skipped_because_nothing_typed_changed(self) -> None:
+        exit_code = _run_verify_script(
+            changes_result='success',
+            src='false',
+            typed='false',
+            docs='false',
+            check_result='skipped',
+        )
+
+        assert exit_code == 0
 
 
 def _release_pr_job() -> JsonObject:

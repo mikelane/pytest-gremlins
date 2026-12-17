@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 pytest_plugins = ['pytester']
 
 _SOURCE = 'def add(a, b):\n    return a + b\n'

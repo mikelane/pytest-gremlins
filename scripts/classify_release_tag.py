@@ -40,7 +40,7 @@ def main() -> int:
     args = parser.parse_args()
     line = f'prerelease={str(is_prerelease(args.tag)).lower()}'
     github_output = os.environ.get('GITHUB_OUTPUT')
-    if github_output:
+    if github_output is not None and github_output != '':
         with Path(github_output).open('a') as output:
             output.write(f'{line}\n')
     else:

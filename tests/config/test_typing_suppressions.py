@@ -8,8 +8,9 @@ The grammar, from the typing standards of #1145. ``<reason>`` is at least ``MINI
 - every line that refers to ``Any``, outside an import, with ``# any: <reason>`` on that line.
 
 The baseline file records how many of each kind exist per scanned directory; a key ending in ``/*.py`` covers only
-the files directly in that directory, so ``tests/*.py`` holds the top-level test helpers. The check fails when a
-count is above its baseline or below it, so every change to the counts shows in the pull request that makes it.
+the files directly in that directory, so ``tests/*.py`` holds the top-level test helpers and ``./*.py`` the Python
+files at the repository root. The check fails when a count is above its baseline or below it, so every change to
+the counts shows in the pull request that makes it.
 """
 
 from __future__ import annotations
@@ -28,6 +29,10 @@ import pytest
 
 from pytest_gremlins._typing_compat import override
 from tests.json_documents import json_object_map
+from tests.ty_gated_paths import (
+    TY_GATED_DIRECTORIES,
+    TY_GATED_ROOT_FILES,
+)
 
 if TYPE_CHECKING:
     from tests.json_documents import JsonObject
@@ -35,6 +40,11 @@ if TYPE_CHECKING:
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_PATH = Path(__file__).with_name('typing_suppressions_baseline.json')
 SCANNED_DIRECTORIES = (
+    './*.py',
+    'benchmarks',
+    'demo',
+    'examples',
+    'scripts',
     'src',
     'tests/*.py',
     'tests/benchmark',
@@ -44,10 +54,12 @@ SCANNED_DIRECTORIES = (
     'tests/docs',
     'tests/fixtures',
     'tests/instrumentation',
+    'tests/integration',
     'tests/operators',
     'tests/parallel',
+    'tests/plugin',
+    'tests/reporting',
     'tests/scripts',
-    'tests/small',
 )
 MINIMUM_REASON_LENGTH = 15
 KINDS = ('ty_ignore', 'type_ignore', 'noqa_ann401', 'cast', 'any')
@@ -449,8 +461,8 @@ class DescribeSuppressionCheckEvasion:
                 "value = cast(typ='Any', val=load())  # cast: json was validated by the schema\n",
                 id='cast-typ-keyword',
             ),
-            pytest.param('value = load()  # type: dict[str, Any]\n', id='mypy-type-comment'),
-            pytest.param('def f(a):\n    # type: (Any) -> None\n    pass\n', id='mypy-signature-type-comment'),
+            pytest.param('value = load()  # type: dict[str, Any]\n', id='pep484-type-comment'),
+            pytest.param('def f(a):\n    # type: (Any) -> None\n    pass\n', id='pep484-signature-type-comment'),
             pytest.param(
                 'import typing\nA = typing.Any  # any: data loaded from json before validation\nvalue: A = load()\n',
                 id='assigned-alias-of-any',
@@ -480,6 +492,18 @@ class DescribeSuppressionCheckEvasion:
             'x = f()  # type: ignore[attr-defined]  # fmt: skip and some more words\n',
             'x = f()  # type: ignore[attr-defined]  # NOQA: E501 long enough words\n',
             'x = f()  # type: ignore[attr-defined]  # nosec B101 B102 B103 B104\n',
+            # One case per remaining directive, so dropping any of them from TOOL_DIRECTIVE fails a case. A directive
+            # for a tool the project no longer runs (mypy) is still not a reason.
+            'x = f()  # type: ignore[attr-defined]  # mypy: disable-error-code=attr-defined\n',
+            'x = f()  # type: ignore[attr-defined]  # pyre-ignore[16] and more words here\n',
+            'x = f()  # type: ignore[attr-defined]  # pyre-fixme[16] and more words here\n',
+            'x = f()  # ty: ignore[unresolved-attribute]  # type: int and some more words\n',
+            'x = f()  # type: ignore[attr-defined]  # ty: some directive of length\n',
+            'x = f()  # type: ignore[attr-defined]  # pyright: basic and more words\n',
+            'x = f()  # type: ignore[attr-defined]  # pylint: disable=no-member\n',
+            'x = f()  # type: ignore[attr-defined]  # isort: skip and more words\n',
+            'x = f()  # type: ignore[attr-defined]  # ruff: noqa: E501 more words\n',
+            'x = f()  # type: ignore[attr-defined]  # flake8: noqa and more words\n',
         ],
     )
     def it_does_not_take_a_tool_directive_as_the_reason_for_an_ignore(self, source: str) -> None:
@@ -557,6 +581,29 @@ class DescribeTypingSuppressionsInTheRepository:
             + '\n'.join(differences)
         )
 
+    @pytest.mark.parametrize('directory', [d for d in SCANNED_DIRECTORIES if '*' not in d])
+    def it_scans_only_directories_that_exist(self, directory: str) -> None:
+        assert (REPO_ROOT / directory).is_dir()
+
+    def it_scans_every_tests_subdirectory_that_holds_python_files(self) -> None:
+        subdirectories_with_python = {
+            f'tests/{child.name}'
+            for child in (REPO_ROOT / 'tests').iterdir()
+            if child.is_dir() and any(child.rglob('*.py'))
+        }
+
+        assert subdirectories_with_python - set(SCANNED_DIRECTORIES) == set()
+
+    @pytest.mark.parametrize('directory', TY_GATED_DIRECTORIES)
+    def it_scans_every_directory_ty_gates(self, directory: str) -> None:
+        # ``tests`` is scanned as its root files plus one entry per subdirectory, so either form counts.
+        assert {directory, f'{directory}/*.py'} & set(SCANNED_DIRECTORIES)
+
+    @pytest.mark.parametrize('filename', TY_GATED_ROOT_FILES)
+    def it_scans_every_root_file_ty_gates(self, filename: str) -> None:
+        assert './*.py' in SCANNED_DIRECTORIES
+        assert (REPO_ROOT / filename).is_file()
+
     def it_records_the_baseline_for_exactly_the_scanned_directories(self) -> None:
         assert sorted(_load_baseline()) == sorted(SCANNED_DIRECTORIES)
 
@@ -579,6 +626,17 @@ class DescribeTypingSuppressionsInTheRepository:
 
         assert [str(finding) for finding in scan.findings] == [
             'pkg/top.py:1: cast() needs a "# cast: <reason>" of 15+ characters here or above'
+        ]
+
+    def it_names_root_files_without_a_dot_prefix_for_the_root_key(self, tmp_path: Path) -> None:
+        (tmp_path / 'pkg').mkdir()
+        (tmp_path / 'top.py').write_text('y = cast(int, v)\n', encoding='utf-8')
+        (tmp_path / 'pkg' / 'nested.py').write_text('y = cast(int, v)\n', encoding='utf-8')
+
+        scan = scan_directory('./*.py', root=tmp_path)
+
+        assert [str(finding) for finding in scan.findings] == [
+            'top.py:1: cast() needs a "# cast: <reason>" of 15+ characters here or above'
         ]
 
     @pytest.mark.parametrize('key', ['missing', 'missing/*.py'])

@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import (
-    TYPE_CHECKING,
-    cast,
-)
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
 from _pytest.config.argparsing import (
@@ -16,6 +13,7 @@ from _pytest.config.argparsing import (
 import pytest
 
 from pytest_gremlins.cache.incremental import IncrementalCache
+from pytest_gremlins.cache.types import CachedGremlinResult
 from pytest_gremlins.config import (
     GremlinConfig,
     load_config,
@@ -29,15 +27,11 @@ from pytest_gremlins.plugin import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from pytest_gremlins.cache.types import CachedGremlinResult
+
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
 DEFAULT_TIMEOUT_SECONDS = 30
-
-
-@pytest.fixture(autouse=True)
-def _utf8_child_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make every pytest child these tests spawn write its output as UTF-8."""
-    monkeypatch.setenv('PYTHONIOENCODING', 'utf-8')
+TIMED_OUT = CachedGremlinResult(status='timeout', killing_test=None, execution_time_ms=None)
 
 
 @pytest.mark.small
@@ -126,7 +120,11 @@ class DescribeMutantTimeoutCacheKey:
     def it_misses_when_the_timeout_differs(self, tmp_path: Path) -> None:
         cache = IncrementalCache(tmp_path / 'cache')
         cache.cache_result(
-            'g001', 'src', {'test_a': 'h'}, cast('CachedGremlinResult', {'status': 'timeout'}), mutant_timeout=1
+            'g001',
+            'src',
+            {'test_a': 'h'},
+            TIMED_OUT,
+            mutant_timeout=1,
         )
 
         try:
@@ -137,13 +135,15 @@ class DescribeMutantTimeoutCacheKey:
     def it_hits_when_the_timeout_matches(self, tmp_path: Path) -> None:
         cache = IncrementalCache(tmp_path / 'cache')
         cache.cache_result(
-            'g001', 'src', {'test_a': 'h'}, cast('CachedGremlinResult', {'status': 'timeout'}), mutant_timeout=1
+            'g001',
+            'src',
+            {'test_a': 'h'},
+            TIMED_OUT,
+            mutant_timeout=1,
         )
 
         try:
-            assert cache.get_cached_result('g001', 'src', {'test_a': 'h'}, mutant_timeout=1) == cast(
-                'CachedGremlinResult', {'status': 'timeout'}
-            )
+            assert cache.get_cached_result('g001', 'src', {'test_a': 'h'}, mutant_timeout=1) == TIMED_OUT
         finally:
             cache.close()
 

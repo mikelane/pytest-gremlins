@@ -303,6 +303,7 @@ class ListMethodOperator:
         if method == 'append':
             # append(x) -> insert(0, x) - adds at beginning instead of end
             mutated = copy.deepcopy(node)
+            assert isinstance(mutated.func, ast.Attribute)
             mutated.func.attr = 'insert'
             # Prepend 0 as the first argument
             zero_node = ast.Constant(value=0)
@@ -366,6 +367,19 @@ def register_all_examples() -> None:
 # for completeness as documentation.
 
 
+def _constant_value(node: ast.AST) -> object:
+    """Return the value held by a constant node."""
+    assert isinstance(node, ast.Constant)
+    return node.value
+
+
+def _called_method_name(node: ast.AST) -> str:
+    """Return the method name of an ``obj.method(...)`` call node."""
+    assert isinstance(node, ast.Call)
+    assert isinstance(node.func, ast.Attribute)
+    return node.func.attr
+
+
 def _run_example_tests() -> None:
     """Run basic tests to verify the operators work.
 
@@ -383,8 +397,8 @@ def _run_example_tests() -> None:
     assert op.can_mutate(node) is True
     mutations = op.mutate(node)
     assert len(mutations) == 1
-    assert mutations[0].value == ''
-    assert node.value == 'hello'  # Original unchanged
+    assert _constant_value(mutations[0]) == ''
+    assert _constant_value(node) == 'hello'  # Original unchanged
     print('  PASSED')
 
     # Test HttpMethodOperator
@@ -395,13 +409,13 @@ def _run_example_tests() -> None:
     node = ast.parse('"POST"', mode='eval').body
     assert op2.can_mutate(node) is True
     mutations = op2.mutate(node)
-    assert mutations[0].value == 'GET'
+    assert _constant_value(mutations[0]) == 'GET'
     print('  PASSED')
 
     # Test case preservation
     node = ast.parse('"post"', mode='eval').body
     mutations = op2.mutate(node)
-    assert mutations[0].value == 'get'
+    assert _constant_value(mutations[0]) == 'get'
     print('  Case preservation PASSED')
 
     # Test ListMethodOperator
@@ -415,7 +429,7 @@ def _run_example_tests() -> None:
             mutations = op3.mutate(node)
             assert len(mutations) == 1
             # Verify mutation changed append to insert
-            assert mutations[0].func.attr == 'insert'
+            assert _called_method_name(mutations[0]) == 'insert'
             print('  PASSED')
             break
 

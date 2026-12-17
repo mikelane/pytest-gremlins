@@ -16,6 +16,8 @@ from pytest_gremlins.notices import (
 )
 from pytest_gremlins.plugin import _session_for
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 TARGET = 'def add(a, b):\n    return a + b\n'
 FAST_TEST = (
     'import pytest\nfrom target import add\n\n\n@pytest.mark.small\ndef test_add():\n    assert add(1, 2) == 3\n'

@@ -9,12 +9,15 @@ module again as ``pytest_rerunfailures``, which pluggy rejects, so every gremlin
 from __future__ import annotations
 
 import pytest
-from rerun_samples import (  # type: ignore[import-not-found]
+
+from tests.rerun_samples import (
     FLAKY_UNDER_GREMLINS_TEST,
     GREMLIN_ARGS,
     SAMPLE,
     verdicts,
 )
+
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
 SESSION_ARGS = ('--disable-plugin-autoload', '-p', 'gremlins')
 # Inherited, so gremlin runs (which pass ``--no-cov`` when pytest-cov is installed) still know that option.

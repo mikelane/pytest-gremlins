@@ -18,13 +18,16 @@ the baseline (#679).
 from __future__ import annotations
 
 import pytest
-from rerun_samples import (  # type: ignore[import-not-found]
+
+from tests.rerun_samples import (
     FLAKY_WEAK_TEST,
     SAMPLE,
     survivor_count,
     verdicts,
     write_flaky_project,
 )
+
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
 
 @pytest.mark.medium

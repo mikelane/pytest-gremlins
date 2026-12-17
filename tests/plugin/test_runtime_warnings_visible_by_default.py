@@ -10,18 +10,14 @@ import sys
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 TARGET = 'def add(a, b):\n    return a + b\n'
 FAST_TEST = (
     'import pytest\nfrom target import add\n\n\n@pytest.mark.small\ndef test_add():\n    assert add(1, 2) == 3\n'
 )
 NOTICE_PREFIX = 'pytest-gremlins: warning: '
 DIRECTORY_OPEN_ERROR = PermissionError if sys.platform == 'win32' else IsADirectoryError
-
-
-@pytest.fixture(autouse=True)
-def utf8_child_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make child pytest processes write UTF-8 so the parent decodes their notices on Windows (cp1252 otherwise)."""
-    monkeypatch.setenv('PYTHONIOENCODING', 'utf-8')
 
 
 @pytest.mark.medium

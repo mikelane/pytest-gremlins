@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 PRAGMA_TARGET = 'def add(a, b):\n    return a + b  # gremlin: pardon[no-such-code] because\n'
 FAST_TEST = (
     'import pytest\nfrom target import add\n\n\n@pytest.mark.small\ndef test_add():\n    assert add(1, 2) == 3\n'

@@ -7,7 +7,7 @@ timing information for each phase of execution.
 Note: This is a diagnostic script, not part of the main library. Some lint
 rules are relaxed for convenience (subprocess calls, dynamic imports, etc.)
 """
-# ruff: noqa: ANN401, PLR0915
+# ruff: noqa: PLR0915
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ class TimingResult:
 
     phase: str
     duration_ms: float
-    details: dict[str, Any] = field(default_factory=dict)
+    details: dict[str, Any] = field(default_factory=dict)  # any: profiling details hold values of any type
 
 
 @dataclass
@@ -67,9 +67,9 @@ class ProfilingResults:
 
     phases: list[TimingResult] = field(default_factory=list)
     total_time_ms: float = 0.0
-    metadata: dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)  # any: profiling details hold values of any type
 
-    def add_phase(self, phase: str, duration_ms: float, **details: Any) -> None:
+    def add_phase(self, phase: str, duration_ms: float, **details: object) -> None:
         """Add a timing result for a phase."""
         self.phases.append(TimingResult(phase=phase, duration_ms=duration_ms, details=details))
 
@@ -80,7 +80,7 @@ class ProfilingResults:
                 return p
         return None
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:  # any: profiling details hold values of any type
         """Convert to dictionary for serialization."""
         return {
             'phases': [{'phase': p.phase, 'duration_ms': p.duration_ms, 'details': p.details} for p in self.phases],
@@ -96,7 +96,7 @@ class _Timer:
         self.name = name
         self.results = results
         self.start_time = 0.0
-        self.details: dict[str, Any] = {}
+        self.details: dict[str, Any] = {}  # any: profiling details hold values of any type
 
     def __enter__(self) -> Self:
         self.start_time = time.perf_counter()

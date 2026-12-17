@@ -13,6 +13,8 @@ import textwrap
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 Installer = Callable[..., Path]
 
 UNKNOWN_OPERATOR = 'Unknown operator'
@@ -107,7 +109,7 @@ def _run(pytester: pytest.Pytester, *args: str, in_process: bool = False) -> pyt
 
 def _output(result: pytest.RunResult) -> str:
     """Return stdout and stderr: warnings raised during configure are written to stderr."""
-    return result.stdout.str() + result.stderr.str()
+    return '\n'.join([*result.outlines, *result.errlines])
 
 
 def _count(result: pytest.RunResult, text: str) -> int:

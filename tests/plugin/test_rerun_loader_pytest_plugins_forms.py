@@ -9,12 +9,15 @@ names ``-p pytest_rerunfailures`` on its command line only.
 from __future__ import annotations
 
 import pytest
-from rerun_samples import (  # type: ignore[import-not-found]
+
+from tests.rerun_samples import (
     FLAKY_UNDER_GREMLINS_TEST,
     GREMLIN_ARGS,
     SAMPLE,
     verdicts,
 )
+
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
 SESSION_ARGS = ('--disable-plugin-autoload', '-p', 'gremlins', '-p', 'pytest_rerunfailures')
 EXPECTED = {'Zapped': 1, 'Survived': 1, 'Error': 0}
@@ -34,7 +37,7 @@ def _write_project(
 
 
 def _run(pytester: pytest.Pytester) -> str:
-    return pytester.runpytest_subprocess(*GREMLIN_ARGS, *SESSION_ARGS).stdout.str()
+    return '\n'.join(pytester.runpytest_subprocess(*GREMLIN_ARGS, *SESSION_ARGS).outlines)
 
 
 @pytest.mark.medium

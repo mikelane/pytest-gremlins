@@ -4,14 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 SOURCE = 'def add(a, b):\n    return a + b\n'
 TEST = 'from calc import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n'
-
-
-@pytest.fixture(autouse=True)
-def _utf8_child_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make every pytest child these tests spawn write its output as UTF-8."""
-    monkeypatch.setenv('PYTHONIOENCODING', 'utf-8')
 
 
 def _run(pytester: pytest.Pytester, timeout: int, *extra: str) -> str:
@@ -22,7 +18,7 @@ def _run(pytester: pytest.Pytester, timeout: int, *extra: str) -> str:
         f'--gremlin-mutant-timeout={timeout}',
         *extra,
     )
-    return result.stdout.str()
+    return '\n'.join(result.outlines)
 
 
 @pytest.mark.medium

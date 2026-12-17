@@ -22,7 +22,7 @@ from pathlib import Path
 import re
 import sys
 
-import yaml  # type: ignore[import-untyped]
+import yaml
 
 INPUTS_HEADING = 'Action Inputs'
 OUTPUTS_HEADING = 'Action Outputs'
@@ -127,7 +127,7 @@ def _code_text(cell: str, column: str, heading: str) -> str:
     match = CODE_SPAN.fullmatch(cell)
     if match is None:
         raise ParseError(f'"{heading}" {column} cell {cell!r} is not in code formatting (backticks)')
-    return match.group(1)
+    return str(match.group(1))
 
 
 def _unquote(default: str) -> str:

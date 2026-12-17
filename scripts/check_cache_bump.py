@@ -183,7 +183,7 @@ def markers_changed_since_last_release(repo: Path) -> tuple[str, list[str]] | No
         file is missing, unreadable, not UTF-8, or has no marker in it).
     """
     tag = previous_release_tag(None, repo)
-    previous_markers = released_markers(tag, repo) if tag else None
+    previous_markers = released_markers(tag, repo) if tag is not None and tag != '' else None
     if tag is None or previous_markers is None:
         return None
     try:
@@ -196,7 +196,7 @@ def markers_changed_since_last_release(repo: Path) -> tuple[str, list[str]] | No
 def _check(args: argparse.Namespace) -> tuple[str, list[str], str]:
     """Run the check for the parsed arguments; return the version checked, its problems and the message on a pass."""
     changelog = _read_changelog(args.changelog)
-    version: str = newest_version(changelog) if args.newest else args.version
+    version = newest_version(changelog) if args.newest else str(args.version)
     version = version.removeprefix('v')
     if not version:
         raise CannotCheckError('the version is empty')

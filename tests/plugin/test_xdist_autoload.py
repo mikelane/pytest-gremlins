@@ -8,14 +8,9 @@ arguments`` and score ERROR.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import cast
 from unittest.mock import MagicMock
 
-from cov_samples import (  # type: ignore[import-not-found]
-    SESSION_ARGS,
-    assert_gremlins_ran_cleanly,
-    write_project,
-)
 import pytest
 
 from pytest_gremlins.plugin import (
@@ -24,12 +19,19 @@ from pytest_gremlins.plugin import (
 from pytest_gremlins.verdicts import (
     _build_test_command,
 )
+from tests.cov_samples import (
+    SESSION_ARGS,
+    assert_gremlins_ran_cleanly,
+    write_project,
+)
+
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
 AUTOLOAD_OFF_FLAG = '--disable-plugin-autoload'
 NO_XDIST: tuple[list[str], bool] = ([], False)
 
 
-def _config(*, loaded: tuple[str, ...] = (), autoload_flag_in_addopts: bool = False) -> Any:
+def _config(*, loaded: tuple[str, ...] = (), autoload_flag_in_addopts: bool = False) -> pytest.Config:
     """Return a config whose plugin manager has registered exactly the ``loaded`` plugin names."""
     manager = MagicMock(spec=pytest.PytestPluginManager)
     manager.hasplugin.side_effect = lambda name: name in loaded
@@ -38,7 +40,8 @@ def _config(*, loaded: tuple[str, ...] = (), autoload_flag_in_addopts: bool = Fa
     config.option = SimpleNamespace()
     config.getini.return_value = [AUTOLOAD_OFF_FLAG] if autoload_flag_in_addopts else []
     config.rootpath = None
-    return config
+    # cast: MagicMock(spec=pytest.Config) answers every attribute the code under test reads, as a Config does
+    return cast('pytest.Config', config)  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the mock has what the code under test reads
 
 
 @pytest.fixture

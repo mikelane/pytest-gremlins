@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 
     from pytest_gremlins.cache.types import CachedGremlinResult
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 TEST_HASHES = {'tests/test_x.py::test_a': 'hash_a'}
 SAME_EFFECTIVE_TIMEOUT = 60
 ZAPPED: CachedGremlinResult = {'status': 'zapped', 'killing_test': 'tests/test_x.py::test_a', 'execution_time_ms': 1.0}

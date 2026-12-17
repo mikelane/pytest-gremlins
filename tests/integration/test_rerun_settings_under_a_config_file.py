@@ -9,10 +9,13 @@ restricts reruns more than the baseline did, a flaky test is not rerun and greml
 from __future__ import annotations
 
 import pytest
-from rerun_samples import (  # type: ignore[import-not-found]
+
+from tests.rerun_samples import (
     run_gremlins,
     survivor_count,
 )
+
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
 _CI_TOML_WITH_TRAILING_SPACE_PATTERN = '[tool.pytest.ini_options]\nreruns = 2\nrerun_except = ["xyz "]\n'
 

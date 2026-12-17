@@ -11,6 +11,8 @@ import re
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 SAMPLE = """
 def classify(n):
     if n > 10:

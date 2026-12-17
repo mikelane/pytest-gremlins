@@ -11,11 +11,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from rerun_samples import (  # type: ignore[import-not-found]
+
+from tests.rerun_samples import (
     GREMLIN_ARGS,
     SAMPLE,
     verdicts,
 )
+
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
 STRONG_TEST = """
 from sample import classify
@@ -35,16 +38,6 @@ ROOTDIR_PHRASE = 'gremlin runs start in the rootdir'
 SCORED_VERDICTS = {'Zapped': 2, 'Survived': 0, 'Error': 0}
 # Lets a test in a subdirectory import ``sample`` from the project root.
 SYS_PATH_CONFTEST = 'import sys\nsys.path.insert(0, "..")\n'
-
-
-@pytest.fixture(autouse=True)
-def utf8_child_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make child pytest processes write UTF-8 so the parent decodes their output on any platform.
-
-    pytest-test-categories prints bullet characters; on Windows the child would write them in the
-    locale code page (cp1252) and ``Pytester`` fails to decode that as UTF-8.
-    """
-    monkeypatch.setenv('PYTHONIOENCODING', 'utf-8')
 
 
 def _write_project(pytester: pytest.Pytester, *, tests_dir: str = '') -> Path:

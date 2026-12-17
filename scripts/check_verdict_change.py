@@ -22,7 +22,6 @@ import argparse
 import ast
 from collections import Counter
 from collections.abc import (
-    Callable,
     Collection,
     Iterable,
     Mapping,
@@ -186,7 +185,10 @@ def guarded_changes(changed: Iterable[str], deleted: Iterable[str], guarded: Col
     return sorted(guarded_paths | deleted_modules)
 
 
-def verdicts_from_report(report: Mapping[str, Any], sample_root: Path) -> dict[str, str]:
+def verdicts_from_report(
+    report: Mapping[str, Any],  # any: a pytest-gremlins report is parsed JSON with no fixed shape
+    sample_root: Path,
+) -> dict[str, str]:
     """Map each gremlin in a pytest-gremlins JSON report to its verdict.
 
     A gremlin is named by its path inside the sample, line, operator and description rather than its id: the id
@@ -323,7 +325,7 @@ def _guarded_changes_command(args: argparse.Namespace) -> int:
 
 def _run_command(args: argparse.Namespace) -> int:
     verdicts = _run_sample(args.sample, args.workdir)
-    if not verdicts:
+    if verdicts is None or len(verdicts) == 0:
         print(f'pytest-gremlins wrote no gremlin results for the sample at {args.sample}', file=sys.stderr)
         return EXIT_NO_REPORT
     markers = _installed_markers()
@@ -339,7 +341,8 @@ def _run_command(args: argparse.Namespace) -> int:
 def _load_run(path: Path) -> tuple[dict[str, str], Markers]:
     run = json.loads(path.read_text(encoding='utf-8'))
     markers = Markers(cache_version=run['cache_version'], runner_fidelity_version=run['runner_fidelity_version'])
-    return run['verdicts'], markers
+    verdicts = {str(name): str(verdict) for name, verdict in run['verdicts'].items()}
+    return verdicts, markers
 
 
 def _compare_command(args: argparse.Namespace) -> int:
@@ -388,8 +391,7 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run one subcommand and return its exit code."""
     args = _parser().parse_args(argv)
-    handler: Callable[[argparse.Namespace], int] = args.handler
-    return handler(args)
+    return int(args.handler(args))
 
 
 if __name__ == '__main__':

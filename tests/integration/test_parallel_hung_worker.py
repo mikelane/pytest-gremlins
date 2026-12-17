@@ -8,15 +8,18 @@ left running.
 
 from __future__ import annotations
 
-from pathlib import Path
 import subprocess
 import sys
 import time
+from typing import TYPE_CHECKING
 
 import pytest
 
 from tests.integration._helpers import verdicts
 from tests.process_liveness import is_alive
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 pytestmark = [
     pytest.mark.usefixtures('utf8_child_output'),
