@@ -64,10 +64,11 @@ class _RecordingExecutor(StandInExecutor):
 
 
 @pytest.fixture
-def start_reports() -> Iterator[pool._StartReports]:
-    reports = pool._StartReports(ctx=multiprocessing.get_context())
-    yield reports
-    reports.close()
+def start_reports() -> Iterator[pool._ProgressSender]:
+    reader, writer = multiprocessing.Pipe(duplex=False)
+    yield pool._ProgressSender(connection=writer, lock=multiprocessing.Lock())
+    reader.close()
+    writer.close()
 
 
 @pytest.fixture
@@ -90,7 +91,7 @@ class DescribeWorkerPoolsInstallSigtermCleanup:
         assert _RecordingExecutor.created_with['initializer'] is pool._init_worker
 
     def it_keeps_the_sigterm_cleanup_when_the_worker_also_reports_its_starts(
-        self, monkeypatch: pytest.MonkeyPatch, start_reports: pool._StartReports
+        self, monkeypatch: pytest.MonkeyPatch, start_reports: pool._ProgressSender
     ) -> None:
         calls: list[str] = []
         monkeypatch.setattr(process_tree, 'install_worker_sigterm_cleanup', lambda: calls.append('sigterm cleanup'))
