@@ -273,7 +273,8 @@ The summary does not show a run with no score as 0%. When every eligible gremlin
 Mutation Score card and the gauge read `n/a`, the gauge ring stays empty and a line under the summary says no gremlin
 reached a verdict. When no gremlin was eligible (all pardoned, or none generated), they read `n/a` too and the line
 says so. When only some errored (a partial run), the card keeps the conservative score (errors stay in the
-denominator) and the line says how many eligible gremlins reached a verdict. A complete run shows no line.
+denominator) and the line says how many eligible gremlins reached a verdict. For a failed or partial run the line also
+says how many gremlins errored and points to the Errored Gremlins section. A complete run shows no line.
 
 ### Trend Chart
 
@@ -325,6 +326,11 @@ When the chart plots partial runs, a note counts them ("2 partial runs are plott
 The **Run details** list under the chart shows every run in the history file, scored or not, with its date and time.
 Entries written before these fields existed have a score but no `evaluation_status`; they are plotted as before and
 listed with the status `unknown`, never `complete`.
+
+!!! note "Known limitation"
+    History entries do not record skipped files. A run that skipped a file can
+    plot a higher score than it would have with that file included, so check the skipped
+    files list above the charts before reading a rise in the trend as an improvement.
 
 ### Accessibility
 

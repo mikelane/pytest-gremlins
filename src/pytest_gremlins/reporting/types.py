@@ -72,7 +72,7 @@ class StrykerScoreCounts(TypedDict):
 
 
 class StrykerEvaluation(TypedDict):
-    """How much of the eligible gremlins reached a verdict, beside the embedded pytest-gremlins score."""
+    """How many of the eligible gremlins reached a verdict, beside the embedded pytest-gremlins score."""
 
     status: str
     eligible: int
@@ -112,7 +112,7 @@ class StrykerReport(TypedDict):
 
 
 class JsonEvaluation(TypedDict):
-    """How much of the eligible gremlins reached a verdict; shared by the summary and each file entry."""
+    """How many of the eligible gremlins reached a verdict; shared by the summary and each file entry."""
 
     eligible: int
     evaluated: int

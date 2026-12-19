@@ -97,7 +97,7 @@ class DescribeHtmlFailedRunSummary:
 
         assert (
             '<p class="evaluation-note" role="status">The run failed: none of the 3 eligible gremlins reached a '
-            'verdict, so there is no score.</p>'
+            'verdict, so there is no score. 3 gremlins errored: see Errored Gremlins below.</p>'
         ) in html
 
     def it_draws_a_neutral_gauge_ring_not_a_red_zero_percent_one(self, failed_score: MutationScore) -> None:
@@ -153,7 +153,7 @@ class DescribeHtmlPartialRunSummary:
 
         assert (
             '<p class="evaluation-note" role="status">The run is partial: 3 of 4 eligible gremlins (75.0%) reached '
-            'a verdict. The score counts the rest as not caught.</p>'
+            'a verdict. The score counts the rest as not caught. 1 gremlin errored: see Errored Gremlins below.</p>'
         ) in html
 
 

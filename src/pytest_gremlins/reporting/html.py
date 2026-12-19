@@ -78,18 +78,26 @@ def _score_text(score: MutationScore) -> str:
     return f'{reported_score:.0f}%'
 
 
+def _errored_pointer(score: MutationScore) -> str:
+    """Say how many gremlins errored and where the report lists them."""
+    noun = 'gremlin' if score.error == 1 else 'gremlins'
+    return f'{score.error} {noun} errored: see Errored Gremlins below.'
+
+
 def _evaluation_note(score: MutationScore) -> str:
     """One sentence saying why a run's score is missing or provisional, or ``''`` for a complete run."""
     if score.evaluation_status is EvaluationStatus.NO_ELIGIBLE_GREMLINS:
         return 'No gremlin was eligible: every gremlin was pardoned or none was generated, so there is no score.'
     if score.evaluation_status is EvaluationStatus.FAILED:
         return (
-            f'The run failed: none of the {score.eligible} eligible gremlins reached a verdict, so there is no score.'
+            f'The run failed: none of the {score.eligible} eligible gremlins reached a verdict, so there is no score. '
+            f'{_errored_pointer(score)}'
         )
     if score.evaluation_status is EvaluationStatus.PARTIAL:
         return (
             f'The run is partial: {score.evaluated} of {score.eligible} eligible gremlins '
-            f'({score.completeness:.1f}%) reached a verdict. The score counts the rest as not caught.'
+            f'({score.completeness:.1f}%) reached a verdict. The score counts the rest as not caught. '
+            f'{_errored_pointer(score)}'
         )
     return ''
 
