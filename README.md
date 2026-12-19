@@ -101,6 +101,11 @@ Survived: 18 gremlins (11%)
 Timeout: 5 gremlins (3%)
 Error: 2 gremlins (1%)
 
+Warning: incomplete run: 2 of 167 gremlins errored and have no verdict.
+Mutation score: 88.0% (conservative: errored gremlins count as not killed)
+Score among evaluated gremlins: 89.0%
+Completeness: 165 / 167 gremlins (98%)
+
 Top surviving gremlins:
   src/auth.py:42                   >= to >               (comparison)
   src/utils.py:17                  + to -                (arithmetic)

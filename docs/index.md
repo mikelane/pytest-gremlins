@@ -44,6 +44,8 @@ pytest --gremlins
 Zapped: 8 gremlins (80%)
 Survived: 2 gremlins (20%)
 
+Mutation score: 80.0%
+
 Top surviving gremlins:
   src/auth.py:42              >= to >              (comparison)
   src/utils.py:17             + to -               (arithmetic)

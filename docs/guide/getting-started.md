@@ -161,6 +161,8 @@ with the project directory shortened to `/home/you/calc`):
 Zapped: 9 gremlins (75%)
 Survived: 3 gremlins (25%)
 
+Mutation score: 75.0%
+
 Top surviving gremlins:
   /home/you/calc/calculator.py:8 > to >=              (comparison)
   /home/you/calc/calculator.py:8 boundary shift +/-1  (boundary)
@@ -178,7 +180,7 @@ Each survivor line shows the location, what the gremlin changed, and the operato
 |------|---------|
 | **Zapped** | Your tests caught these mutations - good! |
 | **Survived** | Your tests missed these mutations - these are test gaps |
-| **Mutation Score** | `(zapped + timeout) / (total - pardoned)`, as a percentage (higher is better). The console doesn't print it; the `Zapped` percentage is `zapped / total`. The JSON report's `summary.percentage` holds the score. |
+| **Mutation Score** | `(zapped + timeout) / (total - pardoned)`, as a percentage (higher is better). The console prints it as `Mutation score:` after the counts (rounded down, so a run with a survivor never shows `100.0%`); the `Zapped` percentage is `zapped / total`. The JSON report's `summary.percentage` holds the same score. |
 
 In this example, all three survivors are on line 8, `return n > 0` in `is_positive()`:
 
@@ -215,6 +217,8 @@ Now you should see:
 
 Zapped: 12 gremlins (100%)
 Survived: 0 gremlins (0%)
+
+Mutation score: 100.0%
 
 Run with --gremlin-report=html for detailed report.
 =======================================  =======================================

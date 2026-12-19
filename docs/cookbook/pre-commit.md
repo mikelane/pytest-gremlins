@@ -190,6 +190,8 @@ SKIP=gremlins-quick git commit -m "feat: quick fix"
 
    Zapped: 8 gremlins (80%)
    Survived: 2 gremlins (20%)
+
+   Mutation score: 80.0%
    ```
 
 ## Troubleshooting

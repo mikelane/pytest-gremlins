@@ -37,15 +37,25 @@ as the plugin resolved them, which is usually absolute. Up to ten survivors are 
 ```text
 ======================= pytest-gremlins mutation report ========================
 
-Zapped: 142 gremlins (85%)
-Survived: 18 gremlins (11%)
+Zapped: 142 gremlins (93%)
+Survived: 3 gremlins (2%)
 Timeout: 5 gremlins (3%)
 Error: 2 gremlins (1%)
+
+Warning: incomplete run: 2 of 152 gremlins errored and have no verdict.
+Mutation score: 96.7% (conservative: errored gremlins count as not killed)
+Score among evaluated gremlins: 98.0%
+Completeness: 150 / 152 gremlins (98%)
 
 Top surviving gremlins:
   /home/you/project/src/auth.py:42 > to >=              (comparison)
   /home/you/project/src/utils.py:17 + to -               (arithmetic)
   /home/you/project/src/api.py:88 return value to None (return)
+
+Top errored gremlins:
+  /home/you/project/src/db.py:12           ImportError: cannot import name 'connect'
+... and 1 more errored gremlin not listed.
+Full error output: run with --gremlin-report=json (error_output field) or --gremlin-report=html.
 
 Run with --gremlin-report=html for detailed report.
 =======================================  =======================================
@@ -57,7 +67,7 @@ Timeout, Error, and Pardoned lines only appear when their count is greater than 
 The percentages on these lines are shares of all gremlins (`zapped / total` for the Zapped
 line). They are not the mutation score, which counts timeouts as kills and leaves pardoned
 gremlins out: `(zapped + timeout) / (total - pardoned)`. In this example the mutation score is
-(142 + 5) / 167 = 88%, not 85%. The JSON report's `summary.percentage` holds the mutation
+(142 + 5) / 152 = 96.7%, not 93%. The JSON report's `summary.percentage` holds the mutation
 score; see [Understanding Mutation Score](#understanding-mutation-score).
 
 ### Console Output Sections
@@ -81,16 +91,59 @@ Shows the most important surviving gremlins to fix. Each line contains:
 - **Mutation** - What changed (e.g., `> to >=`)
 - **Operator** - Which operator created this gremlin, in parentheses
 
+**Run Status and Mutation Score:**
+
+After the counts, the summary states how much of the run reached a verdict. A gremlin reaches a verdict when
+it is zapped, survives or times out (confirmed); errored gremlins have none, and pardoned gremlins are not
+eligible. The same numbers are in the JSON report's `summary` (`percentage`, `evaluated_score`,
+`completeness`, `evaluation_status`), and the terminal and JSON figures agree.
+Percentages printed in the console are rounded down, never to the nearest value: to one decimal place for the
+scores and to a whole percent for completeness. A run with a survivor therefore never prints `100.0%`, and an
+incomplete run never prints `100%`.
+
+| Status | When | Output |
+|--------|------|--------|
+| `complete` | Every eligible gremlin reached a verdict | `Mutation score: 82.0%` |
+| `partial` | Some, not all, reached a verdict | A warning that the run is incomplete, the conservative score, the score among evaluated gremlins and the completeness |
+| `failed` | No eligible gremlin reached a verdict | `No gremlin reached a verdict: N of N errored. ...` and no score |
+| `no_eligible_gremlins` | Every gremlin was pardoned | `No eligible gremlins: every gremlin was pardoned, so there is no mutation score.` and no score |
+
+A `partial` run prints:
+
+```text
+Warning: incomplete run: 2 of 10 gremlins errored and have no verdict.
+Mutation score: 70.0% (conservative: errored gremlins count as not killed)
+Score among evaluated gremlins: 87.5%
+Completeness: 8 / 10 gremlins (80%)
+```
+
+The conservative score is `percentage`: errored gremlins stay in the denominator. The score among evaluated
+gremlins leaves them out, so read it next to the completeness: the gremlins that errored may differ from the
+ones that ran.
+
+A `failed` run prints no score, because it says nothing about your tests:
+
+```text
+Zapped: 0 gremlins (0%)
+Survived: 0 gremlins (0%)
+Error: 12 gremlins (100%)
+
+No gremlin reached a verdict: 12 of 12 errored. The score says nothing about the tests; fix the errors below first.
+
+Top errored gremlins:
+  /home/you/project/src/auth.py:42         RuntimeError: the gremlin run cannot continue
+... and 11 more errored gremlins not listed.
+Full error output: run with --gremlin-report=json (error_output field) or --gremlin-report=html.
+```
+
 **Errored Gremlins:**
 
-The terminal summary counts errored gremlins on the `Error` line but doesn't list them. To see
-why each one errored, use the HTML report's "Errored Gremlins" table or the `error_output`
-field in the JSON report.
-
-The Python API's `ConsoleReporter` (`pytest_gremlins.reporting.console`) adds a
-`Top errored gremlins:` section that the terminal summary doesn't have. It lists up to ten
-errored gremlins, each with its location and the last line of its error output (up to 120
-characters).
+Whenever any gremlin errored, the summary adds a `Top errored gremlins:` section. It lists up to ten
+errored gremlins, each with its location and the last line of its error output (up to 120 characters), then
+points to the JSON report's `error_output` field and the HTML report's "Errored Gremlins" table for the
+full output. A gremlin that errored without printing anything is counted on the `Error` line but not listed;
+when any gremlin goes unlisted, a line after the list says how many (`... and N more errored gremlins not listed.`).
+The Python API's `ConsoleReporter` (`pytest_gremlins.reporting.console`) prints the same section.
 
 **Cache Statistics (when caching enabled):**
 
@@ -533,7 +586,7 @@ When the JSON report is requested, a run with no gremlins at all writes it with 
 | `operator` | string | Operator that created this gremlin |
 | `description` | string | Human-readable mutation description |
 | `killing_test` | string | Present when a killing test was recorded (normally on zapped gremlins). The test that caught the mutation when it is known; `unknown` when the gremlin run failed without naming a test. `<collection>` means the mutant stopped the suite from loading, so no test ran. If the unmutated suite cannot load in the gremlin subprocess, such load failures are reported with status `error` instead |
-| `error_output` | string | Present only when the run produced error output: for status `error`, the captured stderr or error message, such as a timeout that was downgraded or a crash outside a test; for status `timeout`, the last 1000 characters each of stdout and stderr that the run printed before it was killed |
+| `error_output` | string | Present only when the run produced error output: for status `error`, the captured stderr or error message (stderr longer than 2000 characters keeps its start and its end, so the closing exception line survives, with `[...]` where the middle was cut), such as a timeout that was downgraded or a crash outside a test; for status `timeout`, the last 1000 characters each of stdout and stderr that the run printed before it was killed |
 | `execution_time_ms` | float | Wall-clock milliseconds for this gremlin's test run, including any pytest-rerunfailures attempts inside it. Sequential, `--gremlin-parallel` and `--gremlin-batch` runs all record it. A verdict reused from the incremental cache carries the time stored with it. Absent when no time is known: a pardoned gremlin, a gremlin that errored before its run started, or a cached verdict stored without a time |
 | `selected_tests` | list[string] | Present only when tests were selected: the pytest node ids run against this gremlin |
 

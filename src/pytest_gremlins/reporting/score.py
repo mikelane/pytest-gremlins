@@ -246,4 +246,4 @@ class MutationScore:
         Returns:
             List of GremlinResult objects with ERROR status and non-empty error_output.
         """
-        return [r for r in self.results if r.status == GremlinResultStatus.ERROR and r.error_output][:limit]
+        return [r for r in self.results if r.status == GremlinResultStatus.ERROR and r.error_output.strip()][:limit]
