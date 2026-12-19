@@ -27,6 +27,15 @@ LIGHTWEIGHT_CANNOT_VERIFY_EXIT_CODE = 70
 REWRITE_API_BROKEN_PREFIX = 'pytest-gremlins: assertion rewriting is unavailable with pytest'
 """Start of the ``error_output`` of a run aborted because pytest's assertion-rewrite API changed (#617)."""
 
+RUNNER_ERROR_MAX_CHARS = 2000
+"""Characters of a failed run's stderr kept in its ``error_output``."""
+
+RUNNER_ERROR_HEAD_CHARS = 1000
+"""Characters kept from the start of an overlong stderr; the rest of the budget goes to its end."""
+
+RUNNER_ERROR_CUT_MARK = '\n[...]\n'
+"""Marks where the middle of an overlong stderr was dropped."""
+
 TIMEOUT_OUTPUT_TAIL_CHARS = 1000
 """Characters kept from the end of each stream (stdout, stderr) of a timed-out run (#984)."""
 
@@ -46,9 +55,9 @@ def describe_runner_error(returncode: int, stderr: bytes | None) -> str:
         stderr: Captured stderr, if any.
 
     Returns:
-        Up to 2000 characters of stderr, prefixed for those two exit codes.
+        Up to ``RUNNER_ERROR_MAX_CHARS`` characters of stderr, prefixed for those two exit codes.
     """
-    detail = stderr.decode(errors='replace')[:2000] if stderr is not None else ''
+    detail = _keep_both_ends(stderr.decode(errors='replace')) if stderr is not None else ''
     if returncode == LIGHTWEIGHT_CANNOT_VERIFY_EXIT_CODE:
         return f'lightweight runner could not verify the selected tests: {detail}'.rstrip()
     if returncode == REWRITE_API_BROKEN_EXIT_CODE:
@@ -61,6 +70,18 @@ def describe_runner_error(returncode: int, stderr: bytes | None) -> str:
             f'the private pytest API pytest-gremlins relies on, so the gremlin run was aborted. {detail}'
         ).rstrip()
     return detail
+
+
+def _keep_both_ends(text: str) -> str:
+    """Cut an overlong stderr in the middle, keeping its start and its end.
+
+    The start holds the bootstrap's own one-line explanation of a crash; the end holds the exception
+    line of a traceback, which startup noise (a failing ``.pth`` hook, say) would push out of a head-only cut.
+    """
+    if len(text) <= RUNNER_ERROR_MAX_CHARS:
+        return text
+    tail_chars = RUNNER_ERROR_MAX_CHARS - RUNNER_ERROR_HEAD_CHARS - len(RUNNER_ERROR_CUT_MARK)
+    return text[:RUNNER_ERROR_HEAD_CHARS] + RUNNER_ERROR_CUT_MARK + text[-tail_chars:]
 
 
 def describe_timeout_output(expired: subprocess.TimeoutExpired) -> str:

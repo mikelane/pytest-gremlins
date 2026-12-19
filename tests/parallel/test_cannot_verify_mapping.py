@@ -50,6 +50,24 @@ class DescribeDescribeRunnerError:
     def it_truncates_long_stderr(self) -> None:
         assert len(describe_runner_error(2, b'x' * 5000)) == 2000
 
+    def it_keeps_the_exception_line_at_the_end_of_long_stderr(self) -> None:
+        stderr = b'  File "noise.py", line 1, in <module>\n' * 100 + b'RuntimeError: boom'
+
+        assert describe_runner_error(2, stderr).endswith('\nRuntimeError: boom')
+
+    def it_keeps_the_first_line_of_long_stderr(self) -> None:
+        stderr = b'pytest-gremlins: the gremlin subprocess crashed\n' + b'x' * 5000
+
+        assert describe_runner_error(2, stderr).startswith('pytest-gremlins: the gremlin subprocess crashed\nxxx')
+
+    def it_marks_where_the_middle_of_long_stderr_was_dropped(self) -> None:
+        stderr = b'a' * 3000 + b'b' * 3000
+
+        assert describe_runner_error(2, stderr) == 'a' * 1000 + '\n[...]\n' + 'b' * 993
+
+    def it_keeps_stderr_of_exactly_the_limit_whole(self) -> None:
+        assert describe_runner_error(2, b'y' * 2000) == 'y' * 2000
+
     def it_prefixes_an_empty_stderr_with_the_lightweight_runner_message(self) -> None:
         assert describe_runner_error(LIGHTWEIGHT_CANNOT_VERIFY_EXIT_CODE, b'').startswith('lightweight runner')
 
