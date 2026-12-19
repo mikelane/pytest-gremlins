@@ -89,6 +89,11 @@ class DescribeErroredGremlinLines:
     def it_returns_nothing_when_the_errors_have_no_output(self, make_result: MakeResult) -> None:
         assert errored_gremlin_lines(MutationScore.from_results([make_result(ERROR)])) == []
 
+    def it_lists_no_gremlin_whose_error_output_is_only_whitespace(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results([make_result(ERROR, error_output='  \n \t ')])
+
+        assert errored_gremlin_lines(score) == []
+
     def it_cuts_each_error_line_to_one_hundred_twenty_characters(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(ERROR, error_output='x' * 500)])
 
