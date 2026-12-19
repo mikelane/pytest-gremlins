@@ -110,7 +110,7 @@ class DescribeErroredGremlinLines:
 
         assert listed == [f'e.py:{n}' for n in range(1, 11)]
 
-    def it_is_what_the_console_reporter_prints(self, make_result: MakeResult) -> None:
+    def it_matches_the_lines_the_console_reporter_prints(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(ERROR, error_output='boom'), make_result(ZAPPED)])
         output = StringIO()
 

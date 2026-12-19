@@ -143,7 +143,9 @@ class DescribeCompleteRun:
         assert _counts(output)['Survived'] > 0
         assert _line_value(output, 'Mutation score:') == f'{_summary(pytester_with_markers)["percentage"]:.1f}%'
 
-    def it_prints_no_incomplete_warning_nor_errored_section(self, pytester_with_markers: pytest.Pytester) -> None:
+    def it_prints_neither_an_incomplete_warning_nor_an_errored_gremlins_section(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
         result = _run(pytester_with_markers, sample=_SAMPLE, test_sample=_STRONG_POSITIVE_TESTS + _ADULT_TESTS)
 
         output = result.stdout.str()
@@ -248,7 +250,7 @@ class DescribeFailedRun:
         errored_section = failed_output.split(_ERRORED_HEADER)[1]
         assert 'RuntimeError: the gremlin run cannot continue' in errored_section
 
-    def it_reports_the_failed_status_in_the_json_report(
+    def it_agrees_with_the_json_report_on_the_failed_status(
         self, failed_output: str, pytester_with_markers: pytest.Pytester
     ) -> None:
         summary = _summary(pytester_with_markers)
@@ -271,7 +273,7 @@ class DescribeRunWithNoEligibleGremlins:
     def it_prints_no_mutation_score(self, pardoned_output: str) -> None:
         assert 'Mutation score' not in pardoned_output
 
-    def it_reports_the_status_in_the_json_report(
+    def it_agrees_with_the_json_report_on_the_no_eligible_gremlins_status(
         self, pardoned_output: str, pytester_with_markers: pytest.Pytester
     ) -> None:
         summary = _summary(pytester_with_markers)

@@ -38,11 +38,11 @@ def errored_gremlin_lines(score: MutationScore, limit: int = ERRORED_GREMLIN_LIM
         The section's lines, ending with a pointer to the reports that hold the full output; empty when no
         errored gremlin has any error output.
     """
-    errors = score.top_errors(limit=limit)
-    if not errors:
+    errored_results = score.top_errors(limit=limit)
+    if not errored_results:
         return []
     lines = ['Top errored gremlins:']
-    for result in errors:
+    for result in errored_results:
         gremlin = result.gremlin
         location = f'{gremlin.file_path}:{gremlin.line_number}'
         last_line = neutralize_control_characters(result.error_output.strip().split('\n')[-1][:ERROR_LINE_MAX_CHARS])
@@ -173,8 +173,7 @@ class ConsoleReporter:
     def _write_errors(self, score: MutationScore) -> None:
         """Write the top errored gremlins with stderr excerpts.
 
-        Uses limit=10 (vs top_errors() default of 5) to show more context
-        in the console, matching the limit used by _write_survivors().
+        Delegates to `errored_gremlin_lines`, shared with the pytest terminal summary.
         """
         for line in errored_gremlin_lines(score):
             self._write_line(line)
