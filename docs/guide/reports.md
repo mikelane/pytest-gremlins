@@ -426,6 +426,9 @@ The directory is created automatically if it does not exist.
 
 ### JSON Schema
 
+The report follows a published, versioned JSON Schema; see [JSON Report Schema](report-schema.md) for where it
+lives and what it guarantees. An example report:
+
 ```json
 {
   "summary": {
