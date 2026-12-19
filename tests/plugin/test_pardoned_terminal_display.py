@@ -10,7 +10,9 @@ import pytest
 
 from pytest_gremlins.instrumentation.gremlin import Gremlin
 from pytest_gremlins.plugin import (
+    GateOutcome,
     GremlinSession,
+    _evaluate_exit_gates,
     _set_session,
     pytest_terminal_summary,
 )
@@ -18,6 +20,7 @@ from pytest_gremlins.reporting.results import (
     GremlinResult,
     GremlinResultStatus,
 )
+from pytest_gremlins.reporting.score import MutationScore
 
 pytestmark = pytest.mark.usefixtures('hooks_read_global_session')
 
@@ -139,74 +142,73 @@ class DescribeAuditPardonsTerminalListing:
         )
 
 
+def _strict_pardons_outcomes(*, strict_pardons: bool) -> list[GateOutcome]:
+    gremlin = _make_pardoned_gremlin()
+    pardoned = GremlinResult(gremlin=gremlin, status=GremlinResultStatus.PARDONED)
+    session = GremlinSession(enabled=True, strict_pardons=strict_pardons, gremlins=[gremlin], results=[pardoned])
+    return _evaluate_exit_gates(session, MutationScore.from_results(session.results))
+
+
 @pytest.mark.small
 class DescribeStrictPardonsCIFailure:
-    """--strict-pardons must cause non-zero exit when any pardons exist."""
+    """--strict-pardons must fail the gate when any pardons exist."""
 
-    def it_calls_pytest_exit_when_strict_pardons_true_and_pardons_exist(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        gremlin = _make_pardoned_gremlin()
-        pardoned = GremlinResult(gremlin=gremlin, status=GremlinResultStatus.PARDONED)
-        session = GremlinSession(enabled=True, strict_pardons=True, gremlins=[gremlin], results=[pardoned])
-        _set_session(session)
+    def it_fails_the_gate_when_strict_pardons_is_true_and_pardons_exist(self) -> None:
+        outcomes = _strict_pardons_outcomes(strict_pardons=True)
 
-        exit_calls: list[tuple[str, int]] = []
+        assert outcomes == [
+            GateOutcome(
+                terminal_line='Strict pardons failed: 1 pardoned gremlins exist',
+                failure_message=(
+                    '--strict-pardons: 1 pardoned gremlins exist. Zap the 1 pardoned gremlins or drop --strict-pardons.'
+                ),
+                failed=True,
+            )
+        ]
 
-        def fake_exit(msg: str, returncode: int = 1) -> None:
-            exit_calls.append((msg, returncode))
+    def it_names_the_pardoned_count_in_the_failure_message(self) -> None:
+        outcomes = _strict_pardons_outcomes(strict_pardons=True)
 
-        monkeypatch.setattr(pytest, 'exit', fake_exit)
+        assert [outcome.failure_message for outcome in outcomes] == [
+            '--strict-pardons: 1 pardoned gremlins exist. Zap the 1 pardoned gremlins or drop --strict-pardons.'
+        ]
 
-        tr = MagicMock(spec=TerminalReporter)
-        tr.config = MagicMock()  # TerminalReporter.config is set in __init__; bare-mock: ok
-        tr.config.getoption.return_value = None
-        tr.config.pluginmanager.get_plugin.return_value = None
+    def it_passes_the_gate_when_strict_pardons_is_false_and_pardons_exist(self) -> None:
+        outcomes = _strict_pardons_outcomes(strict_pardons=False)
 
-        pytest_terminal_summary(tr, exitstatus=0, config=MagicMock())  # dynamic attrs; bare-mock: ok
+        assert outcomes == []
 
-        assert len(exit_calls) == 1, 'pytest.exit was not called for strict_pardons=True with pardons'
-        assert exit_calls[0][1] == 1, f'Expected exit returncode 1, got {exit_calls[0][1]}'
+    def it_logs_a_warning_when_the_gate_fails(self, caplog: pytest.LogCaptureFixture) -> None:
+        with caplog.at_level('WARNING', logger='pytest_gremlins.plugin'):
+            _strict_pardons_outcomes(strict_pardons=True)
 
-    def it_exit_message_includes_pardoned_count(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        gremlin = _make_pardoned_gremlin()
-        pardoned = GremlinResult(gremlin=gremlin, status=GremlinResultStatus.PARDONED)
-        session = GremlinSession(enabled=True, strict_pardons=True, gremlins=[gremlin], results=[pardoned])
-        _set_session(session)
+        assert [record.getMessage() for record in caplog.records] == [
+            'strict-pardons failed: 1 pardoned gremlins exist'
+        ]
 
-        exit_calls: list[tuple[str, int]] = []
+    def it_passes_the_gate_when_strict_pardons_is_true_and_no_pardons_exist(self) -> None:
+        session = GremlinSession(enabled=True, strict_pardons=True)
+        score = MutationScore(total=4, zapped=4, survived=0, timeout=0, error=0, pardoned=0, results=())
 
-        def fake_exit(msg: str, returncode: int = 1) -> None:
-            exit_calls.append((msg, returncode))
+        outcomes = _evaluate_exit_gates(session, score)
 
-        monkeypatch.setattr(pytest, 'exit', fake_exit)
+        assert outcomes == []
 
-        tr = MagicMock(spec=TerminalReporter)
-        tr.config = MagicMock()  # TerminalReporter.config is set in __init__; bare-mock: ok
-        tr.config.getoption.return_value = None
-        tr.config.pluginmanager.get_plugin.return_value = None
 
-        pytest_terminal_summary(tr, exitstatus=0, config=MagicMock())  # dynamic attrs; bare-mock: ok
+@pytest.mark.small
+class DescribeGateOrder:
+    """Every failing pardon gate is reported, strict first, then the percentage ceiling, then the count ceiling."""
 
-        assert len(exit_calls) == 1
-        assert '1' in exit_calls[0][0], f'Exit message missing count: {exit_calls[0][0]}'
+    def it_returns_each_failing_pardon_gate_in_order(self) -> None:
+        session = GremlinSession(enabled=True, strict_pardons=True, max_pardons_pct=10.0, max_pardons=1)
+        score = MutationScore(total=10, zapped=8, survived=0, timeout=0, error=0, pardoned=2, results=())
 
-    def it_does_not_exit_when_strict_pardons_false_and_pardons_exist(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        gremlin = _make_pardoned_gremlin()
-        pardoned = GremlinResult(gremlin=gremlin, status=GremlinResultStatus.PARDONED)
-        session = GremlinSession(enabled=True, strict_pardons=False, gremlins=[gremlin], results=[pardoned])
-        _set_session(session)
+        outcomes = _evaluate_exit_gates(session, score)
 
-        exit_calls: list[tuple[str, int]] = []
-
-        def fake_exit(msg: str, returncode: int = 1) -> None:
-            exit_calls.append((msg, returncode))
-
-        monkeypatch.setattr(pytest, 'exit', fake_exit)
-
-        tr = MagicMock(spec=TerminalReporter)
-        tr.config = MagicMock()  # TerminalReporter.config is set in __init__; bare-mock: ok
-        tr.config.getoption.return_value = None
-        tr.config.pluginmanager.get_plugin.return_value = None
-
-        pytest_terminal_summary(tr, exitstatus=0, config=MagicMock())  # dynamic attrs; bare-mock: ok
-
-        assert len(exit_calls) == 0, 'pytest.exit was called unexpectedly when strict_pardons=False'
+        assert [outcome.failure_message for outcome in outcomes] == [
+            '--strict-pardons: 2 pardoned gremlins exist. Zap the 2 pardoned gremlins or drop --strict-pardons.',
+            'Pardoned gremlins (20.0%) exceed the 10.0% limit.'
+            ' Zap the 2 pardoned gremlins or raise --gremlin-max-pardons-pct.',
+            '--max-pardons=1 exceeded — 2 pardons active (limit: 1).'
+            ' Zap the 2 pardoned gremlins or raise --max-pardons.',
+        ]

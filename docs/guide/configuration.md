@@ -571,6 +571,8 @@ Completeness gate failed: 93.4% of eligible gremlins reached a verdict (156 of 1
 A failure is written in red and bold, and the line goes on to say where to look (the "Top errored gremlins"
 section and the `error_output` field of the JSON report) and which option or key to lower.
 
+- **Without the terminal reporter** (`-p no:terminal`), the gate still decides the exit code, and a failing
+  gate's line is written to stderr. The pardon gates behave the same way.
 - **Below the threshold:** the session exits 1. Completeness exactly at the threshold passes; the gate compares
   the counts, so 29 of 100 meets a threshold of 29.
 - **No verdicts at all:** a run with eligible gremlins and no verdict is 0% complete, so it fails at any threshold

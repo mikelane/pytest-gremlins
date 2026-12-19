@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import logging
 from unittest.mock import (
-    AsyncMock,
     MagicMock,
     patch,
 )
@@ -20,6 +19,7 @@ import pytest
 from pytest_gremlins import plugin
 from pytest_gremlins.plugin import (
     GremlinSession,
+    _apply_exit_gates,
     pytest_terminal_summary,
 )
 from pytest_gremlins.reporting.score import MutationScore
@@ -114,10 +114,10 @@ def _score(*, evaluated: int, errored: int, pardoned: int = 0) -> MutationScore:
 
 def _summarize(
     monkeypatch: pytest.MonkeyPatch, score: MutationScore, *, min_completeness_pct: float | None, exitstatus: int = 0
-) -> tuple[MagicMock | AsyncMock, list[str]]:
-    """Run the terminal summary over ``score`` and return the stand-in ``pytest.exit`` and the printed lines."""
-    _, stand_in_exit, lines = _run_summary(monkeypatch, score, min_completeness_pct, exitstatus)
-    return stand_in_exit, lines
+) -> tuple[int, list[str]]:
+    """Decide the gates over ``score``, print the summary, and return the session's exit status and the gate lines."""
+    _, exit_status, lines = _run_summary(monkeypatch, score, min_completeness_pct, exitstatus)
+    return exit_status, lines
 
 
 def _summarize_with_reporter(
@@ -130,21 +130,22 @@ def _summarize_with_reporter(
 
 def _run_summary(
     monkeypatch: pytest.MonkeyPatch, score: MutationScore, min_completeness_pct: float | None, exitstatus: int
-) -> tuple[MagicMock, MagicMock | AsyncMock, list[str]]:
+) -> tuple[MagicMock, int, list[str]]:
     filler_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
     session = GremlinSession(
         enabled=True, gremlins=[filler_gremlin], report_formats=[], min_completeness_pct=min_completeness_pct
     )
     monkeypatch.setattr(plugin, '_session_for', lambda _config: session)
+    monkeypatch.setattr(plugin, '_is_xdist_worker', lambda _config: False)
+    pytest_session = MagicMock(spec=pytest.Session)
+    pytest_session.exitstatus = exitstatus
     reporter = MagicMock(spec=pytest.TerminalReporter)
-    with (
-        patch('pytest_gremlins.plugin.MutationScore.from_results', return_value=score),
-        patch('pytest_gremlins.plugin.pytest.exit') as stand_in_exit,
-    ):
+    with patch('pytest_gremlins.plugin.MutationScore.from_results', return_value=score):
+        _apply_exit_gates(pytest_session)
         pytest_terminal_summary(reporter, exitstatus=exitstatus, config=MagicMock())  # dynamic attrs; bare-mock: ok
     written = [str(call.args[0]) for call in reporter.write_line.call_args_list if call.args]
     lines = [line for line in written if line.startswith('Completeness gate')]
-    return reporter, stand_in_exit, lines
+    return reporter, pytest_session.exitstatus, lines
 
 
 @pytest.mark.small
@@ -152,19 +153,19 @@ class DescribeGateThreshold:
     """The gate compares completeness with the threshold; reaching it exactly passes."""
 
     def it_passes_a_run_exactly_at_the_threshold(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        exit_call, _ = _summarize(monkeypatch, _score(evaluated=29, errored=71), min_completeness_pct=29.0)
+        exit_status, _ = _summarize(monkeypatch, _score(evaluated=29, errored=71), min_completeness_pct=29.0)
 
-        exit_call.assert_not_called()
+        assert exit_status == pytest.ExitCode.OK
 
     def it_fails_a_run_just_below_the_threshold(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        exit_call, _ = _summarize(monkeypatch, _score(evaluated=28, errored=72), min_completeness_pct=29.0)
+        exit_status, _ = _summarize(monkeypatch, _score(evaluated=28, errored=72), min_completeness_pct=29.0)
 
-        assert exit_call.call_args.kwargs['returncode'] == pytest.ExitCode.TESTS_FAILED
+        assert exit_status == pytest.ExitCode.TESTS_FAILED
 
     def it_passes_a_partial_run_above_the_threshold(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        exit_call, _ = _summarize(monkeypatch, _score(evaluated=9, errored=1), min_completeness_pct=80.0)
+        exit_status, _ = _summarize(monkeypatch, _score(evaluated=9, errored=1), min_completeness_pct=80.0)
 
-        exit_call.assert_not_called()
+        assert exit_status == pytest.ExitCode.OK
 
 
 @pytest.mark.small
@@ -181,14 +182,16 @@ class DescribeGateLine:
             f'below the minimum of 29%; 72 errored. {_ADVICE}'
         ]
 
-    def it_exits_with_the_printed_gate_line_as_its_message(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        exit_call, lines = _summarize(monkeypatch, _score(evaluated=1, errored=2), min_completeness_pct=50.5)
+    def it_prints_the_gate_line_and_holds_the_exit_line_back_until_the_summary_is_out(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _, lines = _summarize(monkeypatch, _score(evaluated=1, errored=2), min_completeness_pct=50.5)
 
         assert lines == [
             'Completeness gate failed: 33.3% of eligible gremlins reached a verdict (1 of 3), '
             f'below the minimum of 50.5%; 2 errored. {_ADVICE}'
         ]
-        assert exit_call.call_args.args == (lines[0],)
+        assert capsys.readouterr().err == ''
 
     def it_states_the_pass_with_the_completeness_and_threshold(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _, lines = _summarize(monkeypatch, _score(evaluated=9, errored=1), min_completeness_pct=80.0)
@@ -199,9 +202,9 @@ class DescribeGateLine:
         ]
 
     def it_prints_no_gate_line_when_the_gate_is_unset(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        exit_call, lines = _summarize(monkeypatch, _score(evaluated=0, errored=5), min_completeness_pct=None)
+        exit_status, lines = _summarize(monkeypatch, _score(evaluated=0, errored=5), min_completeness_pct=None)
 
-        exit_call.assert_not_called()
+        assert exit_status == pytest.ExitCode.OK
         assert lines == []
 
 
@@ -257,9 +260,9 @@ class DescribeNoEligibleGremlins:
     """With nothing eligible there is nothing to be incomplete: the gate is not applied, and says so."""
 
     def it_does_not_fail_an_all_pardoned_run(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        exit_call, _ = _summarize(monkeypatch, _score(evaluated=0, errored=0, pardoned=3), min_completeness_pct=100.0)
+        exit_status, _ = _summarize(monkeypatch, _score(evaluated=0, errored=0, pardoned=3), min_completeness_pct=100.0)
 
-        exit_call.assert_not_called()
+        assert exit_status == pytest.ExitCode.OK
 
     def it_says_the_gate_was_not_applied(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _, lines = _summarize(monkeypatch, _score(evaluated=0, errored=0, pardoned=3), min_completeness_pct=100.0)
@@ -277,11 +280,11 @@ class DescribeExistingFailure:
     def it_does_not_replace_a_non_zero_exit_status(
         self, monkeypatch: pytest.MonkeyPatch, exitstatus: pytest.ExitCode
     ) -> None:
-        exit_call, _ = _summarize(
+        exit_status, _ = _summarize(
             monkeypatch, _score(evaluated=0, errored=5), min_completeness_pct=50.0, exitstatus=exitstatus
         )
 
-        exit_call.assert_not_called()
+        assert exit_status == exitstatus
 
     def it_still_reports_the_gate_failure(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _, lines = _summarize(

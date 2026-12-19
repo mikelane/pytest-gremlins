@@ -17,7 +17,6 @@ from _pytest.config.argparsing import (
     OptionGroup,
     Parser,
 )
-from _pytest.terminal import TerminalReporter
 import pytest
 
 from pytest_gremlins import plugin
@@ -27,10 +26,11 @@ from pytest_gremlins.config import (
     merge_configs,
 )
 from pytest_gremlins.plugin import (
+    GateOutcome,
     GremlinSession,
+    _evaluate_exit_gates,
     pytest_addoption,
     pytest_configure,
-    pytest_terminal_summary,
 )
 from pytest_gremlins.reporting.score import MutationScore
 
@@ -74,90 +74,67 @@ class DescribeMaxPardons:
         assert opt_kwargs.get('type') is int
         assert opt_kwargs.get('default') is None
 
-    def it_does_not_exit_when_max_pardons_is_none(self) -> None:
-        mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
-        session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons=None)
+    def it_decides_no_pardon_count_gate_when_max_pardons_is_none(self) -> None:
+        session = GremlinSession(enabled=True, max_pardons=None)
         score = MutationScore(total=10, zapped=5, survived=3, timeout=0, error=0, pardoned=2, results=())
-        mock_reporter = MagicMock(spec=TerminalReporter)
 
-        with (
-            patch('pytest_gremlins.plugin._get_session', return_value=session),
-            patch('pytest_gremlins.plugin.MutationScore.from_results', return_value=score),
-            patch('pytest_gremlins.plugin.pytest') as mock_pytest,
-        ):
-            pytest_terminal_summary(mock_reporter, exitstatus=0, config=MagicMock())  # dynamic attrs; bare-mock: ok
+        outcomes = _evaluate_exit_gates(session, score)
 
-        mock_pytest.exit.assert_not_called()
+        assert outcomes == []
 
-    def it_does_not_exit_when_the_pardoned_count_is_within_the_limit(self) -> None:
-        mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
-        session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons=5)
+    def it_passes_the_gate_when_the_pardoned_count_is_within_the_limit(self) -> None:
+        session = GremlinSession(enabled=True, max_pardons=5)
         # 2 pardoned — within limit of 5
         score = MutationScore(total=10, zapped=8, survived=0, timeout=0, error=0, pardoned=2, results=())
-        mock_reporter = MagicMock(spec=TerminalReporter)
 
-        with (
-            patch('pytest_gremlins.plugin._get_session', return_value=session),
-            patch('pytest_gremlins.plugin.MutationScore.from_results', return_value=score),
-            patch('pytest_gremlins.plugin.pytest') as mock_pytest,
-        ):
-            pytest_terminal_summary(mock_reporter, exitstatus=0, config=MagicMock())  # dynamic attrs; bare-mock: ok
+        outcomes = _evaluate_exit_gates(session, score)
 
-        mock_pytest.exit.assert_not_called()
+        assert outcomes == []
 
-    def it_does_not_exit_when_the_pardoned_count_equals_the_limit(self) -> None:
-        mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
-        session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons=5)
+    def it_passes_the_gate_when_the_pardoned_count_equals_the_limit(self) -> None:
+        session = GremlinSession(enabled=True, max_pardons=5)
         # exactly at limit — not exceeding
         score = MutationScore(total=10, zapped=5, survived=0, timeout=0, error=0, pardoned=5, results=())
-        mock_reporter = MagicMock(spec=TerminalReporter)
 
-        with (
-            patch('pytest_gremlins.plugin._get_session', return_value=session),
-            patch('pytest_gremlins.plugin.MutationScore.from_results', return_value=score),
-            patch('pytest_gremlins.plugin.pytest') as mock_pytest,
-        ):
-            pytest_terminal_summary(mock_reporter, exitstatus=0, config=MagicMock())  # dynamic attrs; bare-mock: ok
+        outcomes = _evaluate_exit_gates(session, score)
 
-        mock_pytest.exit.assert_not_called()
+        assert outcomes == []
 
-    def it_exits_when_pardoned_exceeds_limit(self) -> None:
-        mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
-        session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons=5)
+    def it_fails_the_gate_with_its_line_and_message_when_pardoned_exceeds_the_limit(self) -> None:
+        session = GremlinSession(enabled=True, max_pardons=5)
         # 7 pardoned — exceeds limit of 5
         score = MutationScore(total=10, zapped=3, survived=0, timeout=0, error=0, pardoned=7, results=())
-        mock_reporter = MagicMock(spec=TerminalReporter)
 
-        with (
-            patch('pytest_gremlins.plugin._get_session', return_value=session),
-            patch('pytest_gremlins.plugin.MutationScore.from_results', return_value=score),
-            patch('pytest_gremlins.plugin.pytest') as mock_pytest,
-        ):
-            pytest_terminal_summary(mock_reporter, exitstatus=0, config=MagicMock())  # dynamic attrs; bare-mock: ok
+        outcomes = _evaluate_exit_gates(session, score)
 
-        mock_pytest.exit.assert_called_once()
-        exit_call_args = mock_pytest.exit.call_args
-        exit_message = exit_call_args.args[0] if exit_call_args.args else exit_call_args.kwargs.get('msg', '')
-        assert exit_call_args.kwargs.get('returncode') == 1
-        assert '7' in exit_message
-        assert '5' in exit_message
-        assert '--max-pardons' in exit_message
+        assert outcomes == [
+            GateOutcome(
+                terminal_line='Max pardons exceeded: 7 pardoned gremlins — limit is 5',
+                failure_message=(
+                    '--max-pardons=5 exceeded — 7 pardons active (limit: 5).'
+                    ' Zap the 7 pardoned gremlins or raise --max-pardons.'
+                ),
+                failed=True,
+            )
+        ]
 
-    def it_exits_when_pardoned_exceeds_zero_limit(self) -> None:
-        mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
-        session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons=0)
+    def it_fails_the_gate_when_one_pardon_exceeds_a_zero_limit(self) -> None:
+        session = GremlinSession(enabled=True, max_pardons=0)
         # 1 pardoned — exceeds 0 limit
         score = MutationScore(total=5, zapped=4, survived=0, timeout=0, error=0, pardoned=1, results=())
-        mock_reporter = MagicMock(spec=TerminalReporter)
 
-        with (
-            patch('pytest_gremlins.plugin._get_session', return_value=session),
-            patch('pytest_gremlins.plugin.MutationScore.from_results', return_value=score),
-            patch('pytest_gremlins.plugin.pytest') as mock_pytest,
-        ):
-            pytest_terminal_summary(mock_reporter, exitstatus=0, config=MagicMock())  # dynamic attrs; bare-mock: ok
+        outcomes = _evaluate_exit_gates(session, score)
 
-        mock_pytest.exit.assert_called_once()
+        assert outcomes == [
+            GateOutcome(
+                terminal_line='Max pardons exceeded: 1 pardoned gremlins — limit is 0',
+                failure_message=(
+                    '--max-pardons=0 exceeded — 1 pardons active (limit: 0).'
+                    ' Zap the 1 pardoned gremlins or raise --max-pardons.'
+                ),
+                failed=True,
+            )
+        ]
 
     def it_prefers_the_cli_value_over_the_toml_value(self) -> None:
         file_config = GremlinConfig(max_pardons=2)
@@ -174,19 +151,12 @@ class DescribeMaxPardons:
         assert merged.max_pardons == 3
 
     def it_logs_info_when_pardoned_within_limit(self, caplog: pytest.LogCaptureFixture) -> None:
-        mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
-        session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons=5)
+        session = GremlinSession(enabled=True, max_pardons=5)
         # 2 pardoned — within limit of 5
         score = MutationScore(total=10, zapped=8, survived=0, timeout=0, error=0, pardoned=2, results=())
-        mock_reporter = MagicMock(spec=TerminalReporter)
 
-        with (
-            caplog.at_level(logging.INFO, logger='pytest_gremlins.plugin'),
-            patch('pytest_gremlins.plugin._get_session', return_value=session),
-            patch('pytest_gremlins.plugin.MutationScore.from_results', return_value=score),
-            patch('pytest_gremlins.plugin.pytest'),
-        ):
-            pytest_terminal_summary(mock_reporter, exitstatus=0, config=MagicMock())  # dynamic attrs; bare-mock: ok
+        with caplog.at_level(logging.INFO, logger='pytest_gremlins.plugin'):
+            _evaluate_exit_gates(session, score)
 
         info_records = [r for r in caplog.records if r.levelno == logging.INFO]
         assert len(info_records) == 1
@@ -194,18 +164,11 @@ class DescribeMaxPardons:
         assert '5' in info_records[0].message
 
     def it_logs_warning_when_pardoned_exceeds_limit(self, caplog: pytest.LogCaptureFixture) -> None:
-        mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
-        session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons=5)
+        session = GremlinSession(enabled=True, max_pardons=5)
         score = MutationScore(total=10, zapped=3, survived=0, timeout=0, error=0, pardoned=7, results=())
-        mock_reporter = MagicMock(spec=TerminalReporter)
 
-        with (
-            caplog.at_level(logging.WARNING, logger='pytest_gremlins.plugin'),
-            patch('pytest_gremlins.plugin._get_session', return_value=session),
-            patch('pytest_gremlins.plugin.MutationScore.from_results', return_value=score),
-            patch('pytest_gremlins.plugin.pytest'),
-        ):
-            pytest_terminal_summary(mock_reporter, exitstatus=0, config=MagicMock())  # dynamic attrs; bare-mock: ok
+        with caplog.at_level(logging.WARNING, logger='pytest_gremlins.plugin'):
+            _evaluate_exit_gates(session, score)
 
         assert len(caplog.records) == 1
         assert caplog.records[0].levelno == logging.WARNING
