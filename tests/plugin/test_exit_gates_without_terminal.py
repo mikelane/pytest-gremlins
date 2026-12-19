@@ -448,8 +448,8 @@ class DescribeStderrEncoding:
     """A gate message is encoded for the stream it is written to, whatever stdout's encoding is."""
 
     def it_escapes_what_an_ascii_stderr_cannot_hold_while_stdout_is_utf8(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        stderr = io.TextIOWrapper(io.BytesIO(), encoding='ascii', write_through=True)
-        monkeypatch.setattr(sys, 'stdout', io.TextIOWrapper(io.BytesIO(), encoding='utf-8'))
+        stderr = io.TextIOWrapper(io.BytesIO(), encoding='ascii', newline='\n', write_through=True)
+        monkeypatch.setattr(sys, 'stdout', io.TextIOWrapper(io.BytesIO(), encoding='utf-8', newline='\n'))
         monkeypatch.setattr(sys, 'stderr', stderr)
 
         _print_gate_failure(
