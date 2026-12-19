@@ -129,7 +129,12 @@ class DescribeAppendHistoryEntryEvaluation:
 
         entry = self._append_one(MutationScore.from_results([pardoned]), tmp_path)
 
-        assert (entry['status'], entry['eligible'], entry['completeness']) == ('no_eligible_gremlins', 0, None)
+        assert (entry['score'], entry['status'], entry['eligible'], entry['completeness']) == (
+            None,
+            'no_eligible_gremlins',
+            0,
+            None,
+        )
 
     def it_keeps_a_parseable_timestamp_on_a_failed_run(self, make_result: MakeResult, tmp_path: Path) -> None:
         entry = self._append_one(MutationScore.from_results([make_result(GremlinResultStatus.ERROR)]), tmp_path)

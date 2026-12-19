@@ -36,6 +36,12 @@ def failed_score(make_result: MakeResult) -> MutationScore:
 
 
 @pytest.fixture
+def no_eligible_score(make_result: MakeResult) -> MutationScore:
+    pardoned = make_result(GremlinResultStatus.PARDONED, pardon_reason='generated code')
+    return MutationScore.from_results([pardoned])
+
+
+@pytest.fixture
 def partial_score(make_result: MakeResult) -> MutationScore:
     results = [
         make_result(GremlinResultStatus.ZAPPED),
@@ -93,6 +99,44 @@ class DescribeHtmlFailedRunSummary:
             '<p class="evaluation-note" role="status">The run failed: none of the 3 eligible gremlins reached a '
             'verdict, so there is no score.</p>'
         ) in html
+
+    def it_draws_a_neutral_gauge_ring_not_a_red_zero_percent_one(self, failed_score: MutationScore) -> None:
+        html = HtmlReporter().to_html(failed_score)
+
+        assert 'backgroundColor: [borderColor, borderColor]' in html
+
+
+@pytest.mark.small
+class DescribeHtmlNoEligibleRunSummary:
+    """A run where every gremlin was pardoned or none was generated shows no score, not 0%."""
+
+    def it_shows_the_score_card_as_not_available(self, no_eligible_score: MutationScore) -> None:
+        html = HtmlReporter().to_html(no_eligible_score)
+
+        assert _score_card('n/a') in html
+
+    def it_labels_the_gauge_as_not_available(self, no_eligible_score: MutationScore) -> None:
+        html = HtmlReporter().to_html(no_eligible_score)
+
+        assert 'aria-label="Mutation score gauge: n/a"' in html
+
+    def it_shows_not_available_under_the_gauge(self, no_eligible_score: MutationScore) -> None:
+        html = HtmlReporter().to_html(no_eligible_score)
+
+        assert _score_under_gauge('n/a') in html
+
+    def it_says_no_gremlin_was_eligible(self, no_eligible_score: MutationScore) -> None:
+        html = HtmlReporter().to_html(no_eligible_score)
+
+        assert (
+            '<p class="evaluation-note" role="status">No gremlin was eligible: every gremlin was pardoned or none '
+            'was generated, so there is no score.</p>'
+        ) in html
+
+    def it_says_the_same_for_a_run_with_no_gremlins_at_all(self) -> None:
+        html = HtmlReporter().to_html(MutationScore.from_results([]))
+
+        assert _score_card('n/a') in html
 
 
 @pytest.mark.small

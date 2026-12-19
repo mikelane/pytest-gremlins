@@ -163,12 +163,12 @@ class DescribeStrykerCompleteRun:
 
 @pytest.mark.small
 class DescribeStrykerRunWithNothingEligible:
-    """A run with nothing eligible keeps the 0.0 it always exported; only a failed run changes."""
+    """A run with nothing eligible has no score, so it exports null like a failed run."""
 
-    def it_still_embeds_zero_for_an_empty_run(self) -> None:
+    def it_embeds_a_null_score_for_an_empty_run(self) -> None:
         report = json.loads(StrykerExporter().to_json(MutationScore.from_results([])))
 
-        assert report['config']['pytestGremlins']['mutationScore'] == 0.0
+        assert report['config']['pytestGremlins']['mutationScore'] is None
 
     def it_embeds_no_eligible_gremlins_and_no_completeness_for_an_empty_run(self) -> None:
         report = json.loads(StrykerExporter().to_json(MutationScore.from_results([])))

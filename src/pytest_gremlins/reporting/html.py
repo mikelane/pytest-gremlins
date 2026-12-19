@@ -71,14 +71,17 @@ def _entries_that_are_objects(entries: Sequence[object]) -> list[HistoryEntry]:
 
 
 def _score_text(score: MutationScore) -> str:
-    """The score as the report shows it: ``n/a`` for a failed run, which has none, never ``0%``."""
-    if score.evaluation_status is EvaluationStatus.FAILED:
+    """The score as the report shows it: ``n/a`` for a run that has none, never ``0%``."""
+    reported_score = score.reported_score
+    if reported_score is None:
         return 'n/a'
-    return f'{score.percentage:.0f}%'
+    return f'{reported_score:.0f}%'
 
 
 def _evaluation_note(score: MutationScore) -> str:
     """One sentence saying why a run's score is missing or provisional, or ``''`` for a complete run."""
+    if score.evaluation_status is EvaluationStatus.NO_ELIGIBLE_GREMLINS:
+        return 'No gremlin was eligible: every gremlin was pardoned or none was generated, so there is no score.'
     if score.evaluation_status is EvaluationStatus.FAILED:
         return (
             f'The run failed: none of the {score.eligible} eligible gremlins reached a verdict, so there is no score.'
@@ -601,13 +604,16 @@ class HtmlReporter:
         Returns:
             JavaScript string that creates all Chart.js charts.
         """
-        pct = score.percentage
-        if pct >= _SCORE_GREEN_THRESHOLD:
-            gauge_color = '#4caf50'
+        reported_score = score.reported_score
+        pct = reported_score if reported_score is not None else 0.0
+        if reported_score is None:
+            gauge_colors = 'borderColor, borderColor'
+        elif pct >= _SCORE_GREEN_THRESHOLD:
+            gauge_colors = "'#4caf50', borderColor"
         elif pct >= _SCORE_AMBER_THRESHOLD:
-            gauge_color = '#ffa726'
+            gauge_colors = "'#ffa726', borderColor"
         else:
-            gauge_color = '#ef5350'
+            gauge_colors = "'#ef5350', borderColor"
 
         file_labels = json.dumps(chart_data['file_labels'])
         file_scores = json.dumps(chart_data['file_scores'])
@@ -627,7 +633,7 @@ class HtmlReporter:
                     data: {{
                         datasets: [{{
                             data: [{pct:.1f}, {100 - pct:.1f}],
-                            backgroundColor: ['{gauge_color}', borderColor],
+                            backgroundColor: [{gauge_colors}],
                             borderWidth: 0,
                         }}]
                     }},

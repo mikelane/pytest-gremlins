@@ -23,7 +23,6 @@ from typing import (
 
 from pytest_gremlins.notices import TERMINAL_NOTICE
 from pytest_gremlins.reporting.results import GremlinResultStatus
-from pytest_gremlins.reporting.score import EvaluationStatus
 
 if TYPE_CHECKING:
     from pytest_gremlins.reporting.score import MutationScore
@@ -89,13 +88,12 @@ def _build_operator_data(score: MutationScore) -> dict[str, dict[str, int]]:
 def _build_entry(score: MutationScore) -> HistoryEntry:
     """Build one history entry: the score, the evaluation behind it, and the breakdowns.
 
-    A failed run (every eligible gremlin errored) has no score, so ``score`` is ``None``: a trend must not plot it
-    as 0%. Its timestamp, status, counts and completeness stay, so the run is still on record.
+    A run with no score (every eligible gremlin errored, or none was eligible) records ``None``: a trend must not
+    plot it as 0%. Its timestamp, status, counts and completeness stay, so the run is still on record.
     """
-    failed = score.evaluation_status is EvaluationStatus.FAILED
     return {
         'timestamp': datetime.now(UTC).isoformat(),
-        'score': None if failed else round(score.percentage, 2),
+        'score': None if score.reported_score is None else round(score.reported_score, 2),
         'status': score.evaluation_status.value,
         'eligible': score.eligible,
         'evaluated': score.evaluated,
