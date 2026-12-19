@@ -101,7 +101,10 @@ don't need to be removed for `--gremlins`.
   block mutation testing (v1.10.1).
 - **Pardon checks exit 1.** `--strict-pardons` ends the run with exit code 1 when any gremlin is
   pardoned. `--gremlin-max-pardons-pct` and `--max-pardons` end it with exit code 1 when their
-  limit is exceeded.
+  limit is exceeded. Every failing gate prints its line, so a run that fails two gates shows both.
+- **Gates also apply with `-p no:terminal`.** The pardon and completeness gates are decided when the session
+  finishes, not by the terminal summary. Without the terminal reporter the exit code is the same, and each
+  failing gate's line goes to stderr.
 - **The completeness gate exits 1 (opt-in).** With `--gremlin-min-completeness-pct=PCT` or
   `min-completeness-pct = PCT`, a run where fewer than `PCT`% of eligible gremlins reached a verdict
   ends with exit code 1 after its reports are written. A non-zero exit code that is already set is
