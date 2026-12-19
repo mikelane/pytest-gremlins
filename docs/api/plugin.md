@@ -40,6 +40,7 @@ The plugin handles:
 | `--gremlin-audit-pardons` | `False` | Audit pardon pragma usage |
 | `--gremlin-max-pardons-pct` | None | Maximum percentage of pardoned gremlins |
 | `--max-pardons` | None | Maximum absolute number of pardoned gremlins |
+| `--gremlin-min-completeness-pct` | None | Lowest percentage (0-100) of eligible gremlins that must reach a verdict; below it the session exits 1 |
 
 ## Usage Examples
 
@@ -128,6 +129,9 @@ mutant_timeout = 60
 # Pardon budget (percentage and absolute cap)
 max-pardons-pct = 5.0
 max_pardons = 10
+
+# Fail the session when fewer than 95% of eligible gremlins reach a verdict
+min-completeness-pct = 95
 ```
 
 ### Configuration Precedence
@@ -154,6 +158,7 @@ max_pardons = 10
         - batch_size
         - max_pardons_pct
         - max_pardons
+        - min_completeness_pct
         - coverage_timeout
         - prescan_workers
         - mutant_timeout
@@ -218,6 +223,7 @@ The `GremlinSession` dataclass maintains state throughout a mutation testing run
 | `audit_pardons` | `bool` | Whether to audit pardon pragma usage |
 | `max_pardons_pct` | `float \| None` | Maximum percentage of pardoned gremlins |
 | `max_pardons` | `int \| None` | Maximum absolute pardon count |
+| `min_completeness_pct` | `float \| None` | Lowest completeness percentage the run must reach, or None when the gate is off |
 
 ---
 

@@ -133,6 +133,7 @@ from pytest_gremlins.parallel.pool import (
     WorkerPool,
 )
 from pytest_gremlins.reporting.console import (
+    completeness_gate_line,
     errored_gremlin_lines,
     evaluation_lines,
 )
@@ -215,6 +216,8 @@ _XDIST_AVAILABLE = importlib.util.find_spec('xdist') is not None
 
 
 logger = logging.getLogger(__name__)
+
+_USAGE_ERROR_EXIT_CODE = pytest.ExitCode.USAGE_ERROR
 
 GREMLIN_SOURCES_ENV_VAR = SOURCES_FILE_ENV_VAR
 
@@ -412,6 +415,7 @@ class GremlinSession:
     audit_pardons: bool = False
     max_pardons_pct: float | None = None
     max_pardons: int | None = None
+    min_completeness_pct: float | None = None
     no_coverage_filter: bool = False
     test_name_to_node_ids: dict[str, list[str]] = field(default_factory=dict)
     unmapped_selections: dict[str, list[str]] = field(default_factory=dict)
@@ -907,6 +911,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help='Fail if absolute pardoned gremlin count exceeds N (default: disabled)',
     )
     group.addoption(
+        '--gremlin-min-completeness-pct',
+        action='store',
+        type=float,
+        default=None,
+        dest='gremlin_min_completeness_pct',
+        help='Fail if fewer than this %% of eligible gremlins reach a verdict (default: disabled)',
+    )
+    group.addoption(
         '--gremlin-executor',
         default='auto',
         dest='gremlin_executor',
@@ -1021,20 +1033,20 @@ def _read_validated_pardon_limits(config: pytest.Config) -> tuple[float | None, 
     Returns:
         Tuple of (max_pardons_pct, max_pardons), each None if unset.
     """
-    max_pardons_pct = _read_float_option(config.option, 'gremlin_max_pardons_pct')
-    if max_pardons_pct is not None and not (0 <= max_pardons_pct <= 100):  # noqa: PLR2004
-        pytest.exit(
-            f'--gremlin-max-pardons-pct must be between 0 and 100, got {max_pardons_pct!r}.',
-            returncode=4,
-        )
+    max_pardons_pct = _read_percentage_option(config, 'gremlin_max_pardons_pct', '--gremlin-max-pardons-pct')
 
     max_pardons = _read_int_option(config.option, 'max_pardons')
     if max_pardons is not None and max_pardons < 0:
-        pytest.exit(
-            f'--max-pardons must be >= 0, got {max_pardons!r}.',
-            returncode=4,
-        )
+        pytest.exit(f'--max-pardons must be >= 0, got {max_pardons!r}.', returncode=_USAGE_ERROR_EXIT_CODE)
     return max_pardons_pct, max_pardons
+
+
+def _read_percentage_option(config: pytest.Config, dest: str, flag: str) -> float | None:
+    """Read a percentage option, exiting with a usage error unless it is a number from 0 to 100 (``nan`` fails)."""
+    value = _read_float_option(config.option, dest)
+    if value is not None and not (0 <= value <= 100):  # noqa: PLR2004
+        pytest.exit(f'{flag} must be between 0 and 100, got {value!r}.', returncode=_USAGE_ERROR_EXIT_CODE)
+    return value
 
 
 def _resolve_target_paths(rootdir: Path, merged_config: object) -> list[Path]:
@@ -1224,6 +1236,9 @@ def pytest_configure(config: pytest.Config) -> None:
     rootdir = _get_rootdir(config)
 
     cli_max_pardons_pct, cli_max_pardons = _read_validated_pardon_limits(config)
+    cli_min_completeness_pct = _read_percentage_option(
+        config, 'gremlin_min_completeness_pct', '--gremlin-min-completeness-pct'
+    )
 
     cli_coverage_timeout = _read_cli_timeout(config, '--gremlin-coverage-timeout')
     cli_mutant_timeout = _read_cli_timeout(config, '--gremlin-mutant-timeout')
@@ -1253,6 +1268,7 @@ def pytest_configure(config: pytest.Config) -> None:
             cli_batch_size=config.option.gremlin_batch_size,
             cli_max_pardons_pct=cli_max_pardons_pct,
             cli_max_pardons=cli_max_pardons,
+            cli_min_completeness_pct=cli_min_completeness_pct,
             cli_coverage_timeout=cli_coverage_timeout,
             cli_prescan_workers=cli_prescan_workers,
             cli_mutant_timeout=cli_mutant_timeout,
@@ -1327,6 +1343,7 @@ def pytest_configure(config: pytest.Config) -> None:
             audit_pardons=bool(config.option.gremlin_audit_pardons),
             max_pardons_pct=toml_max_pardons_pct,
             max_pardons=toml_max_pardons,
+            min_completeness_pct=merged_config.min_completeness_pct,
             no_coverage_filter=bool(getattr(config.option, 'gremlin_no_coverage_filter', False)),
             explain_gremlin_id=getattr(config.option, 'gremlin_explain', None),
             xdist_active=xdist_active,
@@ -5338,7 +5355,7 @@ def _write_requested_reports(
 
 def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
     terminalreporter: pytest.TerminalReporter,
-    exitstatus: int,  # noqa: ARG001
+    exitstatus: int,
     config: pytest.Config,
 ) -> None:
     """Add mutation testing results to terminal output."""
@@ -5360,6 +5377,8 @@ def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
         # Write them first so their locations print before the empty-run report's closing separator.
         _write_file_reports(terminalreporter, gremlin_session, config, score)
         _write_empty_run_report(terminalreporter, gremlin_session)
+        if gremlin_session.min_completeness_pct is not None:
+            _apply_completeness_gate(terminalreporter, score, gremlin_session.min_completeness_pct, exitstatus)
         return
 
     _write_file_reports(terminalreporter, gremlin_session, config, score)
@@ -5484,6 +5503,29 @@ def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
                 score.pardoned,
                 max_pardons,
             )
+
+    if gremlin_session.min_completeness_pct is not None:
+        _apply_completeness_gate(terminalreporter, score, gremlin_session.min_completeness_pct, exitstatus)
+
+
+def _apply_completeness_gate(
+    terminalreporter: pytest.TerminalReporter, score: MutationScore, minimum: float, exitstatus: int
+) -> None:
+    """Print the completeness gate's line, and fail the session when the gate fails and nothing else has.
+
+    Called after the reports are written, so a failing job still has them. An exit status that is already
+    non-zero (a red baseline, an interrupted run) is kept: ``pytest.exit`` would replace it. Not reached when a
+    pardon gate has already ended the session.
+    """
+    line = completeness_gate_line(score, minimum)
+    if score.meets_completeness(minimum) is not False:
+        logger.info('completeness gate: %s', line)
+        terminalreporter.write_line(line)
+        return
+    logger.warning('completeness gate: %s', line)
+    terminalreporter.write_line(line, red=True, bold=True)
+    if exitstatus == pytest.ExitCode.OK:
+        pytest.exit(line, returncode=pytest.ExitCode.TESTS_FAILED)
 
 
 @pytest.hookimpl(hookwrapper=True)

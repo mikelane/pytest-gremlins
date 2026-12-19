@@ -39,6 +39,7 @@ CONFIG_KEYS: frozenset[str] = frozenset(
         'batch_size',
         'max_pardons',
         'max-pardons-pct',
+        'min-completeness-pct',
         'coverage_timeout',
         'prescan_workers',
         'mutant_timeout',
@@ -69,6 +70,7 @@ class GremlinConfig:
         cache: Whether to enable incremental analysis cache.
         report: List of report formats (e.g. ["html", "json"]).
         batch_size: Number of gremlins per batch in batch mode.
+        min_completeness_pct: Lowest percentage (0-100) of eligible gremlins that must reach a verdict, or None.
         coverage_timeout: Seconds the coverage pre-scan may run before it is abandoned.
         prescan_workers: Number of serial processes the coverage pre-scan is sharded across.
         mutant_timeout: Seconds one gremlin's test run may take before it is reported as a timeout.
@@ -83,6 +85,7 @@ class GremlinConfig:
     batch_size: int | None = None
     max_pardons_pct: float | None = None
     max_pardons: int | None = None
+    min_completeness_pct: float | None = None
     coverage_timeout: int | None = None
     prescan_workers: int | None = None
     mutant_timeout: int | None = None
@@ -339,28 +342,41 @@ def _read_report(tool_config: TomlTable, pyproject_path: Path) -> list[str] | No
     return formats
 
 
-def _read_max_pardons_pct(tool_config: TomlTable, pyproject_path: Path) -> float | None:
-    """Return ``max_pardons_pct`` as a number in [0, 100], or None when the key is absent.
+def _read_percentage(tool_config: TomlTable, pyproject_path: Path, key: str, example: str) -> float | None:
+    """Return the ``key`` setting as a number in [0, 100], or None when the key is absent.
+
+    Args:
+        tool_config: The ``[tool.pytest-gremlins]`` table.
+        pyproject_path: Where the table was read from, for the log record.
+        key: The key as stored (underscores).
+        example: A valid assignment, shown in the error message.
 
     Raises:
-        ValueError: If the value is not a number, or is outside 0..100.
+        ValueError: If the value is not a number, or is outside 0..100 (``nan`` included).
     """
-    raw = tool_config.get('max_pardons_pct')
+    raw = tool_config.get(key)
     if raw is None:
         return None
+    name = key.replace('_', '-')
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        logger.warning('Invalid max-pardons-pct in %s: expected float in [0, 100], got %r', pyproject_path, raw)
+        logger.warning('Invalid %s in %s: expected float in [0, 100], got %r', name, pyproject_path, raw)
         raise ValueError(  # noqa: TRY004 — config validation uses ValueError consistently
-            f'[tool.pytest-gremlins].max-pardons-pct must be a number between 0 and 100 '
-            f'(e.g. max-pardons-pct = 5.0), got {raw!r}'
+            f'[tool.pytest-gremlins].{name} must be a number between 0 and 100 (e.g. {example}), got {raw!r}'
         )
     if not (0 <= raw <= 100):  # noqa: PLR2004
-        logger.warning('Invalid max-pardons-pct in %s: expected float in [0, 100], got %r', pyproject_path, raw)
-        raise ValueError(
-            f'[tool.pytest-gremlins].max-pardons-pct must be between 0 and 100 '
-            f'(e.g. max-pardons-pct = 5.0), got {raw!r}'
-        )
+        logger.warning('Invalid %s in %s: expected float in [0, 100], got %r', name, pyproject_path, raw)
+        raise ValueError(f'[tool.pytest-gremlins].{name} must be between 0 and 100 (e.g. {example}), got {raw!r}')
     return raw
+
+
+def _read_max_pardons_pct(tool_config: TomlTable, pyproject_path: Path) -> float | None:
+    """Return ``max_pardons_pct`` as a number in [0, 100], or None when the key is absent."""
+    return _read_percentage(tool_config, pyproject_path, 'max_pardons_pct', 'max-pardons-pct = 5.0')
+
+
+def _read_min_completeness_pct(tool_config: TomlTable, pyproject_path: Path) -> float | None:
+    """Return ``min_completeness_pct`` as a number in [0, 100], or None when the key is absent."""
+    return _read_percentage(tool_config, pyproject_path, 'min_completeness_pct', 'min-completeness-pct = 95')
 
 
 def _read_max_pardons(tool_config: TomlTable, pyproject_path: Path) -> int | None:
@@ -465,6 +481,7 @@ def load_config(
     report = _read_report(tool_config, pyproject_path)
     max_pardons_pct = _read_max_pardons_pct(tool_config, pyproject_path)
     max_pardons = _read_max_pardons(tool_config, pyproject_path)
+    min_completeness_pct = _read_min_completeness_pct(tool_config, pyproject_path)
     operators = _read_operators(tool_config, warn, warn_when_empty=warn_when_operators_empty)
     paths = _read_string_list(tool_config, 'paths', '["src"]')
     exclude = _read_string_list(tool_config, 'exclude', '["tests/*"]')
@@ -479,6 +496,7 @@ def load_config(
         batch_size=batch_size,
         max_pardons_pct=max_pardons_pct,
         max_pardons=max_pardons,
+        min_completeness_pct=min_completeness_pct,
         coverage_timeout=coverage_timeout,
         prescan_workers=prescan_workers,
         mutant_timeout=mutant_timeout,
@@ -748,6 +766,7 @@ def merge_configs(
     cli_batch_size: int | None = None,
     cli_max_pardons_pct: float | None = None,
     cli_max_pardons: int | None = None,
+    cli_min_completeness_pct: float | None = None,
     cli_coverage_timeout: int | None = None,
     cli_prescan_workers: int | None = None,
     cli_mutant_timeout: int | None = None,
@@ -768,6 +787,7 @@ def merge_configs(
         cli_batch_size: Batch size from CLI (--gremlin-batch-size).
         cli_max_pardons_pct: Max pardoned % from CLI (--gremlin-max-pardons-pct).
         cli_max_pardons: Max absolute pardon count from CLI (--max-pardons).
+        cli_min_completeness_pct: Lowest completeness percentage from CLI (--gremlin-min-completeness-pct).
         cli_coverage_timeout: Pre-scan timeout in seconds from CLI (--gremlin-coverage-timeout).
         cli_prescan_workers: Pre-scan shard count from CLI (--gremlin-prescan-workers).
         cli_mutant_timeout: Per-gremlin test timeout in seconds from CLI (--gremlin-mutant-timeout).
@@ -801,6 +821,9 @@ def merge_configs(
         cli_max_pardons_pct if cli_max_pardons_pct is not None else file_config.max_pardons_pct
     )
     max_pardons: int | None = cli_max_pardons if cli_max_pardons is not None else file_config.max_pardons
+    min_completeness_pct: float | None = (
+        cli_min_completeness_pct if cli_min_completeness_pct is not None else file_config.min_completeness_pct
+    )
     coverage_timeout: int | None = (
         cli_coverage_timeout if cli_coverage_timeout is not None else file_config.coverage_timeout
     )
@@ -819,6 +842,7 @@ def merge_configs(
         batch_size=batch_size,
         max_pardons_pct=max_pardons_pct,
         max_pardons=max_pardons,
+        min_completeness_pct=min_completeness_pct,
         coverage_timeout=coverage_timeout,
         prescan_workers=prescan_workers,
         mutant_timeout=mutant_timeout,

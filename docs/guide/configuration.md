@@ -10,10 +10,10 @@ Configuration values are resolved in this order (highest priority first):
 1. **Command-line options** -- Flags passed to pytest (e.g., `--gremlin-targets`)
 2. **pyproject.toml** -- `[tool.pytest-gremlins]` section
 
-When the same option is specified at both levels, the CLI value wins. This applies to all eleven
+When the same option is specified at both levels, the CLI value wins. This applies to all twelve
 `[tool.pytest-gremlins]` keys: `operators`, `paths`, `exclude`, `workers`, `cache`, `report`,
-`batch_size`, `max_pardons`, `max-pardons-pct`, `coverage_timeout` and `mutant_timeout`. All
-other options are CLI-only.
+`batch_size`, `max_pardons`, `max-pardons-pct`, `min-completeness-pct`, `coverage_timeout` and
+`mutant_timeout`. All other options are CLI-only.
 
 **Source path auto-discovery** is a separate mechanism that kicks in only when neither
 `--gremlin-targets` nor `[tool.pytest-gremlins] paths` is set. It tries seven strategies in
@@ -70,6 +70,12 @@ Every command-line option starts with `--gremlin-*` or `--gremlins*`, except `--
 | `--gremlin-audit-pardons` | flag | `false` | List all active suppression pragmas with location, reason, and justification |
 | `--gremlin-max-pardons-pct` | float | disabled | Fail if pardoned gremlins exceed this percentage of total |
 | `--max-pardons` | integer | disabled | Fail if absolute pardoned gremlin count exceeds N |
+
+### Completeness Options
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `--gremlin-min-completeness-pct` | float | disabled | Fail the session (exit 1) when fewer than this percentage (0-100) of eligible gremlins reach a verdict ([details](#completeness-gate)) |
 
 ### Usage Examples
 
@@ -306,6 +312,11 @@ max_pardons = 10
 # Maximum percentage of pardoned gremlins (0-100)
 # Default: no limit
 max-pardons-pct = 5.0
+
+# Lowest percentage (0-100) of eligible gremlins that must reach a verdict;
+# below it the session exits 1 (see "Completeness gate" below)
+# Default: disabled
+min-completeness-pct = 95
 ```
 
 ### Configuration Options Table
@@ -324,6 +335,7 @@ max-pardons-pct = 5.0
 | `mutant_timeout` | int | `30` | Seconds (1-86400) one attempt of a gremlin's test run may take before the gremlin is reported as a timeout; scaled up when pytest-rerunfailures reruns are configured ([details](#flaky-tests-and-pytest-rerunfailures)) |
 | `max_pardons` | int | no limit | Absolute ceiling on pardoned gremlins |
 | `max-pardons-pct` | float | no limit | Maximum percentage of pardoned gremlins (0-100) |
+| `min-completeness-pct` | float | disabled | Lowest percentage (0-100) of eligible gremlins that must reach a verdict; below it the session exits 1 ([details](#completeness-gate)) |
 
 ### Key Spelling, Validation and Unknown Keys
 
@@ -530,6 +542,51 @@ grep -rn 'gremlin: survivor\[' src/
 # Apply
 sed -i 's/gremlin: survivor\[/gremlin: pardon\[/g' src/**/*.py
 ```
+
+## Completeness Gate
+
+A gremlin reaches a verdict when it is zapped, survives or times out. A gremlin that errors has no verdict: the run
+could not tell whether the tests catch it. **Completeness** is the share of eligible (not pardoned) gremlins that
+reached a verdict. Without a gate, a run where every gremlin errored still exits 0.
+
+`--gremlin-min-completeness-pct=PCT` fails the session when completeness is below `PCT`, a number from 0 to 100:
+
+```bash
+pytest --gremlins --gremlin-min-completeness-pct=95
+```
+
+or, in `pyproject.toml` (the command line wins when both are set):
+
+```toml
+[tool.pytest-gremlins]
+min-completeness-pct = 95
+```
+
+The gate prints one line after the mutation report, with the completeness, the threshold and the error count:
+
+```text
+Completeness gate failed: 93.4% of eligible gremlins reached a verdict (156 of 167), below the minimum of 95%; 11 errored.
+```
+
+A failure is written in red and bold, and the line goes on to say where to look (the "Top errored gremlins"
+section and the `error_output` field of the JSON report) and which option or key to lower.
+
+- **Below the threshold:** the session exits 1. Completeness exactly at the threshold passes; the gate compares
+  the counts, so 29 of 100 meets a threshold of 29.
+- **No verdicts at all:** a run with eligible gremlins and no verdict is 0% complete, so it fails at any threshold
+  above 0.
+- **No eligible gremlins:** a run with no gremlins, or with every gremlin pardoned, has nothing to be incomplete.
+  The gate does not fail it, and says it was not applied rather than reporting a pass:
+  `Completeness gate not applied: no eligible gremlins, so there is nothing to measure. This is not a pass on evidence.`
+- **Reports first:** the JSON and HTML reports are written before the exit status is set, so a failing job still
+  has them.
+- **Existing failures win:** an exit status that is already non-zero (a red baseline, an interrupted run) is kept.
+  The gate still prints its line.
+- **Every execution mode:** serial, `--gremlin-parallel` and `--gremlin-batch` runs are gated the same way.
+- **Invalid values:** a value outside 0 to 100, `nan`, or a value that is not a number is a usage error (exit 4).
+
+Without the option, the exit status is the same as before the gate existed. The gate checks completeness only; gate
+the mutation score itself outside the plugin, as the [CI recipe](../cookbook/ci-integration.md) does.
 
 ## Performance Tuning
 

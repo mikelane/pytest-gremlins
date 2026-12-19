@@ -102,6 +102,10 @@ don't need to be removed for `--gremlins`.
 - **Pardon checks exit 1.** `--strict-pardons` ends the run with exit code 1 when any gremlin is
   pardoned. `--gremlin-max-pardons-pct` and `--max-pardons` end it with exit code 1 when their
   limit is exceeded.
+- **The completeness gate exits 1 (opt-in).** With `--gremlin-min-completeness-pct=PCT` or
+  `min-completeness-pct = PCT`, a run where fewer than `PCT`% of eligible gremlins reached a verdict
+  ends with exit code 1 after its reports are written. A non-zero exit code that is already set is
+  kept. See [Completeness Gate](configuration.md#completeness-gate).
 - **Invalid configuration exits 4 (v1.11.0).** A bad `[tool.pytest-gremlins]` value, an
   out-of-range `--gremlin-*` value, or `--gremlin-executor=fork`/`inprocess` (both removed) stops the run with
   a usage error before any test runs. See

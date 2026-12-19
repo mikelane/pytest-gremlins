@@ -30,12 +30,14 @@ UNSET_PHRASE_BY_NAME: dict[str, str] = {
     '--gremlin-explain': 'none',
     '--gremlin-max-pardons-pct': 'disabled',
     '--max-pardons': 'disabled',
+    '--gremlin-min-completeness-pct': 'disabled',
     'operators': 'all',
     'paths': 'auto-discovered',
     'exclude': '[]',
     'workers': 'not set',
     'max_pardons': 'no limit',
     'max-pardons-pct': 'no limit',
+    'min-completeness-pct': 'disabled',
 }
 
 CONFIG_KEY_TO_FLAG: dict[str, str] = {
@@ -48,6 +50,7 @@ CONFIG_KEY_TO_FLAG: dict[str, str] = {
     'batch_size': '--gremlin-batch-size',
     'max_pardons': '--max-pardons',
     'max-pardons-pct': '--gremlin-max-pardons-pct',
+    'min-completeness-pct': '--gremlin-min-completeness-pct',
     'coverage_timeout': '--gremlin-coverage-timeout',
     'prescan_workers': '--gremlin-prescan-workers',
     'mutant_timeout': '--gremlin-mutant-timeout',
