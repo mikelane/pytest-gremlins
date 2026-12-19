@@ -185,9 +185,9 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'reporting/results.py': '4b3dc36e5cefb9b6051d45fe5ef164269af0735e4d998698b14a7bf49d7638b9',  # pragma: allowlist secret  # noqa: E501
     # --
-    'reporting/score.py': '6dd3df555d7106ce82685631af169b6a3ea25498c31ee586a6ee56cd34415d17',  # pragma: allowlist secret  # noqa: E501
+    'reporting/score.py': 'f31990df11df807d553cdf11ace728969d09305338b3f58eed64431e847a0169',  # pragma: allowlist secret  # noqa: E501
     # --
-    'reporting/types.py': 'f732c4d57c6173836ac0244f4176fded3e86da043c768d9b55386f42a57d0492',  # pragma: allowlist secret  # noqa: E501
+    'reporting/types.py': 'edb46bcfd28480c5bc29dac1d844c360d49669af529a44399583c8d4f3dbf721',  # pragma: allowlist secret  # noqa: E501
     # --
     'rerun_options.py': 'bd00eecb62b7770a97f879df408839df8825c3f6d9363a69538273771beefd5d',  # pragma: allowlist secret
     # --
