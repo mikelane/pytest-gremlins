@@ -2746,11 +2746,11 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     terminal reporter is loaded, and the terminal reporter's own ``pytest_sessionfinish`` wrapper calls it after
     this hook returns, so the summary prints outcomes that are already decided.
     """
-    _run_baseline_then_gremlins(session, exitstatus)
-    _decide_exit_gates(session)
+    _run_gremlins_after_baseline(session, exitstatus)
+    _apply_exit_gates(session)
 
 
-def _run_baseline_then_gremlins(session: pytest.Session, exitstatus: int) -> None:
+def _run_gremlins_after_baseline(session: pytest.Session, exitstatus: int) -> None:
     """Execute mutation testing once the baseline run is over.
 
     **Two-phase xdist flow**: when xdist is active, this hook (decorated with
@@ -5488,7 +5488,7 @@ def _write_gate_outcomes(terminalreporter: pytest.TerminalReporter, gremlin_sess
             terminalreporter.write_line(outcome.terminal_line)
 
 
-def _decide_exit_gates(session: pytest.Session) -> None:
+def _apply_exit_gates(session: pytest.Session) -> None:
     """Decide every exit-status gate once results exist, and fail the session when one fails.
 
     Runs for every session that ran mutation testing, so the gates hold when the terminal reporter is off. An exit
@@ -5504,20 +5504,20 @@ def _decide_exit_gates(session: pytest.Session) -> None:
         mutant_timeout=gremlin_session.mutant_timeout,
         mutant_attempt_timeout=gremlin_session.mutant_attempt_timeout,
     )
-    gremlin_session.gate_outcomes = _evaluate_gates(gremlin_session, score)
-    failed = [outcome for outcome in gremlin_session.gate_outcomes if outcome.failed]
-    if not failed:
+    gremlin_session.gate_outcomes = _evaluate_exit_gates(gremlin_session, score)
+    failed_outcomes = [outcome for outcome in gremlin_session.gate_outcomes if outcome.failed]
+    if not failed_outcomes:
         return
     if session.exitstatus == pytest.ExitCode.OK:
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
-    has_terminal = config.pluginmanager.get_plugin('terminalreporter') is not None
-    for outcome in failed:
-        _print_gate_failure(outcome, include_terminal_line=not has_terminal)
+    has_terminal_reporter = config.pluginmanager.get_plugin('terminalreporter') is not None
+    for outcome in failed_outcomes:
+        _print_gate_failure(outcome, include_terminal_line=not has_terminal_reporter)
 
 
 def _print_gate_failure(outcome: GateOutcome, *, include_terminal_line: bool) -> None:
     """Write a failing gate's message to stderr, behind its terminal line when nothing else prints that."""
-    lines = []
+    lines: list[str] = []
     if include_terminal_line and outcome.terminal_line is not None and outcome.terminal_line != outcome.failure_message:
         lines.append(outcome.terminal_line)
     if outcome.failure_message is not None:
@@ -5526,7 +5526,7 @@ def _print_gate_failure(outcome: GateOutcome, *, include_terminal_line: bool) ->
         print(_encodable_for_stdout(line), file=sys.stderr)
 
 
-def _evaluate_gates(gremlin_session: GremlinSession, score: MutationScore) -> list[GateOutcome]:
+def _evaluate_exit_gates(gremlin_session: GremlinSession, score: MutationScore) -> list[GateOutcome]:
     """Evaluate the pardon gates and the completeness gate, in that order, and return each one's outcome."""
     outcomes = [
         outcome

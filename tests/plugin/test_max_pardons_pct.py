@@ -33,7 +33,7 @@ from pytest_gremlins.config import (
 from pytest_gremlins.plugin import (
     GateOutcome,
     GremlinSession,
-    _evaluate_gates,
+    _evaluate_exit_gates,
     pytest_addoption,
     pytest_configure,
 )
@@ -73,7 +73,7 @@ class DescribeMaxPardonsPct:
         session = GremlinSession(enabled=True, max_pardons_pct=None)
         score = MutationScore(total=10, zapped=5, survived=3, timeout=0, error=0, pardoned=2, results=())
 
-        outcomes = _evaluate_gates(session, score)
+        outcomes = _evaluate_exit_gates(session, score)
 
         assert outcomes == []
 
@@ -82,7 +82,7 @@ class DescribeMaxPardonsPct:
         # 2 pardoned of 10 total = 20.0% — exactly at limit, not exceeding
         score = MutationScore(total=10, zapped=8, survived=0, timeout=0, error=0, pardoned=2, results=())
 
-        outcomes = _evaluate_gates(session, score)
+        outcomes = _evaluate_exit_gates(session, score)
 
         assert outcomes == []
 
@@ -91,7 +91,7 @@ class DescribeMaxPardonsPct:
         # 3 pardoned of 10 total = 30.0% — exceeds 10.0% limit
         score = MutationScore(total=10, zapped=7, survived=0, timeout=0, error=0, pardoned=3, results=())
 
-        outcomes = _evaluate_gates(session, score)
+        outcomes = _evaluate_exit_gates(session, score)
 
         assert outcomes == [
             GateOutcome(
@@ -115,7 +115,7 @@ class DescribeMaxPardonsPct:
         session = GremlinSession(enabled=True, max_pardons_pct=5.0)
         score = MutationScore(total=0, zapped=0, survived=0, timeout=0, error=0, pardoned=0, results=())
 
-        outcomes = _evaluate_gates(session, score)
+        outcomes = _evaluate_exit_gates(session, score)
 
         assert outcomes == []
 
@@ -125,7 +125,7 @@ class DescribeMaxPardonsPct:
         score = MutationScore(total=10, zapped=8, survived=0, timeout=0, error=0, pardoned=2, results=())
 
         with caplog.at_level(logging.INFO, logger='pytest_gremlins.plugin'):
-            _evaluate_gates(session, score)
+            _evaluate_exit_gates(session, score)
 
         info_records = [r for r in caplog.records if r.levelno == logging.INFO]
         assert len(info_records) == 1
@@ -137,7 +137,7 @@ class DescribeMaxPardonsPct:
         score = MutationScore(total=10, zapped=7, survived=0, timeout=0, error=0, pardoned=3, results=())
 
         with caplog.at_level(logging.WARNING, logger='pytest_gremlins.plugin'):
-            _evaluate_gates(session, score)
+            _evaluate_exit_gates(session, score)
 
         assert len(caplog.records) == 1
         assert caplog.records[0].levelno == logging.WARNING
@@ -149,7 +149,7 @@ class DescribeMaxPardonsPct:
         # 1 pardoned of 5 total = 20.0% — exceeds 0.0% limit
         score = MutationScore(total=5, zapped=4, survived=0, timeout=0, error=0, pardoned=1, results=())
 
-        outcomes = _evaluate_gates(session, score)
+        outcomes = _evaluate_exit_gates(session, score)
 
         assert outcomes == [
             GateOutcome(
@@ -167,7 +167,7 @@ class DescribeMaxPardonsPct:
         # 10 pardoned of 10 total = 100.0% — exactly at limit, not exceeding
         score = MutationScore(total=10, zapped=0, survived=0, timeout=0, error=0, pardoned=10, results=())
 
-        outcomes = _evaluate_gates(session, score)
+        outcomes = _evaluate_exit_gates(session, score)
 
         assert outcomes == []
 

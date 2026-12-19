@@ -2,7 +2,7 @@
 
 The medium tests drive a real ``pytest --gremlins`` run in a child process. With ``-p no:terminal`` pytest never calls
 ``pytest_terminal_summary``, so a gate that lives there neither fails the run nor prints anything. The small tests pin
-what ``_decide_exit_gates`` and its printing helpers do with each outcome, message for message.
+what ``_apply_exit_gates`` and its printing helpers do with each outcome, message for message.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from pytest_gremlins import plugin
 from pytest_gremlins.plugin import (
     GateOutcome,
     GremlinSession,
-    _decide_exit_gates,
+    _apply_exit_gates,
     _print_gate_failure,
     _write_gate_outcomes,
 )
@@ -134,7 +134,7 @@ class DescribeGatesWithoutTheTerminalReporter:
 
 
 @pytest.mark.medium
-class DescribeEveryFailingGateIsPrinted:
+class DescribeSeveralFailingGates:
     """A run that fails a pardon gate and the completeness gate prints both gates' lines."""
 
     _GATES = ('--max-pardons=0', '--gremlin-min-completeness-pct=50')
@@ -208,13 +208,13 @@ def _decide(
     pytest_session.config.pluginmanager = MagicMock(spec=pytest.PytestPluginManager)
     pytest_session.config.pluginmanager.get_plugin.return_value = terminal_plugin
     with patch('pytest_gremlins.plugin.MutationScore.from_results', return_value=_SEVEN_PARDONED):
-        _decide_exit_gates(pytest_session)
+        _apply_exit_gates(pytest_session)
     return pytest_session
 
 
 @pytest.mark.small
-class DescribeDecideExitGates:
-    """``_decide_exit_gates`` turns any failing gate into exit status 1 and says why on stderr."""
+class DescribeApplyExitGates:
+    """``_apply_exit_gates`` turns any failing gate into exit status 1 and says why on stderr."""
 
     @pytest.mark.parametrize(
         'gremlin_session',
@@ -270,7 +270,7 @@ class DescribeDecideExitGates:
 
 
 @pytest.mark.small
-class DescribeDecideExitGatesSkips:
+class DescribeApplyExitGatesSkips:
     """Only a controller session that ran mutation testing decides gates; any other leaves the run alone."""
 
     @pytest.mark.parametrize(

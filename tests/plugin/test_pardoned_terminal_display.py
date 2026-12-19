@@ -12,7 +12,7 @@ from pytest_gremlins.instrumentation.gremlin import Gremlin
 from pytest_gremlins.plugin import (
     GateOutcome,
     GremlinSession,
-    _evaluate_gates,
+    _evaluate_exit_gates,
     _set_session,
     pytest_terminal_summary,
 )
@@ -146,7 +146,7 @@ def _strict_pardons_outcomes(*, strict_pardons: bool) -> list[GateOutcome]:
     gremlin = _make_pardoned_gremlin()
     pardoned = GremlinResult(gremlin=gremlin, status=GremlinResultStatus.PARDONED)
     session = GremlinSession(enabled=True, strict_pardons=strict_pardons, gremlins=[gremlin], results=[pardoned])
-    return _evaluate_gates(session, MutationScore.from_results(session.results))
+    return _evaluate_exit_gates(session, MutationScore.from_results(session.results))
 
 
 @pytest.mark.small
@@ -190,7 +190,7 @@ class DescribeStrictPardonsCIFailure:
         session = GremlinSession(enabled=True, strict_pardons=True)
         score = MutationScore(total=4, zapped=4, survived=0, timeout=0, error=0, pardoned=0, results=())
 
-        outcomes = _evaluate_gates(session, score)
+        outcomes = _evaluate_exit_gates(session, score)
 
         assert outcomes == []
 
@@ -203,7 +203,7 @@ class DescribeGateOrder:
         session = GremlinSession(enabled=True, strict_pardons=True, max_pardons_pct=10.0, max_pardons=1)
         score = MutationScore(total=10, zapped=8, survived=0, timeout=0, error=0, pardoned=2, results=())
 
-        outcomes = _evaluate_gates(session, score)
+        outcomes = _evaluate_exit_gates(session, score)
 
         assert [outcome.failure_message for outcome in outcomes] == [
             '--strict-pardons: 2 pardoned gremlins exist. Zap the 2 pardoned gremlins or drop --strict-pardons.',
