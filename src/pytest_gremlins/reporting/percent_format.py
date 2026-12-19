@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import math
 
-__all__ = ['floor_percent', 'floor_to']
+__all__ = ['FLOAT_ERROR_ALLOWANCE', 'floor_percent', 'floor_to']
 
-_FLOAT_ERROR_ALLOWANCE = 1e-9
+FLOAT_ERROR_ALLOWANCE = 1e-9
 
 
 def floor_to(value: float, places: int = 1) -> float:
@@ -36,7 +36,7 @@ def floor_to(value: float, places: int = 1) -> float:
         66.0
     """
     scale = 10**places
-    return float(math.floor(value * scale + _FLOAT_ERROR_ALLOWANCE) / scale)
+    return float(math.floor(value * scale + FLOAT_ERROR_ALLOWANCE) / scale)
 
 
 def floor_percent(value: float | None, places: int = 1) -> str:

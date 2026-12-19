@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pytest_gremlins.reporting.html import HtmlReporter
+from pytest_gremlins.reporting.percent_format import FLOAT_ERROR_ALLOWANCE
 from pytest_gremlins.reporting.results import GremlinResultStatus
 from pytest_gremlins.reporting.score import MutationScore
 
@@ -209,12 +210,24 @@ class DescribeHtmlPercentagesRoundDown:
 
         assert '(99.9%) reached a verdict' in html
 
-    def it_floors_the_completeness_in_the_chart_tooltip_with_a_float_error_allowance(
+    def it_floors_the_completeness_in_the_chart_tooltip_with_the_shared_helper(
         self, complete_score: MutationScore
     ) -> None:
         html = HtmlReporter().to_html(complete_score)
 
-        assert '(Math.floor(e.completeness * 10 + 1e-8) / 10).toFixed(1)' in html
+        assert 'floorTenth(e.completeness).toFixed(1)' in html
+
+    def it_plots_the_trend_line_floored_so_a_survivor_never_reads_100_in_the_tooltip(
+        self, complete_score: MutationScore
+    ) -> None:
+        html = HtmlReporter().to_html(complete_score)
+
+        assert 'return floorTenth(e.score);' in html
+
+    def it_gives_the_chart_floor_helper_the_python_float_error_allowance(self, complete_score: MutationScore) -> None:
+        html = HtmlReporter().to_html(complete_score)
+
+        assert f'function floorTenth(x) {{ return Math.floor(x * 10 + {FLOAT_ERROR_ALLOWANCE!r}) / 10; }}' in html
 
     def it_shows_a_file_with_a_survivor_below_100_in_the_file_chart(
         self, one_survivor_in_three_thousand: MutationScore

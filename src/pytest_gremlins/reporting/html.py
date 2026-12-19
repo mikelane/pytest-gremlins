@@ -29,6 +29,7 @@ from pytest_gremlins.reporting.history import (
     load_history,
 )
 from pytest_gremlins.reporting.percent_format import (
+    FLOAT_ERROR_ALLOWANCE,
     floor_percent,
     floor_to,
 )
@@ -813,6 +814,8 @@ class HtmlReporter:
             var textColor = getComputedStyle(document.documentElement).getPropertyValue('--text-primary').trim();
             var borderColor = getComputedStyle(document.documentElement).getPropertyValue('--border-color').trim();
 
+            function floorTenth(x) { return Math.floor(x * 10 + __ALLOWANCE__) / 10; }
+
             var histEl = document.getElementById('historyChart');
             if (histEl) {
                 var entries = JSON.parse(histEl.dataset.history || '[]').filter(function(e) {
@@ -825,7 +828,7 @@ class HtmlReporter:
                             labels: entries.map(function(e) { return e.timestamp.substring(0, 10); }),
                             datasets: [{
                                 label: 'Mutation Score %',
-                                data: entries.map(function(e) { return e.score; }),
+                                data: entries.map(function(e) { return floorTenth(e.score); }),
                                 borderColor: '#4caf50',
                                 backgroundColor: 'rgba(76, 175, 80, 0.1)',
                                 pointBackgroundColor: entries.map(function(e) {
@@ -844,7 +847,7 @@ class HtmlReporter:
                                     var e = entries[context.dataIndex];
                                     var isPartial = e.evaluation_status === '__PARTIAL_STATUS__';
                                     if (!isPartial || typeof e.completeness !== 'number') { return ''; }
-                                    var floored = (Math.floor(e.completeness * 10 + 1e-8) / 10).toFixed(1);
+                                    var floored = floorTenth(e.completeness).toFixed(1);
                                     return 'partial run: ' + floored + '% evaluated';
                                 } } }
                             },
@@ -858,7 +861,9 @@ class HtmlReporter:
             }
         });
         """
-        return script.replace('__PARTIAL_STATUS__', EvaluationStatus.PARTIAL.value)
+        return script.replace('__PARTIAL_STATUS__', EvaluationStatus.PARTIAL.value).replace(
+            '__ALLOWANCE__', repr(FLOAT_ERROR_ALLOWANCE)
+        )
 
     def _get_expand_collapse_script(self) -> str:
         """Get inline JS for expand-all / collapse-all diff panels."""
