@@ -108,6 +108,11 @@ def _has_score(entry: HistoryEntry) -> bool:
     return _is_number(entry.get('score'))
 
 
+def _or_not_available(value: object) -> object:
+    """Show a missing or explicitly ``null`` history field as ``n/a`` instead of ``None``."""
+    return 'n/a' if value is None else value
+
+
 def _format_percent(value: object, missing: str) -> str:
     """Format a history percentage to one decimal place, or return *missing* when the entry has no number."""
     if isinstance(value, int | float) and not isinstance(value, bool):
@@ -738,7 +743,7 @@ class HtmlReporter:
         Emitted for every report, including runs with no gremlins tested, because the
         history box is rendered whenever there are two or more entries.
         """
-        return """
+        script = """
         window.addEventListener('load', function() {
             var textColor = getComputedStyle(document.documentElement).getPropertyValue('--text-primary').trim();
             var borderColor = getComputedStyle(document.documentElement).getPropertyValue('--border-color').trim();
@@ -759,7 +764,7 @@ class HtmlReporter:
                                 borderColor: '#4caf50',
                                 backgroundColor: 'rgba(76, 175, 80, 0.1)',
                                 pointBackgroundColor: entries.map(function(e) {
-                                    return e.status === 'partial' ? '#ff9800' : '#4caf50';
+                                    return e.evaluation_status === '__PARTIAL_STATUS__' ? '#ff9800' : '#4caf50';
                                 }),
                                 tension: 0.3,
                                 fill: true,
@@ -772,7 +777,8 @@ class HtmlReporter:
                                 legend: { labels: { color: textColor } },
                                 tooltip: { callbacks: { afterLabel: function(context) {
                                     var e = entries[context.dataIndex];
-                                    if (e.status !== 'partial' || typeof e.completeness !== 'number') { return ''; }
+                                    var isPartial = e.evaluation_status === '__PARTIAL_STATUS__';
+                                    if (!isPartial || typeof e.completeness !== 'number') { return ''; }
                                     return 'partial run: ' + e.completeness.toFixed(1) + '% evaluated';
                                 } } }
                             },
@@ -786,6 +792,7 @@ class HtmlReporter:
             }
         });
         """
+        return script.replace('__PARTIAL_STATUS__', EvaluationStatus.PARTIAL.value)
 
     def _get_expand_collapse_script(self) -> str:
         """Get inline JS for expand-all / collapse-all diff panels."""
@@ -1218,12 +1225,12 @@ class HtmlReporter:
     def _render_history_run(self, entry: HistoryEntry) -> str:
         """Render one run as a table row."""
         timestamp = self._escape_html(str(entry.get('timestamp', ''))[:10])
-        status = self._escape_html(str(entry.get('status', 'unknown')))
+        status = self._escape_html(str(entry.get('evaluation_status', 'unknown')))
         evaluated, eligible = entry.get('evaluated'), entry.get('eligible')
         evaluated_cell = f'{evaluated} / {eligible}' if evaluated is not None and eligible is not None else 'n/a'
         return (
             f'<tr><td>{timestamp}</td><td>{status}</td><td>{_format_percent(entry.get("score"), "&mdash;")}</td>'
-            f'<td>{self._escape_html(evaluated_cell)}</td><td>{self._escape_html(str(entry.get("errors", "n/a")))}</td>'
+            f'<td>{self._escape_html(evaluated_cell)}</td><td>{self._escape_html(str(_or_not_available(entry.get("error"))))}</td>'
             f'<td>{_format_percent(entry.get("completeness"), "n/a")}</td></tr>'
         )
 

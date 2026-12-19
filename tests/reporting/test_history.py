@@ -81,10 +81,10 @@ class DescribeAppendHistoryEntryEvaluation:
 
         assert (
             entry['score'],
-            entry['status'],
+            entry['evaluation_status'],
             entry['eligible'],
             entry['evaluated'],
-            entry['errors'],
+            entry['error'],
             entry['completeness'],
         ) == (50.0, 'partial', 4, 3, 1, 75.0)
 
@@ -97,10 +97,10 @@ class DescribeAppendHistoryEntryEvaluation:
 
         assert (
             entry['score'],
-            entry['status'],
+            entry['evaluation_status'],
             entry['eligible'],
             entry['evaluated'],
-            entry['errors'],
+            entry['error'],
             entry['completeness'],
         ) == (50.0, 'complete', 2, 2, 0, 100.0)
 
@@ -117,10 +117,10 @@ class DescribeAppendHistoryEntryEvaluation:
 
         assert (
             entry['score'],
-            entry['status'],
+            entry['evaluation_status'],
             entry['eligible'],
             entry['evaluated'],
-            entry['errors'],
+            entry['error'],
             entry['completeness'],
         ) == (None, 'failed', 3, 0, 3, 0.0)
 
@@ -129,7 +129,7 @@ class DescribeAppendHistoryEntryEvaluation:
 
         entry = self._append_one(MutationScore.from_results([pardoned]), tmp_path)
 
-        assert (entry['score'], entry['status'], entry['eligible'], entry['completeness']) == (
+        assert (entry['score'], entry['evaluation_status'], entry['eligible'], entry['completeness']) == (
             None,
             'no_eligible_gremlins',
             0,
@@ -155,4 +155,4 @@ class DescribeAppendHistoryEntryEvaluation:
         )
 
         entries = load_history(history_path)
-        assert (entries[0], entries[1]['status']) == (old_entry, 'complete')
+        assert (entries[0], entries[1]['evaluation_status']) == (old_entry, 'complete')

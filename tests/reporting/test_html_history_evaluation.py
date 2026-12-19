@@ -24,7 +24,7 @@ def _old_entry(day: int, score: float | None) -> HistoryEntry:
 
 
 def _entry(day: int, score: float | None, status: str = 'complete', **extra: object) -> HistoryEntry:
-    return {**_old_entry(day, score), 'status': status, **extra}
+    return {**_old_entry(day, score), 'evaluation_status': status, **extra}
 
 
 @pytest.fixture
@@ -80,7 +80,10 @@ class DescribeHtmlTrendSkippedRuns:
 
         html = HtmlReporter().to_html(current_score, history=history)
 
-        assert '&quot;score&quot;: null, &quot;by_file&quot;: {}, &quot;status&quot;: &quot;failed&quot;' in html
+        assert (
+            '&quot;score&quot;: null, &quot;by_file&quot;: {}, &quot;evaluation_status&quot;: &quot;failed&quot;'
+            in html
+        )
 
     def it_filters_the_chart_data_to_entries_with_a_numeric_score(self, current_score: MutationScore) -> None:
         history = [_entry(1, 80.0), _entry(2, None, 'failed'), _entry(3, 85.0)]
@@ -103,21 +106,21 @@ class DescribeHtmlTrendRunTable:
     """Every run stays visible in the trend view with its status and completeness."""
 
     def it_lists_a_failed_run_with_its_counts_and_a_dash_for_the_score(self, current_score: MutationScore) -> None:
-        failed = _entry(2, None, 'failed', eligible=3, evaluated=0, errors=3, completeness=0.0)
+        failed = _entry(2, None, 'failed', eligible=3, evaluated=0, error=3, completeness=0.0)
 
         html = HtmlReporter().to_html(current_score, history=[_entry(1, 80.0), failed])
 
         assert '<td>2026-01-02</td><td>failed</td><td>&mdash;</td><td>0 / 3</td><td>3</td><td>0.0%</td>' in html
 
     def it_lists_a_partial_run_with_its_conservative_score_and_completeness(self, current_score: MutationScore) -> None:
-        partial = _entry(2, 50.0, 'partial', eligible=4, evaluated=3, errors=1, completeness=75.0)
+        partial = _entry(2, 50.0, 'partial', eligible=4, evaluated=3, error=1, completeness=75.0)
 
         html = HtmlReporter().to_html(current_score, history=[_entry(1, 80.0), partial])
 
         assert '<td>2026-01-02</td><td>partial</td><td>50.0%</td><td>3 / 4</td><td>1</td><td>75.0%</td>' in html
 
     def it_lists_a_complete_run_with_its_score_and_full_completeness(self, current_score: MutationScore) -> None:
-        complete = _entry(2, 62.5, 'complete', eligible=8, evaluated=8, errors=0, completeness=100.0)
+        complete = _entry(2, 62.5, 'complete', eligible=8, evaluated=8, error=0, completeness=100.0)
 
         html = HtmlReporter().to_html(current_score, history=[_entry(1, 80.0), complete])
 
@@ -130,19 +133,33 @@ class DescribeHtmlTrendRunTable:
 
         assert '<td>2026-01-01</td><td>unknown</td><td>80.0%</td><td>n/a</td><td>n/a</td><td>n/a</td>' in html
 
+    def it_shows_a_null_error_count_as_not_available(self, current_score: MutationScore) -> None:
+        history = [_entry(1, 80.0, eligible=4, evaluated=4, error=None), _entry(2, 85.0)]
+
+        html = HtmlReporter().to_html(current_score, history=history)
+
+        assert '<td>4 / 4</td><td>n/a</td>' in html
+
+    def it_colors_and_labels_partial_points_from_the_evaluation_status_field(
+        self, current_score: MutationScore
+    ) -> None:
+        html = HtmlReporter().to_html(current_score, history=[_entry(1, 80.0), _entry(2, 85.0)])
+
+        assert html.count("e.evaluation_status === 'partial'") == 2
+
     @pytest.mark.parametrize(
         ('field', 'expected_cell'),
         [
-            pytest.param('status', '<td>&lt;b&gt;x&lt;/b&gt;</td>', id='status'),
+            pytest.param('evaluation_status', '<td>&lt;b&gt;x&lt;/b&gt;</td>', id='status'),
             pytest.param('timestamp', '<td>&lt;b&gt;x&lt;/b&gt;</td><td>complete</td>', id='timestamp'),
-            pytest.param('errors', '<td>&lt;b&gt;x&lt;/b&gt;</td>', id='errors'),
+            pytest.param('error', '<td>&lt;b&gt;x&lt;/b&gt;</td>', id='errors'),
             pytest.param('evaluated', '<td>&lt;b&gt;x&lt;/b&gt; / 4</td>', id='evaluated'),
         ],
     )
     def it_escapes_a_cell_taken_from_an_edited_history_file(
         self, current_score: MutationScore, field: str, expected_cell: str
     ) -> None:
-        hostile = {**_entry(1, 80.0, eligible=4, evaluated=4, errors=0), field: '<b>x</b>'}
+        hostile = {**_entry(1, 80.0, eligible=4, evaluated=4, error=0), field: '<b>x</b>'}
 
         html = HtmlReporter().to_html(current_score, history=[hostile, _entry(2, 85.0)])
 

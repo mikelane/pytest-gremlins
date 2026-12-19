@@ -94,10 +94,10 @@ def _build_entry(score: MutationScore) -> HistoryEntry:
     return {
         'timestamp': datetime.now(UTC).isoformat(),
         'score': None if score.reported_score is None else round(score.reported_score, 2),
-        'status': score.evaluation_status.value,
+        'evaluation_status': score.evaluation_status.value,
         'eligible': score.eligible,
         'evaluated': score.evaluated,
-        'errors': score.error,
+        'error': score.error,
         'completeness': score.completeness,
         'by_file': {fp: round(fs.percentage, 2) for fp, fs in score.by_file().items()},
         'by_operator': _build_operator_data(score),
@@ -183,10 +183,10 @@ def append_history_entry(
         {
             "timestamp": "<ISO8601>",
             "score": <float, or null for a failed run>,
-            "status": "<complete|partial|failed|no_eligible_gremlins>",
+            "evaluation_status": "<complete|partial|failed|no_eligible_gremlins>",
             "eligible": <int>,
             "evaluated": <int>,
-            "errors": <int>,
+            "error": <int>,
             "completeness": <float, or null when nothing was eligible>,
             "by_file": {"<path>": <score_float>, ...},
             "by_operator": {"<op>": {"total": <int>, "survived": <int>}, ...}

@@ -298,10 +298,10 @@ Each history entry also records how much of the run reached a verdict:
 
 | Field | Meaning |
 | --- | --- |
-| `status` | `complete`, `partial`, `failed` or `no_eligible_gremlins` (the same values as the JSON `evaluation_status`) |
+| `evaluation_status` | `complete`, `partial`, `failed` or `no_eligible_gremlins` (the same field and values as the JSON report) |
 | `eligible` | Gremlins that count toward the score (everything except pardoned) |
 | `evaluated` | Eligible gremlins that were zapped, survived or timed out |
-| `errors` | Gremlins that errored |
+| `error` | Gremlins that errored (the JSON report's `error` count) |
 | `completeness` | `evaluated / eligible` as a percentage |
 | `score` | The conservative score, or `null` for a `failed` or `no_eligible_gremlins` run |
 
@@ -315,7 +315,7 @@ How the trend treats each kind of run:
   timestamp, status, counts and completeness.
 
 The **Run details** list under the chart shows every run in the history file, scored or not. Entries written before
-these fields existed have a score but no status; they are plotted as before and listed with the status `unknown`,
+these fields existed have a score but no `evaluation_status`; they are plotted as before and listed with the status `unknown`,
 never `complete`.
 
 ### Accessibility
