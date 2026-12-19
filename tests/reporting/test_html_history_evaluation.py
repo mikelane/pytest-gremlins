@@ -302,18 +302,18 @@ class DescribeHtmlTrendEntriesThatAreNotObjects:
 class DescribeHtmlHistoryRunListRoundsDown:
     """The run table never shows a partial run as 100.0%."""
 
-    def it_shows_a_partial_run_below_100_percent(self) -> None:
+    def it_shows_a_partial_run_below_100_percent(self, current_score: MutationScore) -> None:
         partial = _entry(2, 99.95, 'partial', eligible=2000, evaluated=1999, error=1, completeness=99.95)
         complete = _entry(1, 100.0, 'complete', eligible=2000, evaluated=2000, error=0, completeness=100.0)
 
-        html = HtmlReporter()._render_history_section([complete, partial])
+        html = HtmlReporter().to_html(current_score, history=[complete, partial])
 
         assert html.count('<td>99.9%</td>') == 2
 
-    def it_keeps_a_complete_run_at_100_percent(self) -> None:
+    def it_keeps_a_complete_run_at_100_percent(self, current_score: MutationScore) -> None:
         complete = _entry(1, 100.0, 'complete', eligible=2000, evaluated=2000, error=0, completeness=100.0)
 
-        html = HtmlReporter()._render_history_section([complete, complete])
+        html = HtmlReporter().to_html(current_score, history=[complete, complete])
 
         assert html.count('<td>100.0%</td>') == 4
 
@@ -322,31 +322,33 @@ class DescribeHtmlHistoryRunListRoundsDown:
 class DescribeHtmlHistoryWithHugeIntegers:
     """A hand-edited history holding an integer too large for a float never stops the report."""
 
-    def it_renders_the_run_table_for_a_huge_integer_score(self) -> None:
+    def it_renders_the_run_table_for_a_huge_integer_score(self, current_score: MutationScore) -> None:
         entries = [_entry(1, 80.0), _entry(2, int('9' * 400))]
 
-        html = HtmlReporter()._render_history_section(entries)
+        html = HtmlReporter().to_html(current_score, history=entries)
 
         assert 'Run details' in html
 
-    def it_shows_the_placeholder_for_a_huge_integer_score_in_the_run_table(self) -> None:
+    def it_shows_the_placeholder_for_a_huge_integer_score_in_the_run_table(self, current_score: MutationScore) -> None:
         entries = [_entry(1, 80.0), _entry(2, int('9' * 400))]
 
-        html = HtmlReporter()._render_history_section(entries)
+        html = HtmlReporter().to_html(current_score, history=entries)
 
         assert '<td>&mdash;</td>' in html
 
-    def it_shows_the_placeholder_for_a_huge_integer_completeness_in_the_run_table(self) -> None:
+    def it_shows_the_placeholder_for_a_huge_integer_completeness_in_the_run_table(
+        self, current_score: MutationScore
+    ) -> None:
         entries = [_entry(1, 80.0), _entry(2, 80.0, completeness=int('9' * 400))]
 
-        html = HtmlReporter()._render_history_section(entries)
+        html = HtmlReporter().to_html(current_score, history=entries)
 
         assert '<td>n/a</td>' in html
 
-    def it_counts_a_huge_integer_score_as_having_no_readable_score(self) -> None:
+    def it_counts_a_huge_integer_score_as_having_no_readable_score(self, current_score: MutationScore) -> None:
         entries = [_entry(1, 80.0), _entry(2, 70.0), _entry(3, int('9' * 400))]
 
-        html = HtmlReporter()._render_history_section(entries)
+        html = HtmlReporter().to_html(current_score, history=entries)
 
         assert '1 history entry has no readable score and is not plotted.' in html
 
