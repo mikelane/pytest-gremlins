@@ -37,15 +37,15 @@ as the plugin resolved them, which is usually absolute. Up to ten survivors are 
 ```text
 ======================= pytest-gremlins mutation report ========================
 
-Zapped: 142 gremlins (85%)
-Survived: 18 gremlins (11%)
+Zapped: 142 gremlins (93%)
+Survived: 3 gremlins (2%)
 Timeout: 5 gremlins (3%)
 Error: 2 gremlins (1%)
 
-Warning: incomplete run: 2 of 167 gremlins errored and have no verdict.
-Mutation score: 88.0% (conservative: errored gremlins count as not killed)
-Score among evaluated gremlins: 89.0%
-Completeness: 165 / 167 gremlins (98%)
+Warning: incomplete run: 2 of 152 gremlins errored and have no verdict.
+Mutation score: 96.7% (conservative: errored gremlins count as not killed)
+Score among evaluated gremlins: 98.0%
+Completeness: 150 / 152 gremlins (98%)
 
 Top surviving gremlins:
   /home/you/project/src/auth.py:42 > to >=              (comparison)
@@ -67,7 +67,7 @@ Timeout, Error, and Pardoned lines only appear when their count is greater than 
 The percentages on these lines are shares of all gremlins (`zapped / total` for the Zapped
 line). They are not the mutation score, which counts timeouts as kills and leaves pardoned
 gremlins out: `(zapped + timeout) / (total - pardoned)`. In this example the mutation score is
-(142 + 5) / 167 = 88%, not 85%. The JSON report's `summary.percentage` holds the mutation
+(142 + 5) / 152 = 96.7%, not 93%. The JSON report's `summary.percentage` holds the mutation
 score; see [Understanding Mutation Score](#understanding-mutation-score).
 
 ### Console Output Sections
@@ -132,6 +132,7 @@ No gremlin reached a verdict: 12 of 12 errored. The score says nothing about the
 
 Top errored gremlins:
   /home/you/project/src/auth.py:42         RuntimeError: the gremlin run cannot continue
+... and 11 more errored gremlins not listed.
 Full error output: run with --gremlin-report=json (error_output field) or --gremlin-report=html.
 ```
 
