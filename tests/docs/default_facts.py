@@ -30,6 +30,7 @@ UNSET_PHRASE_BY_NAME: dict[str, str] = {
     '--gremlin-explain': 'none',
     '--gremlin-max-pardons-pct': 'disabled',
     '--max-pardons': 'disabled',
+    '--gremlin-min-completeness': 'disabled',
     'operators': 'all',
     'paths': 'auto-discovered',
     'exclude': '[]',

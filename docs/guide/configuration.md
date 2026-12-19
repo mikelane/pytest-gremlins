@@ -71,6 +71,12 @@ Every command-line option starts with `--gremlin-*` or `--gremlins*`, except `--
 | `--gremlin-max-pardons-pct` | float | disabled | Fail if pardoned gremlins exceed this percentage of total |
 | `--max-pardons` | integer | disabled | Fail if absolute pardoned gremlin count exceeds N |
 
+### Completeness Options
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `--gremlin-min-completeness` | float | disabled | Fail the session (exit 1) when fewer than this percentage (0-100) of eligible gremlins reach a verdict ([details](#completeness-gate)) |
+
 ### Usage Examples
 
 **Basic mutation testing:**
@@ -530,6 +536,41 @@ grep -rn 'gremlin: survivor\[' src/
 # Apply
 sed -i 's/gremlin: survivor\[/gremlin: pardon\[/g' src/**/*.py
 ```
+
+## Completeness Gate
+
+A gremlin reaches a verdict when it is zapped, survives or times out. A gremlin that errors has no verdict: the run
+could not tell whether the tests catch it. **Completeness** is the share of eligible (not pardoned) gremlins that
+reached a verdict. Without a gate, a run where every gremlin errored still exits 0.
+
+`--gremlin-min-completeness=PCT` fails the session when completeness is below `PCT`, a number from 0 to 100:
+
+```bash
+pytest --gremlins --gremlin-min-completeness=95
+```
+
+The gate prints one line after the mutation report, with the completeness, the threshold and the error count:
+
+```text
+Completeness gate failed: 93.4% of eligible gremlins reached a verdict (156 of 167), below the minimum of 95%; 11 errored.
+```
+
+- **Below the threshold:** the session exits 1. Completeness exactly at the threshold passes; the gate compares
+  the counts, so 29 of 100 meets a threshold of 29.
+- **No verdicts at all:** a run with eligible gremlins and no verdict is 0% complete, so it fails at any threshold
+  above 0.
+- **No eligible gremlins:** a run with no gremlins, or with every gremlin pardoned, has nothing to be incomplete.
+  The gate does not fail it, and says it was not applied rather than reporting a pass:
+  `Completeness gate not applied: no eligible gremlins, so there is nothing to measure. This is not a pass on evidence.`
+- **Reports first:** the JSON and HTML reports are written before the exit status is set, so a failing job still
+  has them.
+- **Existing failures win:** an exit status that is already non-zero (a red baseline, an interrupted run) is kept.
+  The gate still prints its line.
+- **Every execution mode:** serial, `--gremlin-parallel` and `--gremlin-batch` runs are gated the same way.
+- **Invalid values:** a value outside 0 to 100, `nan`, or a value that is not a number is a usage error (exit 4).
+
+Without the option, the exit status is the same as before the gate existed. The gate checks completeness only; gate
+the mutation score itself outside the plugin, as the [CI recipe](../cookbook/ci-integration.md) does.
 
 ## Performance Tuning
 
