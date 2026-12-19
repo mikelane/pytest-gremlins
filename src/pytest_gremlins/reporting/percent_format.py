@@ -6,37 +6,40 @@ Stored values (history, JSON and Stryker reports) keep their unrounded numbers; 
 
 from __future__ import annotations
 
-from decimal import (
-    ROUND_FLOOR,
-    Decimal,
-)
+import math
 
 __all__ = ['floor_percent']
 
+_FLOAT_ERROR_ALLOWANCE = 1e-9
 
-def floor_percent(value: float, decimals: int) -> str:
-    """Format *value* as a percentage with *decimals* decimal places, rounded down.
 
-    The value is read through its shortest decimal form, so ``1.15`` floors to ``1.15`` at two decimals and not to
-    ``1.14`` because of its binary representation.
+def floor_percent(value: float | None, places: int = 1) -> str:
+    """Format *value* with *places* decimal places, rounded down; ``n/a`` when there is no value.
+
+    The text has no ``%`` sign: the caller adds it where it fits. A tiny allowance absorbs float error, so
+    ``28.999999999999996`` reads ``29.0``, while a real shortfall such as ``28.99`` still floors to ``28.9``.
 
     Args:
-        value: The percentage, for example ``99.95``.
-        decimals: How many decimal places to show.
+        value: The percentage, for example ``99.95``, or ``None`` when the run has none.
+        places: How many decimal places to show.
 
     Returns:
-        The text, for example ``'99.9%'``.
+        The text, for example ``'99.9'``.
 
     Raises:
         OverflowError: When *value* is an integer too large to convert to a float.
-        decimal.InvalidOperation: When *value* is ``nan`` or infinite.
+        ValueError: When *value* is ``nan`` or infinite.
 
     Examples:
-        >>> floor_percent(99.95, 1)
-        '99.9%'
+        >>> floor_percent(99.95)
+        '99.9'
         >>> floor_percent(100.0, 0)
-        '100%'
+        '100'
+        >>> floor_percent(None)
+        'n/a'
     """
-    step = Decimal(1).scaleb(-decimals)
-    floored = Decimal(repr(float(value))).quantize(step, rounding=ROUND_FLOOR)
-    return f'{floored:.{decimals}f}%'
+    if value is None:
+        return 'n/a'
+    scale = 10**places
+    floored = math.floor(value * scale + _FLOAT_ERROR_ALLOWANCE) / scale
+    return f'{floored:.{places}f}'
