@@ -186,6 +186,8 @@ If gremlins survive, your test has gaps:
 Zapped: 0 gremlins (0%)
 Survived: 2 gremlins (100%)
 
+Mutation score: 0.0%
+
 Surviving gremlins:
   src/myproject/calculator.py:12    + → -   (arithmetic not verified)
   src/myproject/calculator.py:12    + → *   (arithmetic not verified)
@@ -241,6 +243,8 @@ tm
 
 Zapped: 2 gremlins (100%)
 Survived: 0 gremlins (0%)
+
+Mutation score: 100.0%
 ```
 
 All gremlins zapped. Your tests are strong.
@@ -336,6 +340,9 @@ tm
 
 ```text
 Zapped: 2 gremlins (100%)
+Survived: 0 gremlins (0%)
+
+Mutation score: 100.0%
 ```
 
 The boundary is now properly tested.
