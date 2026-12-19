@@ -17,7 +17,7 @@
     "files": {
       "type": "object",
       "additionalProperties": {
-        "$ref": "#/$defs/fileStats"
+        "$ref": "#/$defs/file_stats"
       }
     },
     "results": {
@@ -33,7 +33,7 @@
       }
     },
     "timeout_warning": {
-      "$ref": "#/$defs/timeoutWarning"
+      "$ref": "#/$defs/timeout_warning"
     }
   },
   "$defs": {
@@ -112,7 +112,7 @@
         }
       }
     },
-    "fileStats": {
+    "file_stats": {
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -240,7 +240,7 @@
         }
       }
     },
-    "timeoutWarning": {
+    "timeout_warning": {
       "type": "object",
       "additionalProperties": false,
       "required": [

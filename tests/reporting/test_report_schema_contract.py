@@ -46,10 +46,10 @@ if TYPE_CHECKING:
     from tests.reporting.fixture_types import MakeResult
 
 SCHEMA_PATH = Path(pytest_gremlins.__file__).parent / 'reporting' / 'schema' / 'report.schema.json'
-SCHEMA = json.loads(SCHEMA_PATH.read_text())
+SCHEMA: dict[str, Any] = json.loads(SCHEMA_PATH.read_text())  # Any: arbitrary JSON Schema document
 
 PINNED_SCHEMA_DIGESTS = {
-    1: '1d99c1fe9d9d7443d5136caf43860691673e55e000ddcd4cf5b9be149b96ef61',  # pragma: allowlist secret
+    1: '4827f08db7e5536248fd110142bb6c166f661ad0f1d642ae7463b4ac78cc7e48',  # pragma: allowlist secret
 }
 
 Scenario = Callable[['MakeResult'], tuple[MutationScore, 'dict[str, str] | None']]
@@ -64,7 +64,7 @@ def _report(score: MutationScore, skipped_files: dict[str, str] | None = None) -
     return cast('JsonReport', json.loads(JsonReporter().to_json(score, skipped_files=skipped_files)))
 
 
-def _report_data(make_result: MakeResult) -> dict[str, Any]:
+def _all_zapped_report_data(make_result: MakeResult) -> dict[str, Any]:
     return json.loads(JsonReporter().to_json(_all_zapped(make_result)[0]))
 
 
@@ -163,7 +163,7 @@ SCENARIOS = [
 
 
 @pytest.mark.small
-class DescribeRealReportsValidate:
+class DescribeReporterOutput:
     @pytest.mark.parametrize(('scenario', 'expected_status'), SCENARIOS)
     def it_validates_a_report_the_reporter_wrote(
         self, make_result: MakeResult, scenario: Scenario, expected_status: EvaluationStatus
@@ -201,6 +201,15 @@ class DescribeRealReportsValidate:
         report = _report(score)
 
         assert set(report['timeout_warning']) == {'downgraded', 'mutant_timeout', 'message'}
+        assert (report['timeout_warning']['downgraded'], report['timeout_warning']['mutant_timeout']) == (1, 10)
+
+    def it_writes_a_null_mutant_timeout_when_the_limit_is_unknown(self, make_result: MakeResult) -> None:
+        score, _ = _with_timeout_warning_and_unknown_limit(make_result)
+
+        report = _report(score)
+
+        _validate(report)
+        assert report['timeout_warning']['mutant_timeout'] is None
 
     def it_writes_the_skipped_files_when_there_are_any(self, make_result: MakeResult) -> None:
         score, skipped_files = _with_skipped_files(make_result)
@@ -216,57 +225,88 @@ class DescribeSchemaStrictness:
         jsonschema.Draft202012Validator.check_schema(SCHEMA)
 
     def it_rejects_an_extra_top_level_key(self, make_result: MakeResult) -> None:
-        report = _report_data(make_result)
+        report = _all_zapped_report_data(make_result)
         report['version'] = 1
 
-        with pytest.raises(jsonschema.ValidationError):
+        with pytest.raises(jsonschema.ValidationError) as excinfo:
             _validate(report)
+
+        assert (excinfo.value.validator, list(excinfo.value.path)) == ('additionalProperties', [])
 
     def it_rejects_an_extra_key_in_the_summary(self, make_result: MakeResult) -> None:
-        report = _report_data(make_result)
+        report = _all_zapped_report_data(make_result)
         report['summary']['extra'] = 1
 
-        with pytest.raises(jsonschema.ValidationError):
+        with pytest.raises(jsonschema.ValidationError) as excinfo:
             _validate(report)
+
+        assert (excinfo.value.validator, list(excinfo.value.path)) == ('additionalProperties', ['summary'])
 
     @pytest.mark.parametrize('key', ['summary', 'files', 'results'])
     def it_rejects_a_report_missing_a_required_top_level_key(self, make_result: MakeResult, key: str) -> None:
-        report = _report_data(make_result)
+        report = _all_zapped_report_data(make_result)
         del report[key]
 
-        with pytest.raises(jsonschema.ValidationError):
+        with pytest.raises(jsonschema.ValidationError) as excinfo:
             _validate(report)
+
+        assert (excinfo.value.validator, list(excinfo.value.path)) == ('required', [])
 
     def it_rejects_a_summary_missing_a_required_key(self, make_result: MakeResult) -> None:
-        report = _report_data(make_result)
+        report = _all_zapped_report_data(make_result)
         del report['summary']['evaluation_status']
 
-        with pytest.raises(jsonschema.ValidationError):
+        with pytest.raises(jsonschema.ValidationError) as excinfo:
             _validate(report)
+
+        assert (excinfo.value.validator, list(excinfo.value.path)) == ('required', ['summary'])
 
     def it_rejects_an_unknown_evaluation_status(self, make_result: MakeResult) -> None:
-        report = _report_data(make_result)
+        report = _all_zapped_report_data(make_result)
         report['summary']['evaluation_status'] = 'mostly'
 
-        with pytest.raises(jsonschema.ValidationError):
+        with pytest.raises(jsonschema.ValidationError) as excinfo:
             _validate(report)
+
+        assert (excinfo.value.validator, list(excinfo.value.path)) == ('enum', ['summary', 'evaluation_status'])
 
     def it_rejects_an_unknown_result_status(self, make_result: MakeResult) -> None:
-        report = _report_data(make_result)
+        report = _all_zapped_report_data(make_result)
         report['results'][0]['status'] = 'vanquished'
 
-        with pytest.raises(jsonschema.ValidationError):
+        with pytest.raises(jsonschema.ValidationError) as excinfo:
             _validate(report)
 
-    def it_lists_every_evaluation_status_the_code_can_produce(self) -> None:
-        enum = SCHEMA['$defs']['summary']['properties']['evaluation_status']['enum']
+        assert (excinfo.value.validator, list(excinfo.value.path)) == ('enum', ['results', 0, 'status'])
 
-        assert set(enum) == {status.value for status in EvaluationStatus}
+    def it_rejects_a_negative_count(self, make_result: MakeResult) -> None:
+        report = _all_zapped_report_data(make_result)
+        report['summary']['survived'] = -1
+
+        with pytest.raises(jsonschema.ValidationError) as excinfo:
+            _validate(report)
+
+        assert (excinfo.value.validator, list(excinfo.value.path)) == ('minimum', ['summary', 'survived'])
+
+    def it_rejects_a_null_optional_result_field(self, make_result: MakeResult) -> None:
+        report = _all_zapped_report_data(make_result)
+        report['results'][0]['killing_test'] = None
+
+        with pytest.raises(jsonschema.ValidationError) as excinfo:
+            _validate(report)
+
+        assert (excinfo.value.validator, list(excinfo.value.path)) == ('type', ['results', 0, 'killing_test'])
+
+    @pytest.mark.parametrize('schema_name', ['summary', 'file_stats'])
+    def it_lists_every_evaluation_status_the_code_can_produce(self, schema_name: str) -> None:
+        schema_evaluation_statuses = SCHEMA['$defs'][schema_name]['properties']['evaluation_status']['enum']
+
+        assert set(schema_evaluation_statuses) == {status.value for status in EvaluationStatus}
 
     def it_lists_every_result_status_the_code_can_produce(self) -> None:
-        enum = SCHEMA['$defs']['result']['properties']['status']['enum']
+        schema_result_statuses = SCHEMA['$defs']['result']['properties']['status']['enum']
 
-        assert set(enum) == {status.value for status in GremlinResultStatus}
+        assert set(schema_result_statuses) == {status.value for status in GremlinResultStatus}
 
 
 @pytest.mark.small
@@ -304,9 +344,9 @@ class DescribeTypedDictDrift:
         [
             pytest.param('report', JsonReport, id='report'),
             pytest.param('summary', JsonSummary, id='summary'),
-            pytest.param('fileStats', JsonFileStats, id='file_stats'),
+            pytest.param('file_stats', JsonFileStats, id='file_stats'),
             pytest.param('result', JsonResultEntry, id='result'),
-            pytest.param('timeoutWarning', JsonTimeoutWarning, id='timeout_warning'),
+            pytest.param('timeout_warning', JsonTimeoutWarning, id='timeout_warning'),
         ],
     )
     def it_lists_the_same_keys_as_the_typed_dict(self, schema_name: str, typed_dict: type) -> None:
@@ -318,6 +358,6 @@ class DescribeTypedDictDrift:
 
         assert (schema_required, schema_optional) == (required, optional)
 
-    @pytest.mark.parametrize('schema_name', ['report', 'summary', 'fileStats', 'result', 'timeoutWarning'])
+    @pytest.mark.parametrize('schema_name', ['report', 'summary', 'file_stats', 'result', 'timeout_warning'])
     def it_forbids_additional_properties_on_every_object(self, schema_name: str) -> None:
         assert _schema_object(schema_name)['additionalProperties'] is False

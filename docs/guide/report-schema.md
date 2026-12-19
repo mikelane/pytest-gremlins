@@ -22,9 +22,11 @@ schema = json.loads(files('pytest_gremlins.reporting.schema').joinpath('report.s
 Validate a report with any JSON Schema draft 2020-12 validator, for example `jsonschema`:
 
 ```python
+from pathlib import Path
+
 import jsonschema
 
-report = json.loads(open('coverage/gremlins/gremlins.json').read())
+report = json.loads(Path('coverage/gremlins/gremlins.json').read_text())
 jsonschema.validate(report, schema)
 ```
 
@@ -84,11 +86,14 @@ A change to the report's shape is a change to a public contract. Make all of the
 
 `tests/reporting/test_report_schema_contract.py` keeps the schema honest:
 
-- `DescribeRealReportsValidate` builds real reports with `JsonReporter`, covering every evaluation status, a result
-  with every optional field, a timeout warning and skipped files, and validates each one against the schema.
-- `DescribeSchemaStrictness` checks that the schema rejects unknown keys, missing required keys and unknown status
-  values, and that its status lists match every value the code can produce.
-- `DescribeSchemaVersionGuard` fails when the schema file changes without a new `x-schema-version`: the digest of the
-  file must match the one pinned for its version, and `$id` must name the same version.
+- `DescribeReporterOutput` builds real reports with `JsonReporter`, covering every evaluation status, a result
+  with every optional field, a timeout warning and skipped files, and validates each one against the schema. It also
+  checks that a `null` `mutant_timeout` in the timeout warning is valid.
+- `DescribeSchemaStrictness` checks that the schema rejects unknown keys, missing required keys, unknown status
+  values, negative counts and `null` optional fields, and that its status lists match every value the code can
+  produce.
+- `DescribeSchemaVersionGuard` fails when the schema changes without a new `x-schema-version`: the digest of the
+  schema's normalized JSON content (sorted keys, compact separators) must match the one pinned for its version, and
+  `$id` must name the same version. The digest is not of the raw file, so `sha256sum` on the file will not match it.
 - `DescribeTypedDictDrift` compares the schema's required and optional keys with the TypedDicts in
   `reporting/types.py`, so the types and the schema cannot drift apart.
