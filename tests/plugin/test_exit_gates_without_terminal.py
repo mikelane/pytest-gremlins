@@ -181,6 +181,7 @@ class DescribeGatesWithTheTerminalReporter:
         errors = result.stderr.str()
         assert expected_exit_line_start in errors
         assert 'Max pardons exceeded' not in errors
+        assert 'Strict pardons failed' not in errors
 
 
 _MAX_PARDONS_LINE = 'Max pardons exceeded: 7 pardoned gremlins — limit is 5'

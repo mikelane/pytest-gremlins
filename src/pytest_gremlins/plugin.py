@@ -5543,16 +5543,22 @@ def _evaluate_gates(gremlin_session: GremlinSession, score: MutationScore) -> li
 
 
 def _strict_pardons_outcome(gremlin_session: GremlinSession, score: MutationScore) -> GateOutcome | None:
+    """Fail when ``--strict-pardons`` is set and any gremlin is pardoned."""
     if not gremlin_session.strict_pardons or score.pardoned == 0:
         return None
+    logger.warning('strict-pardons failed: %d pardoned gremlins exist', score.pardoned)
     return GateOutcome(
-        terminal_line=None,
-        failure_message=f'--strict-pardons: {score.pardoned} pardoned gremlins exist',
+        terminal_line=f'Strict pardons failed: {score.pardoned} pardoned gremlins exist',
+        failure_message=(
+            f'--strict-pardons: {score.pardoned} pardoned gremlins exist.'
+            f' Zap the {score.pardoned} pardoned gremlins or drop --strict-pardons.'
+        ),
         failed=True,
     )
 
 
 def _max_pardons_pct_outcome(gremlin_session: GremlinSession, score: MutationScore) -> GateOutcome | None:
+    """Fail when the pardoned share of gremlins exceeds ``--gremlin-max-pardons-pct``."""
     limit = gremlin_session.max_pardons_pct
     if limit is None or score.total == 0:
         return None
@@ -5587,6 +5593,7 @@ def _max_pardons_pct_outcome(gremlin_session: GremlinSession, score: MutationSco
 
 
 def _max_pardons_outcome(gremlin_session: GremlinSession, score: MutationScore) -> GateOutcome | None:
+    """Fail when more gremlins are pardoned than ``--max-pardons`` allows."""
     limit = gremlin_session.max_pardons
     if limit is None:
         return None
@@ -5605,6 +5612,7 @@ def _max_pardons_outcome(gremlin_session: GremlinSession, score: MutationScore) 
 
 
 def _completeness_outcome(score: MutationScore, minimum: float) -> GateOutcome:
+    """Report the completeness gate's line, failing it when completeness is below ``minimum``."""
     line = completeness_gate_line(score, minimum)
     if score.meets_completeness(minimum) is not False:
         logger.info('completeness gate: %s', line)

@@ -157,18 +157,34 @@ class DescribeStrictPardonsCIFailure:
         outcomes = _strict_pardons_outcomes(strict_pardons=True)
 
         assert outcomes == [
-            GateOutcome(terminal_line=None, failure_message='--strict-pardons: 1 pardoned gremlins exist', failed=True)
+            GateOutcome(
+                terminal_line='Strict pardons failed: 1 pardoned gremlins exist',
+                failure_message=(
+                    '--strict-pardons: 1 pardoned gremlins exist. Zap the 1 pardoned gremlins or drop --strict-pardons.'
+                ),
+                failed=True,
+            )
         ]
 
     def it_names_the_pardoned_count_in_the_failure_message(self) -> None:
         outcomes = _strict_pardons_outcomes(strict_pardons=True)
 
-        assert outcomes[0].failure_message == '--strict-pardons: 1 pardoned gremlins exist'
+        assert [outcome.failure_message for outcome in outcomes] == [
+            '--strict-pardons: 1 pardoned gremlins exist. Zap the 1 pardoned gremlins or drop --strict-pardons.'
+        ]
 
     def it_passes_the_gate_when_strict_pardons_is_false_and_pardons_exist(self) -> None:
         outcomes = _strict_pardons_outcomes(strict_pardons=False)
 
         assert outcomes == []
+
+    def it_logs_a_warning_when_the_gate_fails(self, caplog: pytest.LogCaptureFixture) -> None:
+        with caplog.at_level('WARNING', logger='pytest_gremlins.plugin'):
+            _strict_pardons_outcomes(strict_pardons=True)
+
+        assert [record.getMessage() for record in caplog.records] == [
+            'strict-pardons failed: 1 pardoned gremlins exist'
+        ]
 
     def it_passes_the_gate_when_strict_pardons_is_true_and_no_pardons_exist(self) -> None:
         session = GremlinSession(enabled=True, strict_pardons=True)
@@ -190,7 +206,7 @@ class DescribeGateOrder:
         outcomes = _evaluate_gates(session, score)
 
         assert [outcome.failure_message for outcome in outcomes] == [
-            '--strict-pardons: 2 pardoned gremlins exist',
+            '--strict-pardons: 2 pardoned gremlins exist. Zap the 2 pardoned gremlins or drop --strict-pardons.',
             'Pardoned gremlins (20.0%) exceed the 10.0% limit.'
             ' Zap the 2 pardoned gremlins or raise --gremlin-max-pardons-pct.',
             '--max-pardons=1 exceeded — 2 pardons active (limit: 1).'
