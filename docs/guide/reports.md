@@ -311,12 +311,20 @@ How the trend treats each kind of run:
 - A **partial** run is plotted by its conservative score (errored gremlins stay in the denominator), drawn as an
   orange point whose tooltip names its completeness. The run list shows its completeness too.
 - A **failed** run, where every eligible gremlin errored, has no score, so the trend does not plot it as 0%. The
-  report says how many failed runs it left out ("2 failed runs are not plotted"). The run stays on record with its
-  timestamp, status, counts and completeness.
+  report says how many failed runs it left out ("2 failed runs are not plotted: no gremlin reached a verdict. They
+  stay in the run list below."). The run stays on record with its timestamp, status, counts and completeness.
+- Any other entry with no numeric score, such as one edited by hand, is not plotted either. A separate note counts
+  them ("1 history entry has no readable score and is not plotted.").
+- An entry in `history.json` that is not a JSON object is ignored. The report says so ("1 history entry is not a
+  JSON object and is ignored.") and logs a warning. A `history.json` that is valid JSON but not a list is treated as
+  empty, and the warning names the file.
 
-The **Run details** list under the chart shows every run in the history file, scored or not. Entries written before
-these fields existed have a score but no `evaluation_status`; they are plotted as before and listed with the status `unknown`,
-never `complete`.
+When the chart plots partial runs, a note counts them ("2 partial runs are plotted with provisional scores
+(orange).").
+
+The **Run details** list under the chart shows every run in the history file, scored or not, with its date and time.
+Entries written before these fields existed have a score but no `evaluation_status`; they are plotted as before and
+listed with the status `unknown`, never `complete`.
 
 ### Accessibility
 

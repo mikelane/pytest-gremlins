@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
+import logging
 from typing import TYPE_CHECKING
 
 import pytest
@@ -41,6 +42,25 @@ class DescribeLoadHistoryFileIO:
         corrupt = tmp_path / 'history.json'
         corrupt.write_text('not valid json', encoding='utf-8')
         assert load_history(corrupt) == []
+
+    def it_returns_empty_list_when_the_top_level_is_not_a_list(self, tmp_path: Path) -> None:
+        history_file = tmp_path / 'history.json'
+        history_file.write_text(json.dumps({'score': 100.0}), encoding='utf-8')
+
+        assert load_history(history_file) == []
+
+    def it_warns_naming_the_file_when_the_top_level_is_not_a_list(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        history_file = tmp_path / 'history.json'
+        history_file.write_text(json.dumps({'score': 100.0}), encoding='utf-8')
+
+        with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
+            load_history(history_file)
+
+        assert [record.getMessage() for record in caplog.records] == [
+            f'History file {history_file} does not hold a JSON list, so it is treated as empty'
+        ]
 
 
 @pytest.mark.medium

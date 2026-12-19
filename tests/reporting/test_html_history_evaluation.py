@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import TYPE_CHECKING
 
 import pytest
@@ -25,6 +26,14 @@ def _old_entry(day: int, score: float | None) -> HistoryEntry:
 
 def _entry(day: int, score: float | None, status: str = 'complete', **extra: object) -> HistoryEntry:
     return {**_old_entry(day, score), 'evaluation_status': status, **extra}
+
+
+def _report_html(score: MutationScore, tmp_path: Path, entries: list[object]) -> str:
+    """Write the report beside a history file holding *entries*, which may be any JSON, and read it back."""
+    (tmp_path / 'history.json').write_text(json.dumps(entries), encoding='utf-8')
+    output_path = tmp_path / 'index.html'
+    HtmlReporter().write_report(score, output_path)
+    return output_path.read_text(encoding='utf-8')
 
 
 @pytest.fixture
@@ -110,28 +119,28 @@ class DescribeHtmlTrendRunTable:
 
         html = HtmlReporter().to_html(current_score, history=[_entry(1, 80.0), failed])
 
-        assert '<td>2026-01-02</td><td>failed</td><td>&mdash;</td><td>0 / 3</td><td>3</td><td>0.0%</td>' in html
+        assert '<td>2026-01-02 00:00</td><td>failed</td><td>&mdash;</td><td>0 / 3</td><td>3</td><td>0.0%</td>' in html
 
     def it_lists_a_partial_run_with_its_conservative_score_and_completeness(self, current_score: MutationScore) -> None:
         partial = _entry(2, 50.0, 'partial', eligible=4, evaluated=3, error=1, completeness=75.0)
 
         html = HtmlReporter().to_html(current_score, history=[_entry(1, 80.0), partial])
 
-        assert '<td>2026-01-02</td><td>partial</td><td>50.0%</td><td>3 / 4</td><td>1</td><td>75.0%</td>' in html
+        assert '<td>2026-01-02 00:00</td><td>partial</td><td>50.0%</td><td>3 / 4</td><td>1</td><td>75.0%</td>' in html
 
     def it_lists_a_complete_run_with_its_score_and_full_completeness(self, current_score: MutationScore) -> None:
         complete = _entry(2, 62.5, 'complete', eligible=8, evaluated=8, error=0, completeness=100.0)
 
         html = HtmlReporter().to_html(current_score, history=[_entry(1, 80.0), complete])
 
-        assert '<td>2026-01-02</td><td>complete</td><td>62.5%</td><td>8 / 8</td><td>0</td><td>100.0%</td>' in html
+        assert '<td>2026-01-02 00:00</td><td>complete</td><td>62.5%</td><td>8 / 8</td><td>0</td><td>100.0%</td>' in html
 
     def it_reads_an_entry_without_a_status_as_unknown_not_complete(self, current_score: MutationScore) -> None:
         history = [_old_entry(1, 80.0), _entry(2, 85.0)]
 
         html = HtmlReporter().to_html(current_score, history=history)
 
-        assert '<td>2026-01-01</td><td>unknown</td><td>80.0%</td><td>n/a</td><td>n/a</td><td>n/a</td>' in html
+        assert '<td>2026-01-01 00:00</td><td>unknown</td><td>80.0%</td><td>n/a</td><td>n/a</td><td>n/a</td>' in html
 
     def it_shows_a_null_error_count_as_not_available(self, current_score: MutationScore) -> None:
         history = [_entry(1, 80.0, eligible=4, evaluated=4, error=None), _entry(2, 85.0)]
@@ -190,5 +199,100 @@ class DescribeHtmlTrendHistoryFile:
         HtmlReporter().write_report(current_score, output_path)
 
         html = output_path.read_text(encoding='utf-8')
-        assert '<td>2026-01-01</td><td>unknown</td><td>80.0%</td><td>n/a</td><td>n/a</td><td>n/a</td>' in html
+        assert '<td>2026-01-01 00:00</td><td>unknown</td><td>80.0%</td><td>n/a</td><td>n/a</td><td>n/a</td>' in html
         assert '<td>complete</td><td>100.0%</td><td>1 / 1</td><td>0</td><td>100.0%</td>' in html
+
+
+@pytest.mark.small
+class DescribeHtmlTrendNotes:
+    """Each kind of run the trend leaves out or draws differently gets its own plain note."""
+
+    def it_says_a_failed_run_stays_in_the_run_list(self, current_score: MutationScore) -> None:
+        history = [_entry(1, 80.0), _entry(2, None, 'failed'), _entry(3, 85.0)]
+
+        html = HtmlReporter().to_html(current_score, history=history)
+
+        assert (
+            '<p class="history-skipped">1 failed run is not plotted: no gremlin reached a verdict. '
+            'It stays in the run list below.</p>'
+        ) in html
+
+    def it_says_an_entry_with_no_readable_score_is_not_plotted(self, current_score: MutationScore) -> None:
+        history = [_entry(1, 80.0), _old_entry(2, None), _entry(3, 85.0)]
+
+        html = HtmlReporter().to_html(current_score, history=history)
+
+        assert '<p class="history-skipped">1 history entry has no readable score and is not plotted.</p>' in html
+
+    def it_does_not_call_an_unreadable_entry_a_failed_run(self, current_score: MutationScore) -> None:
+        history = [_entry(1, 80.0), _old_entry(2, None), _entry(3, 85.0)]
+
+        html = HtmlReporter().to_html(current_score, history=history)
+
+        assert 'failed run' not in html
+
+    def it_pluralizes_the_unreadable_entry_note(self, current_score: MutationScore) -> None:
+        history = [_entry(1, 80.0), _old_entry(2, None), _old_entry(3, None), _entry(4, 85.0)]
+
+        html = HtmlReporter().to_html(current_score, history=history)
+
+        assert '2 history entries have no readable score and are not plotted.' in html
+
+    def it_counts_a_failed_run_and_an_unreadable_entry_separately(self, current_score: MutationScore) -> None:
+        history = [_entry(1, 80.0), _entry(2, None, 'failed'), _old_entry(3, None), _entry(4, 85.0)]
+
+        html = HtmlReporter().to_html(current_score, history=history)
+
+        assert '1 failed run is not plotted' in html
+        assert '1 history entry has no readable score' in html
+
+    def it_says_one_partial_run_is_plotted_with_a_provisional_score(self, current_score: MutationScore) -> None:
+        history = [_entry(1, 80.0), _entry(2, 50.0, 'partial', completeness=75.0), _entry(3, 85.0)]
+
+        html = HtmlReporter().to_html(current_score, history=history)
+
+        assert '<p class="history-note">1 partial run is plotted with a provisional score (orange).</p>' in html
+
+    def it_says_how_many_partial_runs_are_plotted_with_provisional_scores(self, current_score: MutationScore) -> None:
+        history = [_entry(1, 50.0, 'partial'), _entry(2, 60.0, 'partial'), _entry(3, 85.0)]
+
+        html = HtmlReporter().to_html(current_score, history=history)
+
+        assert '<p class="history-note">2 partial runs are plotted with provisional scores (orange).</p>' in html
+
+    def it_says_nothing_about_partial_runs_when_there_are_none(self, current_score: MutationScore) -> None:
+        html = HtmlReporter().to_html(current_score, history=[_entry(1, 80.0), _entry(2, 85.0)])
+
+        assert 'provisional' not in html
+
+    def it_shows_the_time_of_each_run_in_the_run_list(self, current_score: MutationScore) -> None:
+        entry = {**_entry(1, 80.0), 'timestamp': '2026-01-01T13:45:09+00:00'}
+
+        html = HtmlReporter().to_html(current_score, history=[entry, _entry(2, 85.0)])
+
+        assert '<td>2026-01-01 13:45</td>' in html
+
+
+@pytest.mark.medium
+class DescribeHtmlTrendEntriesThatAreNotObjects:
+    """A history file edited by hand may hold entries that are not JSON objects; the report says so."""
+
+    def it_says_how_many_entries_are_not_json_objects(self, current_score: MutationScore, tmp_path: Path) -> None:
+        html = _report_html(current_score, tmp_path, [1, 'text', _entry(1, 80.0), _entry(2, 85.0)])
+
+        assert '<p class="history-skipped">2 history entries are not JSON objects and are ignored.</p>' in html
+
+    def it_says_one_entry_is_not_a_json_object(self, current_score: MutationScore, tmp_path: Path) -> None:
+        html = _report_html(current_score, tmp_path, [None, _entry(1, 80.0), _entry(2, 85.0)])
+
+        assert '<p class="history-skipped">1 history entry is not a JSON object and is ignored.</p>' in html
+
+    def it_logs_a_warning_for_entries_that_are_not_json_objects(
+        self, current_score: MutationScore, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.WARNING, logger='pytest_gremlins'):
+            _report_html(current_score, tmp_path, [1, _entry(1, 80.0), _entry(2, 85.0)])
+
+        assert [record.getMessage() for record in caplog.records] == [
+            'Ignoring 1 history entry that is not a JSON object'
+        ]

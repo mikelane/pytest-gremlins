@@ -234,9 +234,13 @@ def load_history(history_path: Path) -> list[HistoryEntry]:
     try:
         if not history_path.exists():
             return []
-        result: list[HistoryEntry] = json.loads(history_path.read_text(encoding='utf-8'))
+        decoded = json.loads(history_path.read_text(encoding='utf-8'))
     except (ValueError, RecursionError, OSError):
         logger.warning('Could not load history from %s', history_path, exc_info=True, extra=TERMINAL_NOTICE)
         return []
-    else:
-        return result
+    if not isinstance(decoded, list):
+        logger.warning(
+            'History file %s does not hold a JSON list, so it is treated as empty', history_path, extra=TERMINAL_NOTICE
+        )
+        return []
+    return decoded

@@ -113,6 +113,48 @@ def _or_not_available(value: object) -> object:
     return 'n/a' if value is None else value
 
 
+def _is_failed_run(entry: HistoryEntry) -> bool:
+    """Whether a history entry records a failed run: every eligible gremlin errored."""
+    return str(entry.get('evaluation_status')) == EvaluationStatus.FAILED.value
+
+
+def _is_partial_run(entry: HistoryEntry) -> bool:
+    """Whether a history entry records a partial run: some eligible gremlins errored."""
+    return str(entry.get('evaluation_status')) == EvaluationStatus.PARTIAL.value
+
+
+def _plural(count: int, singular: str, plural: str) -> str:
+    return singular if count == 1 else plural
+
+
+def _trend_notes(*, not_objects: int, failed: int, unreadable: int, partial_plotted: int) -> str:
+    """One plain note per kind of run the trend leaves out or draws differently; nothing for a kind with no runs."""
+    skipped = []
+    if failed:
+        skipped.append(
+            f'{failed} failed {_plural(failed, "run is", "runs are")} not plotted: no gremlin reached a verdict. '
+            f'{_plural(failed, "It stays", "They stay")} in the run list below.'
+        )
+    if unreadable:
+        skipped.append(
+            f'{unreadable} history {_plural(unreadable, "entry has", "entries have")} no readable score and '
+            f'{_plural(unreadable, "is", "are")} not plotted.'
+        )
+    if not_objects:
+        skipped.append(
+            f'{not_objects} history '
+            f'{_plural(not_objects, "entry is not a JSON object", "entries are not JSON objects")} '
+            f'and {_plural(not_objects, "is", "are")} ignored.'
+        )
+    notes = [f'<p class="history-skipped">{text}</p>' for text in skipped]
+    if partial_plotted:
+        notes.append(
+            f'<p class="history-note">{partial_plotted} partial {_plural(partial_plotted, "run is", "runs are")} '
+            f'plotted with {_plural(partial_plotted, "a provisional score", "provisional scores")} (orange).</p>'
+        )
+    return ''.join(notes)
+
+
 def _format_percent(value: object, missing: str) -> str:
     """Format a history percentage to one decimal place, or return *missing* when the entry has no number."""
     if isinstance(value, int | float) and not isinstance(value, bool):
@@ -561,7 +603,7 @@ class HtmlReporter:
 
         .evaluation-note { color: var(--text-secondary); margin: 12px 0 0; }
 
-        .history-skipped { color: var(--text-secondary); margin: 12px 0 0; }
+        .history-skipped, .history-note { color: var(--text-secondary); margin: 12px 0 0; }
 
         .history-runs { margin-top: 12px; }
 
@@ -1158,21 +1200,31 @@ class HtmlReporter:
                             </div>
                         </details>"""
 
-    def _render_history_section(self, history: list[HistoryEntry]) -> str:
+    def _render_history_section(self, history: Sequence[object]) -> str:
         """Render the historical trend section.
 
-        A failed run has no score, so the chart leaves it out and the section says how many runs it skipped.
+        A run with no score is left out of the chart, and the section says how many runs it left out and why.
         Every run, scored or not, stays in the table below with its status and completeness.
 
         Args:
-            history: List of history entry dicts.  Fewer than two entries render the placeholder; two or more
-                     entries with a score render the chart canvas.
+            history: History entries. Entries that are not JSON objects are ignored, and counted in a note. Fewer
+                     than two entries render the placeholder; two or more entries with a score render the chart
+                     canvas.
 
         Returns:
             HTML string for the history section.
         """
-        history = _entries_that_are_objects(history)
-        if len(history) < _HISTORY_MIN_ENTRIES_FOR_CHART:
+        entries = _entries_that_are_objects(history)
+        not_objects = len(history) - len(entries)
+        if not_objects:
+            logger.warning(
+                'Ignoring %d history %s that %s not a JSON object',
+                not_objects,
+                'entry' if not_objects == 1 else 'entries',
+                'is' if not_objects == 1 else 'are',
+                extra=TERMINAL_NOTICE,
+            )
+        if len(entries) < _HISTORY_MIN_ENTRIES_FOR_CHART:
             return """
         <div class="history-section" id="historySection">
             <h2>Historical Trend</h2>
@@ -1180,36 +1232,32 @@ class HtmlReporter:
         </div>
         """
 
-        unplotted = [entry for entry in history if not _has_score(entry)]
-        if len(history) - len(unplotted) < _HISTORY_MIN_ENTRIES_FOR_CHART:
+        plotted = [entry for entry in entries if _has_score(entry)]
+        unplotted = [entry for entry in entries if not _has_score(entry)]
+        if len(plotted) < _HISTORY_MIN_ENTRIES_FOR_CHART:
             chart_html = '<p class="no-history">Not enough scored runs to plot a trend yet.</p>'
         else:
-            history_json = self._escape_html(json.dumps(history))
+            history_json = self._escape_html(json.dumps(entries))
             chart_html = f"""<div class="chart-container-tall">
                 <canvas id="historyChart" role="img" data-history="{history_json}"
                     aria-label="Historical mutation score trend">
                     Historical mutation score trend chart. Chart requires JavaScript.
                 </canvas>
             </div>"""
+        notes = _trend_notes(
+            not_objects=not_objects,
+            failed=sum(1 for entry in unplotted if _is_failed_run(entry)),
+            unreadable=sum(1 for entry in unplotted if not _is_failed_run(entry)),
+            partial_plotted=sum(1 for entry in plotted if _is_partial_run(entry)),
+        )
         return f"""
         <div class="history-section" id="historySection">
             <h2>Historical Trend</h2>
             {chart_html}
-            {self._render_unplotted_note(len(unplotted))}
-            {self._render_history_runs(history)}
+            {notes}
+            {self._render_history_runs(entries)}
         </div>
         """
-
-    @staticmethod
-    def _render_unplotted_note(unplotted_count: int) -> str:
-        """Say how many failed runs the trend left out, or nothing when it left none out."""
-        if unplotted_count == 0:
-            return ''
-        subject = '1 failed run is' if unplotted_count == 1 else f'{unplotted_count} failed runs are'
-        return (
-            f'<p class="history-skipped">{subject} not plotted: no gremlin reached a verdict, so there is no score. '
-            'It stays in the run list below.</p>'
-        )
 
     def _render_history_runs(self, history: list[HistoryEntry]) -> str:
         """Render every run with its status, score and completeness; a missing status reads as unknown."""
@@ -1224,7 +1272,7 @@ class HtmlReporter:
 
     def _render_history_run(self, entry: HistoryEntry) -> str:
         """Render one run as a table row."""
-        timestamp = self._escape_html(str(entry.get('timestamp', ''))[:10])
+        timestamp = self._escape_html(str(entry.get('timestamp', ''))[:16].replace('T', ' '))
         status = self._escape_html(str(entry.get('evaluation_status', 'unknown')))
         evaluated, eligible = entry.get('evaluated'), entry.get('eligible')
         evaluated_cell = f'{evaluated} / {eligible}' if evaluated is not None and eligible is not None else 'n/a'
