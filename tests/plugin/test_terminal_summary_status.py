@@ -112,10 +112,11 @@ def _line_value(output: str, label: str) -> str:
 
 
 def _counts(output: str) -> Mapping[str, int]:
-    return {
-        label: int(match.group(1)) if (match := re.search(rf'^{label}: (\d+) gremlins', output, re.MULTILINE)) else 0
+    found = {
+        label: re.search(rf'^{label}: (\d+) gremlins', output, re.MULTILINE)
         for label in ('Zapped', 'Survived', 'Timeout', 'Error', 'Pardoned')
     }
+    return {label: 0 if match is None else int(match.group(1)) for label, match in found.items()}
 
 
 @pytest.mark.medium
@@ -167,18 +168,24 @@ class DescribePartialRun:
             test_sample=_STRONG_POSITIVE_TESTS,
             test_adult=_ERRORS_UNDER_A_GREMLIN.format(function='is_adult', value=18),
         )
-        output = result.stdout.str()
-        assert isinstance(output, str)
-        return output
+        return str(result.stdout.str())
 
-    def it_warns_that_the_run_is_incomplete(self, partial_output: str) -> None:
-        assert re.search(r'^Warning: .*incomplete', partial_output, re.MULTILINE)
+    def it_warns_that_the_run_is_incomplete_with_the_json_counts(
+        self, partial_output: str, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        summary = _summary(pytester_with_markers)
+        expected = (
+            f'Warning: incomplete run: {summary["error"]} of {summary["eligible"]} gremlins errored '
+            'and have no verdict.'
+        )
+        assert expected in partial_output.splitlines()
 
     def it_prints_the_conservative_score_from_the_json_percentage(
         self, partial_output: str, pytester_with_markers: pytest.Pytester
     ) -> None:
         json_percentage = _summary(pytester_with_markers)['percentage']
-        assert _line_value(partial_output, 'Mutation score:').startswith(f'{json_percentage:.1f}%')
+        expected = f'{json_percentage:.1f}% (conservative: errored gremlins count as not killed)'
+        assert _line_value(partial_output, 'Mutation score:') == expected
 
     def it_prints_the_score_among_evaluated_gremlins(
         self, partial_output: str, pytester_with_markers: pytest.Pytester
@@ -222,9 +229,7 @@ class DescribeFailedRun:
             test_sample=_ERRORS_UNDER_A_GREMLIN.format(function='is_positive', value=1),
             test_adult=_ERRORS_UNDER_A_GREMLIN.format(function='is_adult', value=18),
         )
-        output = result.stdout.str()
-        assert isinstance(output, str)
-        return output
+        return str(result.stdout.str())
 
     def it_says_no_gremlin_reached_a_verdict(self, failed_output: str, pytester_with_markers: pytest.Pytester) -> None:
         errors = _summary(pytester_with_markers)['error']
@@ -246,8 +251,9 @@ class DescribeFailedRun:
     def it_reports_the_failed_status_in_the_json_report(
         self, failed_output: str, pytester_with_markers: pytest.Pytester
     ) -> None:
-        assert 'Error:' in failed_output
-        assert _summary(pytester_with_markers)['evaluation_status'] == 'failed'
+        summary = _summary(pytester_with_markers)
+        assert _counts(failed_output)['Error'] == summary['error']
+        assert summary['evaluation_status'] == 'failed'
 
 
 @pytest.mark.medium
@@ -257,9 +263,7 @@ class DescribeRunWithNoEligibleGremlins:
     @pytest.fixture
     def pardoned_output(self, pytester_with_markers: pytest.Pytester) -> str:
         result = _run(pytester_with_markers, sample=_PARDONED_SAMPLE, test_sample=_STRONG_POSITIVE_TESTS)
-        output = result.stdout.str()
-        assert isinstance(output, str)
-        return output
+        return str(result.stdout.str())
 
     def it_says_no_gremlin_was_eligible(self, pardoned_output: str) -> None:
         assert re.search(r'^No eligible gremlins: every gremlin was pardoned', pardoned_output, re.MULTILINE)
@@ -270,5 +274,6 @@ class DescribeRunWithNoEligibleGremlins:
     def it_reports_the_status_in_the_json_report(
         self, pardoned_output: str, pytester_with_markers: pytest.Pytester
     ) -> None:
-        assert 'Pardoned:' in pardoned_output
-        assert _summary(pytester_with_markers)['evaluation_status'] == 'no_eligible_gremlins'
+        summary = _summary(pytester_with_markers)
+        assert _counts(pardoned_output)['Pardoned'] == summary['pardoned']
+        assert summary['evaluation_status'] == 'no_eligible_gremlins'

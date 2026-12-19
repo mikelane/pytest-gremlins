@@ -72,9 +72,11 @@ class DescribeErroredGremlinLines:
 
         lines = errored_gremlin_lines(score)
 
-        assert lines[0] == 'Top errored gremlins:'
-        assert lines[1].startswith('  a.py:7')
-        assert lines[1].endswith('ValueError: bad')
+        assert lines == [
+            'Top errored gremlins:',
+            f'  {"a.py:7":<40} ValueError: bad',
+            FULL_ERROR_OUTPUT_POINTER,
+        ]
 
     def it_ends_with_the_pointer_to_the_full_output(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(ERROR, error_output='boom')])
@@ -90,18 +92,23 @@ class DescribeErroredGremlinLines:
     def it_cuts_each_error_line_to_one_hundred_twenty_characters(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(ERROR, error_output='x' * 500)])
 
-        assert errored_gremlin_lines(score)[1].endswith('x' * 120)
-        assert 'x' * 121 not in errored_gremlin_lines(score)[1]
+        assert errored_gremlin_lines(score)[1] == f'  {"test.py:1":<40} {"x" * 120}'
 
     def it_neutralizes_control_characters_in_the_error(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(ERROR, error_output='\x1b[31mred')])
 
-        assert '\x1b' not in errored_gremlin_lines(score)[1]
+        line = errored_gremlin_lines(score)[1]
+        assert '\x1b' not in line
+        assert line.endswith('red')
 
     def it_lists_at_most_ten(self, make_result: MakeResult) -> None:
-        score = MutationScore.from_results([make_result(ERROR, error_output='e')] * 12)
+        score = MutationScore.from_results(
+            [make_result(ERROR, file_path='e.py', line_number=n, error_output='e') for n in range(1, 13)]
+        )
 
-        assert len(errored_gremlin_lines(score)) == 1 + 10 + 1
+        listed = [line.split()[0] for line in errored_gremlin_lines(score)[1:-1]]
+
+        assert listed == [f'e.py:{n}' for n in range(1, 11)]
 
     def it_is_what_the_console_reporter_prints(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(ERROR, error_output='boom'), make_result(ZAPPED)])
