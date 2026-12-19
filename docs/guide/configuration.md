@@ -10,10 +10,10 @@ Configuration values are resolved in this order (highest priority first):
 1. **Command-line options** -- Flags passed to pytest (e.g., `--gremlin-targets`)
 2. **pyproject.toml** -- `[tool.pytest-gremlins]` section
 
-When the same option is specified at both levels, the CLI value wins. This applies to all eleven
+When the same option is specified at both levels, the CLI value wins. This applies to all twelve
 `[tool.pytest-gremlins]` keys: `operators`, `paths`, `exclude`, `workers`, `cache`, `report`,
-`batch_size`, `max_pardons`, `max-pardons-pct`, `coverage_timeout` and `mutant_timeout`. All
-other options are CLI-only.
+`batch_size`, `max_pardons`, `max-pardons-pct`, `min-completeness`, `coverage_timeout` and
+`mutant_timeout`. All other options are CLI-only.
 
 **Source path auto-discovery** is a separate mechanism that kicks in only when neither
 `--gremlin-targets` nor `[tool.pytest-gremlins] paths` is set. It tries seven strategies in
@@ -312,6 +312,11 @@ max_pardons = 10
 # Maximum percentage of pardoned gremlins (0-100)
 # Default: no limit
 max-pardons-pct = 5.0
+
+# Lowest percentage (0-100) of eligible gremlins that must reach a verdict;
+# below it the session exits 1 (see "Completeness gate" below)
+# Default: disabled
+min-completeness = 95
 ```
 
 ### Configuration Options Table
@@ -330,6 +335,7 @@ max-pardons-pct = 5.0
 | `mutant_timeout` | int | `30` | Seconds (1-86400) one attempt of a gremlin's test run may take before the gremlin is reported as a timeout; scaled up when pytest-rerunfailures reruns are configured ([details](#flaky-tests-and-pytest-rerunfailures)) |
 | `max_pardons` | int | no limit | Absolute ceiling on pardoned gremlins |
 | `max-pardons-pct` | float | no limit | Maximum percentage of pardoned gremlins (0-100) |
+| `min-completeness` | float | disabled | Lowest percentage (0-100) of eligible gremlins that must reach a verdict; below it the session exits 1 ([details](#completeness-gate)) |
 
 ### Key Spelling, Validation and Unknown Keys
 
@@ -547,6 +553,13 @@ reached a verdict. Without a gate, a run where every gremlin errored still exits
 
 ```bash
 pytest --gremlins --gremlin-min-completeness=95
+```
+
+or, in `pyproject.toml` (the command line wins when both are set):
+
+```toml
+[tool.pytest-gremlins]
+min-completeness = 95
 ```
 
 The gate prints one line after the mutation report, with the completeness, the threshold and the error count:

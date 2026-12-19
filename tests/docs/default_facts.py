@@ -37,6 +37,7 @@ UNSET_PHRASE_BY_NAME: dict[str, str] = {
     'workers': 'not set',
     'max_pardons': 'no limit',
     'max-pardons-pct': 'no limit',
+    'min-completeness': 'disabled',
 }
 
 CONFIG_KEY_TO_FLAG: dict[str, str] = {
@@ -49,6 +50,7 @@ CONFIG_KEY_TO_FLAG: dict[str, str] = {
     'batch_size': '--gremlin-batch-size',
     'max_pardons': '--max-pardons',
     'max-pardons-pct': '--gremlin-max-pardons-pct',
+    'min-completeness': '--gremlin-min-completeness',
     'coverage_timeout': '--gremlin-coverage-timeout',
     'prescan_workers': '--gremlin-prescan-workers',
     'mutant_timeout': '--gremlin-mutant-timeout',

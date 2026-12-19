@@ -327,3 +327,31 @@ class DescribeInvalidThreshold:
 
         assert result.ret == pytest.ExitCode.USAGE_ERROR
         assert '--gremlin-min-completeness' in result.stderr.str()
+
+
+@pytest.mark.medium
+class DescribePyprojectThreshold:
+    """``min-completeness`` in ``[tool.pytest-gremlins]`` sets the gate; the command line overrides it."""
+
+    def it_fails_an_all_error_run_from_the_pyproject_key(self, pytester_with_markers: pytest.Pytester) -> None:
+        pytester_with_markers.makepyprojecttoml('[tool.pytest-gremlins]\nmin-completeness = 50\n')
+
+        result = _run(pytester_with_markers, _ALL_ERROR_FILES)
+
+        assert result.ret == pytest.ExitCode.TESTS_FAILED
+        assert _gate_lines(result)[0].startswith('Completeness gate failed:')
+
+    def it_lets_the_command_line_override_the_pyproject_key(self, pytester_with_markers: pytest.Pytester) -> None:
+        pytester_with_markers.makepyprojecttoml('[tool.pytest-gremlins]\nmin-completeness = 100\n')
+
+        result = _run(pytester_with_markers, _PARTIAL_FILES, '--gremlin-min-completeness=1')
+
+        assert result.ret == pytest.ExitCode.OK
+
+    def it_rejects_an_out_of_range_pyproject_value(self, pytester_with_markers: pytest.Pytester) -> None:
+        pytester_with_markers.makepyprojecttoml('[tool.pytest-gremlins]\nmin-completeness = 101\n')
+
+        result = _run(pytester_with_markers, _COMPLETE_FILES)
+
+        assert result.ret == pytest.ExitCode.USAGE_ERROR
+        assert 'min-completeness must be between 0 and 100' in result.stderr.str()
