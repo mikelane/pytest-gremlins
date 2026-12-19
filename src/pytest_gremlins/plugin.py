@@ -431,6 +431,8 @@ class GremlinSession:
     max_pardons: int | None = None
     min_completeness_pct: float | None = None
     gate_outcomes: list[GateOutcome] = field(default_factory=list)
+    gate_score: MutationScore | None = None
+    deferred_exit_messages: list[str] = field(default_factory=list)
     no_coverage_filter: bool = False
     test_name_to_node_ids: dict[str, list[str]] = field(default_factory=dict)
     unmapped_selections: dict[str, list[str]] = field(default_factory=dict)
@@ -3003,11 +3005,34 @@ def _skip_mutation_unless_baseline_is_green(gremlin_session: GremlinSession, exi
     return True
 
 
+def _encodable_for_stream(text: str, stream: object) -> str:
+    """Return ``text`` with any character ``stream`` cannot encode replaced by its backslash escape.
+
+    A stream with no known encoding is treated as UTF-8.
+
+    Args:
+        text: The text about to be written.
+        stream: The text stream it is written to.
+
+    Returns:
+        ``text``, unchanged when the stream can encode it.
+
+    Examples:
+        >>> from unittest import mock
+        >>> dash = chr(0x2014)
+        >>> escaped = _encodable_for_stream(f'a {dash} b', mock.Mock(encoding='ascii'))
+        >>> escaped == 'a ' + chr(92) + 'u2014 b'
+        True
+        >>> kept = _encodable_for_stream(f'a {dash} b', mock.Mock(encoding='utf-8'))
+        >>> kept == f'a {dash} b'
+        True
+    """
+    encoding = getattr(stream, 'encoding', None) or 'utf-8'
+    return text.encode(encoding, errors='backslashreplace').decode(encoding, errors='replace')
+
+
 def _encodable_for_stdout(text: str) -> str:
     """Return ``text`` with any character the current stdout cannot encode replaced, so printing never raises.
-
-    A character the stdout encoding cannot hold is replaced by its backslash escape. Stdout with no known encoding is
-    treated as UTF-8.
 
     Args:
         text: The text about to be printed.
@@ -3023,13 +3048,8 @@ def _encodable_for_stdout(text: str) -> str:
         ...     escaped = _encodable_for_stdout(f'a {dash} b')
         >>> escaped == 'a ' + chr(92) + 'u2014 b'
         True
-        >>> with mock.patch.object(sys, 'stdout', mock.Mock(encoding='utf-8')):
-        ...     kept = _encodable_for_stdout(f'a {dash} b')
-        >>> kept == f'a {dash} b'
-        True
     """
-    encoding = getattr(sys.stdout, 'encoding', None) or 'utf-8'
-    return text.encode(encoding, errors='backslashreplace').decode(encoding, errors='replace')
+    return _encodable_for_stream(text, sys.stdout)
 
 
 def _print_to_stdout(text: str, *, end: str = '\n', flush: bool = False) -> None:
@@ -5392,11 +5412,13 @@ def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
     for notice in gremlin_session.terminal_notices:
         terminalreporter.write_line(notice)
 
-    score = MutationScore.from_results(
-        gremlin_session.results,
-        mutant_timeout=gremlin_session.mutant_timeout,
-        mutant_attempt_timeout=gremlin_session.mutant_attempt_timeout,
-    )
+    score = gremlin_session.gate_score
+    if score is None:
+        score = MutationScore.from_results(
+            gremlin_session.results,
+            mutant_timeout=gremlin_session.mutant_timeout,
+            mutant_attempt_timeout=gremlin_session.mutant_attempt_timeout,
+        )
 
     if not gremlin_session.gremlins:
         # A run with no gremlins still writes (zero-gremlin) reports, so a stale score is overwritten.
@@ -5493,7 +5515,8 @@ def _apply_exit_gates(session: pytest.Session) -> None:
 
     Runs for every session that ran mutation testing, so the gates hold when the terminal reporter is off. An exit
     status that is already non-zero (a red baseline, an interrupted run) is kept. Without a terminal reporter,
-    nobody prints the gates' lines, so they go to stderr here with the failure messages.
+    nobody prints the gates' lines, so they go to stderr here with the failure messages. With one, the failure
+    messages wait in ``deferred_exit_messages`` until ``pytest_unconfigure``, after the terminal summary.
     """
     config = session.config
     gremlin_session = _session_for(config)
@@ -5504,15 +5527,20 @@ def _apply_exit_gates(session: pytest.Session) -> None:
         mutant_timeout=gremlin_session.mutant_timeout,
         mutant_attempt_timeout=gremlin_session.mutant_attempt_timeout,
     )
+    gremlin_session.gate_score = score
     gremlin_session.gate_outcomes = _evaluate_exit_gates(gremlin_session, score)
     failed_outcomes = [outcome for outcome in gremlin_session.gate_outcomes if outcome.failed]
     if not failed_outcomes:
         return
     if session.exitstatus == pytest.ExitCode.OK:
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
-    has_terminal_reporter = config.pluginmanager.get_plugin('terminalreporter') is not None
+    if config.pluginmanager.get_plugin('terminalreporter') is not None:
+        gremlin_session.deferred_exit_messages = [
+            outcome.failure_message for outcome in failed_outcomes if outcome.failure_message is not None
+        ]
+        return
     for outcome in failed_outcomes:
-        _print_gate_failure(outcome, include_terminal_line=not has_terminal_reporter)
+        _print_gate_failure(outcome, include_terminal_line=True)
 
 
 def _print_gate_failure(outcome: GateOutcome, *, include_terminal_line: bool) -> None:
@@ -5523,7 +5551,14 @@ def _print_gate_failure(outcome: GateOutcome, *, include_terminal_line: bool) ->
     if outcome.failure_message is not None:
         lines.append(f'Exit: {outcome.failure_message}')
     for line in lines:
-        print(_encodable_for_stdout(line), file=sys.stderr)
+        print(_encodable_for_stream(line, sys.stderr), file=sys.stderr)
+
+
+def _print_deferred_exit_messages(gremlin_session: GremlinSession) -> None:
+    """Write the ``Exit:`` lines held back until the terminal summary was printed, once, in order."""
+    messages, gremlin_session.deferred_exit_messages = gremlin_session.deferred_exit_messages, []
+    for message in messages:
+        print(_encodable_for_stream(f'Exit: {message}', sys.stderr), file=sys.stderr)
 
 
 def _evaluate_exit_gates(gremlin_session: GremlinSession, score: MutationScore) -> list[GateOutcome]:
@@ -5621,9 +5656,17 @@ def _completeness_outcome(score: MutationScore, minimum: float) -> GateOutcome:
     return GateOutcome(terminal_line=line, failure_message=line, failed=True, emphasized=True)
 
 
+def _print_exit_messages_deferred_past_the_summary(config: pytest.Config) -> None:
+    """Print the failed gates' ``Exit:`` lines now that the terminal summary is out, where ``pytest.exit`` put them."""
+    gremlin_session = _session_for(config)
+    if gremlin_session is not None:
+        _print_deferred_exit_messages(gremlin_session)
+
+
 @pytest.hookimpl(hookwrapper=True)
 def pytest_unconfigure(config: pytest.Config) -> collections.abc.Generator[None, None, None]:
     """Clean up the session this Config owns and restore the one it displaced."""
     yield
     if any(configured is config for configured in _configured_configs):
+        _print_exit_messages_deferred_past_the_summary(config)
         _release_session(config)

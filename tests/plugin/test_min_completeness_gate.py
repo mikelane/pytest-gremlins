@@ -182,7 +182,7 @@ class DescribeGateLine:
             f'below the minimum of 29%; 72 errored. {_ADVICE}'
         ]
 
-    def it_reports_the_printed_gate_line_as_the_failure_message(
+    def it_prints_the_gate_line_and_holds_the_exit_line_back_until_the_summary_is_out(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         _, lines = _summarize(monkeypatch, _score(evaluated=1, errored=2), min_completeness_pct=50.5)
@@ -191,7 +191,7 @@ class DescribeGateLine:
             'Completeness gate failed: 33.3% of eligible gremlins reached a verdict (1 of 3), '
             f'below the minimum of 50.5%; 2 errored. {_ADVICE}'
         ]
-        assert capsys.readouterr().err == f'Exit: {lines[0]}\n'
+        assert capsys.readouterr().err == ''
 
     def it_states_the_pass_with_the_completeness_and_threshold(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _, lines = _summarize(monkeypatch, _score(evaluated=9, errored=1), min_completeness_pct=80.0)

@@ -7,6 +7,8 @@ what ``_apply_exit_gates`` and its printing helpers do with each outcome, messag
 
 from __future__ import annotations
 
+import io
+import sys
 from unittest.mock import (
     MagicMock,
     patch,
@@ -15,12 +17,15 @@ from unittest.mock import (
 import pytest
 
 from pytest_gremlins import plugin
+from pytest_gremlins.instrumentation.gremlin import Gremlin
 from pytest_gremlins.plugin import (
     GateOutcome,
     GremlinSession,
     _apply_exit_gates,
+    _print_deferred_exit_messages,
     _print_gate_failure,
     _write_gate_outcomes,
+    pytest_terminal_summary,
 )
 from pytest_gremlins.reporting.score import MutationScore
 
@@ -184,6 +189,32 @@ class DescribeGatesWithTheTerminalReporter:
         assert 'Strict pardons failed' not in errors
 
 
+_MERGE_STDERR_INTO_STDOUT = """
+import sys
+
+
+def pytest_configure(config):
+    sys.stderr = sys.stdout
+"""
+
+
+@pytest.mark.medium
+class DescribeExitMessagePosition:
+    """With the terminal reporter on, the ``Exit:`` line comes after everything else, as ``pytest.exit`` printed it."""
+
+    @pytest.mark.parametrize('gate_args', [('--strict-pardons',), ('--max-pardons=0',)])
+    def it_prints_the_exit_line_last_and_once(
+        self, pytester_with_markers: pytest.Pytester, gate_args: tuple[str, ...]
+    ) -> None:
+        pytester_with_markers.makeconftest(_MERGE_STDERR_INTO_STDOUT)
+
+        result = _run(pytester_with_markers, _PARDONED_FILES, '-s', *gate_args)
+
+        lines = result.stdout.str().rstrip().splitlines()
+        assert lines[-1].startswith('Exit: ')
+        assert sum(line.startswith('Exit: ') for line in lines) == 1
+
+
 _MAX_PARDONS_LINE = 'Max pardons exceeded: 7 pardoned gremlins — limit is 5'
 _MAX_PARDONS_MESSAGE = (
     '--max-pardons=5 exceeded — 7 pardons active (limit: 5). Zap the 7 pardoned gremlins or raise --max-pardons.'
@@ -245,12 +276,35 @@ class DescribeApplyExitGates:
 
         assert pytest_session.exitstatus == pytest.ExitCode.INTERRUPTED
 
-    def it_writes_only_the_exit_message_when_the_terminal_reporter_is_loaded(
+    def it_writes_nothing_yet_when_the_terminal_reporter_is_loaded(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         _decide(monkeypatch, GremlinSession(enabled=True, max_pardons=5), terminal_plugin=object())
 
-        assert capsys.readouterr().err == f'Exit: {_MAX_PARDONS_MESSAGE}\n'
+        assert capsys.readouterr().err == ''
+
+    def it_defers_the_exit_message_until_the_summary_is_printed_when_the_terminal_reporter_is_loaded(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gremlin_session = GremlinSession(enabled=True, max_pardons=5)
+
+        _decide(monkeypatch, gremlin_session, terminal_plugin=object())
+
+        assert gremlin_session.deferred_exit_messages == [_MAX_PARDONS_MESSAGE]
+
+    def it_defers_nothing_without_the_terminal_reporter(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        gremlin_session = GremlinSession(enabled=True, max_pardons=5)
+
+        _decide(monkeypatch, gremlin_session, terminal_plugin=None)
+
+        assert gremlin_session.deferred_exit_messages == []
+
+    def it_keeps_the_score_the_gates_decided_on_for_the_summary(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        gremlin_session = GremlinSession(enabled=True, max_pardons=5)
+
+        _decide(monkeypatch, gremlin_session)
+
+        assert gremlin_session.gate_score == _SEVEN_PARDONED
 
     def it_writes_the_gate_line_before_the_exit_message_without_the_terminal_reporter(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -366,3 +420,61 @@ class DescribeWriteGateOutcomes:
             (('plain',), {}),
             (('loud',), {'red': True, 'bold': True}),
         ]
+
+
+@pytest.mark.small
+class DescribePrintDeferredExitMessages:
+    """The deferred ``Exit:`` lines print once, in order, and are cleared so a second call prints nothing."""
+
+    def it_writes_each_deferred_message_as_an_exit_line_in_order(self, capsys: pytest.CaptureFixture[str]) -> None:
+        gremlin_session = GremlinSession(enabled=True, deferred_exit_messages=['first', 'second'])
+
+        _print_deferred_exit_messages(gremlin_session)
+
+        assert capsys.readouterr().err == 'Exit: first\nExit: second\n'
+
+    def it_prints_nothing_the_second_time(self, capsys: pytest.CaptureFixture[str]) -> None:
+        gremlin_session = GremlinSession(enabled=True, deferred_exit_messages=['first'])
+        _print_deferred_exit_messages(gremlin_session)
+        capsys.readouterr()
+
+        _print_deferred_exit_messages(gremlin_session)
+
+        assert capsys.readouterr().err == ''
+
+
+@pytest.mark.small
+class DescribeStderrEncoding:
+    """A gate message is encoded for the stream it is written to, whatever stdout's encoding is."""
+
+    def it_escapes_what_an_ascii_stderr_cannot_hold_while_stdout_is_utf8(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        stderr = io.TextIOWrapper(io.BytesIO(), encoding='ascii', write_through=True)
+        monkeypatch.setattr(sys, 'stdout', io.TextIOWrapper(io.BytesIO(), encoding='utf-8'))
+        monkeypatch.setattr(sys, 'stderr', stderr)
+
+        _print_gate_failure(
+            GateOutcome(terminal_line=None, failure_message='a ' + chr(0x2014) + ' b', failed=True),
+            include_terminal_line=False,
+        )
+
+        assert stderr.buffer.getvalue() == b'Exit: a \\u2014 b\n'
+
+
+@pytest.mark.small
+class DescribeSummaryScore:
+    """The terminal summary reuses the score the gates decided on instead of building a second one."""
+
+    def it_builds_no_second_score_when_the_gates_kept_one(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        gremlin_session = GremlinSession(
+            enabled=True, gremlins=[MagicMock(spec=Gremlin)], report_formats=[], max_pardons=5
+        )
+        _decide(monkeypatch, gremlin_session)
+
+        with patch('pytest_gremlins.plugin.MutationScore.from_results') as second_build:
+            pytest_terminal_summary(
+                MagicMock(spec=pytest.TerminalReporter),
+                exitstatus=pytest.ExitCode.OK,
+                config=MagicMock(),  # dynamic attrs; bare-mock: ok
+            )
+
+        assert second_build.call_count == 0
