@@ -217,6 +217,8 @@ _XDIST_AVAILABLE = importlib.util.find_spec('xdist') is not None
 
 logger = logging.getLogger(__name__)
 
+_USAGE_ERROR_EXIT_CODE = pytest.ExitCode.USAGE_ERROR
+
 GREMLIN_SOURCES_ENV_VAR = SOURCES_FILE_ENV_VAR
 
 
@@ -1031,31 +1033,20 @@ def _read_validated_pardon_limits(config: pytest.Config) -> tuple[float | None, 
     Returns:
         Tuple of (max_pardons_pct, max_pardons), each None if unset.
     """
-    max_pardons_pct = _read_float_option(config.option, 'gremlin_max_pardons_pct')
-    if max_pardons_pct is not None and not (0 <= max_pardons_pct <= 100):  # noqa: PLR2004
-        pytest.exit(
-            f'--gremlin-max-pardons-pct must be between 0 and 100, got {max_pardons_pct!r}.',
-            returncode=4,
-        )
+    max_pardons_pct = _read_percentage_option(config, 'gremlin_max_pardons_pct', '--gremlin-max-pardons-pct')
 
     max_pardons = _read_int_option(config.option, 'max_pardons')
     if max_pardons is not None and max_pardons < 0:
-        pytest.exit(
-            f'--max-pardons must be >= 0, got {max_pardons!r}.',
-            returncode=4,
-        )
+        pytest.exit(f'--max-pardons must be >= 0, got {max_pardons!r}.', returncode=_USAGE_ERROR_EXIT_CODE)
     return max_pardons_pct, max_pardons
 
 
-def _read_validated_min_completeness_pct(config: pytest.Config) -> float | None:
-    """Read ``--gremlin-min-completeness-pct``, exiting with a usage error unless it is a number from 0 to 100."""
-    min_completeness_pct = _read_float_option(config.option, 'gremlin_min_completeness_pct')
-    if min_completeness_pct is not None and not (0 <= min_completeness_pct <= 100):  # noqa: PLR2004
-        pytest.exit(
-            f'--gremlin-min-completeness-pct must be between 0 and 100, got {min_completeness_pct!r}.',
-            returncode=pytest.ExitCode.USAGE_ERROR,
-        )
-    return min_completeness_pct
+def _read_percentage_option(config: pytest.Config, dest: str, flag: str) -> float | None:
+    """Read a percentage option, exiting with a usage error unless it is a number from 0 to 100 (``nan`` fails)."""
+    value = _read_float_option(config.option, dest)
+    if value is not None and not (0 <= value <= 100):  # noqa: PLR2004
+        pytest.exit(f'{flag} must be between 0 and 100, got {value!r}.', returncode=_USAGE_ERROR_EXIT_CODE)
+    return value
 
 
 def _resolve_target_paths(rootdir: Path, merged_config: object) -> list[Path]:
@@ -1245,7 +1236,9 @@ def pytest_configure(config: pytest.Config) -> None:
     rootdir = _get_rootdir(config)
 
     cli_max_pardons_pct, cli_max_pardons = _read_validated_pardon_limits(config)
-    cli_min_completeness_pct = _read_validated_min_completeness_pct(config)
+    cli_min_completeness_pct = _read_percentage_option(
+        config, 'gremlin_min_completeness_pct', '--gremlin-min-completeness-pct'
+    )
 
     cli_coverage_timeout = _read_cli_timeout(config, '--gremlin-coverage-timeout')
     cli_mutant_timeout = _read_cli_timeout(config, '--gremlin-mutant-timeout')

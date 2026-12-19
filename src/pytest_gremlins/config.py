@@ -342,52 +342,41 @@ def _read_report(tool_config: TomlTable, pyproject_path: Path) -> list[str] | No
     return formats
 
 
-def _read_max_pardons_pct(tool_config: TomlTable, pyproject_path: Path) -> float | None:
-    """Return ``max_pardons_pct`` as a number in [0, 100], or None when the key is absent.
+def _read_percentage(tool_config: TomlTable, pyproject_path: Path, key: str, example: str) -> float | None:
+    """Return the ``key`` setting as a number in [0, 100], or None when the key is absent.
 
-    Raises:
-        ValueError: If the value is not a number, or is outside 0..100.
-    """
-    raw = tool_config.get('max_pardons_pct')
-    if raw is None:
-        return None
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        logger.warning('Invalid max-pardons-pct in %s: expected float in [0, 100], got %r', pyproject_path, raw)
-        raise ValueError(  # noqa: TRY004 — config validation uses ValueError consistently
-            f'[tool.pytest-gremlins].max-pardons-pct must be a number between 0 and 100 '
-            f'(e.g. max-pardons-pct = 5.0), got {raw!r}'
-        )
-    if not (0 <= raw <= 100):  # noqa: PLR2004
-        logger.warning('Invalid max-pardons-pct in %s: expected float in [0, 100], got %r', pyproject_path, raw)
-        raise ValueError(
-            f'[tool.pytest-gremlins].max-pardons-pct must be between 0 and 100 '
-            f'(e.g. max-pardons-pct = 5.0), got {raw!r}'
-        )
-    return raw
-
-
-def _read_min_completeness_pct(tool_config: TomlTable, pyproject_path: Path) -> float | None:
-    """Return ``min_completeness_pct`` as a number in [0, 100], or None when the key is absent.
+    Args:
+        tool_config: The ``[tool.pytest-gremlins]`` table.
+        pyproject_path: Where the table was read from, for the log record.
+        key: The key as stored (underscores).
+        example: A valid assignment, shown in the error message.
 
     Raises:
         ValueError: If the value is not a number, or is outside 0..100 (``nan`` included).
     """
-    raw = tool_config.get('min_completeness_pct')
+    raw = tool_config.get(key)
     if raw is None:
         return None
+    name = key.replace('_', '-')
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        logger.warning('Invalid min-completeness-pct in %s: expected float in [0, 100], got %r', pyproject_path, raw)
+        logger.warning('Invalid %s in %s: expected float in [0, 100], got %r', name, pyproject_path, raw)
         raise ValueError(  # noqa: TRY004 — config validation uses ValueError consistently
-            f'[tool.pytest-gremlins].min-completeness-pct must be a number between 0 and 100 '
-            f'(e.g. min-completeness-pct = 95), got {raw!r}'
+            f'[tool.pytest-gremlins].{name} must be a number between 0 and 100 (e.g. {example}), got {raw!r}'
         )
     if not (0 <= raw <= 100):  # noqa: PLR2004
-        logger.warning('Invalid min-completeness-pct in %s: expected float in [0, 100], got %r', pyproject_path, raw)
-        raise ValueError(
-            f'[tool.pytest-gremlins].min-completeness-pct must be between 0 and 100 '
-            f'(e.g. min-completeness-pct = 95), got {raw!r}'
-        )
+        logger.warning('Invalid %s in %s: expected float in [0, 100], got %r', name, pyproject_path, raw)
+        raise ValueError(f'[tool.pytest-gremlins].{name} must be between 0 and 100 (e.g. {example}), got {raw!r}')
     return raw
+
+
+def _read_max_pardons_pct(tool_config: TomlTable, pyproject_path: Path) -> float | None:
+    """Return ``max_pardons_pct`` as a number in [0, 100], or None when the key is absent."""
+    return _read_percentage(tool_config, pyproject_path, 'max_pardons_pct', 'max-pardons-pct = 5.0')
+
+
+def _read_min_completeness_pct(tool_config: TomlTable, pyproject_path: Path) -> float | None:
+    """Return ``min_completeness_pct`` as a number in [0, 100], or None when the key is absent."""
+    return _read_percentage(tool_config, pyproject_path, 'min_completeness_pct', 'min-completeness-pct = 95')
 
 
 def _read_max_pardons(tool_config: TomlTable, pyproject_path: Path) -> int | None:
