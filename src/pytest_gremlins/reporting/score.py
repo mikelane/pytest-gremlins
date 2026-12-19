@@ -176,6 +176,32 @@ class MutationScore:
             return None
         return self.evaluated / self.eligible * 100
 
+    def meets_completeness(self, minimum: float) -> bool | None:
+        """Whether the share of eligible gremlins that reached a verdict is at least ``minimum``.
+
+        Compares the counts, not the rounded percentage, so reaching the minimum exactly passes.
+
+        Args:
+            minimum: The lowest acceptable completeness, from 0 to 100.
+
+        Returns:
+            ``None`` when no gremlin was eligible, because there is nothing to measure; otherwise whether the
+            minimum is met.
+
+        Examples:
+            >>> score = MutationScore(total=100, zapped=29, survived=0, timeout=0, error=71, pardoned=0, results=())
+            >>> score.meets_completeness(29.0)
+            True
+            >>> score.meets_completeness(29.1)
+            False
+            >>> all_pardoned = MutationScore(total=2, zapped=0, survived=0, timeout=0, error=0, pardoned=2, results=())
+            >>> all_pardoned.meets_completeness(1) is None
+            True
+        """
+        if self.eligible == 0:
+            return None
+        return self.evaluated * 100 >= minimum * self.eligible
+
     @property
     def evaluated_score(self) -> float | None:
         """Score among gremlins that reached a verdict, or ``None`` when none did.

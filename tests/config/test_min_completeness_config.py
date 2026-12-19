@@ -27,10 +27,10 @@ class DescribeMinCompletenessKey:
     @pytest.mark.parametrize(
         ('toml_line', 'expected'),
         [
-            ('min-completeness-pct = 95', 95),
+            ('min-completeness-pct = 95', 95.0),
             ('min_completeness_pct = 99.5', 99.5),
-            ('min-completeness-pct = 0', 0),
-            ('min-completeness-pct = 100', 100),
+            ('min-completeness-pct = 0', 0.0),
+            ('min-completeness-pct = 100', 100.0),
         ],
     )
     def it_reads_the_threshold(self, tmp_path: Path, toml_line: str, expected: float) -> None:

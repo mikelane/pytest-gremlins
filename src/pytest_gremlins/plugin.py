@@ -133,7 +133,7 @@ from pytest_gremlins.parallel.pool import (
     WorkerPool,
 )
 from pytest_gremlins.reporting.console import (
-    completeness_gate,
+    completeness_gate_line,
     errored_gremlin_lines,
     evaluation_lines,
 )
@@ -5521,12 +5521,18 @@ def _apply_completeness_gate(
     """Print the completeness gate's line, and fail the session when the gate fails and nothing else has.
 
     Called after the reports are written, so a failing job still has them. An exit status that is already
-    non-zero (a red baseline, an interrupted run) is kept: ``pytest.exit`` would replace it.
+    non-zero (a red baseline, an interrupted run) is kept: ``pytest.exit`` would replace it. Not reached when a
+    pardon gate has already ended the session.
     """
-    outcome = completeness_gate(score, minimum)
-    terminalreporter.write_line(outcome.line)
-    if outcome.failed and exitstatus == pytest.ExitCode.OK:
-        pytest.exit(outcome.line, returncode=pytest.ExitCode.TESTS_FAILED)
+    line = completeness_gate_line(score, minimum)
+    if score.meets_completeness(minimum) is not False:
+        logger.info('completeness gate: %s', line)
+        terminalreporter.write_line(line)
+        return
+    logger.warning('completeness gate: %s', line)
+    terminalreporter.write_line(line, red=True, bold=True)
+    if exitstatus == pytest.ExitCode.OK:
+        pytest.exit(line, returncode=pytest.ExitCode.TESTS_FAILED)
 
 
 @pytest.hookimpl(hookwrapper=True)

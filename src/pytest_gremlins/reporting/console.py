@@ -6,7 +6,7 @@ statistics and top surviving gremlins.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from decimal import Decimal
 import math
 import sys
 from typing import (
@@ -59,61 +59,55 @@ def floor_percent(value: float | None, places: int = 1) -> str:
     return f'{floored:.{places}f}%'
 
 
-COMPLETENESS_GATE_NOT_APPLIED = (
+_COMPLETENESS_GATE_NOT_APPLIED = (
     'Completeness gate not applied: no eligible gremlins, so there is nothing to measure. '
     'This is not a pass on evidence.'
 )
+_COMPLETENESS_GATE_ADVICE = (
+    'See "Top errored gremlins" above and the error_output field of the JSON report; '
+    'to accept this, lower --gremlin-min-completeness-pct or min-completeness-pct.'
+)
 
 
-@dataclass(frozen=True)
-class CompletenessGateOutcome:
-    """What the completeness gate decided, and the one line that states it.
+def completeness_gate_line(score: MutationScore, minimum: float) -> str:
+    """State the completeness gate's outcome in one line: completeness, threshold and error count.
 
-    Attributes:
-        line: Completeness, threshold and error count, or why the gate was not applied.
-        failed: Whether completeness is below the threshold.
-    """
-
-    line: str
-    failed: bool
-
-
-def completeness_gate(score: MutationScore, minimum: float) -> CompletenessGateOutcome:
-    """Compare the share of eligible gremlins that reached a verdict with ``minimum``; reaching it exactly passes.
-
-    The comparison uses the counts, not the rounded percentage, so 29 of 100 meets a minimum of 29.
+    A failure also says where to look and what to lower. The decision itself is
+    ``MutationScore.meets_completeness``.
 
     Args:
         score: The aggregated results.
         minimum: The lowest acceptable completeness, from 0 to 100.
 
     Returns:
-        The outcome; a run with no eligible gremlins is not failed and says the gate was not applied.
+        The pass or failure line, or the line saying the gate was not applied when nothing was eligible.
 
     Examples:
         >>> from pytest_gremlins.reporting.score import MutationScore
         >>> score = MutationScore(total=4, zapped=3, survived=0, timeout=0, error=1, pardoned=0, results=())
-        >>> completeness_gate(score, 80.0).failed
-        True
-        >>> completeness_gate(score, 75.0).failed
-        False
+        >>> completeness_gate_line(score, 75.0)  # doctest: +NORMALIZE_WHITESPACE
+        'Completeness gate passed: 75.0% of eligible gremlins reached a verdict (3 of 4),
+        at or above the minimum of 75%; 1 errored.'
     """
-    if score.eligible == 0:
-        return CompletenessGateOutcome(COMPLETENESS_GATE_NOT_APPLIED, failed=False)
-    failed = score.evaluated * 100 < minimum * score.eligible
-    outcome = 'failed' if failed else 'passed'
-    comparison = 'below' if failed else 'at or above'
+    meets_minimum = score.meets_completeness(minimum)
+    if meets_minimum is None:
+        return _COMPLETENESS_GATE_NOT_APPLIED
+    outcome = 'passed' if meets_minimum else 'failed'
+    comparison = 'at or above' if meets_minimum else 'below'
     line = (
         f'Completeness gate {outcome}: {floor_percent(score.completeness)} of eligible gremlins reached a verdict '
         f'({score.evaluated} of {score.eligible}), {comparison} the minimum of {_threshold_text(minimum)}; '
         f'{score.error} errored.'
     )
-    return CompletenessGateOutcome(line, failed=failed)
+    return line if meets_minimum else f'{line} {_COMPLETENESS_GATE_ADVICE}'
 
 
 def _threshold_text(minimum: float) -> str:
-    """Show the threshold as the user wrote it, unrounded: ``80`` for 80.0, ``99.99`` for 99.99."""
-    return f'{str(minimum).removesuffix(".0")}%'
+    """Show the threshold as a plain decimal, unrounded: ``80%`` for 80.0, ``0.00001%`` for 1e-05."""
+    plain = format(Decimal(repr(minimum)), 'f')
+    if '.' in plain:
+        plain = plain.rstrip('0').rstrip('.')
+    return f'{plain}%'
 
 
 def errored_gremlin_lines(score: MutationScore, limit: int = ERRORED_GREMLIN_LIMIT) -> list[str]:
