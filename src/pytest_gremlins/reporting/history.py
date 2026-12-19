@@ -23,6 +23,7 @@ from typing import (
 
 from pytest_gremlins.notices import TERMINAL_NOTICE
 from pytest_gremlins.reporting.results import GremlinResultStatus
+from pytest_gremlins.reporting.score import EvaluationStatus
 
 if TYPE_CHECKING:
     from pytest_gremlins.reporting.score import MutationScore
@@ -83,6 +84,26 @@ def _build_operator_data(score: MutationScore) -> dict[str, dict[str, int]]:
         if result.status == GremlinResultStatus.SURVIVED:
             op_data[op]['survived'] += 1
     return op_data
+
+
+def _build_entry(score: MutationScore) -> HistoryEntry:
+    """Build one history entry: the score, the evaluation behind it, and the breakdowns.
+
+    A failed run (every eligible gremlin errored) has no score, so ``score`` is ``None``: a trend must not plot it
+    as 0%. Its timestamp, status, counts and completeness stay, so the run is still on record.
+    """
+    failed = score.evaluation_status is EvaluationStatus.FAILED
+    return {
+        'timestamp': datetime.now(UTC).isoformat(),
+        'score': None if failed else round(score.percentage, 2),
+        'status': score.evaluation_status.value,
+        'eligible': score.eligible,
+        'evaluated': score.evaluated,
+        'errors': score.error,
+        'completeness': score.completeness,
+        'by_file': {fp: round(fs.percentage, 2) for fp, fs in score.by_file().items()},
+        'by_operator': _build_operator_data(score),
+    }
 
 
 def _read_existing(path: Path) -> tuple[list[HistoryEntry], ValueError | RecursionError | None]:
@@ -163,7 +184,12 @@ def append_history_entry(
 
         {
             "timestamp": "<ISO8601>",
-            "score": <float>,
+            "score": <float, or null for a failed run>,
+            "status": "<complete|partial|failed|no_eligible_gremlins>",
+            "eligible": <int>,
+            "evaluated": <int>,
+            "errors": <int>,
+            "completeness": <float, or null when nothing was eligible>,
             "by_file": {"<path>": <score_float>, ...},
             "by_operator": {"<op>": {"total": <int>, "survived": <int>}, ...}
         }
@@ -189,16 +215,7 @@ def append_history_entry(
 
     existing, decode_error = _read_existing(path)
 
-    by_file = {fp: round(fs.percentage, 2) for fp, fs in score.by_file().items()}
-
-    entry = {
-        'timestamp': datetime.now(UTC).isoformat(),
-        'score': round(score.percentage, 2),
-        'by_file': by_file,
-        'by_operator': _build_operator_data(score),
-    }
-
-    existing.append(entry)
+    existing.append(_build_entry(score))
     if len(existing) > history_limit:
         existing = existing[-history_limit:]
 
