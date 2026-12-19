@@ -286,10 +286,29 @@ A run that tested no gremlins, because there were none to test (every target ski
 no paths discovered) or every gremlin was pardoned, adds no history entry, so it cannot plot a 0% point.
 The trend chart still draws from the existing entries.
 
-!!! note "Known limitation"
-    History entries record only the score, not skipped files. A run that skipped a file can
-    plot a higher score than it would have with that file included, so check the skipped
-    files list above the charts before reading a rise in the trend as an improvement.
+Each history entry also records how much of the run reached a verdict:
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `complete`, `partial`, `failed` or `no_eligible_gremlins` (the same values as the JSON `evaluation_status`) |
+| `eligible` | Gremlins that count toward the score (everything except pardoned) |
+| `evaluated` | Eligible gremlins that were zapped, survived or timed out |
+| `errors` | Gremlins that errored |
+| `completeness` | `evaluated / eligible` as a percentage |
+| `score` | The conservative score, or `null` for a `failed` run |
+
+How the trend treats each kind of run:
+
+- A **complete** run is plotted by its score.
+- A **partial** run is plotted by its conservative score (errored gremlins stay in the denominator), drawn as an
+  orange point whose tooltip names its completeness. The run list shows its completeness too.
+- A **failed** run, where every eligible gremlin errored, has no score, so the trend does not plot it as 0%. The
+  report says how many failed runs it left out ("2 failed runs are not plotted"). The run stays on record with its
+  timestamp, status, counts and completeness.
+
+The **Run details** list under the chart shows every run in the history file, scored or not. Entries written before
+these fields existed have a score but no status; they are plotted as before and listed with the status `unknown`,
+never `complete`.
 
 ### Accessibility
 
