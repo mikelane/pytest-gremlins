@@ -27,8 +27,8 @@ def floor_percent(value: float | None, places: int = 1) -> str:
         The text, for example ``'99.9'``.
 
     Raises:
-        OverflowError: When *value* is an integer too large to convert to a float.
-        ValueError: When *value* is ``nan`` or infinite.
+        OverflowError: When *value* is infinite or an integer too large to convert to a float.
+        ValueError: When *value* is ``nan``.
 
     Examples:
         >>> floor_percent(99.95)

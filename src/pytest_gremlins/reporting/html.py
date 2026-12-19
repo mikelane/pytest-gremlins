@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
@@ -104,18 +105,25 @@ def _evaluation_note(score: MutationScore) -> str:
     return ''
 
 
-def _is_number(value: object) -> bool:
-    """Whether a decoded JSON value is a number, as the chart script's ``typeof value === 'number'`` sees it.
+def _readable_number(value: object) -> float | None:
+    """The value as a float when a percentage can be shown for it, else ``None``.
 
-    ``bool`` is excluded: it subclasses ``int`` in Python, but ``true`` is not a number to the script, and the two must
-    agree on which runs are plotted.
+    ``None`` stands for a non-number, a huge integer and ``nan`` or infinity. ``bool`` is not a number here: it
+    subclasses ``int`` in Python, but ``true`` is not a number to the chart script's ``typeof value === 'number'``,
+    and the two must agree on which runs are plotted.
     """
-    return isinstance(value, int | float) and not isinstance(value, bool)
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _has_score(entry: HistoryEntry) -> bool:
     """Whether a history entry carries a plottable score: a failed run's is ``None``, an edited file's may be absent."""
-    return _is_number(entry.get('score'))
+    return _readable_number(entry.get('score')) is not None
 
 
 def _or_not_available(value: object) -> object:
@@ -167,9 +175,10 @@ def _trend_notes(*, not_objects: int, failed: int, unreadable: int, partial_plot
 
 def _format_percent(value: object, missing: str) -> str:
     """Format a history percentage to one decimal place, or return *missing* when the entry has no number."""
-    if isinstance(value, int | float) and not isinstance(value, bool):
-        return f'{floor_percent(value)}%'
-    return missing
+    number = _readable_number(value)
+    if number is None:
+        return missing
+    return f'{floor_percent(number)}%'
 
 
 def resolve_html_output_path(rootdir: Path, html_dir: Path | None) -> Path:

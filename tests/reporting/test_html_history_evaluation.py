@@ -316,3 +316,48 @@ class DescribeHtmlHistoryRunListRoundsDown:
         html = HtmlReporter()._render_history_section([complete, complete])
 
         assert html.count('<td>100.0%</td>') == 4
+
+
+@pytest.mark.small
+class DescribeHtmlHistoryWithHugeIntegers:
+    """A hand-edited history holding an integer too large for a float never stops the report."""
+
+    def it_renders_the_run_table_for_a_huge_integer_score(self) -> None:
+        entries = [_entry(1, 80.0), _entry(2, int('9' * 400))]
+
+        html = HtmlReporter()._render_history_section(entries)
+
+        assert 'Run details' in html
+
+    def it_shows_the_placeholder_for_a_huge_integer_score_in_the_run_table(self) -> None:
+        entries = [_entry(1, 80.0), _entry(2, int('9' * 400))]
+
+        html = HtmlReporter()._render_history_section(entries)
+
+        assert '<td>&mdash;</td>' in html
+
+    def it_shows_the_placeholder_for_a_huge_integer_completeness_in_the_run_table(self) -> None:
+        entries = [_entry(1, 80.0), _entry(2, 80.0, completeness=int('9' * 400))]
+
+        html = HtmlReporter()._render_history_section(entries)
+
+        assert '<td>n/a</td>' in html
+
+    def it_counts_a_huge_integer_score_as_having_no_readable_score(self) -> None:
+        entries = [_entry(1, 80.0), _entry(2, 70.0), _entry(3, int('9' * 400))]
+
+        html = HtmlReporter()._render_history_section(entries)
+
+        assert '1 history entry has no readable score and is not plotted.' in html
+
+
+@pytest.mark.medium
+class DescribeWrittenHtmlReportWithHugeIntegers:
+    """The written report survives a hand-edited history."""
+
+    def it_writes_the_report_for_a_huge_integer_score(self, current_score: MutationScore, tmp_path: Path) -> None:
+        entries: list[object] = [_entry(1, 80.0), _entry(2, int('9' * 400))]
+
+        html = _report_html(current_score, tmp_path, entries)
+
+        assert 'Run details' in html
