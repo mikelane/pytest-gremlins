@@ -160,6 +160,11 @@ class DescribeStrykerCompleteRun:
 
         assert data == {'mutationScore': 75.0}
 
+    def it_writes_a_score_between_0_and_100_that_the_dashboard_accepts(self, complete_score: MutationScore) -> None:
+        score = json.loads(StrykerExporter().to_score_only_json(complete_score))['mutationScore']
+
+        assert 0 <= score <= 100
+
 
 @pytest.mark.small
 class DescribeStrykerRunWithNothingEligible:
@@ -169,6 +174,11 @@ class DescribeStrykerRunWithNothingEligible:
         report = json.loads(StrykerExporter().to_json(MutationScore.from_results([])))
 
         assert report['config']['pytestGremlins']['mutationScore'] is None
+
+    def it_writes_a_null_score_in_the_score_only_format_for_an_empty_run(self) -> None:
+        data = json.loads(StrykerExporter().to_score_only_json(MutationScore.from_results([])))
+
+        assert data == {'mutationScore': None}
 
     def it_embeds_no_eligible_gremlins_and_no_completeness_for_an_empty_run(self) -> None:
         report = json.loads(StrykerExporter().to_json(MutationScore.from_results([])))

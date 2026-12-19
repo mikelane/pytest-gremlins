@@ -160,14 +160,19 @@ class StrykerExporter:
     def to_score_only_json(self, score: MutationScore) -> str:
         """Convert mutation score to simple score-only format.
 
-        This minimal format is accepted by the Stryker Dashboard
-        for badge display when full report details are not needed.
+        This minimal format is accepted by the Stryker Dashboard for badge display when full report details are
+        not needed, but only when the run has a score. A failed run and a run with nothing eligible have none, so
+        the field is ``null`` rather than ``0``, which would read as a run that caught nothing. The dashboard
+        rejects a non-numeric score (HTTP 400, "Invalid report"), so there is nothing to upload for such a run:
+        skip the upload when ``mutationScore`` is ``null``.
+        See ``#verifyRequiredPutReportProperties`` in the dashboard's ``reports.controller.ts`` at commit
+        ``198b56c155e0f173d2a3cf3100929d8f7c0f8f0e``.
 
         Args:
             score: The MutationScore to convert.
 
         Returns:
-            JSON string with only a mutationScore field: ``null`` for a failed run, which has no score.
+            JSON string with only a mutationScore field: a number from 0 to 100, or ``null`` for a run with no score.
         """
         data = {'mutationScore': score.reported_score}
         return json.dumps(data, indent=2)

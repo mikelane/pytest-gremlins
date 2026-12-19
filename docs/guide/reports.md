@@ -853,6 +853,21 @@ simple_json = exporter.to_score_only_json(score)
 Path('mutation-score.json').write_text(simple_json)
 ```
 
+A failed run, or a run with no eligible gremlin, has no score, so `to_score_only_json` writes
+`{"mutationScore": null}` and not `0`, which would read as a run that caught nothing. The Stryker Dashboard rejects
+a score that is not a number from 0 to 100 (HTTP 400, "Invalid report"; see
+`#verifyRequiredPutReportProperties` in
+[`reports.controller.ts`](https://github.com/stryker-mutator/stryker-dashboard/blob/198b56c155e0f173d2a3cf3100929d8f7c0f8f0e/packages/website-backend/src/controllers/reports.controller.ts),
+checked 2026-12-18), so a run with no score has nothing to upload. Skip the upload when the score is `null`:
+
+```bash
+if jq -e '.mutationScore != null' mutation-score.json > /dev/null; then
+  curl -X PUT -H "X-Api-Key: $STRYKER_DASHBOARD_API_KEY" -H "Content-Type: application/json" \
+    -d @mutation-score.json \
+    "https://dashboard.stryker-mutator.io/api/reports/github.com/<owner>/<repo>/<branch>"
+fi
+```
+
 **Schema validity.** The full report validates against the official
 [mutation-testing-report-schema](https://github.com/stryker-mutator/mutation-testing-elements/tree/master/packages/report-schema).
 
