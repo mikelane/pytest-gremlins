@@ -135,18 +135,61 @@ class DescribeErroredGremlinLines:
     def it_returns_nothing_when_no_gremlin_errored(self, make_result: MakeResult) -> None:
         assert errored_gremlin_lines(MutationScore.from_results([make_result(ZAPPED)])) == []
 
-    def it_returns_nothing_when_the_errors_have_no_output(self, make_result: MakeResult) -> None:
-        assert errored_gremlin_lines(MutationScore.from_results([make_result(ERROR)])) == []
+    def it_returns_only_the_pointer_when_the_errors_have_no_output(self, make_result: MakeResult) -> None:
+        assert errored_gremlin_lines(MutationScore.from_results([make_result(ERROR)])) == [FULL_ERROR_OUTPUT_POINTER]
 
     def it_lists_no_gremlin_whose_error_output_is_only_whitespace(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(ERROR, error_output='  \n \t ')])
 
-        assert errored_gremlin_lines(score) == []
+        assert errored_gremlin_lines(score) == [FULL_ERROR_OUTPUT_POINTER]
 
-    def it_cuts_each_error_line_to_one_hundred_twenty_characters(self, make_result: MakeResult) -> None:
+    def it_ends_a_cut_error_line_with_an_ellipsis_within_one_hundred_twenty_characters(
+        self, make_result: MakeResult
+    ) -> None:
         score = MutationScore.from_results([make_result(ERROR, error_output='x' * 500)])
 
+        assert errored_gremlin_lines(score)[1] == f'  {"test.py:1":<40} {"x" * 117}...'
+
+    def it_leaves_an_error_line_of_exactly_one_hundred_twenty_characters_uncut(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results([make_result(ERROR, error_output='x' * 120)])
+
         assert errored_gremlin_lines(score)[1] == f'  {"test.py:1":<40} {"x" * 120}'
+
+    def it_counts_the_errored_gremlins_not_listed_in_the_singular(self, make_result: MakeResult) -> None:
+        results = [make_result(ERROR, line_number=n, error_output='e') for n in range(1, 12)]
+
+        lines = errored_gremlin_lines(MutationScore.from_results(results))
+
+        assert lines[-2] == '... and 1 more errored gremlin not listed.'
+
+    def it_counts_the_errored_gremlins_not_listed_in_the_plural(self, make_result: MakeResult) -> None:
+        results = [make_result(ERROR, line_number=n, error_output='e') for n in range(1, 13)]
+
+        lines = errored_gremlin_lines(MutationScore.from_results(results))
+
+        assert lines[-2] == '... and 2 more errored gremlins not listed.'
+
+    def it_counts_errored_gremlins_without_output_as_not_listed(self, make_result: MakeResult) -> None:
+        results = [make_result(ERROR, error_output='boom'), make_result(ERROR), make_result(ERROR)]
+
+        lines = errored_gremlin_lines(MutationScore.from_results(results))
+
+        assert lines == [
+            'Top errored gremlins:',
+            f'  {"test.py:1":<40} boom',
+            '... and 2 more errored gremlins not listed.',
+            FULL_ERROR_OUTPUT_POINTER,
+        ]
+
+    def it_prints_no_count_line_when_every_errored_gremlin_is_listed(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results([make_result(ERROR, error_output='boom')])
+
+        assert not any('not listed' in line for line in errored_gremlin_lines(score))
+
+    def it_prints_only_the_pointer_when_no_errored_gremlin_has_output(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results([make_result(ERROR), make_result(ERROR)])
+
+        assert errored_gremlin_lines(score) == [FULL_ERROR_OUTPUT_POINTER]
 
     def it_neutralizes_control_characters_in_the_error(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(ERROR, error_output='\x1b[31mred')])
@@ -160,7 +203,7 @@ class DescribeErroredGremlinLines:
             [make_result(ERROR, file_path='e.py', line_number=n, error_output='e') for n in range(1, 13)]
         )
 
-        listed = [line.split()[0] for line in errored_gremlin_lines(score)[1:-1]]
+        listed = [line.split()[0] for line in errored_gremlin_lines(score)[1:-2]]
 
         assert listed == [f'e.py:{n}' for n in range(1, 11)]
 

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 ERRORED_GREMLIN_LIMIT = 10
 ERROR_LINE_MAX_CHARS = 120
+ERROR_LINE_CUT_MARK = '...'
 FLOOR_ALLOWANCE = 1e-9
 FULL_ERROR_OUTPUT_POINTER = (
     'Full error output: run with --gremlin-report=json (error_output field) or --gremlin-report=html.'
@@ -67,18 +68,26 @@ def errored_gremlin_lines(score: MutationScore, limit: int = ERRORED_GREMLIN_LIM
         limit: Maximum number of errored gremlins to list.
 
     Returns:
-        The section's lines, ending with a pointer to the reports that hold the full output; empty when no
-        errored gremlin has any error output.
+        The section's lines, ending with a pointer to the reports that hold the full output; only the pointer
+        when no errored gremlin is listed; empty when no gremlin errored.
     """
+    if score.error == 0:
+        return []
     errored_results = score.top_errors(limit=limit)
     if not errored_results:
-        return []
+        return [FULL_ERROR_OUTPUT_POINTER]
     lines = ['Top errored gremlins:']
     for result in errored_results:
         gremlin = result.gremlin
         location = f'{gremlin.file_path}:{gremlin.line_number}'
-        last_line = neutralize_control_characters(result.error_output.strip().split('\n')[-1][:ERROR_LINE_MAX_CHARS])
+        last_line = neutralize_control_characters(result.error_output.strip().split('\n')[-1])
+        if len(last_line) > ERROR_LINE_MAX_CHARS:
+            last_line = last_line[: ERROR_LINE_MAX_CHARS - len(ERROR_LINE_CUT_MARK)] + ERROR_LINE_CUT_MARK
         lines.append(f'  {location:<40} {last_line}')
+    not_listed = score.error - len(errored_results)
+    if not_listed > 0:
+        noun = 'gremlin' if not_listed == 1 else 'gremlins'
+        lines.append(f'... and {not_listed} more errored {noun} not listed.')
     lines.append(FULL_ERROR_OUTPUT_POINTER)
     return lines
 
@@ -96,7 +105,7 @@ def evaluation_lines(score: MutationScore) -> list[str]:
     if status is EvaluationStatus.NO_ELIGIBLE_GREMLINS:
         return ['No eligible gremlins: every gremlin was pardoned, so there is no mutation score.']
     if status is EvaluationStatus.FAILED:
-        if errored_gremlin_lines(score):
+        if score.top_errors(limit=ERRORED_GREMLIN_LIMIT):
             return [
                 f'No gremlin reached a verdict: {score.error} of {score.eligible} errored. '
                 'The score says nothing about the tests; fix the errors below first.'
