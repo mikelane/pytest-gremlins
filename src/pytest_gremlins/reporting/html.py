@@ -27,6 +27,7 @@ from pytest_gremlins.reporting.history import (
     append_history_entry,
     load_history,
 )
+from pytest_gremlins.reporting.percent_format import floor_percent
 from pytest_gremlins.reporting.results import GremlinResultStatus
 from pytest_gremlins.reporting.score import EvaluationStatus
 
@@ -75,7 +76,12 @@ def _score_text(score: MutationScore) -> str:
     reported_score = score.reported_score
     if reported_score is None:
         return 'n/a'
-    return f'{reported_score:.0f}%'
+    return floor_percent(reported_score, 0)
+
+
+def _one_decimal_percent(value: float | None) -> str:
+    """A percentage rounded down to one decimal, or ``n/a`` when the run has none."""
+    return 'n/a' if value is None else floor_percent(value, 1)
 
 
 def _errored_pointer(score: MutationScore) -> str:
@@ -96,7 +102,7 @@ def _evaluation_note(score: MutationScore) -> str:
     if score.evaluation_status is EvaluationStatus.PARTIAL:
         return (
             f'The run is partial: {score.evaluated} of {score.eligible} eligible gremlins '
-            f'({score.completeness:.1f}%) reached a verdict. The score counts the rest as not caught. '
+            f'({_one_decimal_percent(score.completeness)}) reached a verdict. The score counts the rest as not caught. '
             f'{_errored_pointer(score)}'
         )
     return ''
@@ -166,7 +172,7 @@ def _trend_notes(*, not_objects: int, failed: int, unreadable: int, partial_plot
 def _format_percent(value: object, missing: str) -> str:
     """Format a history percentage to one decimal place, or return *missing* when the entry has no number."""
     if isinstance(value, int | float) and not isinstance(value, bool):
-        return f'{value:.1f}%'
+        return floor_percent(value, 1)
     return missing
 
 
@@ -829,7 +835,8 @@ class HtmlReporter:
                                     var e = entries[context.dataIndex];
                                     var isPartial = e.evaluation_status === '__PARTIAL_STATUS__';
                                     if (!isPartial || typeof e.completeness !== 'number') { return ''; }
-                                    return 'partial run: ' + e.completeness.toFixed(1) + '% evaluated';
+                                    var floored = (Math.floor(e.completeness * 10) / 10).toFixed(1);
+                                    return 'partial run: ' + floored + '% evaluated';
                                 } } }
                             },
                             scales: {

@@ -296,3 +296,23 @@ class DescribeHtmlTrendEntriesThatAreNotObjects:
         assert [record.getMessage() for record in caplog.records] == [
             'Ignoring 1 history entry that is not a JSON object'
         ]
+
+
+@pytest.mark.small
+class DescribeHtmlHistoryRunListRoundsDown:
+    """The run table never shows a partial run as 100.0%."""
+
+    def it_shows_a_partial_run_below_100_percent(self) -> None:
+        partial = _entry(2, 99.95, 'partial', eligible=2000, evaluated=1999, error=1, completeness=99.95)
+        complete = _entry(1, 100.0, 'complete', eligible=2000, evaluated=2000, error=0, completeness=100.0)
+
+        html = HtmlReporter()._render_history_section([complete, partial])
+
+        assert html.count('<td>99.9%</td>') == 2
+
+    def it_keeps_a_complete_run_at_100_percent(self) -> None:
+        complete = _entry(1, 100.0, 'complete', eligible=2000, evaluated=2000, error=0, completeness=100.0)
+
+        html = HtmlReporter()._render_history_section([complete, complete])
+
+        assert html.count('<td>100.0%</td>') == 4

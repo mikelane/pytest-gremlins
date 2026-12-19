@@ -52,6 +52,7 @@ EXCLUDED_FROM_GUARD: dict[str, str] = {
     'reporting/history.py': 'Persists per-run scores for trend charts after the run; decides no verdict.',
     'reporting/html.py': 'Renders finished results as an HTML report; decides no verdict.',
     'reporting/json_reporter.py': 'Serialises finished results as a JSON report; decides no verdict.',
+    'reporting/percent_format.py': 'Floors a displayed percentage for the reports; decides no verdict.',
     'reporting/sonarqube_export.py': 'Exports finished results in SonarQube format; decides no verdict.',
     'reporting/stryker_export.py': 'Exports finished results in Stryker format; decides no verdict.',
 }

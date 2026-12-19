@@ -53,6 +53,20 @@ def partial_score(make_result: MakeResult) -> MutationScore:
 
 
 @pytest.fixture
+def one_survivor_in_two_hundred(make_result: MakeResult) -> MutationScore:
+    results = [make_result(GremlinResultStatus.ZAPPED) for _ in range(199)]
+    results.append(make_result(GremlinResultStatus.SURVIVED))
+    return MutationScore.from_results(results)
+
+
+@pytest.fixture
+def one_error_in_two_thousand(make_result: MakeResult) -> MutationScore:
+    results = [make_result(GremlinResultStatus.ZAPPED) for _ in range(1999)]
+    results.append(make_result(GremlinResultStatus.ERROR))
+    return MutationScore.from_results(results)
+
+
+@pytest.fixture
 def complete_score(make_result: MakeResult) -> MutationScore:
     results = [
         make_result(GremlinResultStatus.ZAPPED),
@@ -155,6 +169,37 @@ class DescribeHtmlPartialRunSummary:
             '<p class="evaluation-note" role="status">The run is partial: 3 of 4 eligible gremlins (75.0%) reached '
             'a verdict. The score counts the rest as not caught. 1 gremlin errored: see Errored Gremlins below.</p>'
         ) in html
+
+
+@pytest.mark.small
+class DescribeHtmlPercentagesRoundDown:
+    """A run with a survivor or an errored gremlin never reads 100% (the #1195 round-down rule)."""
+
+    def it_shows_a_run_with_a_survivor_below_100_percent_on_the_score_card(
+        self, one_survivor_in_two_hundred: MutationScore
+    ) -> None:
+        html = HtmlReporter().to_html(one_survivor_in_two_hundred)
+
+        assert _score_card('99%') in html
+
+    def it_shows_a_run_with_a_survivor_below_100_percent_under_the_gauge(
+        self, one_survivor_in_two_hundred: MutationScore
+    ) -> None:
+        html = HtmlReporter().to_html(one_survivor_in_two_hundred)
+
+        assert _score_under_gauge('99%') in html
+
+    def it_shows_a_partial_run_completeness_below_100_percent_in_the_note(
+        self, one_error_in_two_thousand: MutationScore
+    ) -> None:
+        html = HtmlReporter().to_html(one_error_in_two_thousand)
+
+        assert '(99.9%) reached a verdict' in html
+
+    def it_floors_the_completeness_in_the_chart_tooltip(self, complete_score: MutationScore) -> None:
+        html = HtmlReporter().to_html(complete_score)
+
+        assert '(Math.floor(e.completeness * 10) / 10).toFixed(1)' in html
 
 
 @pytest.mark.small

@@ -276,6 +276,9 @@ says so. When only some errored (a partial run), the card keeps the conservative
 denominator) and the line says how many eligible gremlins reached a verdict. For a failed or partial run the line also
 says how many gremlins errored and points to the Errored Gremlins section. A complete run shows no line.
 
+The report rounds every percentage it displays down, so a run with one survivor among 200 gremlins reads 99%, never
+100%. The history file, the JSON report and the Stryker report keep the unrounded numbers.
+
 ### Trend Chart
 
 When you run mutation testing more than once with `--gremlin-report=html`, the HTML report
