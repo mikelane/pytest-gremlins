@@ -28,6 +28,7 @@ from pytest_gremlins.reporting.history import (
     load_history,
 )
 from pytest_gremlins.reporting.results import GremlinResultStatus
+from pytest_gremlins.reporting.score import EvaluationStatus
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,27 @@ _HISTORY_MIN_ENTRIES_FOR_CHART = 2
 def _entries_that_are_objects(entries: Sequence[object]) -> list[HistoryEntry]:
     """Keep the entries that are JSON objects: a history file edited by hand may hold anything."""
     return [entry for entry in entries if isinstance(entry, dict)]
+
+
+def _score_text(score: MutationScore) -> str:
+    """The score as the report shows it: ``n/a`` for a failed run, which has none, never ``0%``."""
+    if score.evaluation_status is EvaluationStatus.FAILED:
+        return 'n/a'
+    return f'{score.percentage:.0f}%'
+
+
+def _evaluation_note(score: MutationScore) -> str:
+    """One sentence saying why a run's score is missing or provisional, or ``''`` for a complete run."""
+    if score.evaluation_status is EvaluationStatus.FAILED:
+        return (
+            f'The run failed: none of the {score.eligible} eligible gremlins reached a verdict, so there is no score.'
+        )
+    if score.evaluation_status is EvaluationStatus.PARTIAL:
+        return (
+            f'The run is partial: {score.evaluated} of {score.eligible} eligible gremlins '
+            f'({score.completeness:.1f}%) reached a verdict. The score counts the rest as not caught.'
+        )
+    return ''
 
 
 def _has_score(entry: HistoryEntry) -> bool:
@@ -517,6 +539,8 @@ class HtmlReporter:
 
         .no-history { color: var(--text-secondary); font-style: italic; padding: 16px 0; }
 
+        .evaluation-note { color: var(--text-secondary); margin: 12px 0 0; }
+
         .history-skipped { color: var(--text-secondary); margin: 12px 0 0; }
 
         .history-runs { margin-top: 12px; }
@@ -810,6 +834,9 @@ class HtmlReporter:
                 <div class="stat-label">Pardoned</div>
             </div>"""
 
+        note = _evaluation_note(score)
+        evaluation_note = f'\n        <p class="evaluation-note" role="status">{note}</p>' if note else ''
+
         return f"""
         <div class="summary">
             <div class="stat-card">
@@ -825,10 +852,10 @@ class HtmlReporter:
                 <div class="stat-label">Survived</div>
             </div>{timeout_card}{error_card}{pardoned_card}
             <div class="stat-card">
-                <div class="stat-value">{score.percentage:.0f}%</div>
+                <div class="stat-value">{_score_text(score)}</div>
                 <div class="stat-label">Mutation Score</div>
             </div>
-        </div>
+        </div>{evaluation_note}
         """
 
     def _render_skipped_section(self, skipped_files: dict[str, str] | None) -> str:
@@ -958,12 +985,12 @@ class HtmlReporter:
             <div class="chart-card">
                 <h3>Mutation Score</h3>
                 <div class="chart-container">
-                    <canvas id="scoreGauge" role="img" aria-label="Mutation score gauge: {score.percentage:.0f}%">
-                        Mutation score: {score.percentage:.0f}%. Chart requires JavaScript.
+                    <canvas id="scoreGauge" role="img" aria-label="Mutation score gauge: {_score_text(score)}">
+                        Mutation score: {_score_text(score)}. Chart requires JavaScript.
                     </canvas>
                 </div>
                 <p style="text-align:center;font-size:1.5em;font-weight:700;color:var(--text-heading);margin:8px 0 0">
-                    {score.percentage:.0f}%
+                    {_score_text(score)}
                 </p>
             </div>
             <div class="chart-card">

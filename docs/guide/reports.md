@@ -267,6 +267,13 @@ xdg-open coverage/gremlins/index.html
 start coverage/gremlins/index.html
 ```
 
+### Failed and partial runs
+
+The summary does not show a failed run as 0%. When every eligible gremlin errored, the Mutation Score card and the
+gauge read `n/a` and a line under the summary says no gremlin reached a verdict. When only some errored (a partial
+run), the card keeps the conservative score (errors stay in the denominator) and the line says how many eligible
+gremlins reached a verdict. A complete run shows neither line.
+
 ### Trend Chart
 
 When you run mutation testing more than once with `--gremlin-report=html`, the HTML report
