@@ -8,15 +8,16 @@ does not bump ``x-schema-version``. See ``docs/guide/report-schema.md``.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import (
+    Callable,
+    Sequence,
+)
 import hashlib
 import json
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
-    Any,
     NotRequired,
-    cast,
     get_origin,
     get_type_hints,
 )
@@ -41,39 +42,83 @@ from pytest_gremlins.reporting.types import (
     JsonSummary,
     JsonTimeoutWarning,
 )
+from tests.json_documents import (
+    json_list,
+    json_object,
+)
 
 if TYPE_CHECKING:
+    from tests.json_documents import JsonObject
     from tests.reporting.fixture_types import MakeResult
 
 SCHEMA_PATH = Path(pytest_gremlins.__file__).parent / 'reporting' / 'schema' / 'report.schema.json'
-SCHEMA: dict[str, Any] = json.loads(SCHEMA_PATH.read_text())  # Any: arbitrary JSON Schema document
 
 PINNED_SCHEMA_DIGESTS = {
     1: '4827f08db7e5536248fd110142bb6c166f661ad0f1d642ae7463b4ac78cc7e48',  # pragma: allowlist secret
 }
 
+
+def _rebuilt(node: object, path: Sequence[str | int], change: Callable[[object], object]) -> object:
+    """Return a copy of ``node`` with ``change`` applied to the value at ``path``; ``node`` itself is left alone."""
+    if not path:
+        return change(node)
+    head, *rest = path
+    if isinstance(head, int):
+        items = json_list(node)
+        items[head] = _rebuilt(items[head], rest, change)
+        return items
+    mapping = json_object(node)
+    mapping[head] = _rebuilt(mapping[head], rest, change)
+    return mapping
+
+
+def _with_value(report: JsonObject, path: Sequence[str | int], value: object) -> JsonObject:
+    *parent, key = path
+
+    def assign(node: object) -> object:
+        mapping = json_object(node)
+        mapping[str(key)] = value
+        return mapping
+
+    return json_object(_rebuilt(report, parent, assign))
+
+
+def _without(report: JsonObject, path: Sequence[str | int]) -> JsonObject:
+    *parent, key = path
+
+    def remove(node: object) -> object:
+        mapping = json_object(node)
+        del mapping[str(key)]
+        return mapping
+
+    return json_object(_rebuilt(report, parent, remove))
+
+
+SCHEMA = json_object(json.loads(SCHEMA_PATH.read_text()))
+SCHEMA_VERSION = SCHEMA['x-schema-version']
+
 Scenario = Callable[['MakeResult'], tuple[MutationScore, 'dict[str, str] | None']]
 
 
-def _digest(schema: dict[str, Any]) -> str:
+def _digest(schema: JsonObject) -> str:
     canonical = json.dumps(schema, sort_keys=True, separators=(',', ':'))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def _report(score: MutationScore, skipped_files: dict[str, str] | None = None) -> JsonReport:
-    return cast('JsonReport', json.loads(JsonReporter().to_json(score, skipped_files=skipped_files)))
+def _report(score: MutationScore, skipped_files: dict[str, str] | None = None) -> JsonObject:
+    return json_object(json.loads(JsonReporter().to_json(score, skipped_files=skipped_files)))
 
 
-def _all_zapped_report_data(make_result: MakeResult) -> dict[str, Any]:
-    return json.loads(JsonReporter().to_json(_all_zapped(make_result)[0]))
+def _all_zapped_report_data(make_result: MakeResult) -> JsonObject:
+    return json_object(json.loads(JsonReporter().to_json(_all_zapped(make_result)[0])))
 
 
 def _validate(instance: object) -> None:
     jsonschema.Draft202012Validator(SCHEMA).validate(instance)
 
 
-def _schema_object(name: str) -> dict[str, Any]:
-    return SCHEMA if name == 'report' else SCHEMA['$defs'][name]
+def _schema_object(name: str) -> JsonObject:
+    return SCHEMA if name == 'report' else json_object(json_object(SCHEMA['$defs'])[name])
 
 
 def _typed_dict_keys(typed_dict: type) -> tuple[set[str], set[str]]:
@@ -173,7 +218,7 @@ class DescribeReporterOutput:
         report = _report(score, skipped_files)
 
         _validate(report)
-        assert report['summary']['evaluation_status'] == expected_status.value
+        assert json_object(report['summary'])['evaluation_status'] == expected_status.value
 
     def it_covers_every_evaluation_status(self) -> None:
         covered = {param.values[1] for param in SCENARIOS}
@@ -193,15 +238,16 @@ class DescribeReporterOutput:
 
         _validate(report)
         required, optional = _typed_dict_keys(JsonResultEntry)
-        assert set(report['results'][0]) == required | optional
+        assert set(json_object(json_list(report['results'])[0])) == required | optional
 
     def it_writes_the_timeout_warning_when_timeouts_were_downgraded(self, make_result: MakeResult) -> None:
         score, _ = _with_timeout_warning(make_result)
 
         report = _report(score)
 
-        assert set(report['timeout_warning']) == {'downgraded', 'mutant_timeout', 'message'}
-        assert (report['timeout_warning']['downgraded'], report['timeout_warning']['mutant_timeout']) == (1, 10)
+        warning = json_object(report['timeout_warning'])
+        assert set(warning) == {'downgraded', 'mutant_timeout', 'message'}
+        assert (warning['downgraded'], warning['mutant_timeout']) == (1, 10)
 
     def it_writes_a_null_mutant_timeout_when_the_limit_is_unknown(self, make_result: MakeResult) -> None:
         score, _ = _with_timeout_warning_and_unknown_limit(make_result)
@@ -209,7 +255,7 @@ class DescribeReporterOutput:
         report = _report(score)
 
         _validate(report)
-        assert report['timeout_warning']['mutant_timeout'] is None
+        assert json_object(report['timeout_warning'])['mutant_timeout'] is None
 
     def it_writes_the_skipped_files_when_there_are_any(self, make_result: MakeResult) -> None:
         score, skipped_files = _with_skipped_files(make_result)
@@ -226,7 +272,7 @@ class DescribeSchemaStrictness:
 
     def it_rejects_an_extra_top_level_key(self, make_result: MakeResult) -> None:
         report = _all_zapped_report_data(make_result)
-        report['version'] = 1
+        report = _with_value(report, ['version'], 1)
 
         with pytest.raises(jsonschema.ValidationError) as excinfo:
             _validate(report)
@@ -235,7 +281,7 @@ class DescribeSchemaStrictness:
 
     def it_rejects_an_extra_key_in_the_summary(self, make_result: MakeResult) -> None:
         report = _all_zapped_report_data(make_result)
-        report['summary']['extra'] = 1
+        report = _with_value(report, ['summary', 'extra'], 1)
 
         with pytest.raises(jsonschema.ValidationError) as excinfo:
             _validate(report)
@@ -245,7 +291,7 @@ class DescribeSchemaStrictness:
     @pytest.mark.parametrize('key', ['summary', 'files', 'results'])
     def it_rejects_a_report_missing_a_required_top_level_key(self, make_result: MakeResult, key: str) -> None:
         report = _all_zapped_report_data(make_result)
-        del report[key]
+        report = _without(report, [key])
 
         with pytest.raises(jsonschema.ValidationError) as excinfo:
             _validate(report)
@@ -254,7 +300,7 @@ class DescribeSchemaStrictness:
 
     def it_rejects_a_summary_missing_a_required_key(self, make_result: MakeResult) -> None:
         report = _all_zapped_report_data(make_result)
-        del report['summary']['evaluation_status']
+        report = _without(report, ['summary', 'evaluation_status'])
 
         with pytest.raises(jsonschema.ValidationError) as excinfo:
             _validate(report)
@@ -263,7 +309,7 @@ class DescribeSchemaStrictness:
 
     def it_rejects_an_unknown_evaluation_status(self, make_result: MakeResult) -> None:
         report = _all_zapped_report_data(make_result)
-        report['summary']['evaluation_status'] = 'mostly'
+        report = _with_value(report, ['summary', 'evaluation_status'], 'mostly')
 
         with pytest.raises(jsonschema.ValidationError) as excinfo:
             _validate(report)
@@ -272,7 +318,7 @@ class DescribeSchemaStrictness:
 
     def it_rejects_an_unknown_result_status(self, make_result: MakeResult) -> None:
         report = _all_zapped_report_data(make_result)
-        report['results'][0]['status'] = 'vanquished'
+        report = _with_value(report, ['results', 0, 'status'], 'vanquished')
 
         with pytest.raises(jsonschema.ValidationError) as excinfo:
             _validate(report)
@@ -281,7 +327,7 @@ class DescribeSchemaStrictness:
 
     def it_rejects_a_negative_count(self, make_result: MakeResult) -> None:
         report = _all_zapped_report_data(make_result)
-        report['summary']['survived'] = -1
+        report = _with_value(report, ['summary', 'survived'], -1)
 
         with pytest.raises(jsonschema.ValidationError) as excinfo:
             _validate(report)
@@ -290,7 +336,7 @@ class DescribeSchemaStrictness:
 
     def it_rejects_a_null_optional_result_field(self, make_result: MakeResult) -> None:
         report = _all_zapped_report_data(make_result)
-        report['results'][0]['killing_test'] = None
+        report = _with_value(report, ['results', 0, 'killing_test'], None)
 
         with pytest.raises(jsonschema.ValidationError) as excinfo:
             _validate(report)
@@ -299,12 +345,15 @@ class DescribeSchemaStrictness:
 
     @pytest.mark.parametrize('schema_name', ['summary', 'file_stats'])
     def it_lists_every_evaluation_status_the_code_can_produce(self, schema_name: str) -> None:
-        schema_evaluation_statuses = SCHEMA['$defs'][schema_name]['properties']['evaluation_status']['enum']
+        definition = _schema_object(schema_name)
+        evaluation_status = json_object(json_object(definition['properties'])['evaluation_status'])
+        schema_evaluation_statuses = json_list(evaluation_status['enum'])
 
         assert set(schema_evaluation_statuses) == {status.value for status in EvaluationStatus}
 
     def it_lists_every_result_status_the_code_can_produce(self) -> None:
-        schema_result_statuses = SCHEMA['$defs']['result']['properties']['status']['enum']
+        status = json_object(json_object(_schema_object('result')['properties'])['status'])
+        schema_result_statuses = json_list(status['enum'])
 
         assert set(schema_result_statuses) == {status.value for status in GremlinResultStatus}
 
@@ -312,13 +361,13 @@ class DescribeSchemaStrictness:
 @pytest.mark.small
 class DescribeSchemaVersionGuard:
     def it_declares_the_schema_version_as_an_integer(self) -> None:
-        assert isinstance(SCHEMA['x-schema-version'], int)
+        assert isinstance(SCHEMA_VERSION, int)
 
     def it_names_the_version_in_the_id(self) -> None:
-        assert SCHEMA['$id'].endswith(f'report.v{SCHEMA["x-schema-version"]}.json')
+        assert str(SCHEMA['$id']).endswith(f'report.v{SCHEMA_VERSION}.json')
 
     def it_pins_a_digest_for_the_declared_version(self) -> None:
-        version = SCHEMA['x-schema-version']
+        version = SCHEMA_VERSION
 
         assert version in PINNED_SCHEMA_DIGESTS, (
             f'x-schema-version is {version} but PINNED_SCHEMA_DIGESTS has no entry for it. '
@@ -326,9 +375,9 @@ class DescribeSchemaVersionGuard:
         )
 
     def it_changes_the_version_whenever_the_schema_content_changes(self) -> None:
-        version = SCHEMA['x-schema-version']
+        version = SCHEMA_VERSION
 
-        assert _digest(SCHEMA) == PINNED_SCHEMA_DIGESTS.get(version), (
+        assert _digest(SCHEMA) == PINNED_SCHEMA_DIGESTS.get(version) if isinstance(version, int) else None, (
             f'The JSON report schema changed but x-schema-version is still {version}. To change the report '
             f'contract: (1) bump x-schema-version (and the version in $id) in {SCHEMA_PATH.name}; '
             f'(2) add the new version with digest {_digest(SCHEMA)!r} to PINNED_SCHEMA_DIGESTS in this module, '
@@ -353,8 +402,8 @@ class DescribeTypedDictDrift:
         schema_object = _schema_object(schema_name)
         required, optional = _typed_dict_keys(typed_dict)
 
-        schema_required = set(schema_object['required'])
-        schema_optional = set(schema_object['properties']) - schema_required
+        schema_required = set(json_list(schema_object['required']))
+        schema_optional = set(json_object(schema_object['properties'])) - schema_required
 
         assert (schema_required, schema_optional) == (required, optional)
 
