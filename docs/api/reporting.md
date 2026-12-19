@@ -129,6 +129,25 @@ Aggregated mutation testing statistics.
 | `error` | `int` | Gremlins with errors |
 | `pardoned` | `int` | Gremlins explicitly pardoned (excluded from scoring) |
 | `results` | `tuple[GremlinResult, ...]` | All results |
+| `eligible` | `int` | Gremlins that count toward the score: every one except the pardoned |
+| `evaluated` | `int` | Gremlins that reached a verdict: zapped, survived or confirmed timeout (errors have none) |
+| `completeness` | `float \| None` | Percentage of eligible gremlins that reached a verdict, or `None` when none were eligible |
+| `evaluated_score` | `float \| None` | Score among gremlins that reached a verdict, or `None` when none did; shown next to `percentage`, never in its place |
+| `evaluation_status` | `EvaluationStatus` | Classification of the run (see below) |
+
+`eligible`, `evaluated`, `completeness`, `evaluated_score` and `evaluation_status` are properties computed from the
+counts above. See [Evaluation completeness](../guide/reports.md#evaluation-completeness) for how to read them.
+
+### EvaluationStatus
+
+`EvaluationStatus` is a `StrEnum` that says how much of the eligible gremlins reached a verdict:
+
+| Value | Meaning |
+|-------|---------|
+| `no_eligible_gremlins` | Nothing was eligible (no gremlins, or all pardoned) |
+| `failed` | Gremlins were eligible, but none reached a verdict |
+| `partial` | Some, but not all, eligible gremlins reached a verdict |
+| `complete` | Every eligible gremlin reached a verdict |
 
 ### MutationScore Methods
 
@@ -321,20 +340,42 @@ Produces machine-readable JSON for CI integration.
         "survived": 18,
         "timeout": 0,
         "error": 0,
-        "percentage": 88.75
+        "pardoned": 0,
+        "percentage": 88.75,
+        "eligible": 160,
+        "evaluated": 160,
+        "completeness": 100.0,
+        "evaluated_score": 88.75,
+        "evaluation_status": "complete"
     },
     "files": {
         "src/auth.py": {
             "total": 50,
             "zapped": 45,
             "survived": 5,
-            "percentage": 90.0
+            "timeout": 0,
+            "error": 0,
+            "pardoned": 0,
+            "percentage": 90.0,
+            "eligible": 50,
+            "evaluated": 50,
+            "completeness": 100.0,
+            "evaluated_score": 90.0,
+            "evaluation_status": "complete"
         },
         "src/utils.py": {
             "total": 30,
             "zapped": 25,
             "survived": 5,
-            "percentage": 83.3
+            "timeout": 0,
+            "error": 0,
+            "pardoned": 0,
+            "percentage": 83.3,
+            "eligible": 30,
+            "evaluated": 30,
+            "completeness": 100.0,
+            "evaluated_score": 83.3,
+            "evaluation_status": "complete"
         }
     },
     "results": [
@@ -358,6 +399,10 @@ Produces machine-readable JSON for CI integration.
     ]
 }
 ```
+
+When errors leave gremlins without a verdict, `completeness` drops below 100 and `evaluation_status` becomes
+`partial` or `failed`; `completeness` and `evaluated_score` are `null` when nothing was eligible or evaluated. See
+[Evaluation completeness](../guide/reports.md#evaluation-completeness).
 
 ### JsonReporter Example
 
