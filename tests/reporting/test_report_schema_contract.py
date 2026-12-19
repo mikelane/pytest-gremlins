@@ -309,14 +309,16 @@ class DescribeSchemaStrictness:
 
         assert (excinfo.value.validator, list(excinfo.value.path)) == ('required', [])
 
-    @pytest.mark.parametrize('value', [2, 0, '1'])
-    def it_rejects_a_report_with_a_different_schema_version(self, make_result: MakeResult, value: object) -> None:
+    @pytest.mark.parametrize(('value', 'validator'), [(2, 'const'), (0, 'const'), ('1', 'type')])
+    def it_rejects_a_report_with_a_different_schema_version(
+        self, make_result: MakeResult, value: object, validator: str
+    ) -> None:
         report = _with_value(_all_zapped_report_data(make_result), ['schema_version'], value)
 
         with pytest.raises(jsonschema.ValidationError) as excinfo:
             _validate(report)
 
-        assert list(excinfo.value.path) == ['schema_version']
+        assert (excinfo.value.validator, list(excinfo.value.path)) == (validator, ['schema_version'])
 
     @pytest.mark.parametrize('key', ['summary', 'files', 'results'])
     def it_rejects_a_report_missing_a_required_top_level_key(self, make_result: MakeResult, key: str) -> None:
