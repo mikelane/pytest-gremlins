@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 from enum import StrEnum
+from fractions import Fraction
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -197,10 +198,16 @@ class MutationScore:
             >>> all_pardoned = MutationScore(total=2, zapped=0, survived=0, timeout=0, error=0, pardoned=2, results=())
             >>> all_pardoned.meets_completeness(1) is None
             True
+            >>> at_decimal_minimum = MutationScore(total=250, zapped=161, survived=0, timeout=0, error=89, pardoned=0,
+            ...                                    results=())
+            >>> at_decimal_minimum.meets_completeness(64.4)
+            True
         """
         if self.eligible == 0:
             return None
-        return self.evaluated * 100 >= minimum * self.eligible
+        # str() gives the decimal the user wrote (64.4 -> 322/5); Fraction(minimum) would use the binary value.
+        exact_minimum = Fraction(str(minimum))
+        return Fraction(self.evaluated * 100) >= exact_minimum * self.eligible
 
     @property
     def evaluated_score(self) -> float | None:
