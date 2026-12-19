@@ -42,7 +42,7 @@ _PRE_DERIVATION_VALUE_OPTS = frozenset(
         '--gremlins-html-dir',
         '--gremlin-max-pardons-pct',
         '--max-pardons',
-        '--gremlin-min-completeness',
+        '--gremlin-min-completeness-pct',
         '--gremlin-executor',
         '--gremlin-explain',
     }

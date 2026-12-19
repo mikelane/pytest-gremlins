@@ -13,7 +13,6 @@ from unittest.mock import (
     patch,
 )
 
-from _pytest.terminal import TerminalReporter
 import pytest
 
 from pytest_gremlins import plugin
@@ -73,7 +72,7 @@ class DescribeFailedRunUnderTheGate:
     """Every gremlin errored, so completeness is 0% and any threshold above 0 fails the session."""
 
     def it_exits_non_zero_when_the_gate_is_set(self, pytester_with_markers: pytest.Pytester) -> None:
-        result = _run(pytester_with_markers, _ALL_ERROR_FILES, '--gremlin-min-completeness=50')
+        result = _run(pytester_with_markers, _ALL_ERROR_FILES, '--gremlin-min-completeness-pct=50')
 
         assert result.ret == pytest.ExitCode.TESTS_FAILED
 
@@ -92,15 +91,15 @@ def _score(*, evaluated: int, errored: int, pardoned: int = 0) -> MutationScore:
 
 
 def _summarize(
-    monkeypatch: pytest.MonkeyPatch, score: MutationScore, *, min_completeness: float | None, exitstatus: int = 0
+    monkeypatch: pytest.MonkeyPatch, score: MutationScore, *, min_completeness_pct: float | None, exitstatus: int = 0
 ) -> tuple[MagicMock | AsyncMock, list[str]]:
     """Run the terminal summary over ``score`` and return the stand-in ``pytest.exit`` and the printed lines."""
     filler_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
     session = GremlinSession(
-        enabled=True, gremlins=[filler_gremlin], report_formats=[], min_completeness=min_completeness
+        enabled=True, gremlins=[filler_gremlin], report_formats=[], min_completeness_pct=min_completeness_pct
     )
     monkeypatch.setattr(plugin, '_session_for', lambda _config: session)
-    reporter = MagicMock(spec=TerminalReporter)
+    reporter = MagicMock(spec=pytest.TerminalReporter)
     with (
         patch('pytest_gremlins.plugin.MutationScore.from_results', return_value=score),
         patch('pytest_gremlins.plugin.pytest.exit') as stand_in_exit,
@@ -115,17 +114,17 @@ class DescribeGateThreshold:
     """The gate compares completeness with the threshold; reaching it exactly passes."""
 
     def it_passes_a_run_exactly_at_the_threshold(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        exit_call, _ = _summarize(monkeypatch, _score(evaluated=29, errored=71), min_completeness=29.0)
+        exit_call, _ = _summarize(monkeypatch, _score(evaluated=29, errored=71), min_completeness_pct=29.0)
 
         exit_call.assert_not_called()
 
     def it_fails_a_run_just_below_the_threshold(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        exit_call, _ = _summarize(monkeypatch, _score(evaluated=28, errored=72), min_completeness=29.0)
+        exit_call, _ = _summarize(monkeypatch, _score(evaluated=28, errored=72), min_completeness_pct=29.0)
 
         assert exit_call.call_args.kwargs['returncode'] == 1
 
     def it_passes_a_partial_run_above_the_threshold(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        exit_call, _ = _summarize(monkeypatch, _score(evaluated=9, errored=1), min_completeness=80.0)
+        exit_call, _ = _summarize(monkeypatch, _score(evaluated=9, errored=1), min_completeness_pct=80.0)
 
         exit_call.assert_not_called()
 
@@ -137,21 +136,21 @@ class DescribeGateLine:
     def it_names_the_completeness_threshold_and_error_count_when_it_fails(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _, lines = _summarize(monkeypatch, _score(evaluated=28, errored=72), min_completeness=29.0)
+        _, lines = _summarize(monkeypatch, _score(evaluated=28, errored=72), min_completeness_pct=29.0)
 
         assert (
             'Completeness gate failed: 28.0% of eligible gremlins reached a verdict (28 of 100), '
             'below the minimum of 29%; 72 errored.'
         ) in lines
 
-    def it_exits_with_the_same_line(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        exit_call, lines = _summarize(monkeypatch, _score(evaluated=1, errored=2), min_completeness=50.5)
+    def it_exits_with_the_printed_gate_line_as_its_message(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        exit_call, lines = _summarize(monkeypatch, _score(evaluated=1, errored=2), min_completeness_pct=50.5)
 
         assert exit_call.call_args.args[0] in lines
         assert '50.5%' in exit_call.call_args.args[0]
 
     def it_states_the_pass_with_the_completeness_and_threshold(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        _, lines = _summarize(monkeypatch, _score(evaluated=9, errored=1), min_completeness=80.0)
+        _, lines = _summarize(monkeypatch, _score(evaluated=9, errored=1), min_completeness_pct=80.0)
 
         assert (
             'Completeness gate passed: 90.0% of eligible gremlins reached a verdict (9 of 10), '
@@ -159,7 +158,7 @@ class DescribeGateLine:
         ) in lines
 
     def it_prints_no_gate_line_when_the_gate_is_unset(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        exit_call, lines = _summarize(monkeypatch, _score(evaluated=0, errored=5), min_completeness=None)
+        exit_call, lines = _summarize(monkeypatch, _score(evaluated=0, errored=5), min_completeness_pct=None)
 
         exit_call.assert_not_called()
         assert not [line for line in lines if 'Completeness gate' in line]
@@ -170,12 +169,12 @@ class DescribeNoEligibleGremlins:
     """With nothing eligible there is nothing to be incomplete: the gate is not applied, and says so."""
 
     def it_does_not_fail_an_all_pardoned_run(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        exit_call, _ = _summarize(monkeypatch, _score(evaluated=0, errored=0, pardoned=3), min_completeness=100.0)
+        exit_call, _ = _summarize(monkeypatch, _score(evaluated=0, errored=0, pardoned=3), min_completeness_pct=100.0)
 
         exit_call.assert_not_called()
 
     def it_says_the_gate_was_not_applied(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        _, lines = _summarize(monkeypatch, _score(evaluated=0, errored=0, pardoned=3), min_completeness=100.0)
+        _, lines = _summarize(monkeypatch, _score(evaluated=0, errored=0, pardoned=3), min_completeness_pct=100.0)
 
         assert _NOT_APPLIED_LINE in lines
 
@@ -191,14 +190,17 @@ class DescribeExistingFailure:
         self, monkeypatch: pytest.MonkeyPatch, exitstatus: pytest.ExitCode
     ) -> None:
         exit_call, _ = _summarize(
-            monkeypatch, _score(evaluated=0, errored=5), min_completeness=50.0, exitstatus=exitstatus
+            monkeypatch, _score(evaluated=0, errored=5), min_completeness_pct=50.0, exitstatus=exitstatus
         )
 
         exit_call.assert_not_called()
 
     def it_still_reports_the_gate_failure(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _, lines = _summarize(
-            monkeypatch, _score(evaluated=0, errored=5), min_completeness=50.0, exitstatus=pytest.ExitCode.INTERRUPTED
+            monkeypatch,
+            _score(evaluated=0, errored=5),
+            min_completeness_pct=50.0,
+            exitstatus=pytest.ExitCode.INTERRUPTED,
         )
 
         assert [line for line in lines if line.startswith('Completeness gate failed:')]
@@ -238,26 +240,26 @@ class DescribeGateOnRealRuns:
     """The gate's outcome on real runs, with the reports it leaves behind."""
 
     def it_passes_a_complete_run_at_a_threshold_of_100(self, pytester_with_markers: pytest.Pytester) -> None:
-        result = _run(pytester_with_markers, _COMPLETE_FILES, '--gremlin-min-completeness=100')
+        result = _run(pytester_with_markers, _COMPLETE_FILES, '--gremlin-min-completeness-pct=100')
 
         assert result.ret == pytest.ExitCode.OK
         assert _gate_lines(result)[0].startswith('Completeness gate passed: 100.0%')
 
     def it_fails_a_partial_run_below_the_threshold(self, pytester_with_markers: pytest.Pytester) -> None:
-        result = _run(pytester_with_markers, _PARTIAL_FILES, '--gremlin-min-completeness=100')
+        result = _run(pytester_with_markers, _PARTIAL_FILES, '--gremlin-min-completeness-pct=100')
 
         assert result.ret == pytest.ExitCode.TESTS_FAILED
         assert _gate_lines(result)[0].startswith('Completeness gate failed:')
 
     def it_passes_a_partial_run_above_the_threshold(self, pytester_with_markers: pytest.Pytester) -> None:
-        result = _run(pytester_with_markers, _PARTIAL_FILES, '--gremlin-min-completeness=1')
+        result = _run(pytester_with_markers, _PARTIAL_FILES, '--gremlin-min-completeness-pct=1')
 
         assert result.ret == pytest.ExitCode.OK
         assert _gate_lines(result)[0].startswith('Completeness gate passed:')
 
     def it_writes_the_json_and_html_reports_before_failing(self, pytester_with_markers: pytest.Pytester) -> None:
         result = _run(
-            pytester_with_markers, _ALL_ERROR_FILES, '--gremlin-min-completeness=50', '--gremlin-report=json,html'
+            pytester_with_markers, _ALL_ERROR_FILES, '--gremlin-min-completeness-pct=50', '--gremlin-report=json,html'
         )
 
         assert result.ret == pytest.ExitCode.TESTS_FAILED
@@ -275,7 +277,7 @@ class DescribeGateOnRealRuns:
     def it_does_not_fail_a_run_with_no_gremlins(self, pytester_with_markers: pytest.Pytester) -> None:
         files = {'sample': 'def name():\n    return "gremlin"\n', 'test_sample': _NO_GREMLIN_TESTS}
 
-        result = _run(pytester_with_markers, files, '--gremlin-min-completeness=100')
+        result = _run(pytester_with_markers, files, '--gremlin-min-completeness-pct=100')
 
         assert result.ret == pytest.ExitCode.OK
         assert _gate_lines(result) == [_NOT_APPLIED_LINE]
@@ -299,10 +301,10 @@ class DescribeExecutionModes:
         [(), ('--gremlin-parallel', '--gremlin-workers=2'), ('--gremlin-batch', '--gremlin-batch-size=2')],
         ids=['serial', 'parallel', 'batch'],
     )
-    def it_fails_an_all_error_run_the_same_way(
+    def it_fails_an_all_error_run_in_every_execution_mode(
         self, pytester_with_markers: pytest.Pytester, mode_args: tuple[str, ...]
     ) -> None:
-        result = _run(pytester_with_markers, _ALL_ERROR_FILES, '--gremlin-min-completeness=50', *mode_args)
+        result = _run(pytester_with_markers, _ALL_ERROR_FILES, '--gremlin-min-completeness-pct=50', *mode_args)
 
         assert result.ret == pytest.ExitCode.TESTS_FAILED
         assert _gate_lines(result) == [
@@ -317,24 +319,24 @@ class DescribeInvalidThreshold:
 
     @pytest.mark.parametrize('value', ['-1', '100.5', 'nan', 'inf'])
     def it_rejects_an_out_of_range_value(self, pytester_with_markers: pytest.Pytester, value: str) -> None:
-        result = _run(pytester_with_markers, _COMPLETE_FILES, f'--gremlin-min-completeness={value}')
+        result = _run(pytester_with_markers, _COMPLETE_FILES, f'--gremlin-min-completeness-pct={value}')
 
         assert result.ret == pytest.ExitCode.USAGE_ERROR
-        assert '--gremlin-min-completeness must be between 0 and 100' in result.stderr.str()
+        assert '--gremlin-min-completeness-pct must be between 0 and 100' in result.stderr.str()
 
     def it_rejects_a_non_numeric_value(self, pytester_with_markers: pytest.Pytester) -> None:
-        result = _run(pytester_with_markers, _COMPLETE_FILES, '--gremlin-min-completeness=most')
+        result = _run(pytester_with_markers, _COMPLETE_FILES, '--gremlin-min-completeness-pct=most')
 
         assert result.ret == pytest.ExitCode.USAGE_ERROR
-        assert '--gremlin-min-completeness' in result.stderr.str()
+        assert '--gremlin-min-completeness-pct' in result.stderr.str()
 
 
 @pytest.mark.medium
 class DescribePyprojectThreshold:
-    """``min-completeness`` in ``[tool.pytest-gremlins]`` sets the gate; the command line overrides it."""
+    """``min-completeness-pct`` in ``[tool.pytest-gremlins]`` sets the gate; the command line overrides it."""
 
     def it_fails_an_all_error_run_from_the_pyproject_key(self, pytester_with_markers: pytest.Pytester) -> None:
-        pytester_with_markers.makepyprojecttoml('[tool.pytest-gremlins]\nmin-completeness = 50\n')
+        pytester_with_markers.makepyprojecttoml('[tool.pytest-gremlins]\nmin-completeness-pct = 50\n')
 
         result = _run(pytester_with_markers, _ALL_ERROR_FILES)
 
@@ -342,16 +344,16 @@ class DescribePyprojectThreshold:
         assert _gate_lines(result)[0].startswith('Completeness gate failed:')
 
     def it_lets_the_command_line_override_the_pyproject_key(self, pytester_with_markers: pytest.Pytester) -> None:
-        pytester_with_markers.makepyprojecttoml('[tool.pytest-gremlins]\nmin-completeness = 100\n')
+        pytester_with_markers.makepyprojecttoml('[tool.pytest-gremlins]\nmin-completeness-pct = 100\n')
 
-        result = _run(pytester_with_markers, _PARTIAL_FILES, '--gremlin-min-completeness=1')
+        result = _run(pytester_with_markers, _PARTIAL_FILES, '--gremlin-min-completeness-pct=1')
 
         assert result.ret == pytest.ExitCode.OK
 
     def it_rejects_an_out_of_range_pyproject_value(self, pytester_with_markers: pytest.Pytester) -> None:
-        pytester_with_markers.makepyprojecttoml('[tool.pytest-gremlins]\nmin-completeness = 101\n')
+        pytester_with_markers.makepyprojecttoml('[tool.pytest-gremlins]\nmin-completeness-pct = 101\n')
 
         result = _run(pytester_with_markers, _COMPLETE_FILES)
 
         assert result.ret == pytest.ExitCode.USAGE_ERROR
-        assert 'min-completeness must be between 0 and 100' in result.stderr.str()
+        assert 'min-completeness-pct must be between 0 and 100' in result.stderr.str()

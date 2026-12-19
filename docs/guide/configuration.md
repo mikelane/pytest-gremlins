@@ -12,7 +12,7 @@ Configuration values are resolved in this order (highest priority first):
 
 When the same option is specified at both levels, the CLI value wins. This applies to all twelve
 `[tool.pytest-gremlins]` keys: `operators`, `paths`, `exclude`, `workers`, `cache`, `report`,
-`batch_size`, `max_pardons`, `max-pardons-pct`, `min-completeness`, `coverage_timeout` and
+`batch_size`, `max_pardons`, `max-pardons-pct`, `min-completeness-pct`, `coverage_timeout` and
 `mutant_timeout`. All other options are CLI-only.
 
 **Source path auto-discovery** is a separate mechanism that kicks in only when neither
@@ -75,7 +75,7 @@ Every command-line option starts with `--gremlin-*` or `--gremlins*`, except `--
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `--gremlin-min-completeness` | float | disabled | Fail the session (exit 1) when fewer than this percentage (0-100) of eligible gremlins reach a verdict ([details](#completeness-gate)) |
+| `--gremlin-min-completeness-pct` | float | disabled | Fail the session (exit 1) when fewer than this percentage (0-100) of eligible gremlins reach a verdict ([details](#completeness-gate)) |
 
 ### Usage Examples
 
@@ -316,7 +316,7 @@ max-pardons-pct = 5.0
 # Lowest percentage (0-100) of eligible gremlins that must reach a verdict;
 # below it the session exits 1 (see "Completeness gate" below)
 # Default: disabled
-min-completeness = 95
+min-completeness-pct = 95
 ```
 
 ### Configuration Options Table
@@ -335,7 +335,7 @@ min-completeness = 95
 | `mutant_timeout` | int | `30` | Seconds (1-86400) one attempt of a gremlin's test run may take before the gremlin is reported as a timeout; scaled up when pytest-rerunfailures reruns are configured ([details](#flaky-tests-and-pytest-rerunfailures)) |
 | `max_pardons` | int | no limit | Absolute ceiling on pardoned gremlins |
 | `max-pardons-pct` | float | no limit | Maximum percentage of pardoned gremlins (0-100) |
-| `min-completeness` | float | disabled | Lowest percentage (0-100) of eligible gremlins that must reach a verdict; below it the session exits 1 ([details](#completeness-gate)) |
+| `min-completeness-pct` | float | disabled | Lowest percentage (0-100) of eligible gremlins that must reach a verdict; below it the session exits 1 ([details](#completeness-gate)) |
 
 ### Key Spelling, Validation and Unknown Keys
 
@@ -549,17 +549,17 @@ A gremlin reaches a verdict when it is zapped, survives or times out. A gremlin 
 could not tell whether the tests catch it. **Completeness** is the share of eligible (not pardoned) gremlins that
 reached a verdict. Without a gate, a run where every gremlin errored still exits 0.
 
-`--gremlin-min-completeness=PCT` fails the session when completeness is below `PCT`, a number from 0 to 100:
+`--gremlin-min-completeness-pct=PCT` fails the session when completeness is below `PCT`, a number from 0 to 100:
 
 ```bash
-pytest --gremlins --gremlin-min-completeness=95
+pytest --gremlins --gremlin-min-completeness-pct=95
 ```
 
 or, in `pyproject.toml` (the command line wins when both are set):
 
 ```toml
 [tool.pytest-gremlins]
-min-completeness = 95
+min-completeness-pct = 95
 ```
 
 The gate prints one line after the mutation report, with the completeness, the threshold and the error count:

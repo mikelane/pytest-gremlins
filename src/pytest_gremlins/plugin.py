@@ -413,7 +413,7 @@ class GremlinSession:
     audit_pardons: bool = False
     max_pardons_pct: float | None = None
     max_pardons: int | None = None
-    min_completeness: float | None = None
+    min_completeness_pct: float | None = None
     no_coverage_filter: bool = False
     test_name_to_node_ids: dict[str, list[str]] = field(default_factory=dict)
     unmapped_selections: dict[str, list[str]] = field(default_factory=dict)
@@ -909,11 +909,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help='Fail if absolute pardoned gremlin count exceeds N (default: disabled)',
     )
     group.addoption(
-        '--gremlin-min-completeness',
+        '--gremlin-min-completeness-pct',
         action='store',
         type=float,
         default=None,
-        dest='gremlin_min_completeness',
+        dest='gremlin_min_completeness_pct',
         help='Fail if fewer than this %% of eligible gremlins reach a verdict (default: disabled)',
     )
     group.addoption(
@@ -1047,15 +1047,15 @@ def _read_validated_pardon_limits(config: pytest.Config) -> tuple[float | None, 
     return max_pardons_pct, max_pardons
 
 
-def _read_validated_min_completeness(config: pytest.Config) -> float | None:
-    """Read ``--gremlin-min-completeness``, exiting with a usage error unless it is a number from 0 to 100."""
-    min_completeness = _read_float_option(config.option, 'gremlin_min_completeness')
-    if min_completeness is not None and not (0 <= min_completeness <= 100):  # noqa: PLR2004
+def _read_validated_min_completeness_pct(config: pytest.Config) -> float | None:
+    """Read ``--gremlin-min-completeness-pct``, exiting with a usage error unless it is a number from 0 to 100."""
+    min_completeness_pct = _read_float_option(config.option, 'gremlin_min_completeness_pct')
+    if min_completeness_pct is not None and not (0 <= min_completeness_pct <= 100):  # noqa: PLR2004
         pytest.exit(
-            f'--gremlin-min-completeness must be between 0 and 100, got {min_completeness!r}.',
+            f'--gremlin-min-completeness-pct must be between 0 and 100, got {min_completeness_pct!r}.',
             returncode=pytest.ExitCode.USAGE_ERROR,
         )
-    return min_completeness
+    return min_completeness_pct
 
 
 def _resolve_target_paths(rootdir: Path, merged_config: object) -> list[Path]:
@@ -1245,7 +1245,7 @@ def pytest_configure(config: pytest.Config) -> None:
     rootdir = _get_rootdir(config)
 
     cli_max_pardons_pct, cli_max_pardons = _read_validated_pardon_limits(config)
-    cli_min_completeness = _read_validated_min_completeness(config)
+    cli_min_completeness_pct = _read_validated_min_completeness_pct(config)
 
     cli_coverage_timeout = _read_cli_timeout(config, '--gremlin-coverage-timeout')
     cli_mutant_timeout = _read_cli_timeout(config, '--gremlin-mutant-timeout')
@@ -1275,7 +1275,7 @@ def pytest_configure(config: pytest.Config) -> None:
             cli_batch_size=config.option.gremlin_batch_size,
             cli_max_pardons_pct=cli_max_pardons_pct,
             cli_max_pardons=cli_max_pardons,
-            cli_min_completeness=cli_min_completeness,
+            cli_min_completeness_pct=cli_min_completeness_pct,
             cli_coverage_timeout=cli_coverage_timeout,
             cli_prescan_workers=cli_prescan_workers,
             cli_mutant_timeout=cli_mutant_timeout,
@@ -1350,7 +1350,7 @@ def pytest_configure(config: pytest.Config) -> None:
             audit_pardons=bool(config.option.gremlin_audit_pardons),
             max_pardons_pct=toml_max_pardons_pct,
             max_pardons=toml_max_pardons,
-            min_completeness=merged_config.min_completeness,
+            min_completeness_pct=merged_config.min_completeness_pct,
             no_coverage_filter=bool(getattr(config.option, 'gremlin_no_coverage_filter', False)),
             explain_gremlin_id=getattr(config.option, 'gremlin_explain', None),
             xdist_active=xdist_active,
@@ -5384,8 +5384,8 @@ def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
         # Write them first so their locations print before the empty-run report's closing separator.
         _write_file_reports(terminalreporter, gremlin_session, config, score)
         _write_empty_run_report(terminalreporter, gremlin_session)
-        if gremlin_session.min_completeness is not None:
-            _apply_completeness_gate(terminalreporter, score, gremlin_session.min_completeness, exitstatus)
+        if gremlin_session.min_completeness_pct is not None:
+            _apply_completeness_gate(terminalreporter, score, gremlin_session.min_completeness_pct, exitstatus)
         return
 
     _write_file_reports(terminalreporter, gremlin_session, config, score)
@@ -5511,8 +5511,8 @@ def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
                 max_pardons,
             )
 
-    if gremlin_session.min_completeness is not None:
-        _apply_completeness_gate(terminalreporter, score, gremlin_session.min_completeness, exitstatus)
+    if gremlin_session.min_completeness_pct is not None:
+        _apply_completeness_gate(terminalreporter, score, gremlin_session.min_completeness_pct, exitstatus)
 
 
 def _apply_completeness_gate(

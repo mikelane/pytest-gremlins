@@ -14,14 +14,14 @@ Complete CI/CD configurations for running pytest-gremlins in your pipelines.
     gremlins don't change pytest's exit code. Two kinds of result exit 1: an exceeded pardon
     limit (`--strict-pardons`, `--gremlin-max-pardons-pct`, `--max-pardons`), and, when you opt
     in, a run where too few gremlins reached a verdict
-    ([`--gremlin-min-completeness`](../guide/configuration.md#completeness-gate)).
+    ([`--gremlin-min-completeness-pct`](../guide/configuration.md#completeness-gate)).
     To fail CI on a low score, read `summary.percentage` from the JSON report in a separate
     step, as the GitHub Actions example below does.
 
 !!! warning "Check completeness before the score"
     A gremlin that errors has no verdict. A run where every gremlin errored exits 0 without a
     gate, and a score check then reads 0% and blames the tests. Set
-    `--gremlin-min-completeness` so a run that could not evaluate its gremlins fails as a run,
+    `--gremlin-min-completeness-pct` so a run that could not evaluate its gremlins fails as a run,
     before any score check reads its numbers.
 
 ## How Caching Works in CI
@@ -129,7 +129,7 @@ jobs:
           pytest --gremlins \
             --gremlin-report=html,json \
             --gremlin-cache \
-            --gremlin-min-completeness=95  # Exit 1 if under 95% of gremlins reach a verdict
+            --gremlin-min-completeness-pct=95  # Exit 1 if under 95% of gremlins reach a verdict
 
       - name: Check mutation score
         run: |
@@ -640,7 +640,7 @@ Apply mutation testing best practices to any CI system.
    - Always generate HTML reports for debugging with `--gremlin-report=html`
 
 5. **Check completeness before the score**
-   - Set `--gremlin-min-completeness` (or `min-completeness` in `pyproject.toml`) so a run where gremlins
+   - Set `--gremlin-min-completeness-pct` (or `min-completeness-pct` in `pyproject.toml`) so a run where gremlins
      errored fails as a run, not as a low score
    - Read the score only from a run that passed the gate
 
