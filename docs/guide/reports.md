@@ -320,6 +320,19 @@ xdg-open coverage/gremlins/index.html
 start coverage/gremlins/index.html
 ```
 
+### Failed and partial runs
+
+The summary does not show a run with no score as 0%. When every eligible gremlin errored (a failed run), the
+Mutation Score card and the gauge read `n/a`, the gauge ring stays empty and a line under the summary says no gremlin
+reached a verdict. When no gremlin was eligible (all pardoned, or none generated), they read `n/a` too and the line
+says so. When only some errored (a partial run), the card keeps the conservative score (errors stay in the
+denominator) and the line says how many eligible gremlins reached a verdict and shows the score among the evaluated
+gremlins. For a failed or partial run the line also says how many gremlins errored and points to the Errored Gremlins
+section. A complete run shows no line.
+
+The report rounds every percentage it displays down, so a run with one survivor among 200 gremlins reads 99%, never
+100%. The history file, the JSON report and the Stryker report keep the unrounded numbers.
+
 ### Trend Chart
 
 When you run mutation testing more than once with `--gremlin-report=html`, the HTML report
@@ -339,8 +352,40 @@ A run that tested no gremlins, because there were none to test (every target ski
 no paths discovered) or every gremlin was pardoned, adds no history entry, so it cannot plot a 0% point.
 The trend chart still draws from the existing entries.
 
+Each history entry also records how much of the run reached a verdict:
+
+| Field | Meaning |
+| --- | --- |
+| `evaluation_status` | `complete`, `partial`, `failed` or `no_eligible_gremlins` (the same field and values as the JSON report) |
+| `eligible` | Gremlins that count toward the score (everything except pardoned) |
+| `evaluated` | Eligible gremlins that were zapped, survived or timed out |
+| `error` | Gremlins that errored (the JSON report's `error` count) |
+| `completeness` | `evaluated / eligible` as a percentage |
+| `score` | The conservative score, or `null` for a `failed` or `no_eligible_gremlins` run |
+
+How the trend treats each kind of run:
+
+- A **complete** run is plotted by its score.
+- A **partial** run is plotted by its conservative score (errored gremlins stay in the denominator), drawn as an
+  orange point whose tooltip names its completeness. The run list shows its completeness too.
+- A **failed** run, where every eligible gremlin errored, has no score, so the trend does not plot it as 0%. The
+  report says how many failed runs it left out ("2 failed runs are not plotted: no gremlin reached a verdict. They
+  stay in the run list below."). The run stays on record with its timestamp, status, counts and completeness.
+- Any other entry with no numeric score, such as one edited by hand, is not plotted either. A separate note counts
+  them ("1 history entry has no readable score and is not plotted.").
+- An entry in `history.json` that is not a JSON object is ignored. The report says so ("1 history entry is not a
+  JSON object and is ignored.") and logs a warning. A `history.json` that is valid JSON but not a list is treated as
+  empty, and the warning names the file.
+
+When the chart plots partial runs, a note counts them ("2 partial runs are plotted with provisional scores
+(orange).").
+
+The **Run details** list under the chart shows every run in the history file, scored or not, with its date and time.
+Entries written before these fields existed have a score but no `evaluation_status`; they are plotted as before and
+listed with the status `unknown`, never `complete`.
+
 !!! note "Known limitation"
-    History entries record only the score, not skipped files. A run that skipped a file can
+    History entries do not record skipped files. A run that skipped a file can
     plot a higher score than it would have with that file included, so check the skipped
     files list above the charts before reading a rise in the trend as an improvement.
 
@@ -861,6 +906,21 @@ simple_json = exporter.to_score_only_json(score)
 Path('mutation-score.json').write_text(simple_json)
 ```
 
+A failed run, or a run with no eligible gremlin, has no score, so `to_score_only_json` writes
+`{"mutationScore": null}` and not `0`, which would read as a run that caught nothing. The Stryker Dashboard rejects
+a score that is not a number from 0 to 100 (HTTP 400, "Invalid report"; see
+`#verifyRequiredPutReportProperties` in
+[`reports.controller.ts`](https://github.com/stryker-mutator/stryker-dashboard/blob/198b56c155e0f173d2a3cf3100929d8f7c0f8f0e/packages/website-backend/src/controllers/reports.controller.ts),
+checked 2026-12-18), so a run with no score has nothing to upload. Skip the upload when the score is `null`:
+
+```bash
+if jq -e '.mutationScore != null' mutation-score.json > /dev/null; then
+  curl -X PUT -H "X-Api-Key: $STRYKER_DASHBOARD_API_KEY" -H "Content-Type: application/json" \
+    -d @mutation-score.json \
+    "https://dashboard.stryker-mutator.io/api/reports/github.com/<owner>/<repo>/<branch>"
+fi
+```
+
 **Schema validity.** The full report validates against the official
 [mutation-testing-report-schema](https://github.com/stryker-mutator/mutation-testing-elements/tree/master/packages/report-schema).
 
@@ -1087,6 +1147,7 @@ jobs:
   "config": {
     "pytestGremlins": {
       "mutationScore": 75.0,
+      "evaluation": {"status": "complete", "eligible": 4, "evaluated": 4, "completeness": 100.0},
       "counts": {
         "total": 5, "zapped": 3, "survived": 1, "timeout": 0, "error": 0, "pardoned": 1
       },
@@ -1103,6 +1164,32 @@ A mutant's **`duration`** is the gremlin's `execution_time_ms` truncated to whol
 `MutationScore.percentage`) and the counts behind it. The schema defines `config` as a free-form
 object, so this addition is schema-valid.
 
+**Failed and partial runs.** `config.pytestGremlins.evaluation` gives the run's `status`
+(`complete`, `partial`, `failed` or `no_eligible_gremlins`), how many gremlins were `eligible` and `evaluated`
+(zapped, survived or confirmed timeout), and the `completeness` between them. A **partial** run keeps its
+conservative `mutationScore` next to its completeness. A **failed** run, where every eligible gremlin errored, has
+`mutationScore: null`, and `to_score_only_json` writes `{"mutationScore": null}`, so nothing reads it as 0%. A run
+with no eligible gremlin (all pardoned, or none generated) has `mutationScore: null` too. A
+consumer that needs a number must skip a `null`.
+
+!!! note "Why a failed run has no score here"
+    The schema has no score field: a consumer computes it. Stryker's own calculation
+    (`packages/metrics/src/calculateMetrics.ts`) divides `killed + timeout` by `totalValid`, which is
+    `killed + timeout + survived + noCoverage`. `RuntimeError` and `CompileError` count as invalid and `Ignored`
+    as neither, so none of them is in the denominator. When `totalValid` is 0 the score is `NaN`, not 0. A failed
+    run exports every eligible gremlin as `RuntimeError`, so a Stryker consumer already has no score for it, and
+    `mutationScore: null` says the same. Checked 2026-12-18 at commit `083117c` of mutation-testing-elements; the
+    sources are listed below the note.
+
+Sources for the note above:
+
+<!-- markdownlint-disable MD013 -->
+
+- [calculateMetrics.ts](https://github.com/stryker-mutator/mutation-testing-elements/blob/083117c6ca047b114683ae86cf05b13fac9af9c2/packages/metrics/src/calculateMetrics.ts)
+- [mutation-testing-report-schema.json](https://github.com/stryker-mutator/mutation-testing-elements/blob/083117c6ca047b114683ae86cf05b13fac9af9c2/packages/report-schema/src/mutation-testing-report-schema.json)
+
+<!-- markdownlint-enable MD013 -->
+
 **Why the dashboard score can be higher than ours.** pytest-gremlins reports `ERROR` gremlins as
 Stryker `RuntimeError`. Stryker treats `RuntimeError` and `CompileError` as invalid and removes them
 from the score denominator. pytest-gremlins keeps `ERROR` in its denominator, so an error is not
@@ -1115,8 +1202,9 @@ Stryker score:         (killed + timeout) / (total - pardoned - errors)
 
 The two numbers agree when the run has no `ERROR` gremlins and at least one gremlin counts
 toward the score. When nothing counts (no gremlins at all, every gremlin pardoned, or every
-remaining gremlin an `ERROR`), Stryker's formula has no score; pytest-gremlins reports 0.0 in
-those cases. When `ERROR` gremlins exist alongside countable ones, a score recomputed by a Stryker
+remaining gremlin an `ERROR`), Stryker's formula has no score. pytest-gremlins reports `null` in all three cases
+(no gremlins or all pardoned, or a failed run). When `ERROR`
+gremlins exist alongside countable ones, a score recomputed by a Stryker
 dashboard from the mutant statuses is higher than `mutationScore` (or equal, when nothing was detected:
 with no zapped or timed-out gremlins both scores are 0.0). Treat
 `config.pytestGremlins.mutationScore` as the authoritative number, and look into the `ERROR`

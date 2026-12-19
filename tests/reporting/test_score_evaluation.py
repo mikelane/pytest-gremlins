@@ -287,3 +287,28 @@ class DescribeByFileEvaluation:
 
     def it_keeps_the_conservative_percentage_per_file(self, make_result: MakeResult) -> None:
         assert self.by_file(make_result)['b.py'].percentage == 50.0
+
+
+@pytest.mark.small
+class DescribeReportedScore:
+    """The one rule for whether a run has a score to show."""
+
+    def it_reports_the_percentage_of_a_complete_run(self, make_result: MakeResult) -> None:
+        results = [make_result(GremlinResultStatus.ZAPPED), make_result(GremlinResultStatus.SURVIVED)]
+
+        assert MutationScore.from_results(results).reported_score == 50.0
+
+    def it_reports_the_conservative_percentage_of_a_partial_run(self, make_result: MakeResult) -> None:
+        results = [make_result(GremlinResultStatus.ZAPPED), make_result(GremlinResultStatus.ERROR)]
+
+        assert MutationScore.from_results(results).reported_score == 50.0
+
+    def it_reports_no_score_for_a_failed_run(self, make_result: MakeResult) -> None:
+        results = [make_result(GremlinResultStatus.ERROR), make_result(GremlinResultStatus.ERROR)]
+
+        assert MutationScore.from_results(results).reported_score is None
+
+    def it_reports_no_score_when_no_gremlin_was_eligible(self, make_result: MakeResult) -> None:
+        results = [make_result(GremlinResultStatus.PARDONED, pardon_reason='generated code')]
+
+        assert MutationScore.from_results(results).reported_score is None

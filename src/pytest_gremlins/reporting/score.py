@@ -30,12 +30,15 @@ from pytest_gremlins.reporting.results import (
 
 
 class EvaluationStatus(StrEnum):
-    """How much of the eligible gremlins reached a verdict (zapped, survived or confirmed timeout)."""
+    """How many of the eligible gremlins reached a verdict (zapped, survived or confirmed timeout)."""
 
     NO_ELIGIBLE_GREMLINS = 'no_eligible_gremlins'
     FAILED = 'failed'
     PARTIAL = 'partial'
     COMPLETE = 'complete'
+
+
+_STATUSES_WITHOUT_SCORE = frozenset({EvaluationStatus.NO_ELIGIBLE_GREMLINS, EvaluationStatus.FAILED})
 
 
 @dataclass(frozen=True)
@@ -193,6 +196,17 @@ class MutationScore:
         if self.evaluated < self.eligible:
             return EvaluationStatus.PARTIAL
         return EvaluationStatus.COMPLETE
+
+    @property
+    def reported_score(self) -> float | None:
+        """The score every report shows, or ``None`` when the run has none to show.
+
+        A run where nothing was eligible or nothing reached a verdict has no score: ``percentage`` reads 0.0 there,
+        which would pass for a result.
+        """
+        if self.evaluation_status in _STATUSES_WITHOUT_SCORE:
+            return None
+        return self.percentage
 
     def by_file(self) -> dict[str, MutationScore]:
         """Break down mutation score by file.
