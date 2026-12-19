@@ -463,6 +463,11 @@ class DescribeInvalidThreshold:
 class DescribePyprojectThreshold:
     """``min-completeness-pct`` in ``[tool.pytest-gremlins]`` sets the gate; the command line overrides it."""
 
+    @pytest.fixture(autouse=True)
+    def _without_inherited_coverage_hook(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """CI sets a relative ``COVERAGE_PROCESS_START``; the child's own pyproject.toml would be read as its config."""
+        monkeypatch.delenv('COVERAGE_PROCESS_START', raising=False)
+
     def it_fails_an_all_error_run_from_the_pyproject_key(self, pytester_with_markers: pytest.Pytester) -> None:
         pytester_with_markers.makepyprojecttoml('[tool.pytest-gremlins]\nmin-completeness-pct = 50\n')
 
