@@ -6,11 +6,16 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
+    "schema_version",
     "summary",
     "files",
     "results"
   ],
   "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
     "summary": {
       "$ref": "#/$defs/summary"
     },

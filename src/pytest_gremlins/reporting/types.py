@@ -171,6 +171,7 @@ class JsonTimeoutWarning(TypedDict):
 class JsonReport(TypedDict):
     """Top-level internal JSON report structure."""
 
+    schema_version: int
     summary: JsonSummary
     files: dict[str, JsonFileStats]
     results: list[JsonResultEntry]

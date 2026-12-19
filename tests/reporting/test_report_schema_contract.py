@@ -54,7 +54,7 @@ if TYPE_CHECKING:
 SCHEMA_PATH = Path(pytest_gremlins.__file__).parent / 'reporting' / 'schema' / 'report.schema.json'
 
 PINNED_SCHEMA_DIGESTS = {
-    1: '4827f08db7e5536248fd110142bb6c166f661ad0f1d642ae7463b4ac78cc7e48',  # pragma: allowlist secret
+    1: '60d8dfbe5262b6faad23db7976f4431e865cadc5288b4787f0101be731e7eab9',  # pragma: allowlist secret
 }
 
 
@@ -220,6 +220,19 @@ class DescribeReporterOutput:
         _validate(report)
         assert json_object(report['summary'])['evaluation_status'] == expected_status.value
 
+    @pytest.mark.parametrize(('scenario', 'expected_status'), SCENARIOS)
+    def it_writes_the_schema_version_in_every_report(
+        self,
+        make_result: MakeResult,
+        scenario: Scenario,
+        expected_status: EvaluationStatus,  # noqa: ARG002
+    ) -> None:
+        score, skipped_files = scenario(make_result)
+
+        report = _report(score, skipped_files)
+
+        assert report['schema_version'] == SCHEMA_VERSION
+
     def it_covers_every_evaluation_status(self) -> None:
         covered = {param.values[1] for param in SCENARIOS}
 
@@ -287,6 +300,23 @@ class DescribeSchemaStrictness:
             _validate(report)
 
         assert (excinfo.value.validator, list(excinfo.value.path)) == ('additionalProperties', ['summary'])
+
+    def it_rejects_a_report_missing_the_schema_version(self, make_result: MakeResult) -> None:
+        report = _without(_all_zapped_report_data(make_result), ['schema_version'])
+
+        with pytest.raises(jsonschema.ValidationError) as excinfo:
+            _validate(report)
+
+        assert (excinfo.value.validator, list(excinfo.value.path)) == ('required', [])
+
+    @pytest.mark.parametrize('value', [2, 0, '1'])
+    def it_rejects_a_report_with_a_different_schema_version(self, make_result: MakeResult, value: object) -> None:
+        report = _with_value(_all_zapped_report_data(make_result), ['schema_version'], value)
+
+        with pytest.raises(jsonschema.ValidationError) as excinfo:
+            _validate(report)
+
+        assert list(excinfo.value.path) == ['schema_version']
 
     @pytest.mark.parametrize('key', ['summary', 'files', 'results'])
     def it_rejects_a_report_missing_a_required_top_level_key(self, make_result: MakeResult, key: str) -> None:
@@ -362,6 +392,11 @@ class DescribeSchemaStrictness:
 class DescribeSchemaVersionGuard:
     def it_declares_the_schema_version_as_an_integer(self) -> None:
         assert isinstance(SCHEMA_VERSION, int)
+
+    def it_pins_the_report_version_const_to_the_schema_version(self) -> None:
+        version_property = json_object(json_object(SCHEMA['properties'])['schema_version'])
+
+        assert version_property['const'] == SCHEMA_VERSION
 
     def it_names_the_version_in_the_id(self) -> None:
         assert str(SCHEMA['$id']).endswith(f'report.v{SCHEMA_VERSION}.json')
