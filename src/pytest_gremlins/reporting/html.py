@@ -98,6 +98,7 @@ def _evaluation_note(score: MutationScore) -> str:
         return (
             f'The run is partial: {score.evaluated} of {score.eligible} eligible gremlins '
             f'({floor_percent(score.completeness)}%) reached a verdict. The score counts the rest as not caught. '
+            f'Score among evaluated gremlins: {floor_percent(score.evaluated_score)}%. '
             f'{_errored_pointer(score)}'
         )
     return ''

@@ -273,8 +273,9 @@ The summary does not show a run with no score as 0%. When every eligible gremlin
 Mutation Score card and the gauge read `n/a`, the gauge ring stays empty and a line under the summary says no gremlin
 reached a verdict. When no gremlin was eligible (all pardoned, or none generated), they read `n/a` too and the line
 says so. When only some errored (a partial run), the card keeps the conservative score (errors stay in the
-denominator) and the line says how many eligible gremlins reached a verdict. For a failed or partial run the line also
-says how many gremlins errored and points to the Errored Gremlins section. A complete run shows no line.
+denominator) and the line says how many eligible gremlins reached a verdict and shows the score among the evaluated
+gremlins. For a failed or partial run the line also says how many gremlins errored and points to the Errored Gremlins
+section. A complete run shows no line.
 
 The report rounds every percentage it displays down, so a run with one survivor among 200 gremlins reads 99%, never
 100%. The history file, the JSON report and the Stryker report keep the unrounded numbers.

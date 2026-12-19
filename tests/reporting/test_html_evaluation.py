@@ -167,8 +167,14 @@ class DescribeHtmlPartialRunSummary:
 
         assert (
             '<p class="evaluation-note" role="status">The run is partial: 3 of 4 eligible gremlins (75.0%) reached '
-            'a verdict. The score counts the rest as not caught. 1 gremlin errored: see Errored Gremlins below.</p>'
+            'a verdict. The score counts the rest as not caught. Score among evaluated gremlins: 66.6%. '
+            '1 gremlin errored: see Errored Gremlins below.</p>'
         ) in html
+
+    def it_shows_the_evaluated_score_rounded_down(self, partial_score: MutationScore) -> None:
+        html = HtmlReporter().to_html(partial_score)
+
+        assert 'Score among evaluated gremlins: 66.6%.' in html
 
 
 @pytest.mark.small
