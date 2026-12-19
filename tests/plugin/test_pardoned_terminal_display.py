@@ -156,7 +156,9 @@ class DescribeStrictPardonsCIFailure:
     def it_fails_the_gate_when_strict_pardons_is_true_and_pardons_exist(self) -> None:
         outcomes = _strict_pardons_outcomes(strict_pardons=True)
 
-        assert [outcome.failed for outcome in outcomes] == [True]
+        assert outcomes == [
+            GateOutcome(terminal_line=None, failure_message='--strict-pardons: 1 pardoned gremlins exist', failed=True)
+        ]
 
     def it_names_the_pardoned_count_in_the_failure_message(self) -> None:
         outcomes = _strict_pardons_outcomes(strict_pardons=True)
@@ -167,3 +169,30 @@ class DescribeStrictPardonsCIFailure:
         outcomes = _strict_pardons_outcomes(strict_pardons=False)
 
         assert outcomes == []
+
+    def it_passes_the_gate_when_strict_pardons_is_true_and_no_pardons_exist(self) -> None:
+        session = GremlinSession(enabled=True, strict_pardons=True)
+        score = MutationScore(total=4, zapped=4, survived=0, timeout=0, error=0, pardoned=0, results=())
+
+        outcomes = _evaluate_gates(session, score)
+
+        assert outcomes == []
+
+
+@pytest.mark.small
+class DescribeGateOrder:
+    """Every failing pardon gate is reported, strict first, then the percentage ceiling, then the count ceiling."""
+
+    def it_returns_each_failing_pardon_gate_in_order(self) -> None:
+        session = GremlinSession(enabled=True, strict_pardons=True, max_pardons_pct=10.0, max_pardons=1)
+        score = MutationScore(total=10, zapped=8, survived=0, timeout=0, error=0, pardoned=2, results=())
+
+        outcomes = _evaluate_gates(session, score)
+
+        assert [outcome.failure_message for outcome in outcomes] == [
+            '--strict-pardons: 2 pardoned gremlins exist',
+            'Pardoned gremlins (20.0%) exceed the 10.0% limit.'
+            ' Zap the 2 pardoned gremlins or raise --gremlin-max-pardons-pct.',
+            '--max-pardons=1 exceeded — 2 pardons active (limit: 1).'
+            ' Zap the 2 pardoned gremlins or raise --max-pardons.',
+        ]

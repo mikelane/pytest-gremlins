@@ -31,6 +31,7 @@ from pytest_gremlins.config import (
     merge_configs,
 )
 from pytest_gremlins.plugin import (
+    GateOutcome,
     GremlinSession,
     _evaluate_gates,
     pytest_addoption,
@@ -68,39 +69,40 @@ class DescribeMaxPardonsPct:
         assert opt_kwargs.get('type') is float
         assert opt_kwargs.get('default') is None
 
-    def it_does_not_exit_when_max_pardons_pct_is_none(self) -> None:
-        mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
-        session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons_pct=None)
+    def it_decides_no_pardon_pct_gate_when_max_pardons_pct_is_none(self) -> None:
+        session = GremlinSession(enabled=True, max_pardons_pct=None)
         score = MutationScore(total=10, zapped=5, survived=3, timeout=0, error=0, pardoned=2, results=())
 
         outcomes = _evaluate_gates(session, score)
 
-        assert not [outcome for outcome in outcomes if outcome.failed]
+        assert outcomes == []
 
-    def it_does_not_exit_when_the_pardoned_pct_is_within_the_limit(self) -> None:
-        mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
-        session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons_pct=20.0)
+    def it_passes_the_gate_when_the_pardoned_pct_equals_the_limit(self) -> None:
+        session = GremlinSession(enabled=True, max_pardons_pct=20.0)
         # 2 pardoned of 10 total = 20.0% — exactly at limit, not exceeding
         score = MutationScore(total=10, zapped=8, survived=0, timeout=0, error=0, pardoned=2, results=())
 
         outcomes = _evaluate_gates(session, score)
 
-        assert not [outcome for outcome in outcomes if outcome.failed]
+        assert outcomes == []
 
-    def it_exits_when_pardoned_pct_exceeds_limit(self) -> None:
-        mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
-        session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons_pct=10.0)
+    def it_fails_the_gate_with_its_line_and_message_when_pardoned_pct_exceeds_the_limit(self) -> None:
+        session = GremlinSession(enabled=True, max_pardons_pct=10.0)
         # 3 pardoned of 10 total = 30.0% — exceeds 10.0% limit
         score = MutationScore(total=10, zapped=7, survived=0, timeout=0, error=0, pardoned=3, results=())
 
         outcomes = _evaluate_gates(session, score)
 
-        assert [outcome.failed for outcome in outcomes] == [True]
-        exit_message = outcomes[0].failure_message or ''
-        assert '30.0%' in exit_message
-        assert '10.0%' in exit_message
-        assert '3 pardoned gremlins' in exit_message
-        assert '--gremlin-max-pardons-pct' in exit_message
+        assert outcomes == [
+            GateOutcome(
+                terminal_line='Max pardons exceeded: 30.0% pardoned (3 of 10) — limit is 10.0%',
+                failure_message=(
+                    'Pardoned gremlins (30.0%) exceed the 10.0% limit.'
+                    ' Zap the 3 pardoned gremlins or raise --gremlin-max-pardons-pct.'
+                ),
+                failed=True,
+            )
+        ]
 
     def it_prefers_the_cli_value_over_the_toml_value(self) -> None:
         file_config = GremlinConfig(max_pardons_pct=5.0)
@@ -109,18 +111,16 @@ class DescribeMaxPardonsPct:
 
         assert merged.max_pardons_pct == 15.0
 
-    def it_does_not_exit_when_the_total_is_zero(self) -> None:
-        mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
-        session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons_pct=5.0)
+    def it_decides_no_pardon_pct_gate_when_the_total_is_zero(self) -> None:
+        session = GremlinSession(enabled=True, max_pardons_pct=5.0)
         score = MutationScore(total=0, zapped=0, survived=0, timeout=0, error=0, pardoned=0, results=())
 
         outcomes = _evaluate_gates(session, score)
 
-        assert not [outcome for outcome in outcomes if outcome.failed]
+        assert outcomes == []
 
     def it_logs_info_when_pardoned_pct_within_limit(self, caplog: pytest.LogCaptureFixture) -> None:
-        mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
-        session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons_pct=20.0)
+        session = GremlinSession(enabled=True, max_pardons_pct=20.0)
         # 2 pardoned of 10 total = 20.0% — exactly at limit, not exceeding
         score = MutationScore(total=10, zapped=8, survived=0, timeout=0, error=0, pardoned=2, results=())
 
@@ -132,8 +132,7 @@ class DescribeMaxPardonsPct:
         assert '20.0%' in info_records[0].message
 
     def it_logs_warning_when_pardoned_pct_exceeds_limit(self, caplog: pytest.LogCaptureFixture) -> None:
-        mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
-        session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons_pct=10.0)
+        session = GremlinSession(enabled=True, max_pardons_pct=10.0)
         # 3 pardoned of 10 total = 30.0% — exceeds 10.0% limit
         score = MutationScore(total=10, zapped=7, survived=0, timeout=0, error=0, pardoned=3, results=())
 
@@ -145,25 +144,32 @@ class DescribeMaxPardonsPct:
         assert '30.0%' in caplog.records[0].message
         assert '10.0%' in caplog.records[0].message
 
-    def it_exits_when_pardoned_pct_exceeds_zero_limit(self) -> None:
-        mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
-        session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons_pct=0.0)
+    def it_fails_the_gate_when_any_pardon_exceeds_a_zero_pct_limit(self) -> None:
+        session = GremlinSession(enabled=True, max_pardons_pct=0.0)
         # 1 pardoned of 5 total = 20.0% — exceeds 0.0% limit
         score = MutationScore(total=5, zapped=4, survived=0, timeout=0, error=0, pardoned=1, results=())
 
         outcomes = _evaluate_gates(session, score)
 
-        assert [outcome.failed for outcome in outcomes] == [True]
+        assert outcomes == [
+            GateOutcome(
+                terminal_line='Max pardons exceeded: 20.0% pardoned (1 of 5) — limit is 0.0%',
+                failure_message=(
+                    'Pardoned gremlins (20.0%) exceed the 0.0% limit.'
+                    ' Zap the 1 pardoned gremlins or raise --gremlin-max-pardons-pct.'
+                ),
+                failed=True,
+            )
+        ]
 
-    def it_does_not_exit_when_all_are_pardoned_at_a_100_pct_limit(self) -> None:
-        mock_gremlin = MagicMock()  # opaque filler: attrs never accessed (from_results is patched); bare-mock: ok
-        session = GremlinSession(enabled=True, gremlins=[mock_gremlin], max_pardons_pct=100.0)
+    def it_passes_the_gate_when_all_are_pardoned_at_a_100_pct_limit(self) -> None:
+        session = GremlinSession(enabled=True, max_pardons_pct=100.0)
         # 10 pardoned of 10 total = 100.0% — exactly at limit, not exceeding
         score = MutationScore(total=10, zapped=0, survived=0, timeout=0, error=0, pardoned=10, results=())
 
         outcomes = _evaluate_gates(session, score)
 
-        assert not [outcome for outcome in outcomes if outcome.failed]
+        assert outcomes == []
 
 
 @pytest.mark.medium
