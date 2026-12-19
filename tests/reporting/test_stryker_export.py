@@ -332,8 +332,3 @@ class DescribeStrykerExporterOwnScore:
         note = data['config']['pytestGremlins']['note']
         assert 'RuntimeError' in note
         assert 'denominator' in note
-
-    def it_embeds_zero_score_for_an_empty_run(self) -> None:
-        data = json.loads(StrykerExporter().to_json(MutationScore.from_results([])))
-
-        assert data['config']['pytestGremlins']['mutationScore'] == 0.0

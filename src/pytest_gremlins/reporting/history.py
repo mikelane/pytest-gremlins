@@ -85,6 +85,25 @@ def _build_operator_data(score: MutationScore) -> dict[str, dict[str, int]]:
     return op_data
 
 
+def _build_entry(score: MutationScore) -> HistoryEntry:
+    """Build one history entry: the score, the evaluation behind it, and the breakdowns.
+
+    A run with no score (every eligible gremlin errored, or none was eligible) records ``None``: a trend must not
+    plot it as 0%. Its timestamp, status, counts and completeness stay, so the run is still on record.
+    """
+    return {
+        'timestamp': datetime.now(UTC).isoformat(),
+        'score': None if score.reported_score is None else score.reported_score,
+        'evaluation_status': score.evaluation_status.value,
+        'eligible': score.eligible,
+        'evaluated': score.evaluated,
+        'error': score.error,
+        'completeness': score.completeness,
+        'by_file': {fp: fs.percentage for fp, fs in score.by_file().items()},
+        'by_operator': _build_operator_data(score),
+    }
+
+
 def _read_existing(path: Path) -> tuple[list[HistoryEntry], ValueError | RecursionError | None]:
     """Read the existing history, returning ``([], decode_error)`` when its content cannot be decoded."""
     if not path.exists():
@@ -163,7 +182,12 @@ def append_history_entry(
 
         {
             "timestamp": "<ISO8601>",
-            "score": <float>,
+            "score": <float, or null for a failed run>,
+            "evaluation_status": "<complete|partial|failed|no_eligible_gremlins>",
+            "eligible": <int>,
+            "evaluated": <int>,
+            "error": <int>,
+            "completeness": <float, or null when nothing was eligible>,
             "by_file": {"<path>": <score_float>, ...},
             "by_operator": {"<op>": {"total": <int>, "survived": <int>}, ...}
         }
@@ -189,16 +213,7 @@ def append_history_entry(
 
     existing, decode_error = _read_existing(path)
 
-    by_file = {fp: round(fs.percentage, 2) for fp, fs in score.by_file().items()}
-
-    entry = {
-        'timestamp': datetime.now(UTC).isoformat(),
-        'score': round(score.percentage, 2),
-        'by_file': by_file,
-        'by_operator': _build_operator_data(score),
-    }
-
-    existing.append(entry)
+    existing.append(_build_entry(score))
     if len(existing) > history_limit:
         existing = existing[-history_limit:]
 
@@ -219,9 +234,13 @@ def load_history(history_path: Path) -> list[HistoryEntry]:
     try:
         if not history_path.exists():
             return []
-        result: list[HistoryEntry] = json.loads(history_path.read_text(encoding='utf-8'))
+        decoded = json.loads(history_path.read_text(encoding='utf-8'))
     except (ValueError, RecursionError, OSError):
         logger.warning('Could not load history from %s', history_path, exc_info=True, extra=TERMINAL_NOTICE)
         return []
-    else:
-        return result
+    if not isinstance(decoded, list):
+        logger.warning(
+            'History file %s does not hold a JSON list, so it is treated as empty', history_path, extra=TERMINAL_NOTICE
+        )
+        return []
+    return decoded

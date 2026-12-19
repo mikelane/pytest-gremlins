@@ -220,7 +220,8 @@ class DescribeHistoryWriteErrorAdversarial:
         HtmlReporter().write_report(score, output_path)
 
         assert output_path.exists()
-        assert len(terminal_lines) == 1
+        assert len(terminal_lines) == 2
+        assert 'does not hold a JSON list' in terminal_lines[1]
 
     def it_writes_the_report_when_history_json_holds_a_list_of_non_objects(
         self,

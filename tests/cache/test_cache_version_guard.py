@@ -52,6 +52,7 @@ EXCLUDED_FROM_GUARD: dict[str, str] = {
     'reporting/history.py': 'Persists per-run scores for trend charts after the run; decides no verdict.',
     'reporting/html.py': 'Renders finished results as an HTML report; decides no verdict.',
     'reporting/json_reporter.py': 'Serialises finished results as a JSON report; decides no verdict.',
+    'reporting/percent_format.py': 'Floors a displayed percentage for the reports; decides no verdict.',
     'reporting/sonarqube_export.py': 'Exports finished results in SonarQube format; decides no verdict.',
     'reporting/stryker_export.py': 'Exports finished results in Stryker format; decides no verdict.',
 }
@@ -185,9 +186,9 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'reporting/results.py': '4b3dc36e5cefb9b6051d45fe5ef164269af0735e4d998698b14a7bf49d7638b9',  # pragma: allowlist secret  # noqa: E501
     # --
-    'reporting/score.py': 'f31990df11df807d553cdf11ace728969d09305338b3f58eed64431e847a0169',  # pragma: allowlist secret  # noqa: E501
+    'reporting/score.py': '00dc1db50ed64b54c30a6d3068b543b443ad7b6e54b821b816f9e340b4354e0e',  # pragma: allowlist secret  # noqa: E501
     # --
-    'reporting/types.py': 'edb46bcfd28480c5bc29dac1d844c360d49669af529a44399583c8d4f3dbf721',  # pragma: allowlist secret  # noqa: E501
+    'reporting/types.py': 'fd0a449ddae52392e41a5c4da5caf83d709e9f309e88b0b5b8846c85e3e68264',  # pragma: allowlist secret  # noqa: E501
     # --
     'rerun_options.py': 'bd00eecb62b7770a97f879df408839df8825c3f6d9363a69538273771beefd5d',  # pragma: allowlist secret
     # --
