@@ -139,7 +139,8 @@ Full error output: run with --gremlin-report=json (error_output field) or --grem
 Whenever any gremlin errored, the summary adds a `Top errored gremlins:` section. It lists up to ten
 errored gremlins, each with its location and the last line of its error output (up to 120 characters), then
 points to the JSON report's `error_output` field and the HTML report's "Errored Gremlins" table for the
-full output. A gremlin that errored without printing anything is counted on the `Error` line but not listed.
+full output. A gremlin that errored without printing anything is counted on the `Error` line but not listed;
+when any gremlin goes unlisted, a line after the list says how many (`... and N more errored gremlins not listed.`).
 The Python API's `ConsoleReporter` (`pytest_gremlins.reporting.console`) prints the same section.
 
 **Cache Statistics (when caching enabled):**
