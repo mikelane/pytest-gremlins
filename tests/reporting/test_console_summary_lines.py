@@ -1,0 +1,112 @@
+"""Tests for the lines shared by the pytest terminal summary and ``ConsoleReporter`` (issue #1195)."""
+
+from __future__ import annotations
+
+from io import StringIO
+from typing import TYPE_CHECKING
+
+import pytest
+
+from pytest_gremlins.reporting.console import (
+    FULL_ERROR_OUTPUT_POINTER,
+    ConsoleReporter,
+    errored_gremlin_lines,
+    evaluation_lines,
+)
+from pytest_gremlins.reporting.results import GremlinResultStatus
+from pytest_gremlins.reporting.score import MutationScore
+
+if TYPE_CHECKING:
+    from tests.reporting.fixture_types import MakeResult
+
+ZAPPED = GremlinResultStatus.ZAPPED
+SURVIVED = GremlinResultStatus.SURVIVED
+ERROR = GremlinResultStatus.ERROR
+PARDONED = GremlinResultStatus.PARDONED
+
+
+@pytest.mark.small
+class DescribeEvaluationLines:
+    def it_prints_the_score_for_a_complete_run(self, make_result: MakeResult) -> None:
+        results = [make_result(ZAPPED)] * 4 + [make_result(SURVIVED)]
+
+        assert evaluation_lines(MutationScore.from_results(results)) == ['Mutation score: 80.0%']
+
+    def it_prints_a_score_of_zero_for_a_complete_run_that_killed_nothing(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results([make_result(SURVIVED)])
+
+        assert evaluation_lines(score) == ['Mutation score: 0.0%']
+
+    def it_states_the_partial_run_with_every_number(self, make_result: MakeResult) -> None:
+        results = [make_result(ZAPPED)] * 3 + [make_result(SURVIVED), make_result(ERROR), make_result(PARDONED)]
+
+        assert evaluation_lines(MutationScore.from_results(results)) == [
+            'Warning: incomplete run: 1 of 5 gremlins errored and have no verdict.',
+            'Mutation score: 60.0% (conservative: errored gremlins count as not killed)',
+            'Score among evaluated gremlins: 75.0%',
+            'Completeness: 4 / 5 gremlins (80%)',
+        ]
+
+    def it_prints_no_score_when_every_eligible_gremlin_errored(self, make_result: MakeResult) -> None:
+        results = [make_result(ERROR)] * 3 + [make_result(PARDONED)]
+
+        assert evaluation_lines(MutationScore.from_results(results)) == [
+            'No gremlin reached a verdict: 3 of 3 errored. '
+            'The score says nothing about the tests; fix the errors below first.'
+        ]
+
+    def it_prints_no_score_when_every_gremlin_was_pardoned(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results([make_result(PARDONED), make_result(PARDONED)])
+
+        assert evaluation_lines(score) == [
+            'No eligible gremlins: every gremlin was pardoned, so there is no mutation score.'
+        ]
+
+
+@pytest.mark.small
+class DescribeErroredGremlinLines:
+    def it_lists_each_location_with_the_last_line_of_its_error(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results(
+            [make_result(ERROR, file_path='a.py', line_number=7, error_output='Traceback\n  ...\nValueError: bad\n')]
+        )
+
+        lines = errored_gremlin_lines(score)
+
+        assert lines[0] == 'Top errored gremlins:'
+        assert lines[1].startswith('  a.py:7')
+        assert lines[1].endswith('ValueError: bad')
+
+    def it_ends_with_the_pointer_to_the_full_output(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results([make_result(ERROR, error_output='boom')])
+
+        assert errored_gremlin_lines(score)[-1] == FULL_ERROR_OUTPUT_POINTER
+
+    def it_returns_nothing_when_no_gremlin_errored(self, make_result: MakeResult) -> None:
+        assert errored_gremlin_lines(MutationScore.from_results([make_result(ZAPPED)])) == []
+
+    def it_returns_nothing_when_the_errors_have_no_output(self, make_result: MakeResult) -> None:
+        assert errored_gremlin_lines(MutationScore.from_results([make_result(ERROR)])) == []
+
+    def it_cuts_each_error_line_to_one_hundred_twenty_characters(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results([make_result(ERROR, error_output='x' * 500)])
+
+        assert errored_gremlin_lines(score)[1].endswith('x' * 120)
+        assert 'x' * 121 not in errored_gremlin_lines(score)[1]
+
+    def it_neutralizes_control_characters_in_the_error(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results([make_result(ERROR, error_output='\x1b[31mred')])
+
+        assert '\x1b' not in errored_gremlin_lines(score)[1]
+
+    def it_lists_at_most_ten(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results([make_result(ERROR, error_output='e')] * 12)
+
+        assert len(errored_gremlin_lines(score)) == 1 + 10 + 1
+
+    def it_is_what_the_console_reporter_prints(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results([make_result(ERROR, error_output='boom'), make_result(ZAPPED)])
+        output = StringIO()
+
+        ConsoleReporter(output=output).write_report(score)
+
+        assert '\n'.join(errored_gremlin_lines(score)) in output.getvalue()

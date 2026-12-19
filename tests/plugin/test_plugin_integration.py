@@ -85,7 +85,7 @@ def test_add():
         result = pytester_with_markers.runpytest('--gremlins', '-v')
         result.assert_outcomes(passed=1)
         output = result.stdout.str()
-        assert '%' in output  # Mutation score percentage
+        assert re.search(r'^Mutation score: \d+\.\d%$', output, re.MULTILINE)
 
 
 @pytest.mark.medium

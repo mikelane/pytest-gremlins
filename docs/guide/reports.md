@@ -42,10 +42,19 @@ Survived: 18 gremlins (11%)
 Timeout: 5 gremlins (3%)
 Error: 2 gremlins (1%)
 
+Warning: incomplete run: 2 of 167 gremlins errored and have no verdict.
+Mutation score: 88.0% (conservative: errored gremlins count as not killed)
+Score among evaluated gremlins: 89.1%
+Completeness: 165 / 167 gremlins (99%)
+
 Top surviving gremlins:
   /home/you/project/src/auth.py:42 > to >=              (comparison)
   /home/you/project/src/utils.py:17 + to -               (arithmetic)
   /home/you/project/src/api.py:88 return value to None (return)
+
+Top errored gremlins:
+  /home/you/project/src/db.py:12           ImportError: cannot import name 'connect'
+Full error output: run with --gremlin-report=json (error_output field) or --gremlin-report=html.
 
 Run with --gremlin-report=html for detailed report.
 =======================================  =======================================
@@ -81,16 +90,54 @@ Shows the most important surviving gremlins to fix. Each line contains:
 - **Mutation** - What changed (e.g., `> to >=`)
 - **Operator** - Which operator created this gremlin, in parentheses
 
+**Run Status and Mutation Score:**
+
+After the counts, the summary states how much of the run reached a verdict. A gremlin reaches a verdict when
+it is zapped, survives or times out (confirmed); errored gremlins have none, and pardoned gremlins are not
+eligible. The same numbers are in the JSON report's `summary` (`percentage`, `evaluated_score`,
+`completeness`, `evaluation_status`), and the terminal and JSON figures agree.
+
+| Status | When | Output |
+|--------|------|--------|
+| `complete` | Every eligible gremlin reached a verdict | `Mutation score: 82.0%` |
+| `partial` | Some, not all, reached a verdict | A warning that the run is incomplete, the conservative score, the score among evaluated gremlins and the completeness |
+| `failed` | No eligible gremlin reached a verdict | `No gremlin reached a verdict: N of N errored. ...` and no score |
+| `no_eligible_gremlins` | Every gremlin was pardoned | `No eligible gremlins: every gremlin was pardoned, so there is no mutation score.` and no score |
+
+A `partial` run prints:
+
+```text
+Warning: incomplete run: 2 of 10 gremlins errored and have no verdict.
+Mutation score: 70.0% (conservative: errored gremlins count as not killed)
+Score among evaluated gremlins: 87.5%
+Completeness: 8 / 10 gremlins (80%)
+```
+
+The conservative score is `percentage`: errored gremlins stay in the denominator. The score among evaluated
+gremlins leaves them out, so read it next to the completeness: the gremlins that errored may differ from the
+ones that ran.
+
+A `failed` run prints no score, because it says nothing about your tests:
+
+```text
+Zapped: 0 gremlins (0%)
+Survived: 0 gremlins (0%)
+Error: 12 gremlins (100%)
+
+No gremlin reached a verdict: 12 of 12 errored. The score says nothing about the tests; fix the errors below first.
+
+Top errored gremlins:
+  /home/you/project/src/auth.py:42         RuntimeError: the gremlin run cannot continue
+Full error output: run with --gremlin-report=json (error_output field) or --gremlin-report=html.
+```
+
 **Errored Gremlins:**
 
-The terminal summary counts errored gremlins on the `Error` line but doesn't list them. To see
-why each one errored, use the HTML report's "Errored Gremlins" table or the `error_output`
-field in the JSON report.
-
-The Python API's `ConsoleReporter` (`pytest_gremlins.reporting.console`) adds a
-`Top errored gremlins:` section that the terminal summary doesn't have. It lists up to ten
-errored gremlins, each with its location and the last line of its error output (up to 120
-characters).
+Whenever any gremlin errored, the summary adds a `Top errored gremlins:` section. It lists up to ten
+errored gremlins, each with its location and the last line of its error output (up to 120 characters), then
+points to the JSON report's `error_output` field and the HTML report's "Errored Gremlins" table for the
+full output. A gremlin that errored without printing anything is counted on the `Error` line but not listed.
+The Python API's `ConsoleReporter` (`pytest_gremlins.reporting.console`) prints the same section.
 
 **Cache Statistics (when caching enabled):**
 

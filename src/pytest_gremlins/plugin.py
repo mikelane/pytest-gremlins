@@ -132,6 +132,10 @@ from pytest_gremlins.parallel.pool import (
     WATCHDOG_TICK_SECONDS,
     WorkerPool,
 )
+from pytest_gremlins.reporting.console import (
+    errored_gremlin_lines,
+    evaluation_lines,
+)
 from pytest_gremlins.reporting.html import (
     HtmlReporter,
     resolve_html_output_path,
@@ -5381,6 +5385,9 @@ def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
             terminalreporter.write_line(f'Pardoned: {score.pardoned} gremlins (excluded from score)')
         if score.timeout_warning is not None:
             terminalreporter.write_line(f'Warning: {score.timeout_warning}')
+        terminalreporter.write_line('')
+        for line in evaluation_lines(score):
+            terminalreporter.write_line(line)
 
         # Show cache statistics if caching was enabled
         if gremlin_session.cache_enabled:
@@ -5401,6 +5408,12 @@ def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
                 gremlin = result.gremlin
                 location = f'{gremlin.file_path}:{gremlin.line_number}'
                 terminalreporter.write_line(f'  {location:<30} {gremlin.description:<20} ({gremlin.operator_name})')
+
+        errored_lines = errored_gremlin_lines(score)
+        if errored_lines:
+            terminalreporter.write_line('')
+            for line in errored_lines:
+                terminalreporter.write_line(line)
 
     terminalreporter.write_line('')
     if 'html' not in gremlin_session.report_formats:

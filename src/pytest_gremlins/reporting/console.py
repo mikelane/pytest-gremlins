@@ -12,8 +12,70 @@ from typing import (
     TextIO,
 )
 
+from pytest_gremlins.notices import neutralize_control_characters
+from pytest_gremlins.reporting.score import EvaluationStatus
+
 if TYPE_CHECKING:
     from pytest_gremlins.reporting.score import MutationScore
+
+ERRORED_GREMLIN_LIMIT = 10
+ERROR_LINE_MAX_CHARS = 120
+FULL_ERROR_OUTPUT_POINTER = (
+    'Full error output: run with --gremlin-report=json (error_output field) or --gremlin-report=html.'
+)
+
+
+def errored_gremlin_lines(score: MutationScore, limit: int = ERRORED_GREMLIN_LIMIT) -> list[str]:
+    """Format the ``Top errored gremlins:`` section: each location with the last line of its error output.
+
+    Shared by the pytest terminal summary and ``ConsoleReporter`` so both list errors the same way.
+
+    Args:
+        score: The aggregated results.
+        limit: Maximum number of errored gremlins to list.
+
+    Returns:
+        The section's lines, ending with a pointer to the reports that hold the full output; empty when no
+        errored gremlin has any error output.
+    """
+    errors = score.top_errors(limit=limit)
+    if not errors:
+        return []
+    lines = ['Top errored gremlins:']
+    for result in errors:
+        gremlin = result.gremlin
+        location = f'{gremlin.file_path}:{gremlin.line_number}'
+        last_line = neutralize_control_characters(result.error_output.strip().split('\n')[-1][:ERROR_LINE_MAX_CHARS])
+        lines.append(f'  {location:<40} {last_line}')
+    lines.append(FULL_ERROR_OUTPUT_POINTER)
+    return lines
+
+
+def evaluation_lines(score: MutationScore) -> list[str]:
+    """State the run's result by its evaluation status: the score, or why there is none.
+
+    Args:
+        score: The aggregated results.
+
+    Returns:
+        The lines that follow the per-status counts.
+    """
+    status = score.evaluation_status
+    if status is EvaluationStatus.NO_ELIGIBLE_GREMLINS:
+        return ['No eligible gremlins: every gremlin was pardoned, so there is no mutation score.']
+    if status is EvaluationStatus.FAILED:
+        return [
+            f'No gremlin reached a verdict: {score.error} of {score.eligible} errored. '
+            'The score says nothing about the tests; fix the errors below first.'
+        ]
+    if status is EvaluationStatus.COMPLETE:
+        return [f'Mutation score: {score.percentage:.1f}%']
+    return [
+        f'Warning: incomplete run: {score.error} of {score.eligible} gremlins errored and have no verdict.',
+        f'Mutation score: {score.percentage:.1f}% (conservative: errored gremlins count as not killed)',
+        f'Score among evaluated gremlins: {score.evaluated_score:.1f}%',
+        f'Completeness: {score.evaluated} / {score.eligible} gremlins ({score.completeness:.0f}%)',
+    ]
 
 
 class ConsoleReporter:
@@ -114,16 +176,8 @@ class ConsoleReporter:
         Uses limit=10 (vs top_errors() default of 5) to show more context
         in the console, matching the limit used by _write_survivors().
         """
-        errors = score.top_errors(limit=10)
-        if not errors:
-            return
-
-        self._write_line('Top errored gremlins:')
-        for result in errors:
-            gremlin = result.gremlin
-            location = f'{gremlin.file_path}:{gremlin.line_number}'
-            last_line = result.error_output.strip().split('\n')[-1][:120]
-            self._write_line(f'  {location:<40} {last_line}')
+        for line in errored_gremlin_lines(score):
+            self._write_line(line)
 
     def _write_hint(self) -> None:
         """Write hint about detailed report."""
