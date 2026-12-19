@@ -22,10 +22,12 @@ from dataclasses import dataclass
 from functools import partial
 import logging
 import multiprocessing
-import multiprocessing.queues
+import multiprocessing.connection
+import multiprocessing.synchronize
 import os
 from pathlib import Path
 import subprocess
+import threading
 import time
 from typing import (
     TYPE_CHECKING,
@@ -69,11 +71,91 @@ the kill and the pipe drain after that, so a healthy timeout is never overtaken 
 WATCHDOG_TICK_SECONDS = 1.0
 """How often the loop that collects results checks the pool's per-gremlin deadlines (#976, #986)."""
 
-_StartReports = multiprocessing.queues.SimpleQueue[tuple[str, int, float]]
-"""Queue of ``(gremlin_id, worker_pid, monotonic start time)`` reports, from the workers to the parent."""
+_StartReport = tuple[str, int, float]
+"""``(gremlin_id, worker_pid, monotonic start time)``, from a worker to the parent."""
 
-_start_reports: _StartReports | None = None
-"""In a worker: the queue on which it tells the parent which gremlin it started and its own pid."""
+DRAIN_THREAD_NAME = 'pytest-gremlins-start-reports'
+DRAIN_POLL_SECONDS = 0.05
+DRAIN_JOIN_SECONDS = 2.0
+
+_start_reports: _ProgressSender | None = None
+"""In a worker: the sender on which it tells the parent which gremlin it started and its own pid."""
+
+
+@dataclass
+class _ProgressSender:
+    """The worker end of the start-report pipe; sending never waits for the parent to read."""
+
+    connection: multiprocessing.connection.Connection
+    lock: multiprocessing.synchronize.Lock
+
+    def send(self, report: _StartReport) -> None:
+        with self.lock:
+            self.connection.send(report)
+
+
+class _ProgressChannel:
+    """Start reports from the workers, taken off the pipe by a daemon thread (issue #1138).
+
+    A worker writes one report per gremlin into a pipe, and a pipe write blocks once the pipe is full.
+    :meth:`WorkerPool.service` reads that pipe, but a caller that only waits on its futures never services the
+    pool, so the workers blocked on the write and their gremlins never finished. The thread here is the only
+    reader, and it runs until :meth:`close`, so a worker's write always finds room; ``service()`` takes the
+    reports from a deque instead of the pipe. :meth:`close` stops the thread without waiting on a worker that
+    was killed mid-write, by closing the parent's writer end so the reader reaches EOF.
+    """
+
+    def __init__(self) -> None:
+        mp_context = multiprocessing.get_context()
+        reader, writer = mp_context.Pipe(duplex=False)
+        self._reader = reader
+        self.sender = _ProgressSender(connection=writer, lock=mp_context.Lock())
+        self._reports: deque[_StartReport] = deque()
+        self._closing = threading.Event()
+        self._thread = threading.Thread(target=self._drain, name=DRAIN_THREAD_NAME, daemon=True)
+        self._thread.start()
+
+    def _drain(self) -> None:
+        warned = False
+        while not self._closing.is_set():
+            try:
+                if not self._reader.poll(DRAIN_POLL_SECONDS):
+                    continue
+                self._reports.append(self._reader.recv())
+            except (EOFError, OSError):
+                if not self._closing.is_set():  # workers now block on a full pipe and send no start reports
+                    logger.warning(
+                        'The start report pipe closed unexpectedly; the hung-worker watchdog stops seeing reports.',
+                        exc_info=True,
+                    )
+                return
+            except Exception:  # a frame that will not unpickle must not stop the drain and refill the pipe
+                if not warned:
+                    warned = True
+                    logger.warning('A start report could not be read; dropping it and draining on.', exc_info=True)
+
+    def is_draining(self) -> bool:
+        """Return whether the drain thread is still running."""
+        return self._thread.is_alive()
+
+    def empty(self) -> bool:
+        """Return whether no report is waiting, the same question the bare pipe answers."""
+        return not self._reports
+
+    def get(self) -> _StartReport:
+        """Return the oldest report; the caller checks :meth:`empty` first, as it did on the pipe."""
+        return self._reports.popleft()
+
+    def close(self) -> None:
+        """Stop the drain thread; harmless to call twice."""
+        if self._closing.is_set():
+            return
+        self._closing.set()
+        self.sender.connection.close()  # a half-written message now ends at EOF instead of blocking the thread
+        self._thread.join(DRAIN_JOIN_SECONDS)
+        if not self._thread.is_alive():
+            self._reader.close()
+        self._reports.clear()
 
 
 @dataclass(frozen=True)
@@ -99,11 +181,11 @@ class WorkerResult:
     error_output: str = ''
 
 
-def _init_worker(report_queue: _StartReports) -> None:  # pragma: no cover
-    """Pool worker initializer: end this worker's test commands on SIGTERM, and remember its start-report queue."""
+def _init_worker(report_sender: _ProgressSender) -> None:  # pragma: no cover
+    """Pool worker initializer: end this worker's test commands on SIGTERM, and remember its start-report sender."""
     process_tree.install_worker_sigterm_cleanup()
     global _start_reports  # noqa: PLW0603
-    _start_reports = report_queue
+    _start_reports = report_sender
 
 
 def _report_start_then_run(  # pragma: no cover
@@ -112,7 +194,7 @@ def _report_start_then_run(  # pragma: no cover
 ) -> WorkerResult:
     """Tell the parent this gremlin started here, then run it; the parent times it from that report."""
     assert _start_reports is not None  # noqa: S101  # set by _init_worker in every pool worker
-    _start_reports.put((arguments[0], os.getpid(), time.monotonic()))
+    _start_reports.send((arguments[0], os.getpid(), time.monotonic()))
     return target(*arguments)
 
 
@@ -332,7 +414,7 @@ class WorkerPool:
         self._grace_seconds = grace_seconds
         self._worker_target = worker_target if worker_target is not None else _run_gremlin_test
         self._executor: ProcessPoolExecutor | None = None
-        self._reports: _StartReports | None = None
+        self._reports: _ProgressChannel | None = None
         self._generation = 0
         self._breaking_generation = -1
         self._jobs: dict[str, _Job] = {}
@@ -386,6 +468,9 @@ class WorkerPool:
         if self._executor is not None:
             self._executor.shutdown(wait=wait, cancel_futures=not wait)
             self._executor = None
+        if self._reports is not None:
+            self._reports.close()
+            self._reports = None
 
     def submit(
         self,
@@ -471,16 +556,21 @@ class WorkerPool:
         if executor is None:
             return
         abandon_executor(executor, self._worker_pids)
+        if self._reports is not None:
+            self._reports.close()
+            self._reports = None
 
     def _start_executor(self) -> None:
         context = multiprocessing.get_context()
-        self._reports = context.SimpleQueue()
+        if self._reports is not None:
+            self._reports.close()
+        self._reports = _ProgressChannel()
         self._generation += 1
         self._executor = ProcessPoolExecutor(
             max_workers=self._max_workers,
             mp_context=context,
             initializer=_init_worker,
-            initargs=(self._reports,),
+            initargs=(self._reports.sender,),
         )
 
     def _dispatch(self, job: _Job) -> None:

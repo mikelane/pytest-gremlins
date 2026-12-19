@@ -6,13 +6,16 @@ from concurrent.futures import (
     Future,
     wait,
 )
-import multiprocessing
 import os
 from pathlib import Path
 import signal
 import subprocess
 import sys
 import time
+from typing import (
+    TYPE_CHECKING,
+    cast,
+)
 
 import pytest
 
@@ -27,6 +30,9 @@ from pytest_gremlins.reporting.results import GremlinResultStatus
 from tests.parallel.executor_stand_ins import StandInExecutor
 from tests.parallel.watchdog_workers import run_scripted
 from tests.process_liveness import is_alive
+
+if TYPE_CHECKING:
+    from pytest_gremlins.parallel.pool import _ProgressChannel
 
 HARD_DEADLINE_SECONDS = 50
 SLACK_SECONDS = 3
@@ -167,11 +173,26 @@ class _PoolThatRunsNothing(WorkerPool):
         return
 
 
+class _EmptyProgressChannel:
+    """A start-report channel that never has a report, for pools whose executor never starts."""
+
+    def empty(self) -> bool:
+        return True
+
+    def get(self) -> tuple[str, int, float]:
+        msg = 'the empty channel has no reports'
+        raise IndexError(msg)
+
+    def close(self) -> None:
+        return None
+
+
 def _stubbed_pool(timeout: int = 30) -> WorkerPool:
     """A pool whose executor is never started: submit() records jobs, and nothing runs them."""
     pool = _PoolThatRunsNothing(max_workers=1, timeout=timeout, grace_seconds=1)
     pool._executor = StandInExecutor()
-    pool._reports = multiprocessing.get_context().SimpleQueue()
+    # cast: the pool calls only empty(), get() and close() on its reports channel.
+    pool._reports = cast('_ProgressChannel', _EmptyProgressChannel())
     return pool
 
 
