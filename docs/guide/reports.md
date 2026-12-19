@@ -96,6 +96,9 @@ After the counts, the summary states how much of the run reached a verdict. A gr
 it is zapped, survives or times out (confirmed); errored gremlins have none, and pardoned gremlins are not
 eligible. The same numbers are in the JSON report's `summary` (`percentage`, `evaluated_score`,
 `completeness`, `evaluation_status`), and the terminal and JSON figures agree.
+Percentages printed in the console are rounded down, never to the nearest value: to one decimal place for the
+scores and to a whole percent for completeness. A run with a survivor therefore never prints `100.0%`, and an
+incomplete run never prints `100%`.
 
 | Status | When | Output |
 |--------|------|--------|
