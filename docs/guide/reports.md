@@ -337,20 +337,41 @@ The directory is created automatically if it does not exist.
     "timeout": 0,
     "error": 0,
     "pardoned": 0,
-    "percentage": 88.75
+    "percentage": 88.75,
+    "eligible": 160,
+    "evaluated": 160,
+    "completeness": 100.0,
+    "evaluated_score": 88.75,
+    "evaluation_status": "complete"
   },
   "files": {
     "src/auth.py": {
       "total": 80,
       "zapped": 72,
       "survived": 8,
-      "percentage": 90.0
+      "timeout": 0,
+      "error": 0,
+      "pardoned": 0,
+      "percentage": 90.0,
+      "eligible": 80,
+      "evaluated": 80,
+      "completeness": 100.0,
+      "evaluated_score": 90.0,
+      "evaluation_status": "complete"
     },
     "src/utils.py": {
       "total": 80,
       "zapped": 70,
       "survived": 10,
-      "percentage": 87.5
+      "timeout": 0,
+      "error": 0,
+      "pardoned": 0,
+      "percentage": 87.5,
+      "eligible": 80,
+      "evaluated": 80,
+      "completeness": 100.0,
+      "evaluated_score": 87.5,
+      "evaluation_status": "complete"
     }
   },
   "results": [
@@ -392,7 +413,34 @@ The directory is created automatically if it does not exist.
 | `timeout` | integer | Number of gremlins that caused timeouts |
 | `error` | integer | Number of gremlins that caused errors |
 | `pardoned` | integer | Number of gremlins pardoned via inline pragma |
-| `percentage` | float | Mutation score percentage (0-100) |
+| `percentage` | float | Mutation score percentage (0-100); the conservative score, see [Evaluation completeness](#evaluation-completeness) |
+| `eligible` | integer | `total - pardoned`: the gremlins that count toward the score |
+| `evaluated` | integer | `zapped + survived + timeout`: the gremlins that reached a verdict |
+| `completeness` | float or null | `evaluated / eligible * 100`; `null` when nothing was eligible |
+| `evaluated_score` | float or null | `(zapped + timeout) / evaluated * 100`; `null` when nothing was evaluated |
+| `evaluation_status` | string | `no_eligible_gremlins`, `failed`, `partial` or `complete` |
+
+#### Evaluation completeness
+
+`percentage` is the conservative score: errored gremlins stay in the denominator and never in the numerator, so
+an error can never make a score look better. The cost is that different runs can report the same `0.0`. The evaluation
+fields tell them apart:
+
+| Run | zapped | survived | error | `percentage` | `completeness` | `evaluated_score` | `evaluation_status` |
+|-----|--------|----------|-------|--------------|----------------|-------------------|---------------------|
+| Tests catch nothing | 0 | 100 | 0 | 0.0 | 100.0 | 0.0 | `complete` |
+| Every gremlin errored | 0 | 0 | 100 | 0.0 | 0.0 | `null` | `failed` |
+| Nothing eligible (all pardoned, or none) | 0 | 0 | 0 | 0.0 | `null` | `null` | `no_eligible_gremlins` |
+
+The first run needs better tests. The second needs someone to fix the run: rewriting tests would be wasted work.
+A run where half the gremlins errored and 90% of the rest were zapped has `percentage` 45.0, `completeness` 50.0,
+`evaluated_score` 90.0 and status `partial`.
+
+- A confirmed timeout counts as evaluated and as a detection. A timeout downgraded to an error is an error.
+- Pardoned gremlins are outside `eligible`, so pardons change neither `completeness` nor the status.
+- `evaluated_score` is the score among gremlins that reached a verdict. Read it next to `percentage`, never in its
+  place: the gremlins that errored may not be like the ones that ran.
+- No threshold is built in. Whether a given `completeness` is good enough is your policy.
 
 **Timeout Warning Object (`timeout_warning`):**
 
@@ -414,7 +462,11 @@ A mapping of file paths to per-file statistics:
 | `total` | integer | Total gremlins in this file |
 | `zapped` | integer | Gremlins caught in this file |
 | `survived` | integer | Gremlins that escaped in this file |
+| `timeout` | integer | Gremlins that caused confirmed timeouts in this file |
+| `error` | integer | Gremlins that errored in this file |
+| `pardoned` | integer | Gremlins pardoned in this file |
 | `percentage` | float | Mutation score for this file (0-100) |
+| `eligible`, `evaluated`, `completeness`, `evaluated_score`, `evaluation_status` | | The same fields as in the summary, computed for this file |
 
 **Skipped Files Object (`skipped_files`):**
 
