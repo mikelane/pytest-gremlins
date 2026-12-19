@@ -59,6 +59,29 @@ class DescribeJsonSummaryEvaluation:
             'no_eligible_gremlins',
         )
 
+    def it_reports_a_complete_run_with_a_zero_score_when_every_gremlin_survived(self, make_result: MakeResult) -> None:
+        summary = report_for([make_result(GremlinResultStatus.SURVIVED)])['summary']
+        assert (summary['completeness'], summary['evaluated_score'], summary['evaluation_status']) == (
+            100.0,
+            0.0,
+            'complete',
+        )
+
+    def it_keeps_the_existing_summary_fields_with_their_values(self, make_result: MakeResult) -> None:
+        results = [make_result(GremlinResultStatus.ZAPPED), make_result(GremlinResultStatus.ERROR)]
+        summary = report_for(results)['summary']
+        assert {
+            key: summary[key] for key in ('total', 'zapped', 'survived', 'timeout', 'error', 'pardoned', 'percentage')
+        } == {
+            'total': 2,
+            'zapped': 1,
+            'survived': 0,
+            'timeout': 0,
+            'error': 1,
+            'pardoned': 0,
+            'percentage': 50.0,
+        }
+
     def it_reports_a_null_evaluated_score_when_every_gremlin_errored(self, make_result: MakeResult) -> None:
         summary = report_for([make_result(GremlinResultStatus.ERROR)])['summary']
         assert (summary['completeness'], summary['evaluated_score'], summary['evaluation_status']) == (
@@ -96,6 +119,31 @@ class DescribeJsonFileEvaluation:
             'failed',
         )
 
-    def it_keeps_the_existing_file_fields(self, make_result: MakeResult) -> None:
-        entry = report_for([make_result(GremlinResultStatus.ZAPPED)])['files']['test.py']
-        assert {'total', 'zapped', 'survived', 'percentage'} <= entry.keys()
+    def it_keeps_the_existing_file_fields_with_their_values(self, make_result: MakeResult) -> None:
+        results = [make_result(GremlinResultStatus.ZAPPED), make_result(GremlinResultStatus.SURVIVED)]
+        entry = report_for(results)['files']['test.py']
+        assert {key: entry[key] for key in ('total', 'zapped', 'survived', 'percentage')} == {
+            'total': 2,
+            'zapped': 1,
+            'survived': 1,
+            'percentage': 50.0,
+        }
+
+    def it_reports_null_percentages_for_an_all_pardoned_file(self, make_result: MakeResult) -> None:
+        entry = report_for([make_result(GremlinResultStatus.PARDONED)])['files']['test.py']
+        assert (entry['completeness'], entry['evaluated_score'], entry['evaluation_status']) == (
+            None,
+            None,
+            'no_eligible_gremlins',
+        )
+
+    def it_reports_a_partial_file(self, make_result: MakeResult) -> None:
+        results = [make_result(GremlinResultStatus.TIMEOUT), make_result(GremlinResultStatus.ERROR)]
+        entry = report_for(results)['files']['test.py']
+        assert {key: entry[key] for key in EVALUATION_KEYS} == {
+            'eligible': 2,
+            'evaluated': 1,
+            'completeness': 50.0,
+            'evaluated_score': 100.0,
+            'evaluation_status': 'partial',
+        }
