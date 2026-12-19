@@ -48,11 +48,19 @@ class DescribeEvaluationLines:
         ]
 
     def it_prints_no_score_when_every_eligible_gremlin_errored(self, make_result: MakeResult) -> None:
-        results = [make_result(ERROR)] * 3 + [make_result(PARDONED)]
+        results = [make_result(ERROR, error_output='boom')] * 3 + [make_result(PARDONED)]
 
         assert evaluation_lines(MutationScore.from_results(results)) == [
             'No gremlin reached a verdict: 3 of 3 errored. '
             'The score says nothing about the tests; fix the errors below first.'
+        ]
+
+    def it_points_to_the_report_instead_of_below_when_no_error_has_output(self, make_result: MakeResult) -> None:
+        results = [make_result(ERROR)] * 2
+
+        assert evaluation_lines(MutationScore.from_results(results)) == [
+            'No gremlin reached a verdict: 2 of 2 errored without error output. '
+            'The score says nothing about the tests; see the JSON or HTML report for the errors.'
         ]
 
     def it_prints_no_score_when_every_gremlin_was_pardoned(self, make_result: MakeResult) -> None:

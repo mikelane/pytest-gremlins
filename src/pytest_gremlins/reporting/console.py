@@ -64,9 +64,14 @@ def evaluation_lines(score: MutationScore) -> list[str]:
     if status is EvaluationStatus.NO_ELIGIBLE_GREMLINS:
         return ['No eligible gremlins: every gremlin was pardoned, so there is no mutation score.']
     if status is EvaluationStatus.FAILED:
+        if errored_gremlin_lines(score):
+            return [
+                f'No gremlin reached a verdict: {score.error} of {score.eligible} errored. '
+                'The score says nothing about the tests; fix the errors below first.'
+            ]
         return [
-            f'No gremlin reached a verdict: {score.error} of {score.eligible} errored. '
-            'The score says nothing about the tests; fix the errors below first.'
+            f'No gremlin reached a verdict: {score.error} of {score.eligible} errored without error output. '
+            'The score says nothing about the tests; see the JSON or HTML report for the errors.'
         ]
     if status is EvaluationStatus.COMPLETE:
         return [f'Mutation score: {score.percentage:.1f}%']
