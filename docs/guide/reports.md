@@ -1060,6 +1060,7 @@ jobs:
   "config": {
     "pytestGremlins": {
       "mutationScore": 75.0,
+      "evaluation": {"status": "complete", "eligible": 4, "evaluated": 4, "completeness": 100.0},
       "counts": {
         "total": 5, "zapped": 3, "survived": 1, "timeout": 0, "error": 0, "pardoned": 1
       },
@@ -1076,6 +1077,31 @@ A mutant's **`duration`** is the gremlin's `execution_time_ms` truncated to whol
 `MutationScore.percentage`) and the counts behind it. The schema defines `config` as a free-form
 object, so this addition is schema-valid.
 
+**Failed and partial runs.** `config.pytestGremlins.evaluation` gives the run's `status`
+(`complete`, `partial`, `failed` or `no_eligible_gremlins`), how many gremlins were `eligible` and `evaluated`
+(zapped, survived or confirmed timeout), and the `completeness` between them. A **partial** run keeps its
+conservative `mutationScore` next to its completeness. A **failed** run, where every eligible gremlin errored, has
+`mutationScore: null`, and `to_score_only_json` writes `{"mutationScore": null}`, so nothing reads it as 0%. A
+consumer that needs a number must skip a `null`.
+
+!!! note "Why a failed run has no score here"
+    The schema has no score field: a consumer computes it. Stryker's own calculation
+    (`packages/metrics/src/calculateMetrics.ts`) divides `killed + timeout` by `totalValid`, which is
+    `killed + timeout + survived + noCoverage`. `RuntimeError` and `CompileError` count as invalid and `Ignored`
+    as neither, so none of them is in the denominator. When `totalValid` is 0 the score is `NaN`, not 0. A failed
+    run exports every eligible gremlin as `RuntimeError`, so a Stryker consumer already has no score for it, and
+    `mutationScore: null` says the same. Checked 2026-12-18 at commit `083117c` of mutation-testing-elements; the
+    sources are listed below the note.
+
+Sources for the note above:
+
+<!-- markdownlint-disable MD013 -->
+
+- [calculateMetrics.ts](https://github.com/stryker-mutator/mutation-testing-elements/blob/083117c6ca047b114683ae86cf05b13fac9af9c2/packages/metrics/src/calculateMetrics.ts)
+- [mutation-testing-report-schema.json](https://github.com/stryker-mutator/mutation-testing-elements/blob/083117c6ca047b114683ae86cf05b13fac9af9c2/packages/report-schema/src/mutation-testing-report-schema.json)
+
+<!-- markdownlint-enable MD013 -->
+
 **Why the dashboard score can be higher than ours.** pytest-gremlins reports `ERROR` gremlins as
 Stryker `RuntimeError`. Stryker treats `RuntimeError` and `CompileError` as invalid and removes them
 from the score denominator. pytest-gremlins keeps `ERROR` in its denominator, so an error is not
@@ -1088,8 +1114,9 @@ Stryker score:         (killed + timeout) / (total - pardoned - errors)
 
 The two numbers agree when the run has no `ERROR` gremlins and at least one gremlin counts
 toward the score. When nothing counts (no gremlins at all, every gremlin pardoned, or every
-remaining gremlin an `ERROR`), Stryker's formula has no score; pytest-gremlins reports 0.0 in
-those cases. When `ERROR` gremlins exist alongside countable ones, a score recomputed by a Stryker
+remaining gremlin an `ERROR`), Stryker's formula has no score. pytest-gremlins reports 0.0 when there are no
+gremlins or all are pardoned, and `null` when every remaining gremlin is an `ERROR` (a failed run). When `ERROR`
+gremlins exist alongside countable ones, a score recomputed by a Stryker
 dashboard from the mutant statuses is higher than `mutationScore` (or equal, when nothing was detected:
 with no zapped or timed-out gremlins both scores are 0.0). Treat
 `config.pytestGremlins.mutationScore` as the authoritative number, and look into the `ERROR`

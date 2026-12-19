@@ -71,10 +71,23 @@ class StrykerScoreCounts(TypedDict):
     pardoned: int
 
 
-class StrykerScoreSummary(TypedDict):
-    """pytest-gremlins' own score, stored under the schema's free-form ``config`` object."""
+class StrykerEvaluation(TypedDict):
+    """How much of the eligible gremlins reached a verdict, beside the embedded pytest-gremlins score."""
 
-    mutationScore: float
+    status: str
+    eligible: int
+    evaluated: int
+    completeness: float | None
+
+
+class StrykerScoreSummary(TypedDict):
+    """pytest-gremlins' own score, stored under the schema's free-form ``config`` object.
+
+    ``mutationScore`` is ``None`` for a failed run, which has no score.
+    """
+
+    mutationScore: float | None
+    evaluation: StrykerEvaluation
     counts: StrykerScoreCounts
     note: str
 

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 import pytest_gremlins
 from pytest_gremlins.notices import TERMINAL_NOTICE
 from pytest_gremlins.reporting.results import GremlinResultStatus
+from pytest_gremlins.reporting.score import EvaluationStatus
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -57,6 +58,17 @@ SCORE_NOTE = (
     'denominator, so a score recomputed from the mutant statuses can be higher than this one. This value is '
     'authoritative.'
 )
+
+
+def _reported_score(score: MutationScore) -> float | None:
+    """The score to export: ``None`` for a failed run, because a Stryker consumer computes none either.
+
+    A failed run exports every eligible gremlin as ``RuntimeError``, which Stryker leaves out of its denominator, so
+    its own formula has nothing to divide and reports no score. Writing 0.0 here would read as a real 0%.
+    """
+    if score.evaluation_status is EvaluationStatus.FAILED:
+        return None
+    return score.percentage
 
 
 def read_source(file_path: str) -> str:
@@ -167,9 +179,9 @@ class StrykerExporter:
             score: The MutationScore to convert.
 
         Returns:
-            JSON string with only mutationScore field.
+            JSON string with only a mutationScore field: ``null`` for a failed run, which has no score.
         """
-        data = {'mutationScore': score.percentage}
+        data = {'mutationScore': _reported_score(score)}
         return json.dumps(data, indent=2)
 
     def write_report(self, score: MutationScore, output_path: Path) -> None:
@@ -212,7 +224,13 @@ class StrykerExporter:
             The authoritative score, the counts behind it, and a note on how ERRORs are counted.
         """
         return {
-            'mutationScore': score.percentage,
+            'mutationScore': _reported_score(score),
+            'evaluation': {
+                'status': score.evaluation_status.value,
+                'eligible': score.eligible,
+                'evaluated': score.evaluated,
+                'completeness': score.completeness,
+            },
             'counts': {
                 'total': score.total,
                 'zapped': score.zapped,
