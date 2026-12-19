@@ -44,8 +44,8 @@ Error: 2 gremlins (1%)
 
 Warning: incomplete run: 2 of 167 gremlins errored and have no verdict.
 Mutation score: 88.0% (conservative: errored gremlins count as not killed)
-Score among evaluated gremlins: 89.1%
-Completeness: 165 / 167 gremlins (99%)
+Score among evaluated gremlins: 89.0%
+Completeness: 165 / 167 gremlins (98%)
 
 Top surviving gremlins:
   /home/you/project/src/auth.py:42 > to >=              (comparison)
@@ -54,6 +54,7 @@ Top surviving gremlins:
 
 Top errored gremlins:
   /home/you/project/src/db.py:12           ImportError: cannot import name 'connect'
+... and 1 more errored gremlin not listed.
 Full error output: run with --gremlin-report=json (error_output field) or --gremlin-report=html.
 
 Run with --gremlin-report=html for detailed report.
