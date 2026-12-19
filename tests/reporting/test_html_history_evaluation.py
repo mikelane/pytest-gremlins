@@ -361,3 +361,20 @@ class DescribeWrittenHtmlReportWithHugeIntegers:
         html = _report_html(current_score, tmp_path, entries)
 
         assert 'Run details' in html
+
+
+@pytest.mark.medium
+class DescribeHtmlHistoryRunListOfAWrittenReport:
+    """The run table of a written report never shows a run with a survivor as 100.0%."""
+
+    def it_shows_a_run_with_a_survivor_below_100_percent_when_the_history_stores_its_unrounded_score(
+        self, tmp_path: Path, make_result: MakeResult
+    ) -> None:
+        results = [make_result(GremlinResultStatus.ZAPPED) for _ in range(24999)]
+        results.append(make_result(GremlinResultStatus.SURVIVED))
+        score = MutationScore.from_results(results)
+
+        HtmlReporter().write_report(score, tmp_path / 'index.html')
+        HtmlReporter().write_report(score, tmp_path / 'index.html')
+
+        assert '<td>99.9%</td><td>25000 / 25000</td>' in (tmp_path / 'index.html').read_text(encoding='utf-8')

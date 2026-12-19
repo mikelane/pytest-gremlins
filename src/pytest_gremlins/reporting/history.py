@@ -93,13 +93,13 @@ def _build_entry(score: MutationScore) -> HistoryEntry:
     """
     return {
         'timestamp': datetime.now(UTC).isoformat(),
-        'score': None if score.reported_score is None else round(score.reported_score, 2),
+        'score': None if score.reported_score is None else score.reported_score,
         'evaluation_status': score.evaluation_status.value,
         'eligible': score.eligible,
         'evaluated': score.evaluated,
         'error': score.error,
         'completeness': score.completeness,
-        'by_file': {fp: round(fs.percentage, 2) for fp, fs in score.by_file().items()},
+        'by_file': {fp: fs.percentage for fp, fs in score.by_file().items()},
         'by_operator': _build_operator_data(score),
     }
 

@@ -176,3 +176,28 @@ class DescribeAppendHistoryEntryEvaluation:
 
         entries = load_history(history_path)
         assert (entries[0], entries[1]['evaluation_status']) == (old_entry, 'complete')
+
+
+@pytest.mark.medium
+class DescribeAppendHistoryEntryKeepsUnroundedNumbers:
+    """The history stores unrounded numbers, like the JSON report, so a run with a survivor never reads 100."""
+
+    def it_stores_a_score_below_100_for_a_run_with_a_survivor(self, make_result: MakeResult, tmp_path: Path) -> None:
+        results = [make_result(GremlinResultStatus.ZAPPED) for _ in range(24999)]
+        results.append(make_result(GremlinResultStatus.SURVIVED))
+        score = MutationScore.from_results(results)
+
+        history_path = append_history_entry(rootdir=tmp_path, score=score, history_path=tmp_path / 'history.json')
+
+        assert load_history(history_path)[-1]['score'] == score.reported_score
+
+    def it_stores_a_file_percentage_below_100_for_a_file_with_a_survivor(
+        self, make_result: MakeResult, tmp_path: Path
+    ) -> None:
+        results = [make_result(GremlinResultStatus.ZAPPED, file_path='big.py') for _ in range(24999)]
+        results.append(make_result(GremlinResultStatus.SURVIVED, file_path='big.py'))
+        score = MutationScore.from_results(results)
+
+        history_path = append_history_entry(rootdir=tmp_path, score=score, history_path=tmp_path / 'history.json')
+
+        assert load_history(history_path)[-1]['by_file']['big.py'] == score.by_file()['big.py'].percentage
