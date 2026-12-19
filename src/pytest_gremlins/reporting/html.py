@@ -60,6 +60,9 @@ __all__ = [
 _SCORE_GREEN_THRESHOLD = 80
 _SCORE_AMBER_THRESHOLD = 60
 _HISTORY_MIN_ENTRIES_FOR_CHART = 2
+_HISTORY_RUNS_HEADER = ''.join(
+    f'<th>{name}</th>' for name in ('Run', 'Status', 'Score', 'Evaluated', 'Errors', 'Completeness')
+)
 
 
 def _entries_that_are_objects(entries: Sequence[object]) -> list[HistoryEntry]:
@@ -88,14 +91,23 @@ def _evaluation_note(score: MutationScore) -> str:
     return ''
 
 
+def _is_number(value: object) -> bool:
+    """Whether a decoded JSON value is a number, as the chart script's ``typeof value === 'number'`` sees it.
+
+    ``bool`` is excluded: it subclasses ``int`` in Python, but ``true`` is not a number to the script, and the two must
+    agree on which runs are plotted.
+    """
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
 def _has_score(entry: HistoryEntry) -> bool:
     """Whether a history entry carries a plottable score: a failed run's is ``None``, an edited file's may be absent."""
-    return isinstance(entry.get('score'), int | float)
+    return _is_number(entry.get('score'))
 
 
 def _format_percent(value: object, missing: str) -> str:
     """Format a history percentage to one decimal place, or return *missing* when the entry has no number."""
-    if isinstance(value, int | float):
+    if isinstance(value, int | float) and not isinstance(value, bool):
         return f'{value:.1f}%'
     return missing
 
@@ -754,7 +766,7 @@ class HtmlReporter:
                                 legend: { labels: { color: textColor } },
                                 tooltip: { callbacks: { afterLabel: function(context) {
                                     var e = entries[context.dataIndex];
-                                    if (e.status !== 'partial') { return ''; }
+                                    if (e.status !== 'partial' || typeof e.completeness !== 'number') { return ''; }
                                     return 'partial run: ' + e.completeness.toFixed(1) + '% evaluated';
                                 } } }
                             },
@@ -1192,8 +1204,7 @@ class HtmlReporter:
         return f"""<details class="history-runs">
                 <summary>Run details</summary>
                 <table>
-                    <thead><tr><th>Run</th><th>Status</th><th>Score</th><th>Evaluated</th><th>Errors</th>\
-<th>Completeness</th></tr></thead>
+                    <thead><tr>{_HISTORY_RUNS_HEADER}</tr></thead>
                     <tbody>{rows}</tbody>
                 </table>
             </details>"""
