@@ -8,9 +8,35 @@ from __future__ import annotations
 
 import math
 
-__all__ = ['floor_percent']
+__all__ = ['floor_percent', 'floor_to']
 
 _FLOAT_ERROR_ALLOWANCE = 1e-9
+
+
+def floor_to(value: float, places: int = 1) -> float:
+    """Round *value* down to *places* decimal places, keeping a number for charts.
+
+    Uses the same float-error allowance as :func:`floor_percent`, so the two never disagree.
+
+    Args:
+        value: The percentage, for example ``99.95``.
+        places: How many decimal places to keep.
+
+    Returns:
+        The rounded-down number, for example ``99.9``.
+
+    Raises:
+        OverflowError: When *value* is infinite or an integer too large to convert to a float.
+        ValueError: When *value* is ``nan``.
+
+    Examples:
+        >>> floor_to(99.95)
+        99.9
+        >>> floor_to(66.67, 0)
+        66.0
+    """
+    scale = 10**places
+    return float(math.floor(value * scale + _FLOAT_ERROR_ALLOWANCE) / scale)
 
 
 def floor_percent(value: float | None, places: int = 1) -> str:
@@ -40,6 +66,4 @@ def floor_percent(value: float | None, places: int = 1) -> str:
     """
     if value is None:
         return 'n/a'
-    scale = 10**places
-    floored = math.floor(value * scale + _FLOAT_ERROR_ALLOWANCE) / scale
-    return f'{floored:.{places}f}'
+    return f'{floor_to(value, places):.{places}f}'

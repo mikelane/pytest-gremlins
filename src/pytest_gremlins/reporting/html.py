@@ -28,7 +28,10 @@ from pytest_gremlins.reporting.history import (
     append_history_entry,
     load_history,
 )
-from pytest_gremlins.reporting.percent_format import floor_percent
+from pytest_gremlins.reporting.percent_format import (
+    floor_percent,
+    floor_to,
+)
 from pytest_gremlins.reporting.results import GremlinResultStatus
 from pytest_gremlins.reporting.score import EvaluationStatus
 
@@ -672,6 +675,7 @@ class HtmlReporter:
         """
         reported_score = score.reported_score
         pct = reported_score if reported_score is not None else 0.0
+        ring = floor_to(pct)
         if reported_score is None:
             gauge_colors = 'borderColor, borderColor'
         elif pct >= _SCORE_GREEN_THRESHOLD:
@@ -698,7 +702,7 @@ class HtmlReporter:
                     type: 'doughnut',
                     data: {{
                         datasets: [{{
-                            data: [{pct:.1f}, {100 - pct:.1f}],
+                            data: [{ring:.1f}, {100 - ring:.1f}],
                             backgroundColor: [{gauge_colors}],
                             borderWidth: 0,
                         }}]
@@ -840,7 +844,7 @@ class HtmlReporter:
                                     var e = entries[context.dataIndex];
                                     var isPartial = e.evaluation_status === '__PARTIAL_STATUS__';
                                     if (!isPartial || typeof e.completeness !== 'number') { return ''; }
-                                    var floored = (Math.floor(e.completeness * 10) / 10).toFixed(1);
+                                    var floored = (Math.floor(e.completeness * 10 + 1e-8) / 10).toFixed(1);
                                     return 'partial run: ' + floored + '% evaluated';
                                 } } }
                             },
@@ -879,7 +883,7 @@ class HtmlReporter:
         file_scores_map = score.by_file()
         file_items = sorted(file_scores_map.items(), key=lambda kv: kv[1].percentage)
         file_labels = [fp for fp, _ in file_items]
-        file_scores_list = [round(fs.percentage, 1) for _, fs in file_items]
+        file_scores_list = [floor_to(fs.percentage) for _, fs in file_items]
 
         op_data = _build_operator_data(score)
 

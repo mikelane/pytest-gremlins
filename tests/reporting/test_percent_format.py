@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from pytest_gremlins.reporting.percent_format import floor_percent
+from pytest_gremlins.reporting.percent_format import (
+    floor_percent,
+    floor_to,
+)
 
 
 @pytest.mark.small
@@ -42,3 +45,18 @@ class DescribeFloorPercent:
 
     def it_shows_a_missing_value_as_not_available(self) -> None:
         assert floor_percent(None) == 'n/a'
+
+
+@pytest.mark.small
+class DescribeFloorTo:
+    """The numeric twin of floor_percent: the same rounding, kept as a number for charts."""
+
+    @pytest.mark.parametrize(
+        ('value', 'expected'),
+        [(99.95, 99.9), (99.9667, 99.9), (28.999999999999996, 29.0), (100.0, 100.0), (0.04, 0.0)],
+    )
+    def it_rounds_down_to_one_place(self, value: float, expected: float) -> None:
+        assert floor_to(value) == expected
+
+    def it_rounds_down_to_the_requested_places(self) -> None:
+        assert floor_to(66.67, 0) == 66.0

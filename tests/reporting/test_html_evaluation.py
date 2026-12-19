@@ -60,6 +60,13 @@ def one_survivor_in_two_hundred(make_result: MakeResult) -> MutationScore:
 
 
 @pytest.fixture
+def one_survivor_in_three_thousand(make_result: MakeResult) -> MutationScore:
+    results = [make_result(GremlinResultStatus.ZAPPED, file_path='big.py') for _ in range(2999)]
+    results.append(make_result(GremlinResultStatus.SURVIVED, file_path='big.py'))
+    return MutationScore.from_results(results)
+
+
+@pytest.fixture
 def one_error_in_two_thousand(make_result: MakeResult) -> MutationScore:
     results = [make_result(GremlinResultStatus.ZAPPED) for _ in range(1999)]
     results.append(make_result(GremlinResultStatus.ERROR))
@@ -202,10 +209,27 @@ class DescribeHtmlPercentagesRoundDown:
 
         assert '(99.9%) reached a verdict' in html
 
-    def it_floors_the_completeness_in_the_chart_tooltip(self, complete_score: MutationScore) -> None:
+    def it_floors_the_completeness_in_the_chart_tooltip_with_a_float_error_allowance(
+        self, complete_score: MutationScore
+    ) -> None:
         html = HtmlReporter().to_html(complete_score)
 
-        assert '(Math.floor(e.completeness * 10) / 10).toFixed(1)' in html
+        assert '(Math.floor(e.completeness * 10 + 1e-8) / 10).toFixed(1)' in html
+
+    def it_shows_a_file_with_a_survivor_below_100_in_the_file_chart(
+        self, one_survivor_in_three_thousand: MutationScore
+    ) -> None:
+        html = HtmlReporter().to_html(one_survivor_in_three_thousand)
+
+        assert 'data: [100.0],' not in html
+        assert 'data: [99.9],' in html
+
+    def it_leaves_a_gap_in_the_gauge_ring_for_a_run_with_a_survivor(
+        self, one_survivor_in_three_thousand: MutationScore
+    ) -> None:
+        html = HtmlReporter().to_html(one_survivor_in_three_thousand)
+
+        assert 'data: [100.0, 0.0]' not in html
 
 
 @pytest.mark.small
