@@ -277,7 +277,9 @@ Behind the scenes, `append_history_entry` writes a timestamped score record to a
 file alongside the HTML report each time you generate one. On the next run, `load_history`
 reads previous entries and passes them to the chart renderer. If the history file is missing
 or corrupted, the report still generates -- you just won't see the chart until the next run
-rebuilds the file.
+rebuilds the file. An entry holding a non-finite number (`NaN`, `Infinity` or `-Infinity`, as a
+hand-edited file might) has no readable score: it is not plotted, the report notes how many such
+unreadable entries were skipped, and the chart still draws from the remaining entries.
 
 This is useful for tracking whether your mutation score is trending up or down as your
 project evolves, without needing an external dashboard.

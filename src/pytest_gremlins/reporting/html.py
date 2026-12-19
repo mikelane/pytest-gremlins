@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
@@ -57,6 +58,22 @@ __all__ = [
 _SCORE_GREEN_THRESHOLD = 80
 _SCORE_AMBER_THRESHOLD = 60
 _HISTORY_MIN_ENTRIES_FOR_CHART = 2
+
+
+def _contains_non_finite_number(value: object) -> bool:
+    """Whether *value* holds a NaN or infinite float anywhere inside it.
+
+    A hand-edited history file can carry those (Python's ``json.loads``
+    accepts them), but they are not strict JSON, so embedding one would make
+    the browser's ``JSON.parse`` reject the whole history.
+    """
+    if isinstance(value, float):
+        return not math.isfinite(value)
+    if isinstance(value, dict):
+        return any(_contains_non_finite_number(item) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_contains_non_finite_number(item) for item in value)
+    return False
 
 
 def resolve_html_output_path(rootdir: Path, html_dir: Path | None) -> Path:
@@ -497,6 +514,7 @@ class HtmlReporter:
         .history-section h2 { margin-top: 0; }
 
         .no-history { color: var(--text-secondary); font-style: italic; padding: 16px 0; }
+        .unreadable-history { color: var(--text-secondary); font-style: italic; }
 
         @media (max-width: 600px) {
             body { padding: 12px; }
@@ -1073,15 +1091,32 @@ class HtmlReporter:
         Returns:
             HTML string for the history section.
         """
-        if len(history) < _HISTORY_MIN_ENTRIES_FOR_CHART:
-            return """
+        readable = [entry for entry in history if not _contains_non_finite_number(entry)]
+        unreadable_count = len(history) - len(readable)
+        if unreadable_count == 1:
+            unreadable_note = '<p class="unreadable-history">1 history entry could not be read and was not plotted.</p>'
+        elif unreadable_count > 1:
+            unreadable_note = (
+                f'<p class="unreadable-history">{unreadable_count} history entries '
+                'could not be read and were not plotted.</p>'
+            )
+        else:
+            unreadable_note = ''
+
+        if len(readable) < _HISTORY_MIN_ENTRIES_FOR_CHART:
+            placeholder = (
+                unreadable_note
+                or '<p class="no-history">No historical data yet. '
+                'Run mutation testing multiple times to see trends.</p>'
+            )
+            return f"""
         <div class="history-section" id="historySection">
             <h2>Historical Trend</h2>
-            <p class="no-history">No historical data yet. Run mutation testing multiple times to see trends.</p>
+            {placeholder}
         </div>
         """
 
-        history_json = self._escape_html(json.dumps(history))
+        history_json = self._escape_html(json.dumps(readable, allow_nan=False))
         return f"""
         <div class="history-section" id="historySection">
             <h2>Historical Trend</h2>
@@ -1091,6 +1126,7 @@ class HtmlReporter:
                     Historical mutation score trend chart. Chart requires JavaScript.
                 </canvas>
             </div>
+            {unreadable_note}
         </div>
         """
 

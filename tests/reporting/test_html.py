@@ -924,6 +924,55 @@ class DescribeHtmlReporterHistorySection:
         # The file path with its single quote must be present in the output (not dropped).
         assert "it's" in html
 
+    def it_skips_history_entries_with_non_finite_numbers_and_counts_them_as_unreadable(
+        self, make_result: MakeResult
+    ) -> None:
+        # A hand-edited history file can hold NaN/Infinity, which Python's
+        # json.loads accepts but the browser's JSON.parse rejects, so the
+        # whole trend chart silently failed to draw. Such entries are not
+        # plotted, are counted in an unreadable-entries note, and the
+        # embedded data stays strict JSON so the other entries still plot.
+        score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
+        history = [
+            {'timestamp': '2026-01-01T00:00:00+00:00', 'score': 80.0, 'by_file': {}, 'by_operator': {}},
+            {'timestamp': '2026-01-02T00:00:00+00:00', 'score': float('nan'), 'by_file': {}, 'by_operator': {}},
+            {
+                'timestamp': '2026-01-03T00:00:00+00:00',
+                'score': 85.0,
+                'completeness': float('inf'),
+                'by_file': {},
+                'by_operator': {},
+            },
+            {'timestamp': '2026-01-04T00:00:00+00:00', 'score': 90.0, 'by_file': {}, 'by_operator': {}},
+        ]
+
+        html = HtmlReporter().to_html(score, history=history)
+
+        match = re.search(r'data-history="([^"]*)"', html)
+        assert match is not None
+        embedded = match.group(1).replace('&quot;', '"')
+
+        def reject_constant(constant: str) -> Never:
+            raise AssertionError(f'non-strict JSON constant embedded: {constant}')
+
+        entries = json.loads(embedded, parse_constant=reject_constant)
+        assert [entry['score'] for entry in entries] == [80.0, 90.0]
+        assert '2 history entries could not be read and were not plotted.' in html
+
+    def it_shows_the_unreadable_note_instead_of_a_chart_when_too_few_entries_remain(
+        self, make_result: MakeResult
+    ) -> None:
+        score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)])
+        history = [
+            {'timestamp': '2026-01-01T00:00:00+00:00', 'score': 80.0, 'by_file': {}, 'by_operator': {}},
+            {'timestamp': '2026-01-02T00:00:00+00:00', 'score': float('-inf'), 'by_file': {}, 'by_operator': {}},
+        ]
+
+        html = HtmlReporter().to_html(score, history=history)
+
+        assert '<canvas id="historyChart"' not in html
+        assert '1 history entry could not be read and was not plotted.' in html
+
 
 @pytest.mark.small
 class DescribeHtmlReporterA11y:
