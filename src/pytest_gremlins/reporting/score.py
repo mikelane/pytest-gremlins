@@ -149,10 +149,9 @@ class MutationScore:
         Returns:
             Mutation score percentage (0.0 to 100.0).
         """
-        effective_total = self.total - self.pardoned
-        if effective_total == 0:
+        if self.eligible == 0:
             return 0.0
-        return (self.zapped + self.timeout) / effective_total * 100
+        return (self.zapped + self.timeout) / self.eligible * 100
 
     @property
     def eligible(self) -> int:
