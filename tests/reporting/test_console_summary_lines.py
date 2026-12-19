@@ -12,6 +12,7 @@ from pytest_gremlins.reporting.console import (
     ConsoleReporter,
     errored_gremlin_lines,
     evaluation_lines,
+    floor_percent,
 )
 from pytest_gremlins.reporting.results import GremlinResultStatus
 from pytest_gremlins.reporting.score import MutationScore
@@ -63,12 +64,52 @@ class DescribeEvaluationLines:
             'The score says nothing about the tests; see the JSON or HTML report for the errors.'
         ]
 
+    def it_prints_one_hundred_for_a_run_that_killed_every_gremlin(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results([make_result(ZAPPED)] * 3)
+
+        assert evaluation_lines(score) == ['Mutation score: 100.0%']
+
+    def it_rounds_the_score_down_so_a_survivor_never_prints_one_hundred(self, make_result: MakeResult) -> None:
+        results = [make_result(ZAPPED)] * 1999 + [make_result(SURVIVED)]
+
+        assert evaluation_lines(MutationScore.from_results(results)) == ['Mutation score: 99.9%']
+
+    def it_rounds_the_score_down_rather_than_to_the_nearest_tenth(self, make_result: MakeResult) -> None:
+        results = [make_result(ZAPPED)] * 2 + [make_result(SURVIVED)]
+
+        assert evaluation_lines(MutationScore.from_results(results)) == ['Mutation score: 66.6%']
+
+    def it_rounds_completeness_down_so_an_incomplete_run_never_prints_one_hundred(
+        self, make_result: MakeResult
+    ) -> None:
+        results = [make_result(ZAPPED)] * 199 + [make_result(ERROR)]
+
+        assert evaluation_lines(MutationScore.from_results(results))[-1] == 'Completeness: 199 / 200 gremlins (99%)'
+
     def it_prints_no_score_when_every_gremlin_was_pardoned(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(PARDONED), make_result(PARDONED)])
 
         assert evaluation_lines(score) == [
             'No eligible gremlins: every gremlin was pardoned, so there is no mutation score.'
         ]
+
+
+@pytest.mark.small
+class DescribeFloorPercent:
+    def it_rounds_down_to_one_decimal(self) -> None:
+        assert floor_percent(66.66) == '66.6%'
+
+    def it_keeps_a_true_one_hundred(self) -> None:
+        assert floor_percent(100.0) == '100.0%'
+
+    def it_absorbs_float_error_that_sits_just_below_a_tenth(self) -> None:
+        assert floor_percent(28.999999999999996) == '29.0%'
+
+    def it_rounds_down_to_whole_percent_when_asked_for_no_decimals(self) -> None:
+        assert floor_percent(99.5, places=0) == '99%'
+
+    def it_prints_n_a_when_there_is_no_percentage(self) -> None:
+        assert floor_percent(None) == 'n/a'
 
 
 @pytest.mark.small

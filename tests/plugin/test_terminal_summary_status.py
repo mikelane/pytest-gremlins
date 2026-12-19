@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from pytest_gremlins.reporting.console import floor_percent
 from pytest_gremlins.reporting.types import JsonReport
 
 if TYPE_CHECKING:
@@ -134,14 +135,14 @@ class DescribeCompleteRun:
         result = _run(pytester_with_markers, sample=_SAMPLE, test_sample=_STRONG_POSITIVE_TESTS + _ADULT_TESTS)
 
         json_percentage = _summary(pytester_with_markers)['percentage']
-        assert _line_value(result.stdout.str(), 'Mutation score:') == f'{json_percentage:.1f}%'
+        assert _line_value(result.stdout.str(), 'Mutation score:') == floor_percent(json_percentage)
 
     def it_prints_a_score_below_one_hundred_for_a_survivor(self, pytester_with_markers: pytest.Pytester) -> None:
         result = _run(pytester_with_markers, sample=_SAMPLE, test_sample=_WEAK_POSITIVE_TESTS)
 
         output = result.stdout.str()
         assert _counts(output)['Survived'] > 0
-        assert _line_value(output, 'Mutation score:') == f'{_summary(pytester_with_markers)["percentage"]:.1f}%'
+        assert _line_value(output, 'Mutation score:') == floor_percent(_summary(pytester_with_markers)['percentage'])
 
     def it_prints_neither_an_incomplete_warning_nor_an_errored_gremlins_section(
         self, pytester_with_markers: pytest.Pytester
@@ -186,14 +187,14 @@ class DescribePartialRun:
         self, partial_output: str, pytester_with_markers: pytest.Pytester
     ) -> None:
         json_percentage = _summary(pytester_with_markers)['percentage']
-        expected = f'{json_percentage:.1f}% (conservative: errored gremlins count as not killed)'
+        expected = f'{floor_percent(json_percentage)} (conservative: errored gremlins count as not killed)'
         assert _line_value(partial_output, 'Mutation score:') == expected
 
     def it_prints_the_score_among_evaluated_gremlins(
         self, partial_output: str, pytester_with_markers: pytest.Pytester
     ) -> None:
         evaluated_score = _summary(pytester_with_markers)['evaluated_score']
-        assert _line_value(partial_output, 'Score among evaluated gremlins:') == f'{evaluated_score:.1f}%'
+        assert _line_value(partial_output, 'Score among evaluated gremlins:') == floor_percent(evaluated_score)
 
     def it_prints_the_completeness_as_evaluated_over_eligible(
         self, partial_output: str, pytester_with_markers: pytest.Pytester

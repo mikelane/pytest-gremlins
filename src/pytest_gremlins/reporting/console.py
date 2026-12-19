@@ -6,6 +6,7 @@ statistics and top surviving gremlins.
 
 from __future__ import annotations
 
+import math
 import sys
 from typing import (
     TYPE_CHECKING,
@@ -20,9 +21,40 @@ if TYPE_CHECKING:
 
 ERRORED_GREMLIN_LIMIT = 10
 ERROR_LINE_MAX_CHARS = 120
+FLOOR_ALLOWANCE = 1e-9
 FULL_ERROR_OUTPUT_POINTER = (
     'Full error output: run with --gremlin-report=json (error_output field) or --gremlin-report=html.'
 )
+
+
+def floor_percent(value: float | None, places: int = 1) -> str:
+    """Format a percentage rounded down, so a run never looks more complete or better than it is.
+
+    A tiny allowance absorbs float error (``28.999999999999996`` is 29, not 28.9); it is far below any
+    difference two real counts can make.
+
+    Args:
+        value: The percentage, from 0 to 100, or ``None`` when there is none to show.
+        places: Decimal places to keep.
+
+    Returns:
+        The value rounded down to ``places`` decimals, followed by ``%``; ``n/a`` when ``value`` is ``None``.
+
+    Examples:
+        >>> floor_percent(99.95)
+        '99.9%'
+        >>> floor_percent(100.0)
+        '100.0%'
+        >>> floor_percent(99.5, places=0)
+        '99%'
+        >>> floor_percent(None)
+        'n/a'
+    """
+    if value is None:
+        return 'n/a'
+    scale = 10**places
+    floored = math.floor(value * scale + FLOOR_ALLOWANCE) / scale
+    return f'{floored:.{places}f}%'
 
 
 def errored_gremlin_lines(score: MutationScore, limit: int = ERRORED_GREMLIN_LIMIT) -> list[str]:
@@ -74,12 +106,12 @@ def evaluation_lines(score: MutationScore) -> list[str]:
             'The score says nothing about the tests; see the JSON or HTML report for the errors.'
         ]
     if status is EvaluationStatus.COMPLETE:
-        return [f'Mutation score: {score.percentage:.1f}%']
+        return [f'Mutation score: {floor_percent(score.percentage)}']
     return [
         f'Warning: incomplete run: {score.error} of {score.eligible} gremlins errored and have no verdict.',
-        f'Mutation score: {score.percentage:.1f}% (conservative: errored gremlins count as not killed)',
-        f'Score among evaluated gremlins: {score.evaluated_score:.1f}%',
-        f'Completeness: {score.evaluated} / {score.eligible} gremlins ({score.completeness:.0f}%)',
+        f'Mutation score: {floor_percent(score.percentage)} (conservative: errored gremlins count as not killed)',
+        f'Score among evaluated gremlins: {floor_percent(score.evaluated_score)}',
+        f'Completeness: {score.evaluated} / {score.eligible} gremlins ({floor_percent(score.completeness, places=0)})',
     ]
 
 
