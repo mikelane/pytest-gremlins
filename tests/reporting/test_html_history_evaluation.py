@@ -18,12 +18,13 @@ if TYPE_CHECKING:
     from tests.reporting.fixture_types import MakeResult
 
 
-def _entry(day: int, score: float | None, status: str | None = 'complete', **extra: object) -> HistoryEntry:
-    entry: HistoryEntry = {'timestamp': f'2026-01-{day:02d}T00:00:00+00:00', 'score': score, 'by_file': {}}
-    if status is not None:
-        entry['status'] = status
-    entry.update(extra)
-    return entry
+def _old_entry(day: int, score: float | None) -> HistoryEntry:
+    """An entry as written before evaluation status existed: no status, counts or completeness."""
+    return {'timestamp': f'2026-01-{day:02d}T00:00:00+00:00', 'score': score, 'by_file': {}}
+
+
+def _entry(day: int, score: float | None, status: str = 'complete', **extra: object) -> HistoryEntry:
+    return {**_old_entry(day, score), 'status': status, **extra}
 
 
 @pytest.fixture
@@ -40,21 +41,21 @@ class DescribeHtmlTrendSkippedRuns:
 
         html = HtmlReporter().to_html(current_score, history=history)
 
-        assert '1 failed run is not plotted' in html
+        assert '<p class="history-skipped">1 failed run is not plotted' in html
 
     def it_says_how_many_failed_runs_are_not_plotted(self, current_score: MutationScore) -> None:
         history = [_entry(1, 80.0), _entry(2, None, 'failed'), _entry(3, None, 'failed'), _entry(4, 85.0)]
 
         html = HtmlReporter().to_html(current_score, history=history)
 
-        assert '2 failed runs are not plotted' in html
+        assert '<p class="history-skipped">2 failed runs are not plotted' in html
 
     def it_says_nothing_about_skipped_runs_when_every_run_has_a_score(self, current_score: MutationScore) -> None:
         history = [_entry(1, 80.0), _entry(2, 85.0)]
 
         html = HtmlReporter().to_html(current_score, history=history)
 
-        assert 'not plotted' not in html
+        assert '<p class="history-skipped">' not in html
 
     def it_draws_the_chart_when_two_scored_runs_surround_a_failed_one(self, current_score: MutationScore) -> None:
         history = [_entry(1, 80.0), _entry(2, None, 'failed'), _entry(3, 85.0)]
@@ -63,18 +64,38 @@ class DescribeHtmlTrendSkippedRuns:
 
         assert '<canvas id="historyChart"' in html
 
-    def it_does_not_draw_the_chart_when_fewer_than_two_runs_have_a_score(self, current_score: MutationScore) -> None:
+    def it_draws_no_chart_and_says_why_when_fewer_than_two_runs_have_a_score(
+        self, current_score: MutationScore
+    ) -> None:
         history = [_entry(1, 80.0), _entry(2, None, 'failed'), _entry(3, None, 'failed')]
 
         html = HtmlReporter().to_html(current_score, history=history)
 
         assert '<canvas id="historyChart"' not in html
-        assert '2 failed runs are not plotted' in html
+        assert '<p class="no-history">Not enough scored runs to plot a trend yet.</p>' in html
+        assert '<p class="history-skipped">2 failed runs are not plotted' in html
 
-    def it_leaves_failed_runs_out_of_the_plotted_points(self, current_score: MutationScore) -> None:
-        html = HtmlReporter().to_html(current_score, history=[_entry(1, 80.0)])
+    def it_passes_a_failed_run_to_the_chart_with_a_null_score_not_zero(self, current_score: MutationScore) -> None:
+        history = [_entry(1, 80.0), _entry(2, None, 'failed'), _entry(3, 85.0)]
+
+        html = HtmlReporter().to_html(current_score, history=history)
+
+        assert '&quot;score&quot;: null, &quot;by_file&quot;: {}, &quot;status&quot;: &quot;failed&quot;' in html
+
+    def it_filters_the_chart_data_to_entries_with_a_numeric_score(self, current_score: MutationScore) -> None:
+        history = [_entry(1, 80.0), _entry(2, None, 'failed'), _entry(3, 85.0)]
+
+        html = HtmlReporter().to_html(current_score, history=history)
 
         assert "typeof e.score === 'number'" in html
+
+    def it_draws_the_chart_from_old_entries_that_have_no_status(self, current_score: MutationScore) -> None:
+        history = [_old_entry(1, 80.0), _old_entry(2, 85.0)]
+
+        html = HtmlReporter().to_html(current_score, history=history)
+
+        assert '<canvas id="historyChart"' in html
+        assert '<p class="history-skipped">' not in html
 
 
 @pytest.mark.small
@@ -89,30 +110,49 @@ class DescribeHtmlTrendRunTable:
         assert '<td>2026-01-02</td><td>failed</td><td>&mdash;</td><td>0 / 3</td><td>3</td><td>0.0%</td>' in html
 
     def it_lists_a_partial_run_with_its_conservative_score_and_completeness(self, current_score: MutationScore) -> None:
-        partial = _entry(2, 50.0, 'partial', eligible=4, evaluated=2, errors=2, completeness=50.0)
+        partial = _entry(2, 50.0, 'partial', eligible=4, evaluated=3, errors=1, completeness=75.0)
 
         html = HtmlReporter().to_html(current_score, history=[_entry(1, 80.0), partial])
 
-        assert '<td>2026-01-02</td><td>partial</td><td>50.0%</td><td>2 / 4</td><td>2</td><td>50.0%</td>' in html
+        assert '<td>2026-01-02</td><td>partial</td><td>50.0%</td><td>3 / 4</td><td>1</td><td>75.0%</td>' in html
+
+    def it_lists_a_complete_run_with_its_score_and_full_completeness(self, current_score: MutationScore) -> None:
+        complete = _entry(2, 62.5, 'complete', eligible=8, evaluated=8, errors=0, completeness=100.0)
+
+        html = HtmlReporter().to_html(current_score, history=[_entry(1, 80.0), complete])
+
+        assert '<td>2026-01-02</td><td>complete</td><td>62.5%</td><td>8 / 8</td><td>0</td><td>100.0%</td>' in html
 
     def it_reads_an_entry_without_a_status_as_unknown_not_complete(self, current_score: MutationScore) -> None:
-        old = _entry(1, 80.0, status=None)
+        history = [_old_entry(1, 80.0), _entry(2, 85.0)]
 
-        html = HtmlReporter().to_html(current_score, history=[old, _entry(2, 85.0)])
+        html = HtmlReporter().to_html(current_score, history=history)
 
         assert '<td>2026-01-01</td><td>unknown</td><td>80.0%</td><td>n/a</td><td>n/a</td><td>n/a</td>' in html
 
-    def it_escapes_a_status_taken_from_an_edited_history_file(self, current_score: MutationScore) -> None:
-        hostile = _entry(1, 80.0, status='<script>alert(1)</script>')
+    @pytest.mark.parametrize(
+        ('field', 'expected_cell'),
+        [
+            pytest.param('status', '<td>&lt;b&gt;x&lt;/b&gt;</td>', id='status'),
+            pytest.param('timestamp', '<td>&lt;b&gt;x&lt;/b&gt;</td><td>complete</td>', id='timestamp'),
+            pytest.param('errors', '<td>&lt;b&gt;x&lt;/b&gt;</td>', id='errors'),
+            pytest.param('evaluated', '<td>&lt;b&gt;x&lt;/b&gt; / 4</td>', id='evaluated'),
+        ],
+    )
+    def it_escapes_a_cell_taken_from_an_edited_history_file(
+        self, current_score: MutationScore, field: str, expected_cell: str
+    ) -> None:
+        hostile = {**_entry(1, 80.0, eligible=4, evaluated=4, errors=0), field: '<b>x</b>'}
 
         html = HtmlReporter().to_html(current_score, history=[hostile, _entry(2, 85.0)])
 
-        assert '<td>&lt;script&gt;alert(1)&lt;/script&gt;</td>' in html
+        assert expected_cell in html
+        assert '<td><b>x</b>' not in html
 
 
 @pytest.mark.medium
-class DescribeHtmlTrendHandEditedHistory:
-    """A history file edited by hand must not stop the report from rendering."""
+class DescribeHtmlTrendHistoryFile:
+    """The report reads history.json written by older versions and by hand without failing."""
 
     def it_ignores_entries_that_are_not_objects(self, current_score: MutationScore, tmp_path: Path) -> None:
         history_path = tmp_path / 'history.json'
@@ -122,3 +162,16 @@ class DescribeHtmlTrendHandEditedHistory:
         HtmlReporter().write_report(current_score, output_path)
 
         assert '<canvas id="historyChart"' in output_path.read_text(encoding='utf-8')
+
+    def it_lists_an_old_format_run_as_unknown_beside_the_new_complete_run(
+        self, current_score: MutationScore, tmp_path: Path
+    ) -> None:
+        history_path = tmp_path / 'history.json'
+        history_path.write_text(json.dumps([_old_entry(1, 80.0)]), encoding='utf-8')
+        output_path = tmp_path / 'index.html'
+
+        HtmlReporter().write_report(current_score, output_path)
+
+        html = output_path.read_text(encoding='utf-8')
+        assert '<td>2026-01-01</td><td>unknown</td><td>80.0%</td><td>n/a</td><td>n/a</td><td>n/a</td>' in html
+        assert '<td>complete</td><td>100.0%</td><td>1 / 1</td><td>0</td><td>100.0%</td>' in html

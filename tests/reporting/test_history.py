@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import json
 from typing import TYPE_CHECKING
 
@@ -66,51 +67,87 @@ class DescribeAppendHistoryEntryEvaluation:
         entries: list[HistoryEntry] = json.loads(history_path.read_text(encoding='utf-8'))
         return entries[0]
 
-    def it_records_the_evaluation_counts_and_status_of_a_partial_run(
+    def it_records_the_score_evaluation_counts_and_status_of_a_partial_run(
         self, make_result: MakeResult, tmp_path: Path
     ) -> None:
         results = [
             make_result(GremlinResultStatus.ZAPPED),
+            make_result(GremlinResultStatus.ZAPPED),
             make_result(GremlinResultStatus.SURVIVED),
+            make_result(GremlinResultStatus.ERROR),
+        ]
+
+        entry = self._append_one(MutationScore.from_results(results), tmp_path)
+
+        assert (
+            entry['score'],
+            entry['status'],
+            entry['eligible'],
+            entry['evaluated'],
+            entry['errors'],
+            entry['completeness'],
+        ) == (50.0, 'partial', 4, 3, 1, 75.0)
+
+    def it_records_a_complete_run_with_its_score_and_full_completeness(
+        self, make_result: MakeResult, tmp_path: Path
+    ) -> None:
+        results = [make_result(GremlinResultStatus.ZAPPED), make_result(GremlinResultStatus.SURVIVED)]
+
+        entry = self._append_one(MutationScore.from_results(results), tmp_path)
+
+        assert (
+            entry['score'],
+            entry['status'],
+            entry['eligible'],
+            entry['evaluated'],
+            entry['errors'],
+            entry['completeness'],
+        ) == (50.0, 'complete', 2, 2, 0, 100.0)
+
+    def it_leaves_the_score_out_of_a_failed_run_but_keeps_its_diagnostics(
+        self, make_result: MakeResult, tmp_path: Path
+    ) -> None:
+        results = [
+            make_result(GremlinResultStatus.ERROR),
             make_result(GremlinResultStatus.ERROR),
             make_result(GremlinResultStatus.ERROR),
         ]
 
         entry = self._append_one(MutationScore.from_results(results), tmp_path)
 
-        assert (entry['status'], entry['eligible'], entry['evaluated'], entry['errors'], entry['completeness']) == (
-            'partial',
-            4,
-            2,
-            2,
-            50.0,
-        )
+        assert (
+            entry['score'],
+            entry['status'],
+            entry['eligible'],
+            entry['evaluated'],
+            entry['errors'],
+            entry['completeness'],
+        ) == (None, 'failed', 3, 0, 3, 0.0)
 
-    def it_keeps_the_conservative_score_of_a_partial_run(self, make_result: MakeResult, tmp_path: Path) -> None:
-        results = [make_result(GremlinResultStatus.ZAPPED), make_result(GremlinResultStatus.ERROR)]
+    def it_records_no_completeness_when_nothing_was_eligible(self, make_result: MakeResult, tmp_path: Path) -> None:
+        pardoned = make_result(GremlinResultStatus.PARDONED, pardon_reason='generated code')
 
-        entry = self._append_one(MutationScore.from_results(results), tmp_path)
+        entry = self._append_one(MutationScore.from_results([pardoned]), tmp_path)
 
-        assert entry['score'] == 50.0
+        assert (entry['status'], entry['eligible'], entry['completeness']) == ('no_eligible_gremlins', 0, None)
 
-    def it_records_a_complete_run_as_complete(self, make_result: MakeResult, tmp_path: Path) -> None:
-        entry = self._append_one(MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)]), tmp_path)
+    def it_keeps_a_parseable_timestamp_on_a_failed_run(self, make_result: MakeResult, tmp_path: Path) -> None:
+        entry = self._append_one(MutationScore.from_results([make_result(GremlinResultStatus.ERROR)]), tmp_path)
 
-        assert (entry['status'], entry['completeness']) == ('complete', 100.0)
+        assert datetime.fromisoformat(entry['timestamp']).tzinfo is not None
 
-    def it_leaves_the_score_out_of_a_failed_run_but_keeps_its_diagnostics(
+    def it_leaves_an_old_entry_without_evaluation_fields_unchanged_when_appending(
         self, make_result: MakeResult, tmp_path: Path
     ) -> None:
-        results = [make_result(GremlinResultStatus.ERROR) for _ in range(3)]
+        history_path = tmp_path / 'history.json'
+        old_entry = {'timestamp': '2026-01-01T00:00:00+00:00', 'score': 80.0, 'by_file': {}, 'by_operator': {}}
+        history_path.write_text(json.dumps([old_entry]), encoding='utf-8')
 
-        entry = self._append_one(MutationScore.from_results(results), tmp_path)
-
-        assert (entry['score'], entry['status'], entry['eligible'], entry['evaluated'], entry['errors']) == (
-            None,
-            'failed',
-            3,
-            0,
-            3,
+        append_history_entry(
+            rootdir=tmp_path,
+            score=MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED)]),
+            history_path=history_path,
         )
-        assert entry['completeness'] == 0.0
-        assert 'timestamp' in entry
+
+        entries = load_history(history_path)
+        assert (entries[0], entries[1]['status']) == (old_entry, 'complete')

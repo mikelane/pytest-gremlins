@@ -44,16 +44,32 @@ def _stryker_total_valid(report: dict[str, dict[str, dict[str, list[dict[str, st
 
 @pytest.fixture
 def failed_score(make_result: MakeResult) -> MutationScore:
-    return MutationScore.from_results([make_result(GremlinResultStatus.ERROR) for _ in range(3)])
+    results = [
+        make_result(GremlinResultStatus.ERROR),
+        make_result(GremlinResultStatus.ERROR),
+        make_result(GremlinResultStatus.ERROR),
+    ]
+    return MutationScore.from_results(results)
 
 
 @pytest.fixture
 def partial_score(make_result: MakeResult) -> MutationScore:
     results = [
         make_result(GremlinResultStatus.ZAPPED),
+        make_result(GremlinResultStatus.ZAPPED),
         make_result(GremlinResultStatus.SURVIVED),
         make_result(GremlinResultStatus.ERROR),
-        make_result(GremlinResultStatus.ERROR),
+    ]
+    return MutationScore.from_results(results)
+
+
+@pytest.fixture
+def complete_score(make_result: MakeResult) -> MutationScore:
+    results = [
+        make_result(GremlinResultStatus.ZAPPED),
+        make_result(GremlinResultStatus.ZAPPED),
+        make_result(GremlinResultStatus.ZAPPED),
+        make_result(GremlinResultStatus.SURVIVED),
     ]
     return MutationScore.from_results(results)
 
@@ -65,7 +81,7 @@ class DescribeStrykerFailedRun:
     def it_exports_every_eligible_gremlin_as_a_runtime_error(self, failed_score: MutationScore) -> None:
         report = json.loads(StrykerExporter().to_json(failed_score))
 
-        assert {m['status'] for f in report['files'].values() for m in f['mutants']} == {'RuntimeError'}
+        assert [m['status'] for f in report['files'].values() for m in f['mutants']] == ['RuntimeError'] * 3
 
     def it_leaves_a_consumer_with_no_valid_mutants_so_stryker_computes_no_score(
         self, failed_score: MutationScore
@@ -92,7 +108,7 @@ class DescribeStrykerFailedRun:
     def it_writes_a_null_score_in_the_score_only_format(self, failed_score: MutationScore) -> None:
         data = json.loads(StrykerExporter().to_score_only_json(failed_score))
 
-        assert data['mutationScore'] is None
+        assert data == {'mutationScore': None}
 
 
 @pytest.mark.small
@@ -102,7 +118,7 @@ class DescribeStrykerPartialRun:
     def it_keeps_the_conservative_score(self, partial_score: MutationScore) -> None:
         report = json.loads(StrykerExporter().to_json(partial_score))
 
-        assert report['config']['pytestGremlins']['mutationScore'] == 25.0
+        assert report['config']['pytestGremlins']['mutationScore'] == 50.0
 
     def it_embeds_the_completeness(self, partial_score: MutationScore) -> None:
         report = json.loads(StrykerExporter().to_json(partial_score))
@@ -110,14 +126,39 @@ class DescribeStrykerPartialRun:
         assert report['config']['pytestGremlins']['evaluation'] == {
             'status': 'partial',
             'eligible': 4,
-            'evaluated': 2,
-            'completeness': 50.0,
+            'evaluated': 3,
+            'completeness': 75.0,
         }
 
     def it_keeps_the_score_in_the_score_only_format(self, partial_score: MutationScore) -> None:
         data = json.loads(StrykerExporter().to_score_only_json(partial_score))
 
-        assert data['mutationScore'] == 25.0
+        assert data['mutationScore'] == 50.0
+
+
+@pytest.mark.small
+class DescribeStrykerCompleteRun:
+    """A complete run exports its score with full completeness."""
+
+    def it_embeds_the_score(self, complete_score: MutationScore) -> None:
+        report = json.loads(StrykerExporter().to_json(complete_score))
+
+        assert report['config']['pytestGremlins']['mutationScore'] == 75.0
+
+    def it_embeds_full_completeness(self, complete_score: MutationScore) -> None:
+        report = json.loads(StrykerExporter().to_json(complete_score))
+
+        assert report['config']['pytestGremlins']['evaluation'] == {
+            'status': 'complete',
+            'eligible': 4,
+            'evaluated': 4,
+            'completeness': 100.0,
+        }
+
+    def it_writes_the_score_in_the_score_only_format(self, complete_score: MutationScore) -> None:
+        data = json.loads(StrykerExporter().to_score_only_json(complete_score))
+
+        assert data == {'mutationScore': 75.0}
 
 
 @pytest.mark.small
@@ -128,4 +169,13 @@ class DescribeStrykerRunWithNothingEligible:
         report = json.loads(StrykerExporter().to_json(MutationScore.from_results([])))
 
         assert report['config']['pytestGremlins']['mutationScore'] == 0.0
-        assert report['config']['pytestGremlins']['evaluation']['completeness'] is None
+
+    def it_embeds_no_eligible_gremlins_and_no_completeness_for_an_empty_run(self) -> None:
+        report = json.loads(StrykerExporter().to_json(MutationScore.from_results([])))
+
+        assert report['config']['pytestGremlins']['evaluation'] == {
+            'status': 'no_eligible_gremlins',
+            'eligible': 0,
+            'evaluated': 0,
+            'completeness': None,
+        }
