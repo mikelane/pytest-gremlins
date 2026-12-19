@@ -7,7 +7,10 @@ and automated analysis of mutation testing results.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+    Final,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -22,7 +25,8 @@ if TYPE_CHECKING:
         JsonSummary,
     )
 
-REPORT_SCHEMA_VERSION = 1
+# Must equal `x-schema-version` and the `schema_version` const in schema/report.schema.json.
+REPORT_SCHEMA_VERSION: Final[int] = 1
 
 
 class JsonReporter:
