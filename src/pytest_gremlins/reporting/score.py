@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -26,6 +27,15 @@ from pytest_gremlins.reporting.results import (
     mutant_timeout_advice,
     scaled_limit_note,
 )
+
+
+class EvaluationStatus(StrEnum):
+    """How much of the eligible gremlins reached a verdict (zapped, survived or confirmed timeout)."""
+
+    NO_ELIGIBLE_GREMLINS = 'no_eligible_gremlins'
+    FAILED = 'failed'
+    PARTIAL = 'partial'
+    COMPLETE = 'complete'
 
 
 @dataclass(frozen=True)
@@ -139,10 +149,50 @@ class MutationScore:
         Returns:
             Mutation score percentage (0.0 to 100.0).
         """
-        effective_total = self.total - self.pardoned
-        if effective_total == 0:
+        if self.eligible == 0:
             return 0.0
-        return (self.zapped + self.timeout) / effective_total * 100
+        return (self.zapped + self.timeout) / self.eligible * 100
+
+    @property
+    def eligible(self) -> int:
+        """Number of gremlins that count toward the score: every one except the pardoned."""
+        return self.total - self.pardoned
+
+    @property
+    def evaluated(self) -> int:
+        """Number of gremlins that reached a verdict: zapped, survived or confirmed timeout.
+
+        Errors have no verdict, and a downgraded timeout is already an error.
+        """
+        return self.zapped + self.survived + self.timeout
+
+    @property
+    def completeness(self) -> float | None:
+        """Percentage of eligible gremlins that reached a verdict, or ``None`` when none were eligible."""
+        if self.eligible == 0:
+            return None
+        return self.evaluated / self.eligible * 100
+
+    @property
+    def evaluated_score(self) -> float | None:
+        """Score among gremlins that reached a verdict, or ``None`` when none did.
+
+        Shown next to ``percentage``, never in its place: the gremlins that errored may differ from the ones that ran.
+        """
+        if self.evaluated == 0:
+            return None
+        return (self.zapped + self.timeout) / self.evaluated * 100
+
+    @property
+    def evaluation_status(self) -> EvaluationStatus:
+        """Classify the run: nothing eligible, nothing evaluated, some evaluated, or all evaluated."""
+        if self.eligible == 0:
+            return EvaluationStatus.NO_ELIGIBLE_GREMLINS
+        if self.evaluated == 0:
+            return EvaluationStatus.FAILED
+        if self.evaluated < self.eligible:
+            return EvaluationStatus.PARTIAL
+        return EvaluationStatus.COMPLETE
 
     def by_file(self) -> dict[str, MutationScore]:
         """Break down mutation score by file.

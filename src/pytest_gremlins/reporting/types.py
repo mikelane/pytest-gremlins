@@ -98,7 +98,17 @@ class StrykerReport(TypedDict):
 # ── Internal JSON report format ───────────────────────────────────────
 
 
-class JsonSummary(TypedDict):
+class JsonEvaluation(TypedDict):
+    """How much of the eligible gremlins reached a verdict; shared by the summary and each file entry."""
+
+    eligible: int
+    evaluated: int
+    completeness: float | None
+    evaluated_score: float | None
+    evaluation_status: str
+
+
+class JsonSummary(JsonEvaluation):
     """Summary section of the internal JSON report."""
 
     total: int
@@ -110,12 +120,15 @@ class JsonSummary(TypedDict):
     percentage: float
 
 
-class JsonFileStats(TypedDict):
+class JsonFileStats(JsonEvaluation):
     """Per-file statistics in the internal JSON report."""
 
     total: int
     zapped: int
     survived: int
+    timeout: int
+    error: int
+    pardoned: int
     percentage: float
 
 
