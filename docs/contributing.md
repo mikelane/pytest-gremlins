@@ -27,6 +27,9 @@ uv run pytest tests/small  # Fast unit tests
 uv run pytest              # All tests
 ```
 
+What each release type may change, and which gate enforces it, is in the
+[Compatibility Policy](guide/compatibility.md).
+
 ## Verdict Change Check
 
 The incremental cache keeps each gremlin's verdict until `CACHE_VERSION`

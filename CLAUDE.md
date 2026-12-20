@@ -193,6 +193,9 @@ A hand-pushed `v*` tag still runs `release.yml`, gated by `verify-tag`, `ci-gate
 `attrs-compat` and `verify-wheel`. It skips the release PR version guard and the `tag_release.py` commit checks
 (the tag on the version-changing commit, from exactly one merged pull request), so do not push release tags by hand.
 
+What patch, minor and major releases may change, and which gate enforces each rule, is in
+`docs/guide/compatibility.md`. Keep it in step when you add or change a release gate.
+
 1. Run `scripts/prepare_release.py` (see "Preparing the release branch"). It creates `release/v<version>` with the
    version bump and a changelog entry to fill in.
 2. Fill in the entry, commit signed, push and open the PR. The `Release PR Gates` job checks it.
