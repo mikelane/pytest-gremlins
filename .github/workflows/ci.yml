@@ -569,6 +569,14 @@ jobs:
         if: steps.guard.outputs.version_changed == 'true'
         run: uv run --no-sync python scripts/check_no_wip_tests.py
 
+      # Runs the sample project four ways (previous release and candidate, cold and warm), about two minutes, so it is
+      # the last gate. It needs the project environment and the release tags that the checkout above fetched.
+      - name: Check the release keeps its verdicts, warm or cold, or says why they changed
+        if: steps.guard.outputs.version_changed == 'true'
+        env:
+          VERSION: ${{ steps.guard.outputs.version }}
+        run: uv run --no-sync python scripts/check_verdict_parity.py "$VERSION"
+
   all-checks:
     name: All Checks Passed
     runs-on: ubuntu-latest

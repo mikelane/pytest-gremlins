@@ -305,11 +305,47 @@ jobs:
       - name: Run the large tier
         run: uv run pytest tests -m large -v
 
+  # Verdict parity gate. The sample project runs on the previous release and on this one, cold and warm, and on this
+  # release with the previous release's cache in place. It fails on verdict drift, on a warm run that did not read the
+  # cache, and on an old cache that was neither reused nor discarded as the cache markers say. Verdicts that differ
+  # from the previous release need a "(verdicts changed: <reason>)" line in the changelog entry. Cold and warm wall
+  # times go to the job summary. No input, variable or condition skips it, and build needs it.
+  verdict-parity:
+    name: Verdict Parity
+    needs: [verify-tag]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      UV_PYTHON: '3.12'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_REF }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ">=0.13.0"
+          enable-cache: true
+          prune-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Check the release keeps its verdicts, warm or cold, or says why they changed
+        run: uv run --no-sync python scripts/check_verdict_parity.py "$RELEASE_TAG"
+
   # Build the package
   build:
     name: Build Package
     runs-on: ubuntu-latest
-    needs: [ci-gate, benchmark, attrs-compat, large-tests]
+    needs: [ci-gate, benchmark, attrs-compat, large-tests, verdict-parity]
     env:
       UV_PYTHON: '3.12'
     steps:
