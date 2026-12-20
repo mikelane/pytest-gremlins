@@ -89,17 +89,18 @@ def _build_entry(score: MutationScore) -> HistoryEntry:
     """Build one history entry: the score, the evaluation behind it, and the breakdowns.
 
     A run with no score (every eligible gremlin errored, or none was eligible) records ``None``: a trend must not
-    plot it as 0%. Its timestamp, status, counts and completeness stay, so the run is still on record.
+    plot it as 0%. Its timestamp, status, counts and completeness stay, so the run is still on record. A file follows
+    the same rule: ``by_file`` holds ``None`` for a file whose eligible gremlins all errored or that had none.
     """
     return {
         'timestamp': datetime.now(UTC).isoformat(),
-        'score': None if score.reported_score is None else score.reported_score,
+        'score': score.reported_score,
         'evaluation_status': score.evaluation_status.value,
         'eligible': score.eligible,
         'evaluated': score.evaluated,
         'error': score.error,
         'completeness': score.completeness,
-        'by_file': {fp: fs.percentage for fp, fs in score.by_file().items()},
+        'by_file': {fp: fs.reported_score for fp, fs in score.by_file().items()},
         'by_operator': _build_operator_data(score),
     }
 
@@ -188,7 +189,7 @@ def append_history_entry(
             "evaluated": <int>,
             "error": <int>,
             "completeness": <float, or null when nothing was eligible>,
-            "by_file": {"<path>": <score_float>, ...},
+            "by_file": {"<path>": <score_float, or null for a file with no score>, ...},
             "by_operator": {"<op>": {"total": <int>, "survived": <int>}, ...}
         }
 

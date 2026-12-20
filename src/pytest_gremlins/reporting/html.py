@@ -882,13 +882,21 @@ class HtmlReporter:
         Args:
             score: The MutationScore to extract data from.
 
+        Files with no score (nothing eligible, or every eligible gremlin errored) get no bar: they are listed
+        after the chart by ``_render_unscored_files`` instead, so a 0% bar never passes for a result. Scored
+        files stay sorted from lowest score to highest.
+
         Returns:
             Dictionary with file_labels, file_scores, op_labels, op_total, op_survived.
         """
-        file_scores_map = score.by_file()
-        file_items = sorted(file_scores_map.items(), key=lambda kv: kv[1].percentage)
-        file_labels = [fp for fp, _ in file_items]
-        file_scores_list = [floor_to(fs.percentage) for _, fs in file_items]
+        scored_files = [
+            (file_path, file_score.reported_score)
+            for file_path, file_score in score.by_file().items()
+            if file_score.reported_score is not None
+        ]
+        scored_files.sort(key=lambda item: item[1])
+        file_labels = [file_path for file_path, _ in scored_files]
+        file_scores_list = [floor_to(file_score) for _, file_score in scored_files]
 
         op_data = _build_operator_data(score)
 
@@ -1104,6 +1112,7 @@ class HtmlReporter:
                         Per-file mutation scores chart. Chart requires JavaScript.
                     </canvas>
                 </div>
+                {self._render_unscored_files(score)}
             </div>
             <div class="chart-card" style="grid-column: 1 / -1;">
                 <h3>Operator Distribution</h3>
@@ -1115,6 +1124,18 @@ class HtmlReporter:
             </div>
         </div>
         """
+
+    def _render_unscored_files(self, score: MutationScore) -> str:
+        """List the files that have no score as ``n/a``, with their error count, in path order."""
+        items = []
+        for file_path, file_score in sorted(score.by_file().items()):
+            if file_score.reported_score is not None:
+                continue
+            errored = f' ({file_score.error} errored)' if file_score.error else ''
+            items.append(f'<li>{self._escape_html(file_path)}: n/a{errored}</li>')
+        if not items:
+            return ''
+        return f'<ul class="unscored-files">{"".join(items)}</ul>'
 
     def _render_results_table(self, score: MutationScore) -> str:
         """Render the results table with collapsible diff panels."""

@@ -166,6 +166,10 @@ The HTML report provides a detailed, visual representation of mutation testing r
 a per-file score bar chart and an operator distribution bar chart. At the bottom, the Historical Trend
 line chart shows the mutation score rising from 48% to 78% to 100% across three runs.](../assets/html-report.png)
 
+A file with no score (every eligible gremlin errored, or none was eligible) gets no bar, because a 0% bar would
+pass for a result. The report lists those files under the per-file chart as `n/a`, with the number of gremlins
+that errored, sorted by path. Files with a score stay in the chart, lowest score first.
+
 The screenshot comes from a small sample project after three runs. The per-gremlin results table that
 follows the charts in a real report is left out.
 
@@ -362,6 +366,7 @@ Each history entry also records how much of the run reached a verdict:
 | `error` | Gremlins that errored (the JSON report's `error` count) |
 | `completeness` | `evaluated / eligible` as a percentage |
 | `score` | The conservative score, or `null` for a `failed` or `no_eligible_gremlins` run |
+| `by_file` | Each file's score by path. A file whose eligible gremlins all errored, or that had none, is `null`, never `0.0`. Entries written by older versions hold floats, and nothing in the report reads this field |
 
 How the trend treats each kind of run:
 
