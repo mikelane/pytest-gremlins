@@ -77,7 +77,8 @@ surface.
 
 A patch release may correct a verdict that was wrong, for example a gremlin that survived but should have been zapped.
 Your score can change when that happens. The changelog entry must say so with a `(verdicts changed: <reason>)` line.
-The verdict-parity gate fails a release whose verdicts differ from the previous release without that line.
+Put the line in the entry's prose before its first `###` heading; the gate accepts it nowhere else. The verdict-parity
+gate fails a release whose verdicts differ from the previous release without that line.
 
 A patch release does not bump `CACHE_VERSION` or `RUNNER_FIDELITY_VERSION`. A change that needs a bump ships in a
 minor release, and the cache-bump gate enforces that.
