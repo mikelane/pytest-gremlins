@@ -942,6 +942,22 @@ class DescribeInstallPreviousRelease:
         assert source_install[source_install.index('-c') + 1] == str(tmp_path / 'requirements.txt')
         assert (tmp_path / 'requirements.txt').read_text(encoding='utf-8') == 'pytest==8.0\nattrs==24.1\n'
 
+    def it_asks_uv_for_an_uncolored_freeze_so_force_color_cannot_corrupt_the_requirements(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        commands: list[list[str]] = []
+
+        def record(command: list[str], _cwd: Path) -> str:
+            commands.append(command)
+            return ''
+
+        monkeypatch.setattr(parity, '_run_checked', record)
+
+        parity._install_previous_release('v1.16.1', tmp_path, 'candidate-python')
+
+        freeze = next(command for command in commands if command[1:3] == ['pip', 'freeze'])
+        assert freeze[freeze.index('--color') + 1] == 'never'
+
     def it_refuses_to_run_outside_a_virtual_environment(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.setattr(parity.sys, 'prefix', parity.sys.base_prefix)
 
