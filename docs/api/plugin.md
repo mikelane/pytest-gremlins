@@ -1,5 +1,7 @@
 # Plugin Module
 
+<!-- cspell:ignore hookwrapper conftests -->
+
 The plugin module provides the pytest integration for pytest-gremlins. It implements pytest hooks
 that enable mutation testing as part of the test lifecycle.
 
@@ -188,6 +190,9 @@ The `GremlinSession` dataclass maintains state throughout a mutation testing run
 
 ### Session Attributes
 
+The table lists the main attributes. The dataclass has more (see the source above), for example `gate_outcomes`,
+`gate_score`, `skipped_files`, `explain_gremlin_id` and the baseline and rerun settings.
+
 | Attribute | Type | Description |
 |-----------|------|-------------|
 | `enabled` | `bool` | Whether mutation testing is active |
@@ -224,12 +229,15 @@ The `GremlinSession` dataclass maintains state throughout a mutation testing run
 | `max_pardons_pct` | `float \| None` | Maximum percentage of pardoned gremlins |
 | `max_pardons` | `int \| None` | Maximum absolute pardon count |
 | `min_completeness_pct` | `float \| None` | Lowest completeness percentage the run must reach, or None when the gate is off |
+| `coverage_timeout` | `int` | Seconds the coverage pre-scan may run |
+| `prescan_workers` | `int` | Number of workers the coverage pre-scan uses |
+| `mutant_timeout` | `int` | Seconds one gremlin's tests may run |
 
 ---
 
 ## pytest Hooks
 
-The plugin implements these pytest hooks:
+The plugin implements these pytest hooks (the hooks the plugin registers in the gremlin subprocesses are not listed):
 
 ### pytest_addoption
 
@@ -300,13 +308,25 @@ def pytest_terminal_summary(
     """Add mutation testing results to terminal output."""
 ```
 
-### pytest_unconfigure
+### pytest_load_initial_conftests
 
-Cleans up temporary files and closes resources.
+A hook wrapper that moves an installed gremlin finder back to the front of `sys.meta_path`, ahead of the
+assertion-rewrite hook that an in-process pytester session installs.
 
 ```python
-def pytest_unconfigure(config: pytest.Config) -> None:
-    """Clean up after pytest-gremlins."""
+@pytest.hookimpl(hookwrapper=True)
+def pytest_load_initial_conftests() -> Generator[None, None, None]:
+    """Keep an installed gremlin finder ahead of the assertion-rewrite hook."""
+```
+
+### pytest_unconfigure
+
+A hook wrapper that cleans up temporary files and closes resources after the other `pytest_unconfigure` hooks run.
+
+```python
+@pytest.hookimpl(hookwrapper=True)
+def pytest_unconfigure(config: pytest.Config) -> Generator[None, None, None]:
+    """Clean up the session this Config owns and restore the one it displaced."""
 ```
 
 ---
