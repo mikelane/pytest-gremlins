@@ -3,12 +3,20 @@
 No production code changed. This document records what the spike measured, what a throwaway prototype of design 1
 showed, and the follow-up issues.
 
+!!! note "Status (2026-12-20, v1.17.0)"
+    The spike was written on 2026-10-29 for v1.10.x. #538, the issue behind it, is closed. Its three follow-ups are
+    still open: #802 (report per-plugin bootstrap cost), #803 (an opt-in persistent pytest worker) and #804 (one
+    subprocess per `--gremlin-batch` batch). Nothing in the recommendation has shipped, so every gremlin still starts
+    its own pytest subprocess. The sections below are written in the present tense of the spike date.
+
 ## What exists today
 
 - `parallel/persistent_pool.py::_run_gremlin_batch` reuses a worker *process pool*, but each gremlin still
   runs `subprocess.run(test_command)`. It is a persistent pool of launchers, not a persistent pytest session,
   so none of design 1 exists yet. `--gremlin-batch` therefore does not reduce pytest startups.
-- `build_lightweight_command` returns `None`, so the batch loop always takes the full bootstrap path.
+- `build_lightweight_command` returns `None` because the lightweight runner script is no longer written
+  (`parallel/lightweight.py` returns `None` when `gremlin_lightweight_runner.py` is missing), so the batch loop always
+  takes the full bootstrap path.
 - Node ids now travel through an internal node ids file argument (#485), so any revival must read that file rather
   than scan argv for `::`.
 
@@ -55,8 +63,9 @@ rows alone; `-X importtime` would be needed to split them.
 ## Design 1 prototype results
 
 A throwaway harness (not merged) collects once and re-runs the collected items in one pytest session, three
-rounds, through `pytest_runtest_protocol`. Its source is on the `issue-538-design1-prototype` branch under
-`prototypes/issue-538-design1/`; run `python proto.py suite 3` from a directory outside the repository. It checks
+rounds, through `pytest_runtest_protocol`. Its source is on the unmerged `issue-538-design1-prototype` branch under
+`prototypes/issue-538-design1/`, which may be deleted;
+run `python proto.py suite 3` from a directory outside the repository. It checks
 five cases that the fidelity suites cover as classes of difference from the bootstrap. Verdict compared with a
 fresh bootstrap run of the same suite, where all five pass. The environment toggle case
 changes the active-gremlin toggle each round (`round1`, `round2`, `round3`) and records the value each test sees.

@@ -38,6 +38,8 @@ pytest --gremlins
 
 ## See It In Action
 
+An illustrative report (paths and counts vary by project; a real run prints absolute paths):
+
 ```text
 ================== pytest-gremlins mutation report ==================
 
@@ -57,7 +59,8 @@ Run with --gremlin-report=html for detailed report.
 ## Features
 
 - **Fast** -- Mutation switching, coverage-guided selection, incremental analysis, parallel execution
-- **Native pytest integration** -- Works with your existing test suite, including pytest-xdist (`-n auto`)
+- **Native pytest integration** -- Works with your existing test suite, including pytest-xdist (`-n 4`; install
+  `pytest-xdist` yourself)
 - **Inline pardoning** -- Suppress equivalent or untestable mutations with `# gremlin: pardon[reason]`
 - **Configurable** -- Settings in `pyproject.toml` or on the command line (a few options are [CLI-only](guide/configuration.md))
 - **Great reports** -- Console, HTML (with trend charts), and JSON output; multiple formats in one run
