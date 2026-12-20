@@ -97,3 +97,5 @@ A change to the report's shape is a change to a public contract. Make all of the
   `$id` must name the same version. The digest is not of the raw file, so `sha256sum` on the file will not match it.
 - `DescribeTypedDictDrift` compares the schema's required and optional keys with the TypedDicts in
   `reporting/types.py`, so the types and the schema cannot drift apart.
+
+The exit codes of a run have their own contract tests. See [Exit Codes](exit-codes.md#contract-tests).
