@@ -68,11 +68,9 @@ class DescribeIllustrativeDocsConsoleExamples:
             pytest.param(
                 'docs/cookbook/pre-commit.md', 'If mutations survive, review the report', (8, 2, 0, 0), id='pre-commit'
             ),
-            pytest.param(
-                'docs/cookbook/tdd-workflow.md', 'If gremlins survive, your test has gaps:', (0, 2, 0, 0), id='tdd-red'
-            ),
+            pytest.param('docs/cookbook/tdd-workflow.md', 'One gremlin survives:', (1, 1, 0, 0), id='tdd-red'),
             pytest.param('docs/cookbook/tdd-workflow.md', 'Run mutation testing again:', (2, 0, 0, 0), id='tdd-green'),
-            pytest.param('docs/cookbook/tdd-workflow.md', '### MUTATE - Verify', (2, 0, 0, 0), id='tdd-boundary'),
+            pytest.param('docs/cookbook/tdd-workflow.md', '### MUTATE - Verify', (7, 0, 0, 0), id='tdd-boundary'),
         ],
     )
     def it_shows_the_count_and_score_lines_the_summary_prints(
