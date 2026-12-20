@@ -184,7 +184,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'reporting/__init__.py': '89554da09af979ba49dee1f14ae15bfc210a64f59b7de9f99e7fd1ab31480401',  # pragma: allowlist secret  # noqa: E501
     # --
-    'reporting/results.py': '5d880059f8b1f8785fba313239958b0a4e11a757d6ea766d8f5ae2c450cae7e5',  # pragma: allowlist secret  # noqa: E501
+    'reporting/results.py': '230943434f4649b5e9629048b63644dc339bfcf52981f2c395187884bd5e5bfe',  # pragma: allowlist secret  # noqa: E501
     # --
     'reporting/score.py': '7efc02369ca48406bedb7a500a0b4650c847c9bbc3d26fa99e1b4acd39c25830',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -194,7 +194,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'rootdir_mismatch.py': 'da1d561f97b692fbc303589b14f7434584bebbbfdf3174b62d0998b1be2af6c4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'slow_tests.py': 'a9a232c5a84628ca4a40744f6ae71d705d7d4d8043bd0a236f5b2d675d412f93',  # pragma: allowlist secret
+    'slow_tests.py': '5e40396cdf7e58066b2795ead82329a8e015266cb02933bbc9f461fceb139133',  # pragma: allowlist secret
     # --
     'verdicts.py': '4beb2c4f44a52bcaf1ab8b3f95a84ea5aa2ac038ec337aca23ccaeeb693abe0a',  # pragma: allowlist secret
     # --

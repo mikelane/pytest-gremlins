@@ -43,13 +43,15 @@ def slow_baseline_warning(
         >>> slow_baseline_warning({'t.py::test_a': 20.0}, limit=30).startswith('pytest-gremlins: warning: 1 baseline')
         True
     """
-    line = limit * TIMEOUT_CONFIRMATION_HEADROOM
-    slow_tests = {node_id: seconds for node_id, seconds in test_seconds.items() if seconds > line}
-    if not slow_tests:
+    confirmation_threshold_seconds = limit * TIMEOUT_CONFIRMATION_HEADROOM
+    slow_test_seconds = {
+        node_id: seconds for node_id, seconds in test_seconds.items() if seconds > confirmation_threshold_seconds
+    }
+    if not slow_test_seconds:
         return None
-    slowest_id = min(slow_tests, key=lambda node_id: (-slow_tests[node_id], node_id))
-    slowest_seconds = slow_tests[slowest_id]
-    count = len(slow_tests)
+    slowest_id = min(slow_test_seconds, key=lambda node_id: (-slow_test_seconds[node_id], node_id))
+    slowest_seconds = slow_test_seconds[slowest_id]
+    count = len(slow_test_seconds)
     subject = '1 baseline test took' if count == 1 else f'{count} baseline tests took'
     scaled_note = scaled_limit_note(attempt_limit, limit)
     return (

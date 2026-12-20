@@ -297,7 +297,7 @@ class DescribeMutationScoreWithDowngradedTimeouts:
             [self._downgraded(make_result)], mutant_timeout=30, slowest_unmutated_seconds=9.0
         )
 
-        assert {s.slowest_unmutated_seconds for s in score.by_file().values()} == {9.0}
+        assert {file_score.slowest_unmutated_seconds for file_score in score.by_file().values()} == {9.0}
 
     def it_carries_the_attempt_limit_into_the_per_file_scores(self, make_result: MakeResult) -> None:
         result = self._downgraded(make_result)
