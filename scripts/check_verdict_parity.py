@@ -48,11 +48,13 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import traceback
 
 from check_cache_kept import (
     previous_release_tag,
@@ -86,6 +88,9 @@ VERDICTS_CHANGED_ANY_CASE = re.compile(r'\(verdicts changed:', re.IGNORECASE)
 LINE_FORMAT = '(verdicts changed: <reason>)'
 CACHE_SUMMARY = re.compile(r'^Cache: (\d+) hits, (\d+) misses \(\d+% hit rate\)$', re.MULTILINE)
 UV = shutil.which('uv') or 'uv'
+RUN_TIMEOUT_SECONDS = 900
+TAIL_LINES = 40
+ENVIRONMENT_VARIABLES_THAT_CHANGE_PLUGINS = ('PYTHONPATH', 'PYTEST_ADDOPTS', 'PYTEST_PLUGINS')
 OWN_DISTRIBUTION = re.compile(r'^(-e\b|pytest[-_.]gremlins\b)', re.IGNORECASE)
 
 __all__ = [
@@ -274,24 +279,78 @@ def _fresh_workdir(sample: Path, workdir: Path) -> None:
     shutil.copytree(sample, workdir)
 
 
-def _run_sample(python: str, workdir: Path) -> Run:
-    """Run pytest-gremlins with the cache on in ``workdir`` using ``python`` and read what it reports."""
+def _tail(text: str, lines: int = TAIL_LINES) -> str:
+    """Return the last ``lines`` lines of ``text``, where a failing command says why."""
+    return '\n'.join(text.splitlines()[-lines:])
+
+
+def _run_checked(command: Sequence[str], cwd: Path) -> str:
+    """Run ``command`` in ``cwd`` and return its stdout; raise ``CannotCheckError`` naming it when it fails."""
+    try:
+        completed = subprocess.run(
+            command, cwd=cwd, capture_output=True, text=True, check=False, timeout=RUN_TIMEOUT_SECONDS
+        )
+    except subprocess.TimeoutExpired as error:
+        raise CannotCheckError(
+            f'`{shlex.join(command)}` in {cwd} timed out after {RUN_TIMEOUT_SECONDS} seconds'
+        ) from error
+    if completed.returncode != 0:
+        raise CannotCheckError(
+            f'`{shlex.join(command)}` in {cwd} exited {completed.returncode}:\n'
+            f'{_tail(completed.stderr or completed.stdout)}'
+        )
+    return completed.stdout
+
+
+def _sample_environment() -> dict[str, str]:
+    """Return the environment for a sample run, without the variables that change which plugins and code load."""
+    return {name: value for name, value in os.environ.items() if name not in ENVIRONMENT_VARIABLES_THAT_CHANGE_PLUGINS}
+
+
+def _read_verdicts(report_file: Path, workdir: Path, label: str) -> dict[str, str]:
+    try:
+        return verdicts_from_report(json.loads(report_file.read_text(encoding='utf-8')), workdir)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise CannotCheckError(f'{label}: cannot read {report_file}: {type(error).__name__}: {error}') from error
+
+
+def _run_sample(python: str, workdir: Path, label: str) -> Run:
+    """Run pytest-gremlins with the cache on in ``workdir`` using ``python`` and read what it reports.
+
+    The exit code is not checked: the sample has survivors, so pytest exits non-zero on a healthy run. The report is
+    the evidence, and a stale one is deleted first so it cannot pass for this run's.
+    """
     shutil.rmtree(workdir / REPORT_PATH.parent, ignore_errors=True)
+    command = [python, '-m', 'pytest', '--gremlins', '--gremlin-cache']
     started = time.perf_counter()
-    completed = subprocess.run(
-        [python, '-m', 'pytest', '--gremlins', '--gremlin-cache'],
-        cwd=workdir,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=workdir,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=_sample_environment(),
+            timeout=RUN_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise CannotCheckError(
+            f'{label}: `{shlex.join(command)}` timed out after {RUN_TIMEOUT_SECONDS} seconds'
+        ) from error
     seconds = time.perf_counter() - started
+    output = f'stdout:\n{_tail(completed.stdout)}\nstderr:\n{_tail(completed.stderr)}'
     report_file = workdir / REPORT_PATH
     if not report_file.is_file():
-        raise CannotCheckError(f'{python} wrote no report for the sample:\n{completed.stdout}\n{completed.stderr}')
-    verdicts = verdicts_from_report(json.loads(report_file.read_text(encoding='utf-8')), workdir)
+        raise CannotCheckError(
+            f'{label}: `{shlex.join(command)}` exited {completed.returncode} and wrote no report at {report_file}\n'
+            f'{output}'
+        )
+    verdicts = _read_verdicts(report_file, workdir, label)
     if not verdicts:
-        raise CannotCheckError(f'{python} produced no gremlin on the sample at {workdir}')
+        raise CannotCheckError(
+            f'{label}: `{shlex.join(command)}` exited {completed.returncode} and produced no gremlin on the sample '
+            f'at {workdir}\n{output}'
+        )
     return Run(verdicts=verdicts, cache=parse_cache_counts(completed.stdout), seconds=seconds)
 
 
@@ -299,25 +358,17 @@ def _install_previous_release(tag: str, scratch: Path, candidate_python: str) ->
     """Build a venv with the candidate's dependencies and the package from ``tag``; return its interpreter."""
     source = scratch / 'previous-source'
     venv = scratch / 'previous-venv'
-    _check_call([GIT, 'worktree', 'add', '--detach', str(source), tag], REPO_ROOT)
-    _check_call([UV, 'venv', '--quiet', '--python', candidate_python, str(venv)], scratch)
-    frozen = subprocess.run(
-        [UV, 'pip', 'freeze', '--python', candidate_python], capture_output=True, text=True, check=True
-    ).stdout
+    _run_checked([GIT, 'worktree', 'add', '--detach', str(source), tag], REPO_ROOT)
+    _run_checked([UV, 'venv', '--quiet', '--python', candidate_python, str(venv)], scratch)
+    frozen = _run_checked([UV, 'pip', 'freeze', '--python', candidate_python], scratch)
     requirements = scratch / 'requirements.txt'
     requirements.write_text(
         '\n'.join(line for line in frozen.splitlines() if not OWN_DISTRIBUTION.match(line)), encoding='utf-8'
     )
     python = str(venv / ('Scripts' if os.name == 'nt' else 'bin') / 'python')
-    _check_call([UV, 'pip', 'install', '--quiet', '--python', python, '-r', str(requirements)], scratch)
-    _check_call([UV, 'pip', 'install', '--quiet', '--python', python, str(source)], scratch)
+    _run_checked([UV, 'pip', 'install', '--quiet', '--python', python, '-r', str(requirements)], scratch)
+    _run_checked([UV, 'pip', 'install', '--quiet', '--python', python, str(source)], scratch)
     return python
-
-
-def _check_call(command: Sequence[str], cwd: Path) -> None:
-    completed = subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False)
-    if completed.returncode != 0:
-        raise CannotCheckError(f'`{" ".join(command)}` failed:\n{completed.stdout}\n{completed.stderr}')
 
 
 def _candidate_markers() -> Markers:
@@ -325,7 +376,10 @@ def _candidate_markers() -> Markers:
     incremental = (REPO_ROOT / INCREMENTAL_PATH).read_text(encoding='utf-8')
     markers = parse_markers(versions, incremental)
     if markers is None:
-        raise CannotCheckError(f'cannot read the cache markers from {VERSIONS_PATH} and {INCREMENTAL_PATH}')
+        raise CannotCheckError(
+            f'cannot read the cache markers from {VERSIONS_PATH} and {INCREMENTAL_PATH} '
+            '(CACHE_VERSION / RUNNER_FIDELITY_VERSION assignment not found)'
+        )
     return markers
 
 
@@ -333,33 +387,43 @@ def _is_tagged(version: str) -> bool:
     return git_output(REPO_ROOT, 'rev-parse', '-q', '--verify', f'refs/tags/v{version}^{{commit}}') is not None
 
 
-def _preamble(changelog_path: Path, version: str) -> str:
+def _read_changelog(path: Path) -> str:
     try:
-        changelog = changelog_path.read_bytes().decode('utf-8')
+        return path.read_bytes().decode('utf-8')
     except OSError as error:
-        raise CannotCheckError(f'cannot read {changelog_path}: {error}') from error
+        raise CannotCheckError(f'cannot read {path}: {error}') from error
+
+
+def _preamble(changelog: str, version: str) -> str:
     preamble = entry_preamble(changelog, version)
     if preamble is None:
-        raise CannotCheckError(f'the changelog has no "## v{version}" entry')
+        raise CannotCheckError(
+            f'the changelog has no "## v{version}" entry; add the entry (scripts/prepare_release.py writes it)'
+        )
     return preamble
 
 
-def _four_runs(previous_python: str, workdir: Path, sample: Path) -> tuple[Run, Run, Run, Run]:
+def _four_runs(previous_python: str, workdir: Path, sample: Path, tag: str) -> tuple[Run, Run, Run, Run]:
     """Run the sample the four ways in ``workdir``; the cache is part of the keys, so the path never changes."""
     cache_dir = workdir / '.gremlins_cache'
     with tempfile.TemporaryDirectory() as stash:
         previous_cache = Path(stash) / 'previous-cache'
         _fresh_workdir(sample, workdir)
-        previous = _run_sample(previous_python, workdir)
+        previous = _run_sample(previous_python, workdir, 'run 1, previous release, cold')
+        if not cache_dir.is_dir() or not any(path.is_file() for path in cache_dir.rglob('*')):
+            raise CannotCheckError(
+                f'run 1 ({tag}) wrote no files under {cache_dir}, so run 4 has no previous release cache to read; '
+                'the previous release must support --gremlin-cache'
+            )
         shutil.copytree(cache_dir, previous_cache)
 
         _fresh_workdir(sample, workdir)
-        cold = _run_sample(sys.executable, workdir)
-        warm = _run_sample(sys.executable, workdir)
+        cold = _run_sample(sys.executable, workdir, 'run 2, candidate, cold')
+        warm = _run_sample(sys.executable, workdir, 'run 3, candidate, warm')
 
         shutil.rmtree(cache_dir, ignore_errors=True)
         shutil.copytree(previous_cache, cache_dir)
-        seeded = _run_sample(sys.executable, workdir)
+        seeded = _run_sample(sys.executable, workdir, "run 4, candidate on run 1's cache")
     return previous, cold, warm, seeded
 
 
@@ -390,31 +454,45 @@ def _timing_lines(previous: Run, cold: Run, warm: Run, seeded: Run) -> list[str]
 def _publish_timings(lines: Sequence[str]) -> None:
     print('\n'.join(lines))
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
-    if summary is not None and summary != '':
+    if summary is None or summary == '':
+        return
+    try:
         with Path(summary).open('a', encoding='utf-8') as handle:
             handle.write('### Verdict parity on the sample project\n\n' + '\n'.join(lines) + '\n')
+    except OSError as error:
+        print(f'could not write GITHUB_STEP_SUMMARY ({summary}): {error}', file=sys.stderr)
+
+
+def _remove_worktree(source: Path) -> None:
+    command = [GIT, 'worktree', 'remove', '--force', str(source)]
+    try:
+        completed = subprocess.run(
+            command, cwd=REPO_ROOT, capture_output=True, text=True, check=False, timeout=RUN_TIMEOUT_SECONDS
+        )
+    except subprocess.TimeoutExpired:
+        print(f'could not remove the worktree {source}: `{shlex.join(command)}` timed out', file=sys.stderr)
+        return
+    if completed.returncode != 0:
+        print(f'could not remove the worktree {source}: {_tail(completed.stderr, 3)}', file=sys.stderr)
 
 
 def _runs_against(args: argparse.Namespace, tag: str) -> tuple[Run, Run, Run, Run]:
     """Run the four ways, building the previous release's environment from ``tag`` unless one was given."""
     if args.previous_python:
-        return _four_runs(args.previous_python, args.workdir, args.sample)
+        return _four_runs(args.previous_python, args.workdir, args.sample, tag)
     with tempfile.TemporaryDirectory() as scratch_name:
         scratch = Path(scratch_name)
         try:
-            return _four_runs(_install_previous_release(tag, scratch, sys.executable), args.workdir, args.sample)
+            python = _install_previous_release(tag, scratch, sys.executable)
+            return _four_runs(python, args.workdir, args.sample, tag)
         finally:
-            subprocess.run(
-                [GIT, 'worktree', 'remove', '--force', str(scratch / 'previous-source')],
-                cwd=REPO_ROOT,
-                capture_output=True,
-                check=False,
-            )
+            _remove_worktree(scratch / 'previous-source')
 
 
 def _check(args: argparse.Namespace) -> tuple[str, list[str], list[str]]:
     """Run the gate; return the version checked, its problems, and the lines to print."""
-    version = newest_version(args.changelog.read_text(encoding='utf-8')) if args.newest else str(args.version)
+    changelog = _read_changelog(args.changelog)
+    version = newest_version(changelog) if args.newest else str(args.version)
     version = version.removeprefix('v')
     if not version:
         raise CannotCheckError('the version is empty')
@@ -425,7 +503,10 @@ def _check(args: argparse.Namespace) -> tuple[str, list[str], list[str]]:
         raise CannotCheckError('no earlier release tag is reachable from HEAD; fetch tags (fetch-depth: 0)')
     previous_markers = released_markers(tag)
     if previous_markers is None:
-        raise CannotCheckError(f'cannot read the cache markers at {tag}')
+        raise CannotCheckError(
+            f'cannot read the cache markers at {tag} ({VERSIONS_PATH}, {INCREMENTAL_PATH}); '
+            'the tag may be missing: fetch tags (fetch-depth: 0)'
+        )
     markers_equal = previous_markers == _candidate_markers()
 
     runs = _runs_against(args, tag)
@@ -433,9 +514,13 @@ def _check(args: argparse.Namespace) -> tuple[str, list[str], list[str]]:
     lines = _timing_lines(*runs)
     blind = runs_without_cache_evidence(cold=cold, warm=warm, seeded=seeded)
     if blind:
-        raise CannotCheckError(f'{" and ".join(blind)} printed no "Cache: N hits, M misses" line, so it proves nothing')
+        _publish_timings(lines)
+        raise CannotCheckError(
+            f'{" and ".join(blind)} printed no "Cache: N hits, M misses" line, so it proves nothing; '
+            'check that the candidate still prints the cache summary with --gremlin-cache'
+        )
     needs_reason = not compare_verdicts(previous.verdicts, cold.verdicts).is_empty
-    preamble = _preamble(args.changelog, version) if needs_reason else ''
+    preamble = _preamble(changelog, version) if needs_reason else ''
     problems = check_parity(previous, cold, warm, seeded, markers_equal=markers_equal, preamble=preamble)
     return version, problems, [f'Compared {tag} with the {version} release on {len(cold.verdicts)} gremlins.', *lines]
 
@@ -469,6 +554,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     except Exception as error:  # exit 2 must never be confused with a failed check (exit 1) or a pass
         print(f'could not check verdict parity: unexpected {type(error).__name__}: {error}', file=sys.stderr)
+        traceback.print_exc(file=sys.stderr)
         return 2
     _publish_timings(lines)
     if problems:

@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from tests.json_documents import JsonObject
 
 RELEASE_WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'release.yml'
+CI_WORKFLOW = RELEASE_WORKFLOW.with_name('ci.yml')
 JOB = 'verdict-parity'
 SCRIPT = 'check_verdict_parity.py'
 
@@ -77,3 +78,15 @@ class DescribeVerdictParityReleaseJob:
         gate_index = next(index for index, command in enumerate(commands) if SCRIPT in command)
 
         assert any(command == 'uv sync' for command in commands[:gate_index])
+
+
+def _ci_gate_step() -> JsonObject:
+    jobs = json_object_map(yaml_mapping(yaml.safe_load(CI_WORKFLOW.read_text(encoding='utf-8')))['jobs'])
+    steps = json_objects(jobs['release-pr']['steps'])
+    return next(step for step in steps if SCRIPT in json_text(step.get('run', '')))
+
+
+@pytest.mark.medium
+class DescribeVerdictParityCiStep:
+    def it_is_limited_to_thirty_minutes(self) -> None:
+        assert _ci_gate_step()['timeout-minutes'] == 30

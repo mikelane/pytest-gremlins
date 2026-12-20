@@ -573,6 +573,7 @@ jobs:
       # the last gate. It needs the project environment and the release tags that the checkout above fetched.
       - name: Check the release keeps its verdicts, warm or cold, or says why they changed
         if: steps.guard.outputs.version_changed == 'true'
+        timeout-minutes: 30
         env:
           VERSION: ${{ steps.guard.outputs.version }}
         run: uv run --no-sync python scripts/check_verdict_parity.py "$VERSION"

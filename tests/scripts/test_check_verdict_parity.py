@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
+import shlex
+import subprocess
 import sys
 from typing import (
     TYPE_CHECKING,
@@ -240,7 +243,7 @@ def _main(*args: str) -> int:
     return int(parity.main([*args, '--previous-python', 'unused']))
 
 
-@pytest.mark.small
+@pytest.mark.medium
 class DescribeMain:
     def it_exits_zero_and_prints_the_timings_when_every_run_agrees(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -333,3 +336,329 @@ class DescribeMainReadingFiles:
 
         assert _main('--newest', '--changelog', str(changelog)) == 0
         assert ran == []
+
+
+def _completed(returncode: int = 0, stdout: str = '', stderr: str = '') -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr=stderr)
+
+
+def _report(workdir: Path, *gremlins: dict[str, object]) -> None:
+    report = workdir / parity.REPORT_PATH
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps({'results': list(gremlins)}), encoding='utf-8')
+
+
+def _gremlin(workdir: Path) -> dict[str, object]:
+    return {
+        'file_path': str(workdir / 'sample.py'),
+        'line_number': 3,
+        'operator': 'comparison',
+        'description': '>= to >',
+        'status': 'zapped',
+    }
+
+
+@pytest.mark.small
+class DescribeTail:
+    def it_keeps_the_last_lines(self) -> None:
+        assert parity._tail('a\nb\nc\nd', lines=2) == 'c\nd'
+
+    def it_keeps_short_text_whole(self) -> None:
+        assert parity._tail('a\nb', lines=40) == 'a\nb'
+
+
+@pytest.mark.medium
+class DescribeRunChecked:
+    def it_returns_stdout_when_the_command_succeeds(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        monkeypatch.setattr(parity.subprocess, 'run', lambda *_, **__: _completed(stdout='frozen\n'))
+
+        assert parity._run_checked(['uv', 'pip', 'freeze'], tmp_path) == 'frozen\n'
+
+    def it_names_the_command_the_directory_the_exit_code_and_the_stderr_tail_when_it_fails(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        stderr = '\n'.join(f'line {number}' for number in range(100))
+        monkeypatch.setattr(parity.subprocess, 'run', lambda *_, **__: _completed(3, 'ignored', stderr))
+
+        with pytest.raises(parity.CannotCheckError) as raised:
+            parity._run_checked(['uv', 'pip', 'install', 'a b'], tmp_path)
+
+        message = str(raised.value)
+        assert shlex.join(['uv', 'pip', 'install', 'a b']) in message
+        assert str(tmp_path) in message
+        assert 'exited 3' in message
+        assert 'line 99' in message
+        assert 'line 10\n' not in message
+
+    def it_falls_back_to_stdout_when_stderr_is_empty(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        monkeypatch.setattr(parity.subprocess, 'run', lambda *_, **__: _completed(1, 'only stdout', ''))
+
+        with pytest.raises(parity.CannotCheckError, match='only stdout'):
+            parity._run_checked(['uv'], tmp_path)
+
+    def it_turns_a_timeout_into_a_cannot_check_error(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        def hang(*_: object, **__: object) -> subprocess.CompletedProcess[str]:
+            raise subprocess.TimeoutExpired(cmd='uv', timeout=1)
+
+        monkeypatch.setattr(parity.subprocess, 'run', hang)
+
+        with pytest.raises(parity.CannotCheckError, match='timed out'):
+            parity._run_checked(['uv'], tmp_path)
+
+    def it_passes_the_timeout_to_the_command(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        seen: dict[str, object] = {}
+
+        def record(*_: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            seen.update(kwargs)
+            return _completed()
+
+        monkeypatch.setattr(parity.subprocess, 'run', record)
+
+        parity._run_checked(['uv'], tmp_path)
+
+        assert seen['timeout'] == parity.RUN_TIMEOUT_SECONDS
+
+
+@pytest.mark.medium
+class DescribeRunSample:
+    LABEL = 'run 2, candidate, cold'
+
+    def it_reads_the_verdicts_from_the_report(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        def run(*_: object, **__: object) -> subprocess.CompletedProcess[str]:
+            _report(tmp_path, _gremlin(tmp_path))
+            return _completed(1, 'Cache: 0 hits, 1 misses (0% hit rate)\n')
+
+        monkeypatch.setattr(parity.subprocess, 'run', run)
+
+        result = parity._run_sample('python', tmp_path, self.LABEL)
+
+        assert result.verdicts == {'sample.py:3 comparison: >= to >': 'zapped'}
+        assert result.cache == parity.CacheCounts(hits=0, misses=1)
+
+    def it_names_the_run_the_command_the_exit_code_and_the_output_when_no_report_was_written(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setattr(parity.subprocess, 'run', lambda *_, **__: _completed(4, 'the out', 'the err'))
+
+        with pytest.raises(parity.CannotCheckError) as raised:
+            parity._run_sample('python', tmp_path, self.LABEL)
+
+        message = str(raised.value)
+        assert self.LABEL in message
+        assert 'python -m pytest --gremlins --gremlin-cache' in message
+        assert 'exited 4' in message
+        assert 'the out' in message
+        assert 'the err' in message
+
+    def it_does_not_trust_a_stale_report_the_run_did_not_write(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _report(tmp_path, _gremlin(tmp_path))
+        monkeypatch.setattr(parity.subprocess, 'run', lambda *_, **__: _completed(1))
+
+        with pytest.raises(parity.CannotCheckError, match='wrote no report'):
+            parity._run_sample('python', tmp_path, self.LABEL)
+
+    def it_raises_when_the_report_has_no_gremlin(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        def run(*_: object, **__: object) -> subprocess.CompletedProcess[str]:
+            _report(tmp_path)
+            return _completed(0, 'the out', 'the err')
+
+        monkeypatch.setattr(parity.subprocess, 'run', run)
+
+        with pytest.raises(parity.CannotCheckError) as raised:
+            parity._run_sample('python', tmp_path, self.LABEL)
+
+        assert self.LABEL in str(raised.value)
+        assert 'no gremlin' in str(raised.value)
+        assert 'the out' in str(raised.value)
+
+    def it_raises_naming_the_run_when_the_report_is_not_json(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        def run(*_: object, **__: object) -> subprocess.CompletedProcess[str]:
+            report = tmp_path / parity.REPORT_PATH
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text('{not json', encoding='utf-8')
+            return _completed()
+
+        monkeypatch.setattr(parity.subprocess, 'run', run)
+
+        with pytest.raises(parity.CannotCheckError, match=f'{self.LABEL}: cannot read'):
+            parity._run_sample('python', tmp_path, self.LABEL)
+
+    def it_raises_naming_the_run_when_the_report_lacks_the_expected_keys(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        def run(*_: object, **__: object) -> subprocess.CompletedProcess[str]:
+            report = tmp_path / parity.REPORT_PATH
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text('{"nothing": []}', encoding='utf-8')
+            return _completed()
+
+        monkeypatch.setattr(parity.subprocess, 'run', run)
+
+        with pytest.raises(parity.CannotCheckError, match=f'{self.LABEL}: cannot read'):
+            parity._run_sample('python', tmp_path, self.LABEL)
+
+    def it_runs_pytest_without_the_variables_that_change_which_plugins_load(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        for name in ('PYTHONPATH', 'PYTEST_ADDOPTS', 'PYTEST_PLUGINS'):
+            monkeypatch.setenv(name, 'leaked')
+        seen: dict[str, object] = {}
+
+        def run(*_: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            seen.update(kwargs)
+            _report(tmp_path, _gremlin(tmp_path))
+            return _completed()
+
+        monkeypatch.setattr(parity.subprocess, 'run', run)
+
+        parity._run_sample('python', tmp_path, self.LABEL)
+
+        environment = seen['env']
+        assert isinstance(environment, dict)
+        assert {'PYTHONPATH', 'PYTEST_ADDOPTS', 'PYTEST_PLUGINS'}.isdisjoint(environment)
+        assert seen['timeout'] == parity.RUN_TIMEOUT_SECONDS
+
+    def it_turns_a_timeout_into_a_cannot_check_error_naming_the_run(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        def hang(*_: object, **__: object) -> subprocess.CompletedProcess[str]:
+            raise subprocess.TimeoutExpired(cmd='pytest', timeout=1)
+
+        monkeypatch.setattr(parity.subprocess, 'run', hang)
+
+        with pytest.raises(parity.CannotCheckError, match=f'{self.LABEL}.*timed out'):
+            parity._run_sample('python', tmp_path, self.LABEL)
+
+
+@pytest.mark.medium
+class DescribeFourRunsCache:
+    def it_raises_naming_run_one_and_the_tag_when_the_previous_release_wrote_no_cache(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        sample = tmp_path / 'sample'
+        sample.mkdir()
+        (sample / 'sample.py').write_text('x = 1\n', encoding='utf-8')
+        monkeypatch.setattr(parity, '_run_sample', lambda _python, _workdir, _label: _run())
+
+        with pytest.raises(parity.CannotCheckError) as raised:
+            parity._four_runs('prev', tmp_path / 'work', sample, 'v1.16.1')
+
+        assert 'run 1' in str(raised.value)
+        assert 'v1.16.1' in str(raised.value)
+        assert '--gremlin-cache' in str(raised.value)
+
+    def it_raises_when_the_cache_directory_the_previous_release_wrote_is_empty(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        sample = tmp_path / 'sample'
+        sample.mkdir()
+        (sample / 'sample.py').write_text('x = 1\n', encoding='utf-8')
+
+        def run(_python: str, workdir: Path, _label: str) -> object:
+            (workdir / '.gremlins_cache').mkdir(exist_ok=True)
+            return _run()
+
+        monkeypatch.setattr(parity, '_run_sample', run)
+
+        with pytest.raises(parity.CannotCheckError, match='run 1'):
+            parity._four_runs('prev', tmp_path / 'work', sample, 'v1.16.1')
+
+
+@pytest.mark.medium
+class DescribeMainExitCodes:
+    def it_exits_two_and_prints_the_traceback_for_an_unexpected_error(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_environment(monkeypatch)
+
+        def boom(*_: object) -> tuple[object, ...]:
+            raise RuntimeError('boom')
+
+        monkeypatch.setattr(parity, '_four_runs', boom)
+
+        assert _main('1.17.0') == 2
+        error = capsys.readouterr().err
+        assert 'unexpected RuntimeError: boom' in error
+        assert 'Traceback' in error
+
+    def it_exits_two_for_an_empty_version(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_environment(monkeypatch)
+
+        assert _main('v') == 2
+        assert 'the version is empty' in capsys.readouterr().err
+
+    def it_exits_two_when_the_previous_release_markers_cannot_be_read(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_environment(monkeypatch, previous_markers=None)
+
+        assert _main('1.17.0') == 2
+        error = capsys.readouterr().err
+        assert 'cannot read the cache markers at v1.16.1' in error
+        assert 'fetch-depth: 0' in error
+        assert parity.VERSIONS_PATH in error
+        assert parity.INCREMENTAL_PATH in error
+
+    def it_exits_two_when_the_changelog_cannot_be_read(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_environment(monkeypatch)
+
+        assert _main('1.17.0', '--changelog', str(tmp_path / 'missing.md')) == 2
+        assert 'cannot read' in capsys.readouterr().err
+
+    def it_exits_two_when_the_topmost_changelog_entry_is_not_a_version(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _stub_environment(monkeypatch)
+        changelog = tmp_path / 'CHANGELOG.md'
+        changelog.write_text('# Changelog\n\n## Unreleased\n\nSoon.\n\n## v1.0.0 (2026-01-01)\n', encoding='utf-8')
+
+        assert _main('--newest', '--changelog', str(changelog)) == 2
+
+    @pytest.mark.parametrize('argv', [[], ['1.17.0', '--newest']], ids=['neither', 'both'])
+    def it_rejects_arguments_that_do_not_name_exactly_one_of_version_and_newest(self, argv: list[str]) -> None:
+        with pytest.raises(SystemExit) as raised:
+            parity.main(argv)
+
+        assert raised.value.code == 2
+
+    def it_names_the_candidate_marker_files_when_a_marker_assignment_is_missing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        for relative in (parity.VERSIONS_PATH, parity.INCREMENTAL_PATH):
+            marker_file = tmp_path / relative
+            marker_file.parent.mkdir(parents=True, exist_ok=True)
+            marker_file.write_text('x = 1\n', encoding='utf-8')
+        monkeypatch.setattr(parity, 'REPO_ROOT', tmp_path)
+
+        with pytest.raises(parity.CannotCheckError, match='assignment not found'):
+            parity._candidate_markers()
+
+    def it_still_exits_zero_when_the_job_summary_cannot_be_written(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_environment(monkeypatch)
+        monkeypatch.setenv('GITHUB_STEP_SUMMARY', str(tmp_path))
+
+        assert _main('1.17.0') == 0
+        captured = capsys.readouterr()
+        assert 'could not write GITHUB_STEP_SUMMARY' in captured.err
+        assert '| Run | Wall time | Cache |' in captured.out
+
+    def it_prints_the_timings_and_a_hint_when_a_candidate_run_printed_no_cache_summary(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        blind = parity.Run(verdicts=dict(VERDICTS), cache=None, seconds=1.0)
+        _stub_environment(monkeypatch, (_run(), _run(), blind, _run(hits=2, misses=0)))
+
+        assert _main('1.17.0') == 2
+        captured = capsys.readouterr()
+        assert '| Run | Wall time | Cache |' in captured.out
+        assert 'still prints the cache summary with --gremlin-cache' in captured.err
