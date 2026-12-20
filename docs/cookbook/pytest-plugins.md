@@ -59,7 +59,9 @@ paths = ["src"]
 
 ### Running Both Tools
 
-#### Option 1: Run separately (recommended)
+pytest-cov and `--gremlins` work in the same run. You do not need `--no-cov`.
+
+#### Option 1: Run separately
 
 ```bash
 # Run coverage first
@@ -69,12 +71,20 @@ pytest tests/ --cov=src --cov-report=html --cov-report=term
 pytest --gremlins --gremlin-report=html
 ```
 
+Separate runs keep the mutation run free of coverage measurement, which makes it faster. They also let CI run
+the two jobs in parallel, as the workflow below does.
+
 #### Option 2: Run together
 
 ```bash
-# Gremlins uses coverage data for test selection
 pytest --gremlins --cov=src --cov-report=term
 ```
+
+This prints the coverage table from your main run, then the mutation report. pytest-gremlins does not use your
+`--cov` data to pick tests. It runs its own coverage pre-scan in a subprocess and strips the `--cov*` options from
+that subprocess and from the gremlin runs. The run takes longer than gremlins alone, because the main pass also
+measures coverage. See [Using pytest-cov with gremlins](../guide/troubleshooting.md#using-pytest-cov-with-gremlins)
+for details.
 
 ### CI Workflow
 
@@ -157,7 +167,10 @@ jobs:
 
 #### Coverage reports are empty when running with gremlins
 
-pytest-gremlins may interfere with coverage collection. Run separately:
+pytest-cov and pytest-gremlins work in the same run, so an empty report points to a coverage setup problem
+such as the `source` path below. If the numbers look wrong only in runs with `--gremlins`, check
+[Using pytest-cov with gremlins](../guide/troubleshooting.md#using-pytest-cov-with-gremlins) and open an issue.
+To rule gremlins out, run the two separately:
 
 ```bash
 # Coverage only
@@ -277,12 +290,9 @@ bdd_features_base_dir = "tests/features"
 
 [tool.pytest-gremlins]
 paths = ["src"]
-
-# Exclude step definitions from mutation (they're test code)
-exclude = [
-    "**/steps/*",
-]
 ```
+
+`paths = ["src"]` already keeps the step definitions out of mutation, because they live under `tests/`.
 
 ### Project Structure
 
@@ -412,7 +422,8 @@ def check_division_error(result):
 
 #### Step definitions are being mutated
 
-Exclude the steps directory:
+pytest-gremlins mutates only the directories in `paths`. If step definitions show up in the report, your `paths`
+includes the test tree (for example `paths = ["."]`). Narrow `paths` to the source directory, or exclude the steps:
 
 ```toml
 [tool.pytest-gremlins]
@@ -422,10 +433,10 @@ exclude = [
 ]
 ```
 
-#### Feature file changes not detected
+#### Editing a feature file does not change the mutation results
 
-Feature files are not Python code, so they don't trigger mutation testing. Only the source code
-(`src/`) is mutated.
+Feature files are not Python code, so pytest-gremlins does not mutate them. It mutates only the files under
+`paths`. The scenarios still decide which gremlins get zapped, because they are your tests.
 
 ---
 
@@ -514,7 +525,9 @@ class TestEmailService:
 
 #### Mocked code is being mutated
 
-Only source code is mutated. Mocked behavior in tests isn't affected.
+pytest-gremlins mutates only the files under `paths`, not your tests or the mock objects. But a mock can hide
+source code from your tests: if a test patches out a function, the real function body never runs, so its gremlins
+survive. Test that code with a test that does not patch it.
 
 #### Mutations in mock setup code
 
@@ -660,10 +673,6 @@ fail_under = 80
 
 [tool.pytest-gremlins]
 paths = ["src"]
-
-exclude = [
-    "**/__pycache__/*",
-]
 ```
 
 ### CI Workflow with All Plugins
@@ -702,7 +711,8 @@ jobs:
 
       - run: pip install -e ".[dev]"
 
-      # Mutation testing (no xdist, uses own parallelism)
+      # Mutation testing with the plugin's own parallelism.
+      # `pytest --gremlins -n 4` (pytest-xdist) sets the same worker count.
       - run: pytest --gremlins --gremlin-parallel --gremlin-workers=4 --gremlin-report=html
 
       - uses: actions/upload-artifact@v4
