@@ -54,6 +54,14 @@ _ABORTING_TEST = (
     'import pytest\n\n\ndef test_aborts_the_baseline():\n    pytest.exit("stop the baseline", returncode=3)\n'
 )
 _TEST_FILE_WITHOUT_TESTS = 'x = 1\n'
+_INTERRUPTED_TEST = 'def test_interrupted_by_the_user():\n    raise KeyboardInterrupt\n'
+_BROKEN_CONFTEST = 'raise RuntimeError("conftest cannot be imported")\n'
+
+
+def _test_that_exits_the_baseline_with(returncode: int) -> str:
+    return (
+        f'import pytest\n\n\ndef test_exits_the_baseline():\n    pytest.exit("stop early", returncode={returncode})\n'
+    )
 
 
 XdistMode = Literal['serial', 'xdist']
@@ -74,6 +82,7 @@ class ExitPath:
     # Text the run prints (stdout or stderr, terminal reporter on or off) to say why it exited, so a row cannot pass
     # on the right code from the wrong path. Empty for the runs that exit 0: they print nothing in every mode.
     reason: str = ''
+    conftest_source: str = ''
 
 
 _OK = _same_code_in_serial_and_xdist(pytest.ExitCode.OK)
@@ -134,6 +143,45 @@ NO_TESTS_RUN = ExitPath(
     _same_code_in_serial_and_xdist(pytest.ExitCode.NO_TESTS_COLLECTED),
     reason='no tests were collected',
 )
+INTERRUPTED_BASELINE_RUN = ExitPath(
+    _COMPARISON_SAMPLE,
+    _INTERRUPTED_TEST,
+    (),
+    _same_code_in_serial_and_xdist(pytest.ExitCode.INTERRUPTED),
+    reason='baseline test session was interrupted; rerun it to completion first',
+)
+EXIT_2_BASELINE_RUN = ExitPath(
+    _COMPARISON_SAMPLE,
+    _test_that_exits_the_baseline_with(2),
+    (),
+    _same_code_in_serial_and_xdist(pytest.ExitCode.INTERRUPTED),
+    reason='baseline test session was interrupted; rerun it to completion first',
+)
+COLLECT_ONLY_RUN = ExitPath(
+    _COMPARISON_SAMPLE,
+    _KILLING_TEST,
+    ('--collect-only',),
+    _OK,
+    reason='--collect-only detected, skipping mutation testing',
+)
+# pytest-xdist crashes on pytest.exit inside a test (INTERNALERROR, exit 3) for any returncode, with or without
+# --gremlins, so only the serial run keeps the returncode the test asked for.
+_XDIST_CRASH = pytest.ExitCode.INTERNAL_ERROR
+EXIT_0_BASELINE_RUN = ExitPath(
+    _COMPARISON_SAMPLE,
+    _test_that_exits_the_baseline_with(0),
+    (),
+    {'serial': pytest.ExitCode.OK, 'xdist': _XDIST_CRASH},
+    reason='stopped early (pytest.exit)',
+)
+EXIT_1_BASELINE_RUN = ExitPath(
+    _COMPARISON_SAMPLE,
+    _test_that_exits_the_baseline_with(1),
+    (),
+    {'serial': pytest.ExitCode.TESTS_FAILED, 'xdist': _XDIST_CRASH},
+    reason='stopped early (pytest.exit)',
+)
+BROKEN_CONFTEST_RUN = ExitPath(_COMPARISON_SAMPLE, _KILLING_TEST, (), _USAGE, conftest_source=_BROKEN_CONFTEST)
 INVALID_OPTION_RUN = ExitPath(
     _COMPARISON_SAMPLE,
     _KILLING_TEST,
@@ -161,6 +209,12 @@ _ROWS = (
     ('collection-error', COLLECTION_ERROR_RUN),
     ('aborted-baseline', ABORTED_BASELINE_RUN),
     ('no-tests-collected', NO_TESTS_RUN),
+    ('interrupted-baseline', INTERRUPTED_BASELINE_RUN),
+    ('pytest-exit-2-in-baseline', EXIT_2_BASELINE_RUN),
+    ('collect-only', COLLECT_ONLY_RUN),
+    ('pytest-exit-0-in-baseline', EXIT_0_BASELINE_RUN),
+    ('pytest-exit-1-in-baseline', EXIT_1_BASELINE_RUN),
+    ('conftest-import-error', BROKEN_CONFTEST_RUN),
     ('invalid-option', INVALID_OPTION_RUN),
     ('removed-executor', REMOVED_EXECUTOR_RUN),
 )
@@ -191,7 +245,9 @@ class DescribeExitCodeContract:
         xdist_mode: XdistMode,
         xdist_args: tuple[str, ...],
     ) -> None:
-        pytester_with_markers.makepyfile(sample=exit_path.sample_source, test_sample=exit_path.test_source)
+        pytester_with_markers.makepyfile(
+            sample=exit_path.sample_source, test_sample=exit_path.test_source, conftest=exit_path.conftest_source
+        )
 
         result = pytester_with_markers.runpytest_subprocess(*_COMMON_ARGS, *exit_path.args, *terminal_args, *xdist_args)
 
@@ -205,7 +261,9 @@ class DescribeExitCodeContract:
         exit_path: ExitPath,
         terminal_args: tuple[str, ...],
     ) -> None:
-        pytester_with_markers.makepyfile(sample=exit_path.sample_source, test_sample=exit_path.test_source)
+        pytester_with_markers.makepyfile(
+            sample=exit_path.sample_source, test_sample=exit_path.test_source, conftest=exit_path.conftest_source
+        )
 
         result = pytester_with_markers.runpytest_subprocess(*_COMMON_ARGS, *exit_path.args, *terminal_args)
 
