@@ -3,55 +3,72 @@
 The [`pytest-gremlins-action`](https://github.com/marketplace/actions/pytest-gremlins)
 is a composite GitHub Action that runs mutation testing, ratchets the mutation score so it
 can only go up, comments on pull requests, and builds a badge URL. This page describes
-`mikelane/pytest-gremlins-action@v1`.
+`mikelane/pytest-gremlins-action@v1`, as released at v1.3.0.
 
 The action does not check out your code, set up Python, or install your project. Run
-`actions/checkout`, `actions/setup-python` and your own install step before it.
+`actions/checkout`, `actions/setup-python` and your own install step before it. It also needs `jq`, which
+GitHub-hosted runners include. On a self-hosted runner, install `jq` first.
 
 ## What It Does
 
-1. Restores a cache (see [Caching](#caching) for a known problem)
-2. Runs `pip install "pytest-gremlins>=1.5.1"`, unless `skip-install` is `'true'`
-3. Runs `pytest --gremlins --gremlin-report=json`, plus flags built from the inputs
+1. Restores `.gremlins_cache/` from the Actions cache, if `cache` is `'true'` (see [Caching](#caching))
+2. Warns if you set the deprecated `python-version` input
+3. Runs `pip install "pytest-gremlins>=1.14.0,<2"`, unless `skip-install` is `'true'`. With `skip-install: 'true'`
+   it checks the installed version instead (see [Using with uv](#using-with-uv))
+4. Runs `pytest --gremlins --gremlin-report=json`, plus flags built from the inputs
    (`--gremlin-parallel`, `--gremlin-workers=N`, `--gremlin-cache`, `--gremlin-targets=...`
    and `extra-args`), prefixed with `command-prefix` if you set one
-4. Reads the summary from `coverage/gremlins/gremlins.json`
-5. Compares `.summary.percentage` to the score stored in the ratchet file, and fails the
+5. Reads the summary from `coverage/gremlins/gremlins.json` and fails if the report cannot give a score
+   (see [Failure Modes](#failure-modes))
+6. Compares `.summary.percentage` to the score stored in the ratchet file, and fails the
    step if the score is lower (see [Score Ratchet](#score-ratchet))
-6. On `pull_request` events, posts or updates a PR comment with the results, if
+7. On `pull_request` events, posts or updates a PR comment with the results, if
    `pr-comment` is `'true'`
-7. Builds a Shields.io badge URL for the score
+8. Builds a Shields.io badge URL for the score, if a score was computed
+9. Saves `.gremlins_cache/`, even when an earlier step failed
 
 ## Action Inputs
 
 | Input | Default | Description |
 |-------|---------|-------------|
-| `python-version` | `'3.12'` | Declared, but no step of the action reads it. Use `actions/setup-python` to choose the Python version. |
+| `python-version` | `''` | Deprecated. It does nothing and will be removed in v2. Setting it logs a warning. Use `actions/setup-python` to choose the Python version. |
 | `parallel` | `'true'` | Adds `--gremlin-parallel`. |
 | `workers` | `''` | Adds `--gremlin-workers=N`. Must be a positive integer. Empty means one worker per CPU core. |
-| `cache` | `'true'` | Adds `--gremlin-cache` and turns on the action's cache step. |
+| `cache` | `'true'` | Adds `--gremlin-cache` and turns on the action's cache steps. |
 | `targets` | `''` | Adds `--gremlin-targets=<value>` (comma-separated source paths to mutate). |
 | `extra-args` | `''` | Extra arguments appended to the pytest command, split on whitespace. |
 | `ratchet-file` | `'.gremlins-score'` | File that stores the score threshold for the ratchet. |
-| `command-prefix` | `''` | Command to put in front of `pytest`, for example `uv run`, `poetry run` or `pdm run`. |
-| `skip-install` | `'false'` | Set to `'true'` to skip `pip install pytest-gremlins` when your environment already provides it. |
+| `command-prefix` | `''` | Command to put in front of `pytest`, for example `uv run`, `poetry run` or `pdm run`. With no prefix, the `python` on `PATH` must be the interpreter that runs pytest. |
+| `skip-install` | `'false'` | Set to `'true'` to skip `pip install pytest-gremlins` when your environment already provides it. The action then fails if the installed version is older than 1.14.0. |
 | `pr-comment` | `'true'` | Post the mutation report as a PR comment on `pull_request` events. |
 
 ## Action Outputs
 
 | Output | Description |
 |--------|-------------|
-| `score` | Mutation score percentage (`.summary.percentage` from `gremlins.json`) |
+| `score` | Mutation score percentage (`.summary.percentage` from `gremlins.json`). Not set when no gremlin was eligible. |
 | `zapped` | Number of zapped gremlins |
 | `survived` | Number of surviving gremlins |
 | `timeout` | Number of gremlins caught by a timeout |
+| `error` | Number of gremlins that errored and were not evaluated |
 | `total` | Total number of gremlins |
 | `pardoned` | Number of pardoned gremlins |
-| `passed` | `'true'` if the score is at or above the ratchet threshold |
-| `badge-url` | Shields.io badge URL for the score |
+| `passed` | `'true'` if the score is at or above the ratchet threshold, or if no gremlin was eligible |
+| `badge-url` | Shields.io badge URL for the score. Not set when no gremlin was eligible. |
 
-If `gremlins.json` is missing, the action warns, reports every count as `0` and the score as
-`100`, and goes on.
+## Failure Modes
+
+The action never reports a score it could not compute. It fails the step, with an `::error::` that names the likely
+causes, and leaves the ratchet file alone, when:
+
+- `coverage/gremlins/gremlins.json` is missing or empty. This happens when pytest-gremlins is older than 1.14.0,
+  `--gremlin-report` in `extra-args` leaves out `json`, pytest crashes, or the baseline test run was not green.
+- The report is not valid JSON, or its `summary` is missing or has a missing or non-numeric field.
+- Gremlins were eligible but none reached a verdict. Every one of them errored.
+- `summary.evaluation_status` is `failed`, is a value the action does not know, or contradicts the counts.
+
+A report with no eligible gremlins (`total - pardoned` is 0) passes, but it has no score. The `score` and `badge-url`
+outputs are not set, the ratchet file is not touched and no badge is generated.
 
 ## Basic Usage
 
@@ -60,7 +77,7 @@ name: Mutation Testing
 
 on:
   push:
-    branches: [main]   # not pull_request: see "Known Problem: Pull Request Runs" below
+    branches: [main]
 
 jobs:
   gremlins:
@@ -81,7 +98,8 @@ jobs:
         id: gremlins
 
       - name: Show score
-        run: echo "Mutation score: ${{ steps.gremlins.outputs.score }}%"
+        run: |
+          echo "Mutation score: ${{ steps.gremlins.outputs.score }}%"
 ```
 
 ## Full Usage (All Inputs)
@@ -112,9 +130,11 @@ The threshold comes from the file named by `ratchet-file`:
 - If the file doesn't exist, the threshold is `0`.
 - If the score is below the threshold, the step fails with
   `Mutation score <score>% is below ratchet threshold <threshold>%`.
-- If the score is above the threshold, the action writes the new score to the file, commits
-  it as `github-actions[bot]` with the message `chore: update mutation score to <score>%`,
+- If the score is above the threshold and the run is on a branch (a `push` event), the action writes the new score
+  to the file, commits it as `github-actions[bot]` with the message `chore: update mutation score to <score>%`,
   and runs `git push origin HEAD`. The job needs `contents: write` for that push.
+- If the score is above the threshold on a `pull_request` run, the step passes and logs a notice. See
+  [Pull Request Runs](#pull-request-runs).
 - If the score equals the threshold, nothing changes.
 
 There is no input for a fixed threshold. To start from a minimum score, commit a ratchet file
@@ -123,43 +143,58 @@ that holds it, for example a `.gremlins-score` file containing `80`.
 pytest-gremlins itself doesn't fail the run because gremlins survived. The ratchet is the
 only score gate.
 
-### Known Problem: Pull Request Runs
+### Pull Request Runs
 
-The ratchet push fails on `pull_request` runs. On `pull_request` events, `actions/checkout`
-checks out the PR's merge commit as a detached HEAD. When the score goes up,
-`git push origin HEAD` is then rejected because `HEAD` isn't a branch, and the step fails. On a
-first run there is no ratchet file, the threshold is `0`, and any score above 0 counts as an
-improvement, so the first PR run fails. This is tracked in
-[pytest-gremlins-action#21](https://github.com/mikelane/pytest-gremlins-action/issues/21).
+On `pull_request` events, `actions/checkout` checks out the PR's merge commit as a detached `HEAD`. The ratchet only
+moves on a branch push, so on a pull request run it only compares. A lower score fails the step. A higher score
+passes with a notice, and the action does not write, commit or push the ratchet file. The ratchet file then
+changes only when a `push` run on your main branch scores higher.
 
-On `push` events, `actions/checkout` checks out the branch, so the push works there. Until the
-action is fixed, run it on `push` to your main branch, as [Basic Usage](#basic-usage) does, so
-the ratchet file is created and updated there. If you also run it on `pull_request`, the step
-passes only when the PR's score equals the committed threshold: a lower score fails the gate,
-and a higher one fails at the push.
+You can run the action on both events. Use a `push` run on `main` to move the ratchet, and a `pull_request` run to
+gate PRs against it:
+
+```yaml
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: write
+  pull-requests: write
+```
 
 ## Caching
 
-With `cache: 'true'`, the action passes `--gremlin-cache` and runs `actions/cache@v4` on the
-path `.gremlin-cache.db`, keyed on `hashFiles('src/**/*.py', 'tests/**/*.py')`. pytest-gremlins
-writes its cache to `.gremlins_cache/`, not `.gremlin-cache.db`, so that step saves nothing and
-every run starts cold. This is tracked in
-[pytest-gremlins-action#20](https://github.com/mikelane/pytest-gremlins-action/issues/20).
+With `cache: 'true'`, the action passes `--gremlin-cache` and caches the directory pytest-gremlins writes,
+`.gremlins_cache/`. It uses split restore and save steps, so the save runs even when the score check fails:
 
-Until that is fixed, the action's cache step doesn't help. To keep the cache between runs,
-use the manual workflow in [CI/CD Integration](ci-integration.md#how-caching-works-in-ci),
-which restores and saves `.gremlins_cache/` itself.
+- **Key:** `gremlins-` plus `hashFiles('src/**/*.py', 'tests/**/*.py', 'pyproject.toml')`.
+- **Restore keys:** `gremlins-`. After a source or test change, the run starts from the most recently saved cache
+  instead of from nothing.
+- **Save:** `if: always()`, so a failing score gate does not throw the cache away.
+
+These are the rules in [CI/CD Integration](ci-integration.md#how-caching-works-in-ci), built in. Two limits matter for
+some layouts. The key has no `runner.os` prefix, so a matrix over operating systems shares one key. It also hashes
+`src/` and `tests/` at the repository root only, so a monorepo with `packages/*/src` gets one key that never
+changes when a package changes. For either layout, set `cache: 'false'` and use the manual workflow in
+[CI/CD Integration](ci-integration.md#how-caching-works-in-ci) or [Monorepo](monorepo.md), which key the cache per
+package.
+
+Releases before v1.2.1 cached `.gremlin-cache.db`, a file pytest-gremlins never writes, so those runs started cold.
+The first run after you move to a newer release builds the cache once.
 
 ## PR Comment
 
 On `pull_request` events with `pr-comment: 'true'`, the action posts a comment headed
-**Mutation Testing Report**. It shows the score, the ratchet threshold, a count table and up
-to 20 surviving gremlins. Later runs update the same comment instead of adding a new one. The
+**Mutation Testing Report**. It shows the score, the ratchet threshold, a count table with the zapped, survived,
+timeout, pardoned and errored counts, and up to 20 surviving gremlins. It adds a note when gremlins errored, because
+errored gremlins produced no verdict and count against the score as not zapped. When no gremlin was eligible, the
+comment says no score was computed. Later runs update the same comment instead of adding a new one. The
 job needs `pull-requests: write`.
 
-The comment step runs after the ratchet step. When the ratchet step fails on a `pull_request`
-run (see [Known Problem: Pull Request Runs](#known-problem-pull-request-runs)), the comment
-isn't posted.
+The comment step runs after the ratchet step. When the ratchet step fails because the score fell below the
+threshold, the comment isn't posted.
 
 ## Combining with Other Steps
 
@@ -169,7 +204,7 @@ The action asks only for the JSON report. To get the HTML report too, add it wit
 ```yaml
       - uses: mikelane/pytest-gremlins-action@v1
         with:
-          extra-args: '--gremlin-report=html'
+          extra-args: '--gremlin-report=html,json'
 
       - name: Upload mutation report
         uses: actions/upload-artifact@v4
@@ -180,10 +215,12 @@ The action asks only for the JSON report. To get the HTML report too, add it wit
           retention-days: 30
 ```
 
+Keep `json` in the list. The action needs `gremlins.json`, and the run fails without it.
+
 ## Using with uv
 
 If your project uses [uv](https://github.com/astral-sh/uv), install it, sync your project
-(with pytest-gremlins in its dev dependencies), and run pytest through `uv run`:
+(with `pytest-gremlins>=1.14.0` in its dev dependencies), and run pytest through `uv run`:
 
 ```yaml
       - uses: astral-sh/setup-uv@v10
@@ -197,8 +234,9 @@ If your project uses [uv](https://github.com/astral-sh/uv), install it, sync you
           skip-install: 'true'
 ```
 
-`skip-install: 'true'` stops the action from running `pip install` outside your uv
-environment.
+`skip-install: 'true'` stops the action from running `pip install` outside your uv environment. The action still
+checks the installed version, through `command-prefix`. It fails, naming the version it found, if pytest-gremlins is
+older than 1.14.0 or missing. A version at or above 2 logs a warning and the run continues.
 
 ## Manual Workflow Alternative
 
