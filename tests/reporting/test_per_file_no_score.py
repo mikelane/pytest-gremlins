@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import json
+import re
+from typing import (
+    TYPE_CHECKING,
+    cast,
+)
 
 import pytest
 
@@ -44,6 +49,17 @@ def mixed_verdicts_score(make_result: MakeResult) -> MutationScore:
     )
 
 
+_FILE_CHART = re.compile(r"labels: (\[[^\n]*\]),\s+datasets: \[\{\s+label: 'Score %',\s+data: (\[[^\n]*\]),")
+
+
+def _file_chart(score: MutationScore) -> tuple[list[str], list[float]]:
+    match = _FILE_CHART.search(HtmlReporter().to_html(score))
+    assert match is not None, 'the report has no per-file bar chart'
+    labels = cast('list[str]', json.loads(match.group(1)))
+    scores = cast('list[float]', json.loads(match.group(2)))
+    return labels, scores
+
+
 def _recorded_by_file(tmp_path: Path, score: MutationScore) -> dict[str, object]:
     history_path = append_history_entry(tmp_path, score)
     by_file = load_history(history_path)[-1]['by_file']
@@ -75,9 +91,7 @@ class DescribeHistoryByFile:
 @pytest.mark.small
 class DescribeHtmlPerFileScore:
     def it_leaves_files_without_a_score_out_of_the_bar_chart(self, mixed_verdicts_score: MutationScore) -> None:
-        chart_data = HtmlReporter()._build_chart_data(mixed_verdicts_score)
-
-        assert (chart_data['file_labels'], chart_data['file_scores']) == (['good.py'], [50.0])
+        assert _file_chart(mixed_verdicts_score) == (['good.py'], [50.0])
 
     def it_lists_a_file_without_a_score_as_n_a_with_its_error_count(self, mixed_verdicts_score: MutationScore) -> None:
         html = HtmlReporter().to_html(mixed_verdicts_score)
@@ -107,19 +121,12 @@ class DescribeHtmlPerFileScore:
             ]
         )
 
-        chart_data = HtmlReporter()._build_chart_data(score)
-
-        assert (chart_data['file_labels'], chart_data['file_scores']) == (
-            ['low.py', 'mid.py', 'high.py'],
-            [0.0, 50.0, 100.0],
-        )
+        assert _file_chart(score) == (['low.py', 'mid.py', 'high.py'], [0.0, 50.0, 100.0])
 
     def it_keeps_a_file_scoring_zero_percent_in_the_bar_chart(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.SURVIVED, file_path='weak.py')])
 
-        chart_data = HtmlReporter()._build_chart_data(score)
-
-        assert (chart_data['file_labels'], chart_data['file_scores']) == (['weak.py'], [0.0])
+        assert _file_chart(score) == (['weak.py'], [0.0])
 
     def it_does_not_list_a_scored_file_as_n_a(self, mixed_verdicts_score: MutationScore) -> None:
         html = HtmlReporter().to_html(mixed_verdicts_score)
@@ -127,7 +134,7 @@ class DescribeHtmlPerFileScore:
         assert '<li>good.py:' not in html
 
     def it_draws_no_bars_for_a_failed_run(self, all_errored_score: MutationScore) -> None:
-        assert HtmlReporter()._build_chart_data(all_errored_score)['file_labels'] == []
+        assert _file_chart(all_errored_score) == ([], [])
 
     def it_adds_no_unscored_files_list_when_every_file_has_a_score(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED, file_path='ok.py')])
