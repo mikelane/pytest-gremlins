@@ -381,7 +381,18 @@ def _install_previous_release(tag: str, scratch: Path, candidate_python: str) ->
     _run_checked([GIT, 'worktree', 'add', '--detach', str(source), tag], REPO_ROOT)
     _run_checked([UV, 'venv', '--quiet', '--python', candidate_python, str(venv)], scratch)
     frozen = _run_checked(
-        [UV, 'pip', 'freeze', '--python', candidate_python, '--exclude-editable', '--exclude', OWN_DISTRIBUTION],
+        [
+            UV,
+            'pip',
+            'freeze',
+            '--color',
+            'never',
+            '--python',
+            candidate_python,
+            '--exclude-editable',
+            '--exclude',
+            OWN_DISTRIBUTION,
+        ],
         scratch,
     )
     requirements = scratch / 'requirements.txt'
