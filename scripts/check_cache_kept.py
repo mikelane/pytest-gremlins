@@ -65,10 +65,18 @@ LINE_FORMAT = '(cache kept: <reason>)'
 CACHE_KEPT_ANY_CASE = re.compile(r'\(cache kept:', re.IGNORECASE)
 INDENTED_CODE_LINE = re.compile(r'^(?: {0,3}\t| {4}).*$', re.MULTILINE)
 
-__all__ = ['GIT', 'cache_kept_reasons', 'check_cache_kept', 'main', 'needs_cache_kept_line', 'previous_release_tag']
+__all__ = [
+    'GIT',
+    'cache_kept_reasons',
+    'check_cache_kept',
+    'main',
+    'needs_cache_kept_line',
+    'previous_release_tag',
+    'prose_only',
+]
 
 
-def _prose_only(preamble: str) -> str:
+def prose_only(preamble: str) -> str:
     """Return ``preamble`` without indented code blocks and code spans."""
     return CODE_SPAN.sub('', INDENTED_CODE_LINE.sub('', preamble))
 
@@ -84,7 +92,7 @@ def cache_kept_reasons(preamble: str) -> list[str]:
     Returns:
         One reason per ``(cache kept: ...)`` line, in order; a line with no reason gives an empty string.
     """
-    visible = _prose_only(preamble)
+    visible = prose_only(preamble)
     return [match.group(1).strip() for match in CACHE_KEPT.finditer(visible)]
 
 
@@ -125,7 +133,7 @@ def check_cache_kept(changed: Sequence[str], previous: Markers, head: Markers, p
             f'the {LINE_FORMAT} line has an empty reason; say why the cached verdicts stay valid after changes to '
             f'{files}'
         ]
-    if CACHE_KEPT_ANY_CASE.search(_prose_only(preamble)):
+    if CACHE_KEPT_ANY_CASE.search(prose_only(preamble)):
         return [f'the {LINE_FORMAT} line must be spelled in lowercase, exactly as shown, to be recognized']
     return [
         f'guarded code changed since the previous release ({files}), but neither CACHE_VERSION nor '

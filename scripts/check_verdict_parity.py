@@ -1,0 +1,479 @@
+#!/usr/bin/env python3
+"""Release verdict-parity gate: refuse a release whose verdicts drift or whose cache reuse is not trustworthy (#1213).
+
+Downstream projects keep ``.gremlins_cache/`` between CI runs and gate merges on the score. This gate runs
+pytest-gremlins on the fixed sample project (``tests/fixtures/verdict_sample/``) four ways, always in the same
+directory so the cache keys match:
+
+1. the previous release, cold cache (the newest ``v*`` tag reachable from ``HEAD``, not counting the release)
+2. the candidate (the installed code), cold cache
+3. the candidate, warm cache written by run 2
+4. the candidate, with the cache the previous release wrote in run 1 put in place first
+
+It fails when
+
+* runs 2 and 3 differ for any gremlin, or run 3 did not read every gremlin from the cache (a warm run that
+  re-executes everything would match trivially);
+* run 4 differs from run 2 for any gremlin, or it neither reused nor discarded the old cache as the markers say:
+  with ``CACHE_VERSION`` and ``RUNNER_FIDELITY_VERSION`` unchanged since the previous release every gremlin must come
+  from the old cache, and with either raised none may (a partial reuse mixes in verdicts of the old release);
+* runs 1 and 2 differ for any gremlin, unless the release's ``CHANGELOG.md`` entry has a line
+  ``(verdicts changed: <reason>)`` in its prose before the first ``###`` heading, with a non-empty reason. The line
+  follows the same placement and parsing rules as ``(cache kept: <reason>)`` (``check_cache_kept.py``).
+
+The cache evidence is the ``Cache: N hits, M misses`` line pytest-gremlins prints when ``--gremlin-cache`` is on.
+A run that prints none cannot prove anything, so the gate exits 2.
+
+The cold and warm wall times go to stdout and, when ``GITHUB_STEP_SUMMARY`` names a file, to the job summary.
+Nothing skips this check: it has no flag, environment variable or input that turns it off.
+
+Usage: ``check_verdict_parity.py VERSION`` or ``check_verdict_parity.py --newest`` (the topmost changelog entry).
+``--previous-python`` names an interpreter that already has the previous release installed; without it the gate
+builds one with ``uv`` from the previous release's tag, with the candidate's dependencies.
+
+Exit codes: 0 when the release passes, 1 when it fails (each problem is printed on stdout with a ``PROBLEM:`` prefix,
+naming the gremlins), 2 when the check could not run (no previous release tag, a run wrote no report or no cache
+summary, unreadable markers or entry; the reason is printed on stderr). Exit 2 is never a pass.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import (
+    Mapping,
+    Sequence,
+)
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from check_cache_kept import (
+    previous_release_tag,
+    prose_only,
+)
+from check_release_docs import (
+    DEFAULT_CHANGELOG,
+    CannotCheckError,
+    entry_preamble,
+    newest_version,
+)
+from check_verdict_change import (
+    GIT,
+    INCREMENTAL_PATH,
+    REPO_ROOT,
+    REPORT_PATH,
+    SAMPLE_DIR,
+    VERSIONS_PATH,
+    Markers,
+    VerdictDiff,
+    compare_verdicts,
+    git_output,
+    parse_markers,
+    released_markers,
+    verdicts_from_report,
+)
+
+PROBLEM_PREFIX = 'PROBLEM: '
+VERDICTS_CHANGED = re.compile(r'\(verdicts changed:([^)]*)\)')
+VERDICTS_CHANGED_ANY_CASE = re.compile(r'\(verdicts changed:', re.IGNORECASE)
+LINE_FORMAT = '(verdicts changed: <reason>)'
+CACHE_SUMMARY = re.compile(r'^Cache: (\d+) hits, (\d+) misses \(\d+% hit rate\)$', re.MULTILINE)
+UV = shutil.which('uv') or 'uv'
+OWN_DISTRIBUTION = re.compile(r'^(-e\b|pytest[-_.]gremlins\b)', re.IGNORECASE)
+
+__all__ = [
+    'CacheCounts',
+    'Run',
+    'check_parity',
+    'main',
+    'parse_cache_counts',
+    'runs_without_cache_evidence',
+    'verdicts_changed_reasons',
+]
+
+
+@dataclass(frozen=True)
+class CacheCounts:
+    """The cache hits and misses a run reported."""
+
+    hits: int
+    misses: int
+
+    @property
+    def total(self) -> int:
+        """Every gremlin the run looked up."""
+        return self.hits + self.misses
+
+
+@dataclass(frozen=True)
+class Run:
+    """One run of the sample: its verdicts, its cache evidence (None when it printed none) and its wall time."""
+
+    verdicts: Mapping[str, str]
+    cache: CacheCounts | None
+    seconds: float
+
+
+def parse_cache_counts(output: str) -> CacheCounts | None:
+    """Read the ``Cache: N hits, M misses (P% hit rate)`` line pytest-gremlins prints, or None when there is none.
+
+    Args:
+        output: The stdout of a ``pytest --gremlins --gremlin-cache`` run.
+
+    Returns:
+        The counts, or None when no line stands alone at the start of a line.
+    """
+    match = CACHE_SUMMARY.search(output)
+    return CacheCounts(hits=int(match.group(1)), misses=int(match.group(2))) if match else None
+
+
+def verdicts_changed_reasons(preamble: str) -> list[str]:
+    """Return the stripped reason of every ``(verdicts changed: ...)`` line in ``preamble``.
+
+    Code spans and indented code blocks do not count.
+
+    Args:
+        preamble: The changelog entry's prose before its first ``###`` heading.
+
+    Returns:
+        One reason per line, in order; a line with no reason gives an empty string.
+    """
+    return [match.group(1).strip() for match in VERDICTS_CHANGED.finditer(prose_only(preamble))]
+
+
+def runs_without_cache_evidence(*, cold: Run, warm: Run, seeded: Run) -> list[str]:
+    """Name each candidate run that printed no cache summary, so it cannot prove what the cache did."""
+    named = {'the cold run': cold, 'the warm run': warm, 'the seeded run': seeded}
+    return [name for name, run in named.items() if run.cache is None]
+
+
+def _change_lines(diff: VerdictDiff) -> list[str]:
+    return [
+        *(f'added: {gremlin}' for gremlin in diff.added),
+        *(f'removed: {gremlin}' for gremlin in diff.removed),
+        *(f'changed: {change}' for change in diff.changed),
+    ]
+
+
+def _drift(label: str, reference: str, expected: Mapping[str, str], actual: Mapping[str, str]) -> list[str]:
+    diff = compare_verdicts(expected, actual)
+    if diff.is_empty:
+        return []
+    return [f'{label} differs from {reference}:', *_change_lines(diff)]
+
+
+def _reused_everything(cache: CacheCounts, gremlins: int) -> bool:
+    return cache.hits == gremlins and cache.misses == 0
+
+
+def _warm_problems(cold: Run, warm: Run) -> list[str]:
+    problems = _drift('the warm run (run 3)', 'the cold run (run 2)', cold.verdicts, warm.verdicts)
+    cache = warm.cache
+    if cache is not None and not _reused_everything(cache, len(cold.verdicts)):
+        problems.append(
+            f'the warm run (run 3) read {cache.hits} of {len(cold.verdicts)} gremlins from the cache it just wrote '
+            f'({cache.misses} misses), so it did not prove the cache returns the verdicts it stored'
+        )
+    return problems
+
+
+def _seeded_problems(cold: Run, seeded: Run, *, markers_equal: bool) -> list[str]:
+    problems = _drift(
+        "the run on the previous release's cache (run 4)", 'the cold run (run 2)', cold.verdicts, seeded.verdicts
+    )
+    cache = seeded.cache
+    if cache is None:
+        return problems
+    gremlins = len(cold.verdicts)
+    if markers_equal and not _reused_everything(cache, gremlins):
+        problems.append(
+            f'the cache markers are equal to the previous release, so the run on its cache (run 4) must have reused '
+            f'every cached verdict, but it read {cache.hits} of {gremlins} gremlins from it'
+        )
+    if not markers_equal and cache.hits != 0:
+        problems.append(
+            f'a cache marker was raised since the previous release, so the run on its cache (run 4) must discard it, '
+            f'but it read {cache.hits} of {gremlins} gremlins from it: verdicts of the old release were mixed in'
+        )
+    return problems
+
+
+def _cold_problems(cold: Run) -> list[str]:
+    cache = cold.cache
+    if cache is None or cache.hits == 0:
+        return []
+    return [
+        f'the cold run (run 2) read {cache.hits} gremlins from a cache, so it is not cold and proves nothing; '
+        'the working directory was not clean'
+    ]
+
+
+def _release_problems(previous: Run, cold: Run, preamble: str) -> list[str]:
+    diff = compare_verdicts(previous.verdicts, cold.verdicts)
+    if diff.is_empty:
+        return []
+    reasons = verdicts_changed_reasons(preamble)
+    if any(reasons):
+        return []
+    drift = [
+        'verdicts changed between the previous release (run 1) and the candidate (run 2):',
+        *_change_lines(diff),
+    ]
+    if reasons:
+        return [
+            *drift,
+            f'the {LINE_FORMAT} line has an empty reason; say why these verdicts changed',
+        ]
+    if VERDICTS_CHANGED_ANY_CASE.search(prose_only(preamble)):
+        return [*drift, f'the {LINE_FORMAT} line must be spelled in lowercase, exactly as shown, to be recognized']
+    return [
+        *drift,
+        f'Say why with a line {LINE_FORMAT} in the changelog entry, before its first "###" heading.',
+    ]
+
+
+def check_parity(
+    previous: Run,
+    cold: Run,
+    warm: Run,
+    seeded: Run,
+    *,
+    markers_equal: bool,
+    preamble: str,
+) -> list[str]:
+    """Return why the release fails, one entry per problem line; empty when it passes.
+
+    Args:
+        previous: Run 1, the previous release with a cold cache.
+        cold: Run 2, the candidate with a cold cache.
+        warm: Run 3, the candidate on the cache run 2 wrote.
+        seeded: Run 4, the candidate on the cache run 1 wrote.
+        markers_equal: Whether both cache markers equal their values at the previous release.
+        preamble: The changelog entry's prose before its first ``###`` heading.
+
+    Returns:
+        The problems, or an empty list when the release passes.
+    """
+    return [
+        *_cold_problems(cold),
+        *_warm_problems(cold, warm),
+        *_seeded_problems(cold, seeded, markers_equal=markers_equal),
+        *_release_problems(previous, cold, preamble),
+    ]
+
+
+def _fresh_workdir(sample: Path, workdir: Path) -> None:
+    shutil.rmtree(workdir, ignore_errors=True)
+    shutil.copytree(sample, workdir)
+
+
+def _run_sample(python: str, workdir: Path) -> Run:
+    """Run pytest-gremlins with the cache on in ``workdir`` using ``python`` and read what it reports."""
+    shutil.rmtree(workdir / REPORT_PATH.parent, ignore_errors=True)
+    started = time.perf_counter()
+    completed = subprocess.run(
+        [python, '-m', 'pytest', '--gremlins', '--gremlin-cache'],
+        cwd=workdir,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    seconds = time.perf_counter() - started
+    report_file = workdir / REPORT_PATH
+    if not report_file.is_file():
+        raise CannotCheckError(f'{python} wrote no report for the sample:\n{completed.stdout}\n{completed.stderr}')
+    verdicts = verdicts_from_report(json.loads(report_file.read_text(encoding='utf-8')), workdir)
+    if not verdicts:
+        raise CannotCheckError(f'{python} produced no gremlin on the sample at {workdir}')
+    return Run(verdicts=verdicts, cache=parse_cache_counts(completed.stdout), seconds=seconds)
+
+
+def _install_previous_release(tag: str, scratch: Path, candidate_python: str) -> str:
+    """Build a venv with the candidate's dependencies and the package from ``tag``; return its interpreter."""
+    source = scratch / 'previous-source'
+    venv = scratch / 'previous-venv'
+    _check_call([GIT, 'worktree', 'add', '--detach', str(source), tag], REPO_ROOT)
+    _check_call([UV, 'venv', '--quiet', '--python', candidate_python, str(venv)], scratch)
+    frozen = subprocess.run(
+        [UV, 'pip', 'freeze', '--python', candidate_python], capture_output=True, text=True, check=True
+    ).stdout
+    requirements = scratch / 'requirements.txt'
+    requirements.write_text(
+        '\n'.join(line for line in frozen.splitlines() if not OWN_DISTRIBUTION.match(line)), encoding='utf-8'
+    )
+    python = str(venv / ('Scripts' if os.name == 'nt' else 'bin') / 'python')
+    _check_call([UV, 'pip', 'install', '--quiet', '--python', python, '-r', str(requirements)], scratch)
+    _check_call([UV, 'pip', 'install', '--quiet', '--python', python, str(source)], scratch)
+    return python
+
+
+def _check_call(command: Sequence[str], cwd: Path) -> None:
+    completed = subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False)
+    if completed.returncode != 0:
+        raise CannotCheckError(f'`{" ".join(command)}` failed:\n{completed.stdout}\n{completed.stderr}')
+
+
+def _candidate_markers() -> Markers:
+    versions = (REPO_ROOT / VERSIONS_PATH).read_text(encoding='utf-8')
+    incremental = (REPO_ROOT / INCREMENTAL_PATH).read_text(encoding='utf-8')
+    markers = parse_markers(versions, incremental)
+    if markers is None:
+        raise CannotCheckError(f'cannot read the cache markers from {VERSIONS_PATH} and {INCREMENTAL_PATH}')
+    return markers
+
+
+def _is_tagged(version: str) -> bool:
+    return git_output(REPO_ROOT, 'rev-parse', '-q', '--verify', f'refs/tags/v{version}^{{commit}}') is not None
+
+
+def _preamble(changelog_path: Path, version: str) -> str:
+    try:
+        changelog = changelog_path.read_bytes().decode('utf-8')
+    except OSError as error:
+        raise CannotCheckError(f'cannot read {changelog_path}: {error}') from error
+    preamble = entry_preamble(changelog, version)
+    if preamble is None:
+        raise CannotCheckError(f'the changelog has no "## v{version}" entry')
+    return preamble
+
+
+def _four_runs(previous_python: str, workdir: Path, sample: Path) -> tuple[Run, Run, Run, Run]:
+    """Run the sample the four ways in ``workdir``; the cache is part of the keys, so the path never changes."""
+    cache_dir = workdir / '.gremlins_cache'
+    with tempfile.TemporaryDirectory() as stash:
+        previous_cache = Path(stash) / 'previous-cache'
+        _fresh_workdir(sample, workdir)
+        previous = _run_sample(previous_python, workdir)
+        shutil.copytree(cache_dir, previous_cache)
+
+        _fresh_workdir(sample, workdir)
+        cold = _run_sample(sys.executable, workdir)
+        warm = _run_sample(sys.executable, workdir)
+
+        shutil.rmtree(cache_dir, ignore_errors=True)
+        shutil.copytree(previous_cache, cache_dir)
+        seeded = _run_sample(sys.executable, workdir)
+    return previous, cold, warm, seeded
+
+
+def _seconds(run: Run) -> str:
+    return f'{run.seconds:.1f}s'
+
+
+def _timing_lines(previous: Run, cold: Run, warm: Run, seeded: Run) -> list[str]:
+    def counts(run: Run) -> str:
+        return 'no cache summary' if run.cache is None else f'{run.cache.hits} hits, {run.cache.misses} misses'
+
+    rows = [
+        ('1 previous release, cold', previous),
+        ('2 candidate, cold', cold),
+        ('3 candidate, warm (own cache)', warm),
+        ('4 candidate, previous release cache', seeded),
+    ]
+    speedup = f'{cold.seconds / warm.seconds:.1f}x' if warm.seconds > 0 else 'n/a'
+    return [
+        '| Run | Wall time | Cache |',
+        '| --- | --- | --- |',
+        *(f'| {name} | {_seconds(run)} | {counts(run)} |' for name, run in rows),
+        '',
+        f'Warm cache speedup (run 2 over run 3): {speedup}',
+    ]
+
+
+def _publish_timings(lines: Sequence[str]) -> None:
+    print('\n'.join(lines))
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary is not None and summary != '':
+        with Path(summary).open('a', encoding='utf-8') as handle:
+            handle.write('### Verdict parity on the sample project\n\n' + '\n'.join(lines) + '\n')
+
+
+def _check(args: argparse.Namespace) -> tuple[str, list[str], list[str]]:
+    """Run the gate; return the version checked, its problems, and the lines to print."""
+    version = newest_version(args.changelog.read_text(encoding='utf-8')) if args.newest else str(args.version)
+    version = version.removeprefix('v')
+    if not version:
+        raise CannotCheckError('the version is empty')
+    if args.newest and _is_tagged(version):
+        return version, [], [f'v{version} is already released; changes since then are checked with the next entry.']
+    tag = previous_release_tag(None if args.newest else version)
+    if tag is None:
+        raise CannotCheckError('no earlier release tag is reachable from HEAD; fetch tags (fetch-depth: 0)')
+    previous_markers = released_markers(tag)
+    if previous_markers is None:
+        raise CannotCheckError(f'cannot read the cache markers at {tag}')
+    markers_equal = previous_markers == _candidate_markers()
+
+    with tempfile.TemporaryDirectory() as scratch_name:
+        scratch = Path(scratch_name)
+        previous_python = args.previous_python or _install_previous_release(tag, scratch, sys.executable)
+        try:
+            runs = _four_runs(previous_python, args.workdir, args.sample)
+        finally:
+            if not args.previous_python:
+                subprocess.run(
+                    [GIT, 'worktree', 'remove', '--force', str(scratch / 'previous-source')],
+                    cwd=REPO_ROOT,
+                    capture_output=True,
+                    check=False,
+                )
+    previous, cold, warm, seeded = runs
+    lines = _timing_lines(*runs)
+    blind = runs_without_cache_evidence(cold=cold, warm=warm, seeded=seeded)
+    if blind:
+        raise CannotCheckError(f'{" and ".join(blind)} printed no "Cache: N hits, M misses" line, so it proves nothing')
+    needs_reason = not compare_verdicts(previous.verdicts, cold.verdicts).is_empty
+    preamble = _preamble(args.changelog, version) if needs_reason else ''
+    problems = check_parity(previous, cold, warm, seeded, markers_equal=markers_equal, preamble=preamble)
+    return version, problems, [f'Compared {tag} with the {version} release on {len(cold.verdicts)} gremlins.', *lines]
+
+
+def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('version', nargs='?', help='version being released, with or without the leading v')
+    parser.add_argument('--newest', action='store_true', help='check the topmost entry of the changelog instead')
+    parser.add_argument('--changelog', type=Path, default=DEFAULT_CHANGELOG, help='path to CHANGELOG.md')
+    parser.add_argument('--previous-python', help='an interpreter that has the previous release installed')
+    parser.add_argument('--sample', type=Path, default=SAMPLE_DIR, help='the sample project to copy')
+    parser.add_argument(
+        '--workdir',
+        type=Path,
+        default=Path(tempfile.gettempdir()) / 'pytest-gremlins-verdict-parity',
+        help='where to copy the sample; all four runs use it, because the cache keys include the path',
+    )
+    args = parser.parse_args(argv)
+    if args.newest == (args.version is not None):
+        parser.error('give exactly one of the version and --newest')
+    return args
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entry point; returns 0 when the release passes, 1 when it fails, 2 when the check could not run."""
+    args = _parse_args(argv)
+    try:
+        version, problems, lines = _check(args)
+    except CannotCheckError as error:
+        print(f'could not check verdict parity: {error}', file=sys.stderr)
+        return 2
+    except Exception as error:  # exit 2 must never be confused with a failed check (exit 1) or a pass
+        print(f'could not check verdict parity: unexpected {type(error).__name__}: {error}', file=sys.stderr)
+        return 2
+    _publish_timings(lines)
+    if problems:
+        print(f'{version} cannot be released with its verdicts as they are:')
+        for problem in problems:
+            print(f'{PROBLEM_PREFIX}{problem}')
+        return 1
+    print(f'The {version} release keeps every verdict on the sample, warm or cold, or says why they changed.')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
