@@ -77,10 +77,14 @@ cache marker raised)
 ### Internal
 
 - Contract tests pin the exit code of every `--gremlins` run path. (#1219)
+- A release now runs the previous release and the new one on a fixed sample project, cold and warm, and fails
+  when any verdict differs without a stated reason. (#1226)
 
 ### Documentation
 
 - A new Exit Codes page lists every code a `--gremlins` run can end with and what does not change it. (#1219)
+- A new Compatibility page says what patch, minor and major releases may change, and which release gate
+  enforces each rule. (#1228)
 
 ## v1.16.1 (2026-12-16)
 
