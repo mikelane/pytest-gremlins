@@ -22,6 +22,12 @@ def _operator_families_with_a_gremlin(source: str) -> set[str]:
     return {gremlin.operator_name for gremlin in gremlins}
 
 
+@pytest.mark.small
+class DescribeOperatorRegistry:
+    def it_has_families_for_the_sample_to_cover(self) -> None:
+        assert len(DEFAULT_OPERATORS) > 0
+
+
 @pytest.mark.medium
 class DescribeVerdictSample:
     @pytest.mark.parametrize('family', [name for _, name in DEFAULT_OPERATORS])

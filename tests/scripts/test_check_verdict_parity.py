@@ -15,6 +15,10 @@ from typing import (
 import pytest
 
 if TYPE_CHECKING:
+    from collections.abc import (
+        Callable,
+        Sequence,
+    )
     from types import ModuleType
 
 SCRIPTS = Path(__file__).resolve().parents[2] / 'scripts'
@@ -46,39 +50,52 @@ parity = _load_isolated('check_verdict_parity')
 
 VERDICTS = {'sample.py:3 comparison: >= to >': 'zapped', 'sample.py:7 boolean: and to or': 'survived'}
 REASON_LINE = '(verdicts changed: the rerun path now counts a flaky pass as a survivor)'
+SURVIVING_COMPARISON = {**VERDICTS, 'sample.py:3 comparison: >= to >': 'survived'}
+RELEASE_DRIFT_TITLE = 'verdicts changed between the previous release (run 1) and the candidate (run 2):'
+SAY_WHY = 'Say why with a line (verdicts changed: <reason>) in the changelog entry, before its first "###" heading.'
+COMPARISON_REGRESSED = 'changed: sample.py:3 comparison: >= to >: survived -> zapped'
+RELEASE_KEPT_ITS_VERDICTS = (
+    'The 1.17.0 release keeps every verdict on the sample, warm or cold, or says why they changed.'
+)
 
 
 def _run(
     verdicts: dict[str, str] | None = None,
     hits: int = 0,
-    misses: int = 2,
+    misses: int | None = None,
     seconds: float = 10.0,
-) -> object:
+) -> parity.Run:
+    verdicts = dict(VERDICTS if verdicts is None else verdicts)
     return parity.Run(
-        verdicts=dict(VERDICTS if verdicts is None else verdicts),
-        cache_counts=parity.CacheCounts(hits=hits, misses=misses),
+        verdicts=verdicts,
+        cache_counts=parity.CacheCounts(hits=hits, misses=len(verdicts) - hits if misses is None else misses),
         seconds=seconds,
     )
 
 
+def _blind_run() -> parity.Run:
+    return parity.Run(verdicts=dict(VERDICTS), cache_counts=None, seconds=1.0)
+
+
 def _parity_problems(
-    previous: object | None = None,
-    cold: object | None = None,
-    warm: object | None = None,
-    seeded: object | None = None,
+    previous: parity.Run | None = None,
+    cold: parity.Run | None = None,
+    warm: parity.Run | None = None,
+    seeded: parity.Run | None = None,
     *,
     are_markers_unchanged: bool = True,
     preamble: str = '',
 ) -> list[str]:
-    problems = parity.check_parity(
-        previous or _run(),
-        cold or _run(),
-        warm or _run(hits=2, misses=0, seconds=0.5),
-        seeded or _run(hits=2, misses=0, seconds=0.5),
-        are_markers_unchanged=are_markers_unchanged,
-        preamble=preamble,
+    return list(
+        parity.check_parity(
+            previous or _run(),
+            cold or _run(),
+            warm or _run(hits=2, seconds=0.5),
+            seeded or _run(hits=2, seconds=0.5),
+            are_markers_unchanged=are_markers_unchanged,
+            preamble=preamble,
+        )
     )
-    return [str(problem) for problem in problems]
 
 
 @pytest.mark.small
@@ -95,23 +112,43 @@ class DescribeParseCacheCounts:
         assert parity.parse_cache_counts('note: Cache: 5 hits, 1 misses (83% hit rate) is what we print\n') is None
 
 
+def _warm_run_read(hits: int, misses: int) -> str:
+    return (
+        f'the warm run (run 3) read {hits} of 2 gremlins from the cache it just wrote ({misses} misses), '
+        'so it did not prove the cache returns the verdicts it stored'
+    )
+
+
+def _old_cache_reused_fully(hits: int) -> str:
+    return (
+        'the cache markers are equal to the previous release, so the run on its cache (run 4) must have reused '
+        f'every cached verdict, but it read {hits} of 2 gremlins from it'
+    )
+
+
+def _old_cache_mixed_in(hits: int) -> str:
+    return (
+        'a cache marker was raised since the previous release, so the run on its cache (run 4) must discard it, '
+        f'but it read {hits} of 2 gremlins from it: verdicts of the old release were mixed in'
+    )
+
+
 @pytest.mark.small
 class DescribeCheckParity:
     def it_passes_when_every_run_agrees_and_the_warm_runs_read_the_cache(self) -> None:
         assert _parity_problems() == []
 
     def it_fails_naming_the_gremlin_when_the_warm_run_changes_a_verdict(self) -> None:
-        warm = _run({**VERDICTS, 'sample.py:3 comparison: >= to >': 'survived'}, hits=2, misses=0)
+        warm = _run(SURVIVING_COMPARISON, hits=2)
 
-        problems = _parity_problems(warm=warm)
+        assert _parity_problems(warm=warm) == [
+            'the warm run (run 3) differs from the cold run (run 2):',
+            'changed: sample.py:3 comparison: >= to >: zapped -> survived',
+        ]
 
-        assert any('sample.py:3 comparison: >= to >: zapped -> survived' in problem for problem in problems)
-        assert any('warm' in problem for problem in problems)
-
-    def it_fails_when_the_warm_run_reran_instead_of_reading_the_cache(self) -> None:
-        problems = _parity_problems(warm=_run(hits=1, misses=1))
-
-        assert any('1 of 2 gremlins' in problem and 'cache' in problem for problem in problems)
+    @pytest.mark.parametrize(('hits', 'misses'), [(1, 0), (2, 1), (1, 1)], ids=['too-few-hits', 'a-miss', 'both'])
+    def it_fails_when_the_warm_run_did_not_read_every_gremlin_from_the_cache(self, hits: int, misses: int) -> None:
+        assert _parity_problems(warm=_run(hits=hits, misses=misses)) == [_warm_run_read(hits, misses)]
 
     def it_counts_only_the_gremlins_the_cold_run_looked_up_in_the_cache(self) -> None:
         cold = _run(hits=0, misses=1)
@@ -119,69 +156,89 @@ class DescribeCheckParity:
         assert _parity_problems(cold=cold, warm=_run(hits=1, misses=0), seeded=_run(hits=1, misses=0)) == []
 
     def it_fails_when_the_cold_run_already_had_cache_hits(self) -> None:
-        problems = _parity_problems(cold=_run(hits=1, misses=1))
-
-        assert any('cold' in problem and 'cache' in problem for problem in problems)
+        assert _parity_problems(cold=_run(hits=1)) == [
+            'the cold run (run 2) read 1 gremlins from a cache, so it is not cold and proves nothing; '
+            'the working directory was not clean'
+        ]
 
     def it_fails_when_the_seeded_run_changes_a_verdict_relative_to_the_cold_run(self) -> None:
-        seeded = _run({**VERDICTS, 'sample.py:7 boolean: and to or': 'zapped'}, hits=2, misses=0)
+        seeded = _run({**VERDICTS, 'sample.py:7 boolean: and to or': 'zapped'}, hits=2)
 
-        problems = _parity_problems(seeded=seeded)
+        assert _parity_problems(seeded=seeded) == [
+            "the run on the previous release's cache (run 4) differs from the cold run (run 2):",
+            'changed: sample.py:7 boolean: and to or: survived -> zapped',
+        ]
 
-        assert any('sample.py:7 boolean: and to or: survived -> zapped' in problem for problem in problems)
-        assert any('previous release' in problem for problem in problems)
+    @pytest.mark.parametrize(('hits', 'misses'), [(1, 0), (2, 1), (1, 1), (0, 2)])
+    def it_fails_when_equal_markers_did_not_reuse_the_whole_old_cache(self, hits: int, misses: int) -> None:
+        problems = _parity_problems(seeded=_run(hits=hits, misses=misses), are_markers_unchanged=True)
 
-    def it_fails_when_equal_markers_did_not_reuse_the_old_cache(self) -> None:
-        problems = _parity_problems(seeded=_run(hits=0, misses=2), are_markers_unchanged=True)
+        assert problems == [_old_cache_reused_fully(hits)]
 
-        assert any('markers are equal' in problem and 'reused' in problem for problem in problems)
+    def it_passes_when_equal_markers_reused_the_whole_old_cache(self) -> None:
+        assert _parity_problems(seeded=_run(hits=2), are_markers_unchanged=True) == []
 
-    def it_fails_when_a_raised_marker_did_not_discard_the_old_cache(self) -> None:
-        problems = _parity_problems(seeded=_run(hits=2, misses=0), are_markers_unchanged=False)
+    @pytest.mark.parametrize('hits', [1, 2])
+    def it_fails_when_a_raised_marker_kept_any_of_the_old_cache(self, hits: int) -> None:
+        problems = _parity_problems(seeded=_run(hits=hits), are_markers_unchanged=False)
 
-        assert any('marker' in problem and 'discard' in problem for problem in problems)
+        assert problems == [_old_cache_mixed_in(hits)]
 
     def it_passes_when_a_raised_marker_discarded_the_old_cache(self) -> None:
-        assert _parity_problems(seeded=_run(hits=0, misses=2), are_markers_unchanged=False) == []
-
-    def it_fails_when_a_raised_marker_kept_only_part_of_the_old_cache(self) -> None:
-        problems = _parity_problems(seeded=_run(hits=1, misses=1), are_markers_unchanged=False)
-
-        assert any('1 of 2' in problem for problem in problems)
+        assert _parity_problems(seeded=_run(hits=0), are_markers_unchanged=False) == []
 
     def it_fails_when_the_previous_release_differs_and_the_changelog_says_nothing(self) -> None:
-        previous = _run({**VERDICTS, 'sample.py:3 comparison: >= to >': 'survived'})
+        previous = _run(SURVIVING_COMPARISON)
 
-        problems = _parity_problems(previous=previous)
-
-        assert any('sample.py:3 comparison: >= to >: survived -> zapped' in problem for problem in problems)
-        assert any('(verdicts changed: <reason>)' in problem for problem in problems)
+        assert _parity_problems(previous=previous) == [RELEASE_DRIFT_TITLE, COMPARISON_REGRESSED, SAY_WHY]
 
     def it_passes_when_the_previous_release_differs_and_the_changelog_gives_a_reason(self) -> None:
-        previous = _run({**VERDICTS, 'sample.py:3 comparison: >= to >': 'survived'})
+        previous = _run(SURVIVING_COMPARISON)
 
         assert _parity_problems(previous=previous, preamble=f'Intro.\n\n{REASON_LINE}\n') == []
 
+    def it_passes_when_an_empty_reason_line_is_followed_by_a_real_one(self) -> None:
+        previous = _run(SURVIVING_COMPARISON)
+
+        assert _parity_problems(previous=previous, preamble=f'(verdicts changed:  )\n{REASON_LINE}\n') == []
+
     def it_fails_when_the_reason_is_empty(self) -> None:
-        previous = _run({**VERDICTS, 'sample.py:3 comparison: >= to >': 'survived'})
+        previous = _run(SURVIVING_COMPARISON)
 
-        problems = _parity_problems(previous=previous, preamble='(verdicts changed:  )\n')
-
-        assert any('empty reason' in problem for problem in problems)
+        assert _parity_problems(previous=previous, preamble='(verdicts changed:  )\n') == [
+            RELEASE_DRIFT_TITLE,
+            COMPARISON_REGRESSED,
+            'the (verdicts changed: <reason>) line has an empty reason; say why these verdicts changed',
+        ]
 
     def it_fails_when_the_verdicts_changed_line_is_spelled_in_another_case(self) -> None:
-        previous = _run({**VERDICTS, 'sample.py:3 comparison: >= to >': 'survived'})
+        previous = _run(SURVIVING_COMPARISON)
 
-        problems = _parity_problems(previous=previous, preamble='(Verdicts changed: the rerun path changed)\n')
+        assert _parity_problems(previous=previous, preamble='(Verdicts changed: the rerun path changed)\n') == [
+            RELEASE_DRIFT_TITLE,
+            COMPARISON_REGRESSED,
+            'the (verdicts changed: <reason>) line must be spelled in lowercase, exactly as shown, to be recognized',
+        ]
 
-        assert any('lowercase' in problem for problem in problems)
-
-    def it_reports_a_gremlin_only_one_release_produced(self) -> None:
+    def it_reports_a_gremlin_only_the_candidate_produced(self) -> None:
         previous = _run({'sample.py:3 comparison: >= to >': 'zapped'})
 
-        problems = _parity_problems(previous=previous)
+        assert _parity_problems(previous=previous) == [
+            RELEASE_DRIFT_TITLE,
+            'added: sample.py:7 boolean: and to or',
+            SAY_WHY,
+        ]
 
-        assert any('added: sample.py:7 boolean: and to or' in problem for problem in problems)
+    def it_reports_a_gremlin_only_the_previous_release_produced(self) -> None:
+        only_the_comparison = {'sample.py:3 comparison: >= to >': 'zapped'}
+
+        problems = _parity_problems(
+            cold=_run(only_the_comparison),
+            warm=_run(only_the_comparison, hits=1),
+            seeded=_run(only_the_comparison, hits=1),
+        )
+
+        assert problems == [RELEASE_DRIFT_TITLE, 'removed: sample.py:7 boolean: and to or', SAY_WHY]
 
     def it_ignores_a_reason_line_when_nothing_changed_between_the_releases(self) -> None:
         assert _parity_problems(preamble=REASON_LINE) == []
@@ -204,7 +261,7 @@ class DescribeVerdictsChangedReasons:
 @pytest.mark.small
 class DescribeRunsWithoutCacheEvidence:
     def it_names_each_run_that_printed_no_cache_summary(self) -> None:
-        blind = parity.Run(verdicts=dict(VERDICTS), cache_counts=None, seconds=1.0)
+        blind = _blind_run()
 
         assert parity.runs_without_cache_evidence(previous=blind, cold=_run(), warm=blind, seeded=blind) == [
             'the previous release run',
@@ -220,64 +277,119 @@ MARKERS = parity.Markers(cache_version='1', runner_fidelity_version='rf22')
 CHANGELOG_WITH_REASON = (
     f'# Changelog\n\n## v1.17.0 (2026-12-20)\n\n{REASON_LINE}\n\n### Fix\n\n- **A fix.** (no docs: test)\n'
 )
+CHANGELOG_WITHOUT_REASON = (
+    '# Changelog\n\n## v1.17.0 (2026-12-20)\n\nIntro.\n\n### Fix\n\n- **A fix.** (no docs: test)\n'
+)
+CHANGELOG_WITH_REASON_UNDER_FIX = (
+    f'# Changelog\n\n## v1.17.0 (2026-12-20)\n\nIntro.\n\n### Fix\n\n- **A fix.** {REASON_LINE} (no docs: test)\n'
+)
+PASSING_RUNS = (_run(), _run(), _run(hits=2, seconds=0.5), _run(hits=2, seconds=0.5))
 
 
 def _stub_environment(
     monkeypatch: pytest.MonkeyPatch,
-    runs: tuple[object, object, object, object] | None = None,
+    runs: tuple[parity.Run, parity.Run, parity.Run, parity.Run] = PASSING_RUNS,
     *,
     tag: str | None = 'v1.16.1',
     tagged: bool = False,
-    previous_markers: object = MARKERS,
+    previous_markers: parity.Markers | None = MARKERS,
 ) -> list[bool]:
     """Replace everything that touches git, uv or a child pytest; return a list that records each four-way run."""
     four_way_calls: list[bool] = []
 
-    def four_runs(*_: object) -> tuple[object, ...]:
+    def four_runs(
+        _previous_python: str, _workdir: Path, _sample: Path, _tag: str
+    ) -> tuple[parity.Run, parity.Run, parity.Run, parity.Run]:
         four_way_calls.append(True)
-        return runs or (_run(), _run(), _run(hits=2, misses=0, seconds=0.5), _run(hits=2, misses=0, seconds=0.5))
+        return runs
 
-    monkeypatch.setattr(parity, 'previous_release_tag', lambda *_: tag)
-    monkeypatch.setattr(parity, 'released_markers', lambda *_: previous_markers)
-    monkeypatch.setattr(parity, 'head_markers', lambda: MARKERS)
-    monkeypatch.setattr(parity, 'is_tagged', lambda *_: tagged)
+    def previous_release_tag(_version: str | None) -> str | None:
+        return tag
+
+    def released_markers(_ref: str) -> parity.Markers | None:
+        return previous_markers
+
+    def read_markers() -> parity.Markers:
+        return MARKERS
+
+    def is_tagged(_version: str) -> bool:
+        return tagged
+
+    def installed_version(_python: str) -> str:
+        return (tag or '').removeprefix('v')
+
+    monkeypatch.delenv('GITHUB_STEP_SUMMARY', raising=False)
+    monkeypatch.setattr(parity, 'previous_release_tag', previous_release_tag)
+    monkeypatch.setattr(parity, 'released_markers', released_markers)
+    monkeypatch.setattr(parity, 'head_markers', read_markers)
+    monkeypatch.setattr(parity, 'is_tagged', is_tagged)
     monkeypatch.setattr(parity, '_four_runs', four_runs)
-    monkeypatch.setattr(parity, '_installed_version', lambda *_: (tag or '').removeprefix('v'))
+    monkeypatch.setattr(parity, '_installed_version', installed_version)
     return four_way_calls
+
+
+def _record_requested_versions(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
+    requested: list[str | None] = []
+
+    def previous_release_tag(version: str | None) -> str:
+        requested.append(version)
+        return 'v1.16.1'
+
+    monkeypatch.setattr(parity, 'previous_release_tag', previous_release_tag)
+    return requested
 
 
 def _main(*args: str) -> int:
     return int(parity.main([*args, '--previous-python', 'unused']))
 
 
+def _write_changelog(directory: Path, text: str) -> Path:
+    changelog = directory / 'CHANGELOG.md'
+    changelog.write_text(text, encoding='utf-8')
+    return changelog
+
+
 @pytest.mark.medium
 class DescribeMain:
-    def it_exits_zero_and_prints_the_timings_when_every_run_agrees(
+    def it_exits_zero_and_prints_the_comparison_the_timings_and_the_closing_line_when_every_run_agrees(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         _stub_environment(monkeypatch)
-        monkeypatch.delenv('GITHUB_STEP_SUMMARY', raising=False)
 
         assert _main('1.17.0') == 0
-        output = capsys.readouterr().out
+        output = capsys.readouterr().out.splitlines()
+        assert 'Compared v1.16.1 with the 1.17.0 release on 2 gremlins.' in output
         assert '| 2 candidate, cold | 10.0s | 0 hits, 2 misses |' in output
         assert '| 3 candidate, warm (own cache) | 0.5s | 2 hits, 0 misses |' in output
         assert 'Warm cache speedup (run 2 over run 3): 20.0x' in output
+        assert output[-1] == RELEASE_KEPT_ITS_VERDICTS
+
+    def it_prints_an_unavailable_speedup_when_the_warm_run_took_no_time(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_environment(monkeypatch, (_run(), _run(), _run(hits=2, seconds=0.0), _run(hits=2)))
+
+        assert _main('1.17.0') == 0
+        assert 'Warm cache speedup (run 2 over run 3): n/a' in capsys.readouterr().out.splitlines()
 
     def it_exits_one_naming_the_gremlin_when_the_warm_run_drifts(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        drifted = _run({**VERDICTS, 'sample.py:3 comparison: >= to >': 'survived'}, hits=2, misses=0)
-        _stub_environment(monkeypatch, (_run(), _run(), drifted, _run(hits=2, misses=0)))
+        drifted = _run(SURVIVING_COMPARISON, hits=2)
+        _stub_environment(monkeypatch, (_run(), _run(), drifted, _run(hits=2)))
 
         assert _main('1.17.0') == 1
-        assert 'PROBLEM: changed: sample.py:3 comparison: >= to >: zapped -> survived' in capsys.readouterr().out
+        output = capsys.readouterr().out.splitlines()
+        assert output[-3:] == [
+            '1.17.0 cannot be released with its verdicts as they are:',
+            'PROBLEM: the warm run (run 3) differs from the cold run (run 2):',
+            'PROBLEM: changed: sample.py:3 comparison: >= to >: zapped -> survived',
+        ]
 
     def it_exits_two_when_a_candidate_run_printed_no_cache_summary(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        blind = parity.Run(verdicts=dict(VERDICTS), cache_counts=None, seconds=1.0)
-        _stub_environment(monkeypatch, (_run(), _run(), blind, _run(hits=2, misses=0)))
+        _stub_environment(monkeypatch, (_run(), _run(), _blind_run(), _run(hits=2)))
 
         assert _main('1.17.0') == 2
         assert 'the warm run printed no "Cache: N hits, M misses" line' in capsys.readouterr().err
@@ -299,50 +411,106 @@ class DescribeMain:
         assert _main('1.17.0') == 1
         assert 'a cache marker was raised' in capsys.readouterr().out
 
+    def it_runs_the_four_ways_for_an_explicit_version_that_is_already_tagged(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        four_way_calls = _stub_environment(monkeypatch, tagged=True)
+        requested = _record_requested_versions(monkeypatch)
+
+        assert _main('v1.17.0') == 0
+        assert four_way_calls == [True]
+        assert requested == ['1.17.0']
+
+    def it_counts_every_tag_when_asked_for_the_newest_entry_that_is_not_released_yet(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        four_way_calls = _stub_environment(monkeypatch, tagged=False)
+        requested = _record_requested_versions(monkeypatch)
+        changelog = _write_changelog(tmp_path, CHANGELOG_WITH_REASON)
+
+        assert _main('--newest', '--changelog', str(changelog)) == 0
+        assert four_way_calls == [True]
+        assert requested == [None]
+
 
 @pytest.mark.medium
 class DescribeMainReadingFiles:
-    def it_writes_the_timings_to_the_job_summary_when_github_names_one(
+    def it_writes_the_timings_under_a_heading_in_the_job_summary_when_github_names_one(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         _stub_environment(monkeypatch)
         summary = tmp_path / 'summary.md'
         monkeypatch.setenv('GITHUB_STEP_SUMMARY', str(summary))
 
-        _main('1.17.0')
+        assert _main('1.17.0') == 0
+        text = summary.read_text(encoding='utf-8')
+        assert text.startswith('### Verdict parity on the sample project\n')
+        assert '| 2 candidate, cold | 10.0s |' in text
 
-        assert '| 2 candidate, cold | 10.0s |' in summary.read_text(encoding='utf-8')
+    def it_writes_nothing_when_the_job_summary_variable_is_empty(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _stub_environment(monkeypatch)
+        monkeypatch.setenv('GITHUB_STEP_SUMMARY', '')
+        monkeypatch.chdir(tmp_path)
+
+        assert _main('1.17.0') == 0
+        assert list(tmp_path.iterdir()) == []
 
     def it_exits_two_when_verdicts_changed_and_the_changelog_has_no_entry(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        changed = _run({**VERDICTS, 'sample.py:3 comparison: >= to >': 'survived'})
-        _stub_environment(monkeypatch, (changed, _run(), _run(hits=2, misses=0), _run(hits=2, misses=0)))
-        changelog = tmp_path / 'CHANGELOG.md'
-        changelog.write_text('# Changelog\n\n## v1.0.0 (2026-01-01)\n\nOld.\n', encoding='utf-8')
+        changed = _run(SURVIVING_COMPARISON)
+        _stub_environment(monkeypatch, (changed, _run(), _run(hits=2), _run(hits=2)))
+        changelog = _write_changelog(tmp_path, '# Changelog\n\n## v1.0.0 (2026-01-01)\n\nOld.\n')
 
         assert _main('1.17.0', '--changelog', str(changelog)) == 2
         assert 'no "## v1.17.0" entry' in capsys.readouterr().err
 
     def it_exits_zero_when_verdicts_changed_and_the_changelog_says_why(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        changed = _run({**VERDICTS, 'sample.py:3 comparison: >= to >': 'survived'})
-        _stub_environment(monkeypatch, (changed, _run(), _run(hits=2, misses=0), _run(hits=2, misses=0)))
-        changelog = tmp_path / 'CHANGELOG.md'
-        changelog.write_text(CHANGELOG_WITH_REASON, encoding='utf-8')
+        changed = _run(SURVIVING_COMPARISON)
+        _stub_environment(monkeypatch, (changed, _run(), _run(hits=2), _run(hits=2)))
+        changelog = _write_changelog(tmp_path, CHANGELOG_WITH_REASON)
 
         assert _main('1.17.0', '--changelog', str(changelog)) == 0
+        assert capsys.readouterr().out.splitlines()[-1] == RELEASE_KEPT_ITS_VERDICTS
+
+    @pytest.mark.parametrize(
+        'changelog_text',
+        [CHANGELOG_WITHOUT_REASON, CHANGELOG_WITH_REASON_UNDER_FIX],
+        ids=['no-reason-line', 'reason-line-under-fix'],
+    )
+    def it_exits_one_when_verdicts_changed_and_the_entry_has_no_reason_line_before_its_first_heading(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], changelog_text: str
+    ) -> None:
+        changed = _run(SURVIVING_COMPARISON)
+        _stub_environment(monkeypatch, (changed, _run(), _run(hits=2), _run(hits=2)))
+        changelog = _write_changelog(tmp_path, changelog_text)
+
+        assert _main('1.17.0', '--changelog', str(changelog)) == 1
+        assert f'PROBLEM: {SAY_WHY}' in capsys.readouterr().out.splitlines()
 
     def it_skips_the_runs_for_a_newest_entry_that_is_already_released(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         four_way_calls = _stub_environment(monkeypatch, tagged=True)
-        changelog = tmp_path / 'CHANGELOG.md'
-        changelog.write_text(CHANGELOG_WITH_REASON, encoding='utf-8')
+        changelog = _write_changelog(tmp_path, CHANGELOG_WITH_REASON)
 
         assert _main('--newest', '--changelog', str(changelog)) == 0
         assert four_way_calls == []
+        assert capsys.readouterr().out.splitlines() == [
+            'v1.17.0 is already released; changes since then are checked with the next entry.',
+            RELEASE_KEPT_ITS_VERDICTS,
+        ]
+
+
+def _returning(completed: subprocess.CompletedProcess[str]) -> Callable[..., subprocess.CompletedProcess[str]]:
+    def run(_command: Sequence[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return completed
+
+    return run
 
 
 def _completed(returncode: int = 0, stdout: str = '', stderr: str = '') -> subprocess.CompletedProcess[str]:
@@ -377,7 +545,7 @@ class DescribeTail:
 @pytest.mark.medium
 class DescribeRunChecked:
     def it_returns_stdout_when_the_command_succeeds(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        monkeypatch.setattr(parity.subprocess, 'run', lambda *_, **__: _completed(stdout='frozen\n'))
+        monkeypatch.setattr(parity.subprocess, 'run', _returning(_completed(stdout='frozen\n')))
 
         assert parity._run_checked(['uv', 'pip', 'freeze'], tmp_path) == 'frozen\n'
 
@@ -385,7 +553,7 @@ class DescribeRunChecked:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         stderr = '\n'.join(f'line {number}' for number in range(100))
-        monkeypatch.setattr(parity.subprocess, 'run', lambda *_, **__: _completed(3, 'ignored', stderr))
+        monkeypatch.setattr(parity.subprocess, 'run', _returning(_completed(3, 'ignored', stderr)))
 
         with pytest.raises(parity.CannotCheckError) as raised:
             parity._run_checked(['uv', 'pip', 'install', 'a b'], tmp_path)
@@ -398,13 +566,13 @@ class DescribeRunChecked:
         assert 'line 10\n' not in message
 
     def it_falls_back_to_stdout_when_stderr_is_empty(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        monkeypatch.setattr(parity.subprocess, 'run', lambda *_, **__: _completed(1, 'only stdout', ''))
+        monkeypatch.setattr(parity.subprocess, 'run', _returning(_completed(1, 'only stdout', '')))
 
         with pytest.raises(parity.CannotCheckError, match='only stdout'):
             parity._run_checked(['uv'], tmp_path)
 
     def it_turns_a_timeout_into_a_cannot_check_error(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        def hang(*_: object, **__: object) -> subprocess.CompletedProcess[str]:
+        def hang(_command: Sequence[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
             raise subprocess.TimeoutExpired(cmd='uv', timeout=1)
 
         monkeypatch.setattr(parity.subprocess, 'run', hang)
@@ -415,7 +583,7 @@ class DescribeRunChecked:
     def it_passes_the_timeout_to_the_command(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         seen: dict[str, object] = {}
 
-        def record(*_: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        def record(_command: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
             seen.update(kwargs)
             return _completed()
 
@@ -431,7 +599,7 @@ class DescribeRunSample:
     LABEL = 'run 2, candidate, cold'
 
     def it_reads_the_verdicts_from_the_report(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        def run(*_: object, **__: object) -> subprocess.CompletedProcess[str]:
+        def run(_command: Sequence[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
             _report(tmp_path, _gremlin(tmp_path))
             return _completed(1, 'Cache: 0 hits, 1 misses (0% hit rate)\n')
 
@@ -445,7 +613,7 @@ class DescribeRunSample:
     def it_names_the_run_the_command_the_exit_code_and_the_output_when_no_report_was_written(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        monkeypatch.setattr(parity.subprocess, 'run', lambda *_, **__: _completed(4, 'the out', 'the err'))
+        monkeypatch.setattr(parity.subprocess, 'run', _returning(_completed(4, 'the out', 'the err')))
 
         with pytest.raises(parity.CannotCheckError) as raised:
             parity._run_sample('python', tmp_path, self.LABEL)
@@ -461,13 +629,13 @@ class DescribeRunSample:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         _report(tmp_path, _gremlin(tmp_path))
-        monkeypatch.setattr(parity.subprocess, 'run', lambda *_, **__: _completed(1))
+        monkeypatch.setattr(parity.subprocess, 'run', _returning(_completed(1)))
 
         with pytest.raises(parity.CannotCheckError, match='wrote no report'):
             parity._run_sample('python', tmp_path, self.LABEL)
 
     def it_raises_when_the_report_has_no_gremlin(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        def run(*_: object, **__: object) -> subprocess.CompletedProcess[str]:
+        def run(_command: Sequence[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
             _report(tmp_path)
             return _completed(0, 'the out', 'the err')
 
@@ -483,7 +651,7 @@ class DescribeRunSample:
     def it_raises_naming_the_run_when_the_report_is_not_json(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        def run(*_: object, **__: object) -> subprocess.CompletedProcess[str]:
+        def run(_command: Sequence[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
             report = tmp_path / parity.REPORT_PATH
             report.parent.mkdir(parents=True, exist_ok=True)
             report.write_text('{not json', encoding='utf-8')
@@ -497,7 +665,7 @@ class DescribeRunSample:
     def it_raises_naming_the_run_when_the_report_lacks_the_expected_keys(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        def run(*_: object, **__: object) -> subprocess.CompletedProcess[str]:
+        def run(_command: Sequence[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
             report = tmp_path / parity.REPORT_PATH
             report.parent.mkdir(parents=True, exist_ok=True)
             report.write_text('{"nothing": []}', encoding='utf-8')
@@ -515,7 +683,7 @@ class DescribeRunSample:
             monkeypatch.setenv(name, 'leaked')
         seen: dict[str, object] = {}
 
-        def run(*_: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        def run(_command: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
             seen.update(kwargs)
             _report(tmp_path, _gremlin(tmp_path))
             return _completed()
@@ -532,7 +700,7 @@ class DescribeRunSample:
     def it_turns_a_timeout_into_a_cannot_check_error_naming_the_run(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        def hang(*_: object, **__: object) -> subprocess.CompletedProcess[str]:
+        def hang(_command: Sequence[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
             raise subprocess.TimeoutExpired(cmd='pytest', timeout=1)
 
         monkeypatch.setattr(parity.subprocess, 'run', hang)
@@ -582,7 +750,9 @@ class DescribeMainExitCodes:
     ) -> None:
         _stub_environment(monkeypatch)
 
-        def boom(*_: object) -> tuple[object, ...]:
+        def boom(
+            _python: str, _workdir: Path, _sample: Path, _tag: str
+        ) -> tuple[parity.Run, parity.Run, parity.Run, parity.Run]:
             raise RuntimeError('boom')
 
         monkeypatch.setattr(parity, '_four_runs', boom)
@@ -702,7 +872,7 @@ class DescribeFourRunsOrdering:
 @pytest.mark.small
 class DescribeInstalledVersion:
     def it_returns_the_version_the_interpreter_reports(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(parity, '_run_checked', lambda *_, **__: '1.16.1\n')
+        monkeypatch.setattr(parity, '_run_checked', lambda _command, _cwd: '1.16.1\n')
 
         assert parity._installed_version('python') == '1.16.1'
 
@@ -759,7 +929,7 @@ class DescribeMainProvesWhatItCompares:
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         four_way_calls = _stub_environment(monkeypatch)
-        monkeypatch.setattr(parity, '_installed_version', lambda *_: '1.15.0')
+        monkeypatch.setattr(parity, '_installed_version', lambda _python: '1.15.0')
 
         assert _main('1.17.0') == 2
         error = capsys.readouterr().err

@@ -44,6 +44,25 @@ def _gate_step() -> JsonObject:
     return next(step for step in _steps() if GATE_SCRIPT in json_text(step.get('run', '')))
 
 
+def _checkout_step() -> JsonObject:
+    return next(step for step in _steps() if 'actions/checkout' in json_text(step.get('uses', '')))
+
+
+def _step_commands() -> list[str]:
+    return [json_text(step.get('run', '')) for step in _steps()]
+
+
+def _commands_before_the_gate() -> list[str]:
+    commands = _step_commands()
+    gate_command = json_text(_gate_step()['run'])
+    return commands[: commands.index(gate_command)]
+
+
+def _workflow_env() -> JsonObject:
+    workflow = yaml_mapping(yaml.safe_load(RELEASE_WORKFLOW.read_text(encoding='utf-8')))
+    return json_object(workflow['env'])
+
+
 @pytest.mark.medium
 class DescribeVerdictParityReleaseJob:
     def it_runs_after_the_tag_is_verified(self) -> None:
@@ -52,8 +71,14 @@ class DescribeVerdictParityReleaseJob:
     def it_blocks_the_build(self) -> None:
         assert GATE_JOB in json_list(_jobs()['build']['needs'])
 
-    def it_checks_the_release_tag_passed_through_the_environment(self) -> None:
-        assert json_text(_gate_step()['run']).endswith('"$RELEASE_TAG"')
+    def it_runs_exactly_the_gate_on_the_release_tag_passed_through_the_environment(self) -> None:
+        assert (
+            json_text(_gate_step()['run']) == 'uv run --no-sync python scripts/check_verdict_parity.py "$RELEASE_TAG"'
+        )
+
+    def it_defines_the_release_tag_once_for_every_job(self) -> None:
+        assert 'RELEASE_TAG' in _workflow_env()
+        assert 'RELEASE_TAG' not in json_object(_jobs()[GATE_JOB]['env'])
 
     def it_has_no_condition_that_skips_the_gate(self) -> None:
         job = _jobs()[GATE_JOB]
@@ -64,8 +89,7 @@ class DescribeVerdictParityReleaseJob:
         assert 'continue-on-error' not in _gate_step()
 
     def it_fetches_every_tag_so_the_previous_release_can_be_found(self) -> None:
-        checkout = next(step for step in _steps() if 'actions/checkout' in json_text(step.get('uses', '')))
-        options = json_object(checkout['with'])
+        options = json_object(_checkout_step()['with'])
 
         assert options['fetch-depth'] == 0
         assert options['fetch-tags'] is True
@@ -74,10 +98,7 @@ class DescribeVerdictParityReleaseJob:
         assert json_object(_jobs()[GATE_JOB]['env'])['UV_PYTHON'] == '3.12'
 
     def it_syncs_the_project_environment_before_the_gate(self) -> None:
-        commands = [json_text(step.get('run', '')) for step in _steps()]
-        gate_index = next(index for index, command in enumerate(commands) if GATE_SCRIPT in command)
-
-        assert any(command == 'uv sync' for command in commands[:gate_index])
+        assert 'uv sync' in _commands_before_the_gate()
 
 
 def _ci_gate_step() -> JsonObject:
