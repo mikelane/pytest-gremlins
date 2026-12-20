@@ -5523,10 +5523,10 @@ def _write_session_reports(session: pytest.Session) -> None:
         mutant_attempt_timeout=gremlin_session.mutant_attempt_timeout,
     )
     gremlin_session.gate_score = score
-    printed_notice_count = len(gremlin_session.terminal_notices)
+    notices_before_writers = len(gremlin_session.terminal_notices)
     _write_file_reports(gremlin_session, config, score)
     if config.pluginmanager.get_plugin('terminalreporter') is None:
-        _print_report_lines_to_stderr(gremlin_session, printed_notice_count)
+        _print_report_lines_to_stderr(gremlin_session, notices_before_writers)
 
 
 def _apply_exit_gates(session: pytest.Session) -> None:
@@ -5560,9 +5560,9 @@ def _apply_exit_gates(session: pytest.Session) -> None:
         _print_gate_failure(outcome, include_terminal_line=True)
 
 
-def _print_report_lines_to_stderr(gremlin_session: GremlinSession, printed_notice_count: int) -> None:
+def _print_report_lines_to_stderr(gremlin_session: GremlinSession, notices_before_writers: int) -> None:
     """Say on stderr where the reports went, and what the writers warned, since no terminal summary will."""
-    for line in [*gremlin_session.report_lines, *gremlin_session.terminal_notices[printed_notice_count:]]:
+    for line in [*gremlin_session.report_lines, *gremlin_session.terminal_notices[notices_before_writers:]]:
         print(_encodable_for_stream(line, sys.stderr), file=sys.stderr)
 
 

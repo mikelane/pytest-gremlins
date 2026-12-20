@@ -79,9 +79,9 @@ class DescribeReportFilesWithoutTheTerminalReporter:
     def it_says_on_stderr_where_each_report_went(self, pytester_with_markers: pytest.Pytester) -> None:
         result = _run(pytester_with_markers, _PASSING_TEST, '-p', 'no:terminal', '--gremlin-report=html,json')
 
-        errors = result.stderr.str()
-        assert 'HTML report written to:' in errors
-        assert 'JSON report written to:' in errors
+        stderr_text = result.stderr.str()
+        assert 'HTML report written to:' in stderr_text
+        assert 'JSON report written to:' in stderr_text
 
     def it_writes_the_report_of_a_run_that_fails_a_gate(self, pytester_with_markers: pytest.Pytester) -> None:
         result = _run(
@@ -149,7 +149,6 @@ class DescribeCompletenessMessageWithoutTheTerminalReporter:
 
 
 _SCORE_WITH_ERRORS = MutationScore(total=4, zapped=0, survived=0, timeout=0, error=4, pardoned=0, results=())
-_MINIMUM_ADVICE = 'to accept this, lower --gremlin-min-completeness-pct or min-completeness-pct.'
 
 
 @pytest.mark.small
@@ -176,15 +175,15 @@ class DescribeCompletenessGateAdvice:
     def it_gives_only_the_threshold_advice_when_there_is_nothing_to_see(self) -> None:
         line = completeness_gate_line(_SCORE_WITH_ERRORS, 50.0, top_errored_section=False, json_error_output=False)
 
-        assert line.endswith(f'4 errored. To {_MINIMUM_ADVICE.removeprefix("to ")}')
+        assert line.endswith('4 errored. To accept this, lower --gremlin-min-completeness-pct or min-completeness-pct.')
         assert 'See' not in line
 
 
 @pytest.mark.small
-class DescribeWriteFileReportsFailures:
+class DescribeWriteFileReports:
     """A report the writer cannot save is recorded as a failure line, never as a written one."""
 
-    def it_records_a_failure_line_and_no_written_flag_when_the_json_write_fails(self) -> None:
+    def it_records_a_failure_line_and_leaves_json_report_written_false_when_the_json_write_fails(self) -> None:
         session = GremlinSession(enabled=True, report_formats=['json'])
         score = MutationScore(total=0, zapped=0, survived=0, timeout=0, error=0, pardoned=0, results=())
 
@@ -203,7 +202,7 @@ class DescribeWriteFileReportsFailures:
 
         assert session.report_lines == ['HTML report write failed: read-only']
 
-    def it_sets_the_written_flag_when_the_json_write_succeeds(self) -> None:
+    def it_sets_json_report_written_when_the_json_write_succeeds(self) -> None:
         session = GremlinSession(enabled=True, report_formats=['json'])
         score = MutationScore(total=0, zapped=0, survived=0, timeout=0, error=0, pardoned=0, results=())
 
@@ -215,7 +214,7 @@ class DescribeWriteFileReportsFailures:
 
 
 @pytest.mark.small
-class DescribePrintReportsWrittenWithoutTerminal:
+class DescribePrintReportLinesToStderr:
     """The stderr fallback prints the report lines and only the notices raised after the earlier ones printed."""
 
     def it_prints_report_lines_then_new_notices_to_stderr(self, capsys: pytest.CaptureFixture[str]) -> None:

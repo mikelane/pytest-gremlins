@@ -68,14 +68,14 @@ _COMPLETENESS_GATE_LOWER_THRESHOLD = 'lower --gremlin-min-completeness-pct or mi
 
 def _completeness_gate_advice(*, top_errored_section: bool, json_error_output: bool) -> str:
     """Point only at the output that exists, then say what to lower to accept the result."""
-    places = []
+    error_detail_sources: list[str] = []
     if top_errored_section:
-        places.append('"Top errored gremlins" above')
+        error_detail_sources.append('"Top errored gremlins" above')
     if json_error_output:
-        places.append('the error_output field of the JSON report')
-    if not places:
+        error_detail_sources.append('the error_output field of the JSON report')
+    if not error_detail_sources:
         return f'To accept this, {_COMPLETENESS_GATE_LOWER_THRESHOLD}.'
-    return f'See {" and ".join(places)}; to accept this, {_COMPLETENESS_GATE_LOWER_THRESHOLD}.'
+    return f'See {" and ".join(error_detail_sources)}; to accept this, {_COMPLETENESS_GATE_LOWER_THRESHOLD}.'
 
 
 def completeness_gate_line(
