@@ -23,12 +23,16 @@ cache marker raised)
 - **`history.json` and the Stryker export can now hold `null` scores.** A failed run (every eligible gremlin
   errored) or a run with no eligible gremlin writes `score: null` to its history entry, and a file whose eligible
   gremlins all errored is `null` in `by_file`, where earlier versions wrote `0.0`. The Stryker report writes
-  `mutationScore: null` for the same runs. A script that reads these numbers must skip `null`. (#1201, #1225)
+  `mutationScore: null` for the same runs, and the Stryker Dashboard rejects that upload, so skip it for those runs.
+  A script that reads these numbers must skip `null`. History entries also gain `evaluation_status`, `eligible`,
+  `evaluated`, `error` and `completeness`, and `score` and `by_file` are stored unrounded, where earlier versions
+  rounded them to 2 decimals. Both Stryker files gain an `evaluation` object. (#1201, #1225)
   [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/reports/#trend-chart)
   [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/reports/#using-strykerexporter)
 
-- **The JSON report gains fields and a schema version.** `summary` adds `evaluated_score`, `completeness` and
-  `evaluation_status`, and the report adds a top-level `schema_version` (now `1`). Existing fields keep their meaning.
+- **The JSON report gains fields and a schema version.** `summary` adds `eligible`, `evaluated`, `evaluated_score`,
+  `completeness` and `evaluation_status`; each `files` entry adds `timeout`, `error`, `pardoned` and the same five
+  evaluation fields; and the report adds a top-level `schema_version` (now `1`). Existing fields keep their meaning.
   A consumer that rejects unknown keys must accept these. (#1198, #1216, #1218)
   [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/report-schema/#schema-version)
 
