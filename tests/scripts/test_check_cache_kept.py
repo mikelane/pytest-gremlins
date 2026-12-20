@@ -254,8 +254,8 @@ class _Git:
         monkeypatch.setattr(checker, 'previous_release_tag', lambda *_: tag)
         monkeypatch.setattr(checker, 'released_markers', lambda *_: PREVIOUS)
         monkeypatch.setattr(checker, '_changed_guarded_files', lambda *_: changed)
-        monkeypatch.setattr(checker, '_head_markers', lambda: head)
-        monkeypatch.setattr(checker, '_is_tagged', lambda *_: tagged)
+        monkeypatch.setattr(checker, 'head_markers', lambda: head)
+        monkeypatch.setattr(checker, 'is_tagged', lambda *_: tagged)
 
 
 @pytest.fixture

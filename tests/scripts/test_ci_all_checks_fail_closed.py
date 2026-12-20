@@ -282,12 +282,16 @@ class DescribeReleasePrJob:
             'check_cache_kept.py',
             'check_cache_bump.py',
             'check_no_wip_tests.py',
+            'check_verdict_parity.py',
         ],
     )
     def it_runs_the_release_gates_only_when_the_version_changed(self, script: str) -> None:
         assert json_text(_release_pr_step(script)['if']) == "steps.guard.outputs.version_changed == 'true'"
 
-    @pytest.mark.parametrize('script', ['scripts/check_release_docs.py', 'check_cache_kept.py', 'check_cache_bump.py'])
+    @pytest.mark.parametrize(
+        'script',
+        ['scripts/check_release_docs.py', 'check_cache_kept.py', 'check_cache_bump.py', 'check_verdict_parity.py'],
+    )
     def it_passes_the_version_to_the_gates_through_the_environment(self, script: str) -> None:
         step = _release_pr_step(script)
 
@@ -302,12 +306,14 @@ class DescribeReleasePrJob:
         ]
         gate_order = [
             next(
-                name for name in ('version_change', 'release_docs', 'cache_kept', 'cache_bump', 'no_wip') if name in run
+                name
+                for name in ('version_change', 'release_docs', 'cache_kept', 'cache_bump', 'no_wip', 'verdict_parity')
+                if name in run
             )
             for run in commands
         ]
 
-        assert gate_order == ['version_change', 'release_docs', 'cache_kept', 'cache_bump', 'no_wip']
+        assert gate_order == ['version_change', 'release_docs', 'cache_kept', 'cache_bump', 'no_wip', 'verdict_parity']
 
     def it_has_no_bypass_input(self) -> None:
         text = CI_WORKFLOW.read_text(encoding='utf-8')
