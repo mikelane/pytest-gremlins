@@ -218,7 +218,8 @@ def compare_verdicts(base: Mapping[str, str], head: Mapping[str, str]) -> Verdic
     )
 
 
-def _change_lines(diff: VerdictDiff) -> list[str]:
+def change_lines(diff: VerdictDiff) -> list[str]:
+    """Return one ``added:``, ``removed:`` or ``changed:`` line per gremlin that differs between the two runs."""
     return [
         *(f'added: {gremlin}' for gremlin in diff.added),
         *(f'removed: {gremlin}' for gremlin in diff.removed),
@@ -227,7 +228,7 @@ def _change_lines(diff: VerdictDiff) -> list[str]:
 
 
 def _describe(diff: VerdictDiff) -> str:
-    lines = _change_lines(diff)
+    lines = change_lines(diff)
     advice = CACHE_VERSION_ADVICE if diff.changes_the_gremlin_set else RUNNER_FIDELITY_ADVICE
     return '\n'.join(
         [
@@ -261,7 +262,7 @@ def check_verdicts(
     if lowered:
         message = LOWERED_MARKER_MESSAGE.format(lowered=', '.join(lowered))
         if not diff.is_empty:
-            message = '\n'.join([message, 'Gremlin verdicts on the sample project also changed:', *_change_lines(diff)])
+            message = '\n'.join([message, 'Gremlin verdicts on the sample project also changed:', *change_lines(diff)])
         if released is None:
             return f'{message}\n{NO_RELEASE_MESSAGE}'
         below_release = head_markers.lowered_from(released)

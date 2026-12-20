@@ -239,8 +239,8 @@ def _stub_environment(
 
     monkeypatch.setattr(parity, 'previous_release_tag', lambda *_: tag)
     monkeypatch.setattr(parity, 'released_markers', lambda *_: previous_markers)
-    monkeypatch.setattr(parity, '_candidate_markers', lambda: MARKERS)
-    monkeypatch.setattr(parity, '_is_tagged', lambda *_: tagged)
+    monkeypatch.setattr(parity, 'head_markers', lambda: MARKERS)
+    monkeypatch.setattr(parity, 'is_tagged', lambda *_: tagged)
     monkeypatch.setattr(parity, '_four_runs', four_runs)
     monkeypatch.setattr(parity, '_installed_version', lambda *_: (tag or '').removeprefix('v'))
     return ran
@@ -636,17 +636,14 @@ class DescribeMainExitCodes:
 
         assert raised.value.code == 2
 
-    def it_names_the_candidate_marker_files_when_a_marker_assignment_is_missing(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
+    def it_names_the_candidate_marker_files_when_a_marker_assignment_is_missing(self, tmp_path: Path) -> None:
         for relative in (parity.VERSIONS_PATH, parity.INCREMENTAL_PATH):
             marker_file = tmp_path / relative
             marker_file.parent.mkdir(parents=True, exist_ok=True)
             marker_file.write_text('x = 1\n', encoding='utf-8')
-        monkeypatch.setattr(parity, 'REPO_ROOT', tmp_path)
 
         with pytest.raises(parity.CannotCheckError, match='assignment not found'):
-            parity._candidate_markers()
+            parity.head_markers(tmp_path)
 
     def it_still_exits_zero_when_the_job_summary_cannot_be_written(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]

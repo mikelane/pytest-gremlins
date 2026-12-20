@@ -57,13 +57,16 @@ import time
 import traceback
 
 from check_cache_kept import (
+    changelog_preamble,
+    head_markers,
+    is_tagged,
     previous_release_tag,
     prose_only,
+    read_changelog,
 )
 from check_release_docs import (
     DEFAULT_CHANGELOG,
     CannotCheckError,
-    entry_preamble,
     newest_version,
 )
 from check_verdict_change import (
@@ -74,10 +77,8 @@ from check_verdict_change import (
     SAMPLE_DIR,
     VERSIONS_PATH,
     Markers,
-    VerdictDiff,
     compare_verdicts,
-    git_output,
-    parse_markers,
+    change_lines,
     released_markers,
     verdicts_from_report,
 )
@@ -95,6 +96,7 @@ OWN_DISTRIBUTION = 'pytest-gremlins'
 
 __all__ = [
     'CacheCounts',
+    'Markers',
     'Run',
     'check_parity',
     'main',
@@ -164,19 +166,11 @@ def runs_without_cache_evidence(*, previous: Run, cold: Run, warm: Run, seeded: 
     return [name for name, run in named.items() if run.cache is None]
 
 
-def _change_lines(diff: VerdictDiff) -> list[str]:
-    return [
-        *(f'added: {gremlin}' for gremlin in diff.added),
-        *(f'removed: {gremlin}' for gremlin in diff.removed),
-        *(f'changed: {change}' for change in diff.changed),
-    ]
-
-
 def _drift(label: str, reference: str, expected: Mapping[str, str], actual: Mapping[str, str]) -> list[str]:
     diff = compare_verdicts(expected, actual)
     if diff.is_empty:
         return []
-    return [f'{label} differs from {reference}:', *_change_lines(diff)]
+    return [f'{label} differs from {reference}:', *change_lines(diff)]
 
 
 def _lookups(cold: Run) -> int:
@@ -240,7 +234,7 @@ def _release_problems(previous: Run, cold: Run, preamble: str) -> list[str]:
         return []
     drift = [
         'verdicts changed between the previous release (run 1) and the candidate (run 2):',
-        *_change_lines(diff),
+        *change_lines(diff),
     ]
     if reasons:
         return [
@@ -388,38 +382,6 @@ def _install_previous_release(tag: str, scratch: Path, candidate_python: str) ->
     return python
 
 
-def _candidate_markers() -> Markers:
-    versions = (REPO_ROOT / VERSIONS_PATH).read_text(encoding='utf-8')
-    incremental = (REPO_ROOT / INCREMENTAL_PATH).read_text(encoding='utf-8')
-    markers = parse_markers(versions, incremental)
-    if markers is None:
-        raise CannotCheckError(
-            f'cannot read the cache markers from {VERSIONS_PATH} and {INCREMENTAL_PATH} '
-            '(CACHE_VERSION / RUNNER_FIDELITY_VERSION assignment not found)'
-        )
-    return markers
-
-
-def _is_tagged(version: str) -> bool:
-    return git_output(REPO_ROOT, 'rev-parse', '-q', '--verify', f'refs/tags/v{version}^{{commit}}') is not None
-
-
-def _read_changelog(path: Path) -> str:
-    try:
-        return path.read_bytes().decode('utf-8')
-    except OSError as error:
-        raise CannotCheckError(f'cannot read {path}: {error}') from error
-
-
-def _preamble(changelog: str, version: str) -> str:
-    preamble = entry_preamble(changelog, version)
-    if preamble is None:
-        raise CannotCheckError(
-            f'the changelog has no "## v{version}" entry; add the entry (scripts/prepare_release.py writes it)'
-        )
-    return preamble
-
-
 def _four_runs(previous_python: str, workdir: Path, sample: Path, tag: str) -> tuple[Run, Run, Run, Run]:
     """Run the sample the four ways in ``workdir``; the cache is part of the keys, so the path never changes."""
     cache_dir = workdir / '.gremlins_cache'
@@ -547,12 +509,12 @@ def _require_a_cold_previous_run(previous: Run, tag: str) -> None:
 
 def _check(args: argparse.Namespace) -> tuple[str, list[str], list[str]]:
     """Run the gate; return the version checked, its problems, and the lines to print."""
-    changelog = _read_changelog(args.changelog)
+    changelog = read_changelog(args.changelog)
     version = newest_version(changelog) if args.newest else str(args.version)
     version = version.removeprefix('v')
     if not version:
         raise CannotCheckError('the version is empty')
-    if args.newest and _is_tagged(version):
+    if args.newest and is_tagged(version):
         return version, [], [f'v{version} is already released; changes since then are checked with the next entry.']
     tag = previous_release_tag(None if args.newest else version)
     if tag is None:
@@ -563,7 +525,7 @@ def _check(args: argparse.Namespace) -> tuple[str, list[str], list[str]]:
             f'cannot read the cache markers at {tag} ({VERSIONS_PATH}, {INCREMENTAL_PATH}); '
             'the tag may be missing: fetch tags (fetch-depth: 0)'
         )
-    markers_equal = previous_markers == _candidate_markers()
+    markers_equal = previous_markers == head_markers()
 
     runs = _runs_against(args, tag)
     previous, cold, warm, seeded = runs
@@ -577,7 +539,7 @@ def _check(args: argparse.Namespace) -> tuple[str, list[str], list[str]]:
         )
     _require_a_cold_previous_run(previous, tag)
     needs_reason = not compare_verdicts(previous.verdicts, cold.verdicts).is_empty
-    preamble = _preamble(changelog, version) if needs_reason else ''
+    preamble = changelog_preamble(changelog, version) if needs_reason else ''
     problems = check_parity(previous, cold, warm, seeded, markers_equal=markers_equal, preamble=preamble)
     return version, problems, [f'Compared {tag} with the {version} release on {len(cold.verdicts)} gremlins.', *lines]
 
