@@ -4,10 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import (
-    TYPE_CHECKING,
-    cast,
-)
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -52,12 +49,10 @@ def mixed_verdicts_score(make_result: MakeResult) -> MutationScore:
 _FILE_CHART = re.compile(r"labels: (\[[^\n]*\]),\s+datasets: \[\{\s+label: 'Score %',\s+data: (\[[^\n]*\]),")
 
 
-def _file_chart(score: MutationScore) -> tuple[list[str], list[float]]:
+def _file_chart(score: MutationScore) -> tuple[object, object]:
     match = _FILE_CHART.search(HtmlReporter().to_html(score))
     assert match is not None, 'the report has no per-file bar chart'
-    labels = cast('list[str]', json.loads(match.group(1)))
-    scores = cast('list[float]', json.loads(match.group(2)))
-    return labels, scores
+    return json.loads(match.group(1)), json.loads(match.group(2))
 
 
 def _recorded_by_file(tmp_path: Path, score: MutationScore) -> dict[str, object]:
