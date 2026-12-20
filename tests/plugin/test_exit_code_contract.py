@@ -157,6 +157,13 @@ EXIT_2_BASELINE_RUN = ExitPath(
     _same_code_in_serial_and_xdist(pytest.ExitCode.INTERRUPTED),
     reason='baseline test session was interrupted; rerun it to completion first',
 )
+EXIT_4_BASELINE_RUN = ExitPath(
+    _COMPARISON_SAMPLE,
+    _test_that_exits_the_baseline_with(4),
+    (),
+    _USAGE,
+    reason='skipping mutation testing because pytest reported a usage error (exit 4)',
+)
 COLLECT_ONLY_RUN = ExitPath(
     _COMPARISON_SAMPLE,
     _KILLING_TEST,
@@ -164,8 +171,10 @@ COLLECT_ONLY_RUN = ExitPath(
     _OK,
     reason='--collect-only detected, skipping mutation testing',
 )
-# pytest-xdist crashes on pytest.exit inside a test (INTERNALERROR, exit 3) for any returncode, with or without
-# --gremlins, so only the serial run keeps the returncode the test asked for.
+# pytest-xdist itself crashes on pytest.exit(returncode=0 or 1) inside a test (INTERNALERROR, exit 3, an
+# `assert not crashitem` in xdist's dsession.py), with or without --gremlins. That is pytest-xdist behavior that
+# pytest-gremlins does not promise: it is pinned here only so that we notice when a fixed xdist release changes it,
+# and then the row is updated without an upgrade note.
 _XDIST_CRASH = pytest.ExitCode.INTERNAL_ERROR
 EXIT_0_BASELINE_RUN = ExitPath(
     _COMPARISON_SAMPLE,
@@ -211,6 +220,7 @@ _ROWS = (
     ('no-tests-collected', NO_TESTS_RUN),
     ('interrupted-baseline', INTERRUPTED_BASELINE_RUN),
     ('pytest-exit-2-in-baseline', EXIT_2_BASELINE_RUN),
+    ('pytest-exit-4-in-baseline', EXIT_4_BASELINE_RUN),
     ('collect-only', COLLECT_ONLY_RUN),
     ('pytest-exit-0-in-baseline', EXIT_0_BASELINE_RUN),
     ('pytest-exit-1-in-baseline', EXIT_1_BASELINE_RUN),
