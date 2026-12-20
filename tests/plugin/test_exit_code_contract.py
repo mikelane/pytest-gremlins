@@ -3,11 +3,17 @@
 CI pipelines branch on the exit code, so each path is pinned here by its exact value. A new exit path, or a changed
 code on an old one, fails one of these rows and has to be a deliberate, documented change
 (``docs/guide/exit-codes.md``).
+
+This file pins only the exit code and the printed reason for each path. The mechanics of each gate are tested in the
+per-feature files (``test_min_completeness_gate.py``, ``test_exit_gates_without_terminal.py`` and
+``test_invalid_toml_usage_error.py``).
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Literal
 
 import pytest
 
@@ -47,10 +53,13 @@ _UNIMPORTABLE_TEST = 'import module_that_does_not_exist\n\n\ndef test_never_coll
 _ABORTING_TEST = (
     'import pytest\n\n\ndef test_aborts_the_baseline():\n    pytest.exit("stop the baseline", returncode=3)\n'
 )
-_NO_TESTS = 'x = 1\n'
+_TEST_FILE_WITHOUT_TESTS = 'x = 1\n'
 
 
-def _everywhere(code: pytest.ExitCode) -> dict[str, pytest.ExitCode]:
+XdistMode = Literal['serial', 'xdist']
+
+
+def _same_code_in_serial_and_xdist(code: pytest.ExitCode) -> Mapping[XdistMode, pytest.ExitCode]:
     return {'serial': code, 'xdist': code}
 
 
@@ -58,18 +67,18 @@ def _everywhere(code: pytest.ExitCode) -> dict[str, pytest.ExitCode]:
 class ExitPath:
     """One kind of run: the project files it runs on, the extra options it gets and the code it must exit with."""
 
-    sample: str
-    test: str
+    sample_source: str
+    test_source: str
     args: tuple[str, ...]
-    expected: dict[str, pytest.ExitCode]
+    expected_by_mode: Mapping[XdistMode, pytest.ExitCode]
     # Text the run prints (stdout or stderr, terminal reporter on or off) to say why it exited, so a row cannot pass
     # on the right code from the wrong path. Empty for the runs that exit 0: they print nothing in every mode.
     reason: str = ''
 
 
-_OK = _everywhere(pytest.ExitCode.OK)
-_FAILED = _everywhere(pytest.ExitCode.TESTS_FAILED)
-_USAGE = _everywhere(pytest.ExitCode.USAGE_ERROR)
+_OK = _same_code_in_serial_and_xdist(pytest.ExitCode.OK)
+_FAILED = _same_code_in_serial_and_xdist(pytest.ExitCode.TESTS_FAILED)
+_USAGE = _same_code_in_serial_and_xdist(pytest.ExitCode.USAGE_ERROR)
 
 PASSING_RUN = ExitPath(_COMPARISON_SAMPLE, _KILLING_TEST, (), _OK)
 SURVIVORS_RUN = ExitPath(_COMPARISON_SAMPLE, _SURVIVING_TEST, (), _OK)
@@ -115,14 +124,14 @@ ABORTED_BASELINE_RUN = ExitPath(
     _COMPARISON_SAMPLE,
     _ABORTING_TEST,
     (),
-    _everywhere(pytest.ExitCode.INTERNAL_ERROR),
+    _same_code_in_serial_and_xdist(pytest.ExitCode.INTERNAL_ERROR),
     reason='the baseline run ended with exit code 3',
 )
 NO_TESTS_RUN = ExitPath(
     _COMPARISON_SAMPLE,
-    _NO_TESTS,
+    _TEST_FILE_WITHOUT_TESTS,
     (),
-    _everywhere(pytest.ExitCode.NO_TESTS_COLLECTED),
+    _same_code_in_serial_and_xdist(pytest.ExitCode.NO_TESTS_COLLECTED),
     reason='no tests were collected',
 )
 INVALID_OPTION_RUN = ExitPath(
@@ -146,8 +155,8 @@ _ROWS = (
     ('all-errored-without-a-gate', ALL_ERRORED_RUN),
     ('too-few-verdicts', COMPLETENESS_GATE_RUN),
     ('strict-pardons', STRICT_PARDONS_RUN),
-    ('max-pardons', MAX_PARDONS_RUN),
-    ('max-pardons-pct', MAX_PARDONS_PCT_RUN),
+    ('max-pardons-count', MAX_PARDONS_RUN),
+    ('max-pardons-percentage', MAX_PARDONS_PCT_RUN),
     ('failing-baseline', FAILING_BASELINE_RUN),
     ('collection-error', COLLECTION_ERROR_RUN),
     ('aborted-baseline', ABORTED_BASELINE_RUN),
@@ -179,14 +188,14 @@ class DescribeExitCodeContract:
         pytester_with_markers: pytest.Pytester,
         exit_path: ExitPath,
         terminal_args: tuple[str, ...],
-        xdist_mode: str,
+        xdist_mode: XdistMode,
         xdist_args: tuple[str, ...],
     ) -> None:
-        pytester_with_markers.makepyfile(sample=exit_path.sample, test_sample=exit_path.test)
+        pytester_with_markers.makepyfile(sample=exit_path.sample_source, test_sample=exit_path.test_source)
 
         result = pytester_with_markers.runpytest_subprocess(*_COMMON_ARGS, *exit_path.args, *terminal_args, *xdist_args)
 
-        assert result.ret == exit_path.expected[xdist_mode]
+        assert result.ret == exit_path.expected_by_mode[xdist_mode]
 
     @pytest.mark.parametrize('exit_path', REASONED_EXIT_PATHS)
     @pytest.mark.parametrize('terminal_args', TERMINAL_MODES)
@@ -196,7 +205,7 @@ class DescribeExitCodeContract:
         exit_path: ExitPath,
         terminal_args: tuple[str, ...],
     ) -> None:
-        pytester_with_markers.makepyfile(sample=exit_path.sample, test_sample=exit_path.test)
+        pytester_with_markers.makepyfile(sample=exit_path.sample_source, test_sample=exit_path.test_source)
 
         result = pytester_with_markers.runpytest_subprocess(*_COMMON_ARGS, *exit_path.args, *terminal_args)
 

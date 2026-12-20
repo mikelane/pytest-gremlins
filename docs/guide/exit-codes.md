@@ -37,7 +37,9 @@ A non-zero exit code that is already set is kept: a gate turns only exit code 0 
 - `DescribeExitCodeContract` runs a real `pytest --gremlins` in a child process for each row's path (a passing run,
   survivors, an all-errored run, the completeness gate, each pardon gate, a failing baseline, a collection error, an
   aborted baseline, no tests collected, an invalid option and a removed executor). It runs each path with the terminal
-  reporter on and off, and serially and with `-n 2`, and asserts the exact exit code.
+  reporter on and off, and serially and with `-n 2`. `it_exits_with_the_pinned_code` asserts the exact exit code.
+  `it_says_why_it_exited_in_its_output` asserts that each non-zero path also prints its reason, with the terminal
+  reporter on and off, so a row cannot pass on the right code from the wrong path.
 
 A change to the expected value in any row of that test is a contract change. So is a new exit path: add a row for it
 here and in the table above.
