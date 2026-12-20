@@ -46,10 +46,10 @@ import sys
 from packaging.version import InvalidVersion, Version
 
 from check_cache_kept import (
-    _head_markers,
-    _is_tagged,
-    _read_changelog,
+    head_markers,
+    is_tagged,
     previous_release_tag,
+    read_changelog,
 )
 from check_release_docs import (
     DEFAULT_CHANGELOG,
@@ -187,20 +187,20 @@ def markers_changed_since_last_release(repo: Path) -> tuple[str, list[str]] | No
     if tag is None or previous_markers is None:
         return None
     try:
-        head_markers = _head_markers(repo)
+        head = head_markers(repo)
     except (CannotCheckError, OSError, UnicodeDecodeError):
         return None
-    return tag.removeprefix('v'), changed_markers(previous_markers, head_markers)
+    return tag.removeprefix('v'), changed_markers(previous_markers, head)
 
 
 def _check(args: argparse.Namespace) -> tuple[str, list[str], str]:
     """Run the check for the parsed arguments; return the version checked, its problems and the message on a pass."""
-    changelog = _read_changelog(args.changelog)
+    changelog = read_changelog(args.changelog)
     version = newest_version(changelog) if args.newest else str(args.version)
     version = version.removeprefix('v')
     if not version:
         raise CannotCheckError('the version is empty')
-    if args.newest and _is_tagged(version):
+    if args.newest and is_tagged(version):
         return (
             version,
             [],
@@ -212,13 +212,11 @@ def _check(args: argparse.Namespace) -> tuple[str, list[str], str]:
     previous_markers = released_markers(previous_tag)
     if previous_markers is None:
         raise CannotCheckError(f'cannot read the cache markers at {previous_tag}')
-    head_markers = _head_markers()
-    bullets = upgrade_note_bullets(changelog, version) if changed_markers(previous_markers, head_markers) else []
+    head = head_markers()
+    bullets = upgrade_note_bullets(changelog, version) if changed_markers(previous_markers, head) else []
     if bullets is None:
         raise CannotCheckError(f'the changelog has no "## v{version}" entry')
-    problems = check_cache_bump(
-        previous_markers, head_markers, previous_tag.removeprefix('v'), version, bullets=bullets
-    )
+    problems = check_cache_bump(previous_markers, head, previous_tag.removeprefix('v'), version, bullets=bullets)
     return version, problems, f'The {version} release changes no cache marker, or is a minor release that explains it.'
 
 

@@ -391,8 +391,8 @@ class _StubbedGitReaders:
     ) -> None:
         monkeypatch.setattr(checker, 'previous_release_tag', lambda *_: tag)
         monkeypatch.setattr(checker, 'released_markers', lambda *_: PREVIOUS)
-        monkeypatch.setattr(checker, '_head_markers', lambda: head)
-        monkeypatch.setattr(checker, '_is_tagged', lambda *_: tagged)
+        monkeypatch.setattr(checker, 'head_markers', lambda: head)
+        monkeypatch.setattr(checker, 'is_tagged', lambda *_: tagged)
 
 
 @pytest.fixture
@@ -549,7 +549,7 @@ class DescribeMain:
         def unreadable() -> object:
             raise docs_gate.CannotCheckError('cannot read the cache markers')
 
-        monkeypatch.setattr(checker, '_head_markers', unreadable)
+        monkeypatch.setattr(checker, 'head_markers', unreadable)
 
         assert checker.main(['--newest', '--changelog', str(changelog)]) == 2
 
@@ -561,7 +561,7 @@ class DescribeMain:
         def broken() -> object:
             raise FileNotFoundError('src/pytest_gremlins/cache/versions.py')
 
-        monkeypatch.setattr(checker, '_head_markers', broken)
+        monkeypatch.setattr(checker, 'head_markers', broken)
 
         assert checker.main(['--newest', '--changelog', str(changelog)]) == 2
         assert 'unexpected FileNotFoundError' in capsys.readouterr().err

@@ -193,6 +193,9 @@ A hand-pushed `v*` tag still runs `release.yml`, gated by `verify-tag`, `ci-gate
 `attrs-compat` and `verify-wheel`. It skips the release PR version guard and the `tag_release.py` commit checks
 (the tag on the version-changing commit, from exactly one merged pull request), so do not push release tags by hand.
 
+What patch, minor and major releases may change, and which gate enforces each rule, is in
+`docs/guide/compatibility.md`. Keep it in step when you add or change a release gate.
+
 1. Run `scripts/prepare_release.py` (see "Preparing the release branch"). It creates `release/v<version>` with the
    version bump and a changelog entry to fill in.
 2. Fill in the entry, commit signed, push and open the PR. The `Release PR Gates` job checks it.
@@ -397,6 +400,26 @@ already-tagged pass), exits 1 naming each problem, exits 2 when it could not run
 a patch release cut from an older tag that changes a marker, is tracked in #1015.
 <!-- cspell:ignore rebuil -->
 
+**Verdict parity at release time.** `scripts/check_verdict_parity.py` runs pytest-gremlins with `--gremlin-cache` on the
+fixed sample project (`tests/fixtures/verdict_sample/`) four ways, always in the same directory because the cache keys
+include the path: (1) the previous release, cold; (2) the candidate, cold; (3) the candidate on the cache run 2 wrote;
+(4) the candidate on the cache run 1 wrote. The previous release is the newest `v*` tag reachable from the release, not
+counting its own tag; the gate installs it from that tag's source with the candidate's dependencies (`uv`). Runs 2 and 3
+must match for every gremlin and run 3 must read every gremlin from the cache; run 4 must match run 2 and must reuse
+every cached verdict when both markers equal their previous-release values, or none when either was raised (any partial
+reuse mixes in old verdicts). Runs 1 and 2 must match unless the entry's prose before its first `###` heading has a
+`(verdicts changed: <reason>)` line, parsed like `(cache kept: <reason>)` (lowercase, non-empty reason, not in a code
+span or block). The evidence is the `Cache: N hits, M misses` line each run prints; a run without it exits 2 rather
+than passing. Run 1 must prove it is the previous release (its interpreter reports the tag's version) and that it
+started cold and left a cache behind, or the gate exits 2. Cold and warm wall times go to stdout and the job summary.
+It needs network access (PyPI, for the previous release's build backend and dependencies). It exits 1 naming each
+drifting gremlin, exits 2 when it could not run, and has no bypass: no workflow input or variable skips it, and the
+`--previous-python`, `--sample` and `--workdir` options exist for tests and local runs while the workflows pass none.
+It runs in the `Release PR Gates` job (last gate, only when the version changed) and in the `verdict-parity` job of
+`release.yml`, which `build` needs; it does not run in the `CHANGELOG.md` check of an ordinary PR because it takes about
+two minutes. A test fails when a built-in operator family has no gremlin on the sample, so a new family must extend
+`sample.py` (which also changes the per-PR verdict check's input).
+
 **Release CI gate and wip gate.** `release.yml` does not rerun the OS x Python test matrix. Its `ci-gate` job runs
 `scripts/check_ci_passed.py` for the tagged commit: it looks up the `ci.yml` `push` run by SHA (not by branch) and
 passes only when the run concluded `success` and every `Test (Python ..., ...)` and `Test (pytest ...)` job concluded
@@ -445,9 +468,9 @@ changed when either `[project].version` or `__version__` in `src/pytest_gremlins
 must be equal at `HEAD`. A pull request that changes the version must come from `release/v<version>` (the exact string,
 prerelease included, e.g. `release/v1.15.0b0`), change only `pyproject.toml`, `uv.lock`,
 `src/pytest_gremlins/__init__.py` and `CHANGELOG.md`, and have a topmost changelog entry for that version. Only then
-does the job run the docs gate, the cache gate, the cache-bump gate and the wip gate, so this is the place where the
-release PR gets checked, and a `wip` test never blocks an ordinary pull request. A version that is not PEP 440 shaped,
-or a missing or non-literal `__version__`, exits 2. Exit 2 is never a pass, and there is no bypass.
+does the job run the docs gate, the cache gate, the cache-bump gate, the wip gate and the verdict-parity gate, so this is
+the place where the release PR gets checked, and a `wip` test never blocks an ordinary pull request. A version that is
+not PEP 440 shaped, or a missing or non-literal `__version__`, exits 2. Exit 2 is never a pass, and there is no bypass.
 
 **Preparing the release branch.** `uv run python scripts/prepare_release.py [--increment PATCH|MINOR|MAJOR]
 [--prerelease alpha|beta|rc]` builds the release branch locally. It refuses on `main`, with a dirty tree, when HEAD is

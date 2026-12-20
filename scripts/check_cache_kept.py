@@ -65,11 +65,31 @@ LINE_FORMAT = '(cache kept: <reason>)'
 CACHE_KEPT_ANY_CASE = re.compile(r'\(cache kept:', re.IGNORECASE)
 INDENTED_CODE_LINE = re.compile(r'^(?: {0,3}\t| {4}).*$', re.MULTILINE)
 
-__all__ = ['GIT', 'cache_kept_reasons', 'check_cache_kept', 'main', 'needs_cache_kept_line', 'previous_release_tag']
+__all__ = [
+    'GIT',
+    'cache_kept_reasons',
+    'changelog_preamble',
+    'check_cache_kept',
+    'head_markers',
+    'is_tagged',
+    'main',
+    'needs_cache_kept_line',
+    'previous_release_tag',
+    'prose_only',
+    'read_changelog',
+]
 
 
-def _prose_only(preamble: str) -> str:
-    """Return ``preamble`` without indented code blocks and code spans."""
+def prose_only(preamble: str) -> str:
+    """Return ``preamble`` without indented code blocks and code spans.
+
+    Args:
+        preamble: The changelog entry's prose before its first ``###`` heading.
+
+    Returns:
+        The text a reader sees as prose, which is where a ``(cache kept: ...)`` or ``(verdicts changed: ...)`` line
+        counts.
+    """
     return CODE_SPAN.sub('', INDENTED_CODE_LINE.sub('', preamble))
 
 
@@ -84,7 +104,7 @@ def cache_kept_reasons(preamble: str) -> list[str]:
     Returns:
         One reason per ``(cache kept: ...)`` line, in order; a line with no reason gives an empty string.
     """
-    visible = _prose_only(preamble)
+    visible = prose_only(preamble)
     return [match.group(1).strip() for match in CACHE_KEPT.finditer(visible)]
 
 
@@ -125,7 +145,7 @@ def check_cache_kept(changed: Sequence[str], previous: Markers, head: Markers, p
             f'the {LINE_FORMAT} line has an empty reason; say why the cached verdicts stay valid after changes to '
             f'{files}'
         ]
-    if CACHE_KEPT_ANY_CASE.search(_prose_only(preamble)):
+    if CACHE_KEPT_ANY_CASE.search(prose_only(preamble)):
         return [f'the {LINE_FORMAT} line must be spelled in lowercase, exactly as shown, to be recognized']
     return [
         f'guarded code changed since the previous release ({files}), but neither CACHE_VERSION nor '
@@ -152,18 +172,21 @@ def previous_release_tag(version: str | None, repo: Path = REPO_ROOT) -> str | N
     return tag.strip() if tag is not None and tag != '' else None
 
 
-def _is_tagged(version: str, repo: Path = REPO_ROOT) -> bool:
+def is_tagged(version: str, repo: Path = REPO_ROOT) -> bool:
     """Return whether the release tag ``v<version>`` exists, so that version is already released."""
     return git_output(repo, 'rev-parse', '-q', '--verify', f'refs/tags/v{version}^{{commit}}') is not None
 
 
-def _head_markers(repo: Path = REPO_ROOT) -> Markers:
+def head_markers(repo: Path = REPO_ROOT) -> Markers:
     """Return the cache markers of the working tree; raise ``CannotCheckError`` when they cannot be parsed."""
     versions = (repo / VERSIONS_PATH).read_text(encoding='utf-8')
     incremental = (repo / INCREMENTAL_PATH).read_text(encoding='utf-8')
     markers = parse_markers(versions, incremental)
     if markers is None:
-        raise CannotCheckError(f'cannot read the cache markers from {VERSIONS_PATH} and {INCREMENTAL_PATH}')
+        raise CannotCheckError(
+            f'cannot read the cache markers from {VERSIONS_PATH} and {INCREMENTAL_PATH} '
+            '(CACHE_VERSION / RUNNER_FIDELITY_VERSION assignment not found)'
+        )
     return markers
 
 
@@ -174,7 +197,7 @@ def _changed_guarded_files(previous_tag: str) -> list[str]:
     return guarded_changes(changed, deleted, guarded_repo_paths())
 
 
-def _read_changelog(path: Path) -> str:
+def read_changelog(path: Path) -> str:
     """Return the changelog text, decoded strictly as UTF-8 with its line breaks unchanged."""
     try:
         return path.read_bytes().decode('utf-8')
@@ -182,22 +205,24 @@ def _read_changelog(path: Path) -> str:
         raise CannotCheckError(f'cannot read {path}: {error}') from error
 
 
-def _preamble(changelog: str, version: str) -> str:
+def changelog_preamble(changelog: str, version: str) -> str:
     """Return the preamble of the ``version`` entry; raise ``CannotCheckError`` when the entry is missing."""
     preamble = entry_preamble(changelog, version)
     if preamble is None:
-        raise CannotCheckError(f'the changelog has no "## v{version}" entry')
+        raise CannotCheckError(
+            f'the changelog has no "## v{version}" entry; add the entry (scripts/prepare_release.py writes it)'
+        )
     return preamble
 
 
 def _check(args: argparse.Namespace) -> tuple[str, list[str], str]:
     """Run the check for the parsed arguments; return the version checked, its problems and the message on a pass."""
-    changelog = _read_changelog(args.changelog)
+    changelog = read_changelog(args.changelog)
     version = newest_version(changelog) if args.newest else str(args.version)
     version = version.removeprefix('v')
     if not version:
         raise CannotCheckError('the version is empty')
-    if args.newest and _is_tagged(version):
+    if args.newest and is_tagged(version):
         # The release gates checked this entry when it shipped. Later changes belong to the next entry, and a
         # released entry must not be edited to cover them, so there is nothing to check until that entry exists.
         return (
@@ -213,8 +238,8 @@ def _check(args: argparse.Namespace) -> tuple[str, list[str], str]:
     if previous is None:
         raise CannotCheckError(f'cannot read the cache markers at {previous_tag}')
     changed = _changed_guarded_files(previous_tag)
-    head = _head_markers()
-    preamble = _preamble(changelog, version) if needs_cache_kept_line(changed, previous, head) else ''
+    head = head_markers()
+    preamble = changelog_preamble(changelog, version) if needs_cache_kept_line(changed, previous, head) else ''
     passed = f'The {version} release changes no guarded code, raises a cache marker, or states why it keeps the cache.'
     return version, check_cache_kept(changed, previous, head, preamble), passed
 

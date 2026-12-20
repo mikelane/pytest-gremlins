@@ -207,6 +207,7 @@ class DescribeReleaseWorkflowCheckout:
             'benchmark',
             'attrs-compat',
             'large-tests',
+            'verdict-parity',
             'build',
             'github-release',
         }
