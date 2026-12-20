@@ -112,6 +112,48 @@ The check runs in the same three places as the release docs gate: the `CHANGELOG
 environment variable or workflow input skips it. To run it locally, fetch the tags and run
 `uv run python scripts/check_cache_kept.py --newest`. A lowered marker is rejected by the per-PR check, not by this one.
 
+## Release Verdict Parity
+
+Projects that keep `.gremlins_cache/` between CI runs gate merges on the score, so a release that changes verdicts, or
+returns a cached verdict that is no longer right, changes their results. The cache-marker checks above only prove a
+marker was raised. `scripts/check_verdict_parity.py` checks the verdicts themselves. It runs pytest-gremlins with
+`--gremlin-cache` on the sample project in `tests/fixtures/verdict_sample/` four ways, always in the same directory
+because the cache keys include the path:
+
+1. the previous release (the newest `v*` tag reachable from the release, not counting its own tag), cold cache
+2. the release, cold cache
+3. the release, on the cache that run 2 wrote
+4. the release, on the cache that run 1 wrote
+
+The release fails when:
+
+- Runs 2 and 3 differ for any gremlin, or run 3 did not read every gremlin from the cache. A warm run that re-executes
+  everything would match trivially, so the check reads the `Cache: N hits, M misses` line of the run.
+- Run 4 differs from run 2 for any gremlin, or the old cache was neither reused nor discarded as the markers say. With
+  `CACHE_VERSION` and `RUNNER_FIDELITY_VERSION` unchanged since the previous release, every gremlin must come from the
+  old cache. With either raised, none may. Anything in between mixes in verdicts of the old release.
+- Runs 1 and 2 differ for any gremlin, unless the release's `CHANGELOG.md` entry has a `(verdicts changed: <reason>)`
+  line.
+
+Write the line like the `(cache kept: <reason>)` line above: in the entry's prose before its first `###` heading,
+spelled in lowercase with a non-empty reason, and not in a code span, code block, HTML comment or code fence. The
+reason is public and is reviewed in the changelog PR.
+
+```markdown
+(verdicts changed: a flaky test that passed on rerun now counts as a survivor)
+```
+
+The sample has to give every built-in operator family something to mutate; a test fails when a family has no gremlin
+in it. The job prints the wall time of each run and the speedup of run 3 over run 2 to its log and job summary, so a
+lost warm-cache speedup is visible.
+
+The check runs in the `Release PR Gates` job on the release PR and in the `verdict-parity` job of `release.yml`, which
+`build` needs. It takes about two minutes and does not run in the `CHANGELOG.md` check of an ordinary PR. It exits 1
+and names each changed gremlin, and exits 2 when it could not run (no earlier tag, a run wrote no report, or a run
+printed no cache summary). There is no bypass: no flag, environment variable or workflow input skips it. To run it
+locally, fetch the tags and run `uv run python scripts/check_verdict_parity.py <version>`; it builds the previous
+release's environment with `uv`.
+
 ## Release CI Gate and wip Tests
 
 A release does not rerun the OS and Python test matrix. Main CI already ran it on the commit the tag points at, so the
