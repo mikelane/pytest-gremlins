@@ -26,7 +26,8 @@ cache marker raised)
   `mutationScore: null` for the same runs, and the Stryker Dashboard rejects that upload, so skip it for those runs.
   A script that reads these numbers must skip `null`. History entries also gain `evaluation_status`, `eligible`,
   `evaluated`, `error` and `completeness`, and `score` and `by_file` are stored unrounded, where earlier versions
-  rounded them to 2 decimals. Both Stryker files gain an `evaluation` object. (#1201, #1225)
+  rounded them to 2 decimals. The full Stryker report gains an `evaluation` object under `config.pytestGremlins`.
+  (#1201, #1225)
   [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/reports/#trend-chart)
   [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/reports/#using-strykerexporter)
 
