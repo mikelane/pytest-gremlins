@@ -91,7 +91,7 @@ UV = shutil.which('uv') or 'uv'
 RUN_TIMEOUT_SECONDS = 900
 TAIL_LINES = 40
 ENVIRONMENT_VARIABLES_THAT_CHANGE_PLUGINS = ('PYTHONPATH', 'PYTEST_ADDOPTS', 'PYTEST_PLUGINS')
-OWN_DISTRIBUTION = re.compile(r'^(-e\b|pytest[-_.]gremlins\b)', re.IGNORECASE)
+OWN_DISTRIBUTION = 'pytest-gremlins'
 
 __all__ = [
     'CacheCounts',
@@ -153,9 +153,14 @@ def verdicts_changed_reasons(preamble: str) -> list[str]:
     return [match.group(1).strip() for match in VERDICTS_CHANGED.finditer(prose_only(preamble))]
 
 
-def runs_without_cache_evidence(*, cold: Run, warm: Run, seeded: Run) -> list[str]:
-    """Name each candidate run that printed no cache summary, so it cannot prove what the cache did."""
-    named = {'the cold run': cold, 'the warm run': warm, 'the seeded run': seeded}
+def runs_without_cache_evidence(*, previous: Run, cold: Run, warm: Run, seeded: Run) -> list[str]:
+    """Name each run that printed no cache summary, so it cannot prove what the cache did."""
+    named = {
+        'the previous release run': previous,
+        'the cold run': cold,
+        'the warm run': warm,
+        'the seeded run': seeded,
+    }
     return [name for name, run in named.items() if run.cache is None]
 
 
@@ -174,16 +179,22 @@ def _drift(label: str, reference: str, expected: Mapping[str, str], actual: Mapp
     return [f'{label} differs from {reference}:', *_change_lines(diff)]
 
 
-def _reused_everything(cache: CacheCounts, gremlins: int) -> bool:
-    return cache.hits == gremlins and cache.misses == 0
+def _lookups(cold: Run) -> int:
+    """The gremlins the cold run looked up in the cache; pardoned or unrunnable ones are never looked up."""
+    return len(cold.verdicts) if cold.cache is None else cold.cache.total
+
+
+def _reused_everything(cache: CacheCounts, lookups: int) -> bool:
+    return cache.hits == lookups and cache.misses == 0
 
 
 def _warm_problems(cold: Run, warm: Run) -> list[str]:
     problems = _drift('the warm run (run 3)', 'the cold run (run 2)', cold.verdicts, warm.verdicts)
     cache = warm.cache
-    if cache is not None and not _reused_everything(cache, len(cold.verdicts)):
+    lookups = _lookups(cold)
+    if cache is not None and not _reused_everything(cache, lookups):
         problems.append(
-            f'the warm run (run 3) read {cache.hits} of {len(cold.verdicts)} gremlins from the cache it just wrote '
+            f'the warm run (run 3) read {cache.hits} of {lookups} gremlins from the cache it just wrote '
             f'({cache.misses} misses), so it did not prove the cache returns the verdicts it stored'
         )
     return problems
@@ -196,7 +207,7 @@ def _seeded_problems(cold: Run, seeded: Run, *, markers_equal: bool) -> list[str
     cache = seeded.cache
     if cache is None:
         return problems
-    gremlins = len(cold.verdicts)
+    gremlins = _lookups(cold)
     if markers_equal and not _reused_everything(cache, gremlins):
         problems.append(
             f'the cache markers are equal to the previous release, so the run on its cache (run 4) must have reused '
@@ -356,18 +367,24 @@ def _run_sample(python: str, workdir: Path, label: str) -> Run:
 
 def _install_previous_release(tag: str, scratch: Path, candidate_python: str) -> str:
     """Build a venv with the candidate's dependencies and the package from ``tag``; return its interpreter."""
+    if sys.prefix == sys.base_prefix:
+        raise CannotCheckError(
+            "the gate must run inside a virtual environment (uv run ...), so that the candidate's dependencies "
+            'can be frozen and reused for the previous release'
+        )
     source = scratch / 'previous-source'
     venv = scratch / 'previous-venv'
     _run_checked([GIT, 'worktree', 'add', '--detach', str(source), tag], REPO_ROOT)
     _run_checked([UV, 'venv', '--quiet', '--python', candidate_python, str(venv)], scratch)
-    frozen = _run_checked([UV, 'pip', 'freeze', '--python', candidate_python], scratch)
-    requirements = scratch / 'requirements.txt'
-    requirements.write_text(
-        '\n'.join(line for line in frozen.splitlines() if not OWN_DISTRIBUTION.match(line)), encoding='utf-8'
+    frozen = _run_checked(
+        [UV, 'pip', 'freeze', '--python', candidate_python, '--exclude-editable', '--exclude', OWN_DISTRIBUTION],
+        scratch,
     )
+    requirements = scratch / 'requirements.txt'
+    requirements.write_text(frozen, encoding='utf-8')
     python = str(venv / ('Scripts' if os.name == 'nt' else 'bin') / 'python')
     _run_checked([UV, 'pip', 'install', '--quiet', '--python', python, '-r', str(requirements)], scratch)
-    _run_checked([UV, 'pip', 'install', '--quiet', '--python', python, str(source)], scratch)
+    _run_checked([UV, 'pip', 'install', '--quiet', '--python', python, '-c', str(requirements), str(source)], scratch)
     return python
 
 
@@ -463,6 +480,34 @@ def _publish_timings(lines: Sequence[str]) -> None:
         print(f'could not write GITHUB_STEP_SUMMARY ({summary}): {error}', file=sys.stderr)
 
 
+def _installed_version(python: str) -> str:
+    """Return the ``pytest_gremlins.__version__`` that ``python`` imports."""
+    code = 'import pytest_gremlins; print(pytest_gremlins.__version__)'
+    return _run_checked([python, '-c', code], Path(tempfile.gettempdir())).strip()
+
+
+def _require_the_previous_release(python: str, tag: str) -> None:
+    installed = _installed_version(python)
+    if installed != tag.removeprefix('v'):
+        raise CannotCheckError(
+            f'run 1 would use pytest-gremlins {installed} ({python}), not {tag}; '
+            'the previous release run must use the previous release'
+        )
+
+
+def _require_unused(workdir: Path) -> None:
+    if workdir.exists() and (not workdir.is_dir() or any(workdir.iterdir())):
+        raise CannotCheckError(f'--workdir {workdir} is not empty; the gate deletes it, so give a new directory')
+
+
+def _four_runs_in_workdir(python: str, args: argparse.Namespace, tag: str) -> tuple[Run, Run, Run, Run]:
+    if args.workdir is not None:
+        _require_unused(args.workdir)
+        return _four_runs(python, args.workdir, args.sample, tag)
+    with tempfile.TemporaryDirectory() as workdir_parent:
+        return _four_runs(python, Path(workdir_parent) / 'sample', args.sample, tag)
+
+
 def _remove_worktree(source: Path) -> None:
     command = [GIT, 'worktree', 'remove', '--force', str(source)]
     try:
@@ -479,14 +524,25 @@ def _remove_worktree(source: Path) -> None:
 def _runs_against(args: argparse.Namespace, tag: str) -> tuple[Run, Run, Run, Run]:
     """Run the four ways, building the previous release's environment from ``tag`` unless one was given."""
     if args.previous_python:
-        return _four_runs(args.previous_python, args.workdir, args.sample, tag)
+        _require_the_previous_release(args.previous_python, tag)
+        return _four_runs_in_workdir(args.previous_python, args, tag)
     with tempfile.TemporaryDirectory() as scratch_name:
         scratch = Path(scratch_name)
         try:
             python = _install_previous_release(tag, scratch, sys.executable)
-            return _four_runs(python, args.workdir, args.sample, tag)
+            _require_the_previous_release(python, tag)
+            return _four_runs_in_workdir(python, args, tag)
         finally:
             _remove_worktree(scratch / 'previous-source')
+
+
+def _require_a_cold_previous_run(previous: Run, tag: str) -> None:
+    cache = previous.cache
+    if cache is None or cache.misses != len(previous.verdicts):
+        raise CannotCheckError(
+            f'run 1 ({tag}) must look up every gremlin in an empty cache, but it reports {cache}; '
+            'its cache was not cold, so the cache it left behind proves nothing about the previous release'
+        )
 
 
 def _check(args: argparse.Namespace) -> tuple[str, list[str], list[str]]:
@@ -512,13 +568,14 @@ def _check(args: argparse.Namespace) -> tuple[str, list[str], list[str]]:
     runs = _runs_against(args, tag)
     previous, cold, warm, seeded = runs
     lines = _timing_lines(*runs)
-    blind = runs_without_cache_evidence(cold=cold, warm=warm, seeded=seeded)
+    blind = runs_without_cache_evidence(previous=previous, cold=cold, warm=warm, seeded=seeded)
     if blind:
         _publish_timings(lines)
         raise CannotCheckError(
             f'{" and ".join(blind)} printed no "Cache: N hits, M misses" line, so it proves nothing; '
             'check that the candidate still prints the cache summary with --gremlin-cache'
         )
+    _require_a_cold_previous_run(previous, tag)
     needs_reason = not compare_verdicts(previous.verdicts, cold.verdicts).is_empty
     preamble = _preamble(changelog, version) if needs_reason else ''
     problems = check_parity(previous, cold, warm, seeded, markers_equal=markers_equal, preamble=preamble)
@@ -535,8 +592,9 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument(
         '--workdir',
         type=Path,
-        default=Path(tempfile.gettempdir()) / 'pytest-gremlins-verdict-parity',
-        help='where to copy the sample; all four runs use it, because the cache keys include the path',
+        default=None,
+        help='an empty or missing directory to copy the sample into (default: a temporary one); all four runs use '
+        'it, because the cache keys include the path',
     )
     args = parser.parse_args(argv)
     if args.newest == (args.version is not None):

@@ -113,6 +113,11 @@ class DescribeCheckParity:
 
         assert any('1 of 2 gremlins' in problem and 'cache' in problem for problem in problems)
 
+    def it_counts_only_the_gremlins_the_cold_run_looked_up_in_the_cache(self) -> None:
+        cold = _run(hits=0, misses=1)
+
+        assert _check(cold=cold, warm=_run(hits=1, misses=0), seeded=_run(hits=1, misses=0)) == []
+
     def it_fails_when_the_cold_run_already_had_cache_hits(self) -> None:
         problems = _check(cold=_run(hits=1, misses=1))
 
@@ -201,13 +206,14 @@ class DescribeRunsWithoutCacheEvidence:
     def it_names_each_run_that_printed_no_cache_summary(self) -> None:
         blind = parity.Run(verdicts=dict(VERDICTS), cache=None, seconds=1.0)
 
-        assert parity.runs_without_cache_evidence(cold=_run(), warm=blind, seeded=blind) == [
+        assert parity.runs_without_cache_evidence(previous=blind, cold=_run(), warm=blind, seeded=blind) == [
+            'the previous release run',
             'the warm run',
             'the seeded run',
         ]
 
     def it_returns_nothing_when_every_run_printed_one(self) -> None:
-        assert parity.runs_without_cache_evidence(cold=_run(), warm=_run(), seeded=_run()) == []
+        assert parity.runs_without_cache_evidence(previous=_run(), cold=_run(), warm=_run(), seeded=_run()) == []
 
 
 MARKERS = parity.Markers(cache_version='1', runner_fidelity_version='rf22')
@@ -236,6 +242,7 @@ def _stub_environment(
     monkeypatch.setattr(parity, '_candidate_markers', lambda: MARKERS)
     monkeypatch.setattr(parity, '_is_tagged', lambda *_: tagged)
     monkeypatch.setattr(parity, '_four_runs', four_runs)
+    monkeypatch.setattr(parity, '_installed_version', lambda *_: (tag or '').removeprefix('v'))
     return ran
 
 
@@ -662,3 +669,127 @@ class DescribeMainExitCodes:
         captured = capsys.readouterr()
         assert '| Run | Wall time | Cache |' in captured.out
         assert 'still prints the cache summary with --gremlin-cache' in captured.err
+
+
+@pytest.mark.medium
+class DescribeFourRunsOrdering:
+    def it_runs_the_previous_release_then_the_candidate_cold_warm_and_on_the_previous_cache(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        sample = tmp_path / 'sample'
+        sample.mkdir()
+        (sample / 'sample.py').write_text('x = 1\n', encoding='utf-8')
+        calls: list[tuple[str, object]] = []
+
+        def run(python: str, workdir: Path, _label: str) -> object:
+            cache_dir = workdir / '.gremlins_cache'
+            calls.append(
+                (python, sorted(path.name for path in cache_dir.iterdir()) if cache_dir.is_dir() else 'absent')
+            )
+            cache_dir.mkdir(exist_ok=True)
+            (cache_dir / str(len(calls) - 1)).write_text('x', encoding='utf-8')
+            return _run()
+
+        monkeypatch.setattr(parity, '_run_sample', run)
+
+        parity._four_runs('prev', tmp_path / 'work', sample, 'v1.16.1')
+
+        assert calls == [
+            ('prev', 'absent'),
+            (sys.executable, 'absent'),
+            (sys.executable, ['1']),
+            (sys.executable, ['0']),
+        ]
+
+
+@pytest.mark.small
+class DescribeInstalledVersion:
+    def it_returns_the_version_the_interpreter_reports(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(parity, '_run_checked', lambda *_, **__: '1.16.1\n')
+
+        assert parity._installed_version('python') == '1.16.1'
+
+
+@pytest.mark.medium
+class DescribeInstallPreviousRelease:
+    def it_pins_the_old_source_to_the_candidates_dependencies(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        commands: list[list[str]] = []
+
+        def record(command: list[str], _cwd: Path) -> str:
+            commands.append(command)
+            return 'pytest==8.0\nattrs==24.1\n'
+
+        monkeypatch.setattr(parity, '_run_checked', record)
+
+        parity._install_previous_release('v1.16.1', tmp_path, 'candidate-python')
+
+        freeze = next(command for command in commands if command[1:3] == ['pip', 'freeze'])
+        assert '--exclude-editable' in freeze
+        assert freeze[freeze.index('--exclude') + 1] == 'pytest-gremlins'
+        source_install = commands[-1]
+        assert source_install[source_install.index('-c') + 1] == str(tmp_path / 'requirements.txt')
+        assert (tmp_path / 'requirements.txt').read_text(encoding='utf-8') == 'pytest==8.0\nattrs==24.1\n'
+
+    def it_refuses_to_run_outside_a_virtual_environment(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        monkeypatch.setattr(parity.sys, 'prefix', parity.sys.base_prefix)
+
+        with pytest.raises(parity.CannotCheckError, match='virtual environment'):
+            parity._install_previous_release('v1.16.1', tmp_path, 'candidate-python')
+
+
+@pytest.mark.medium
+class DescribeMainProvesWhatItCompares:
+    def it_exits_two_when_the_previous_release_run_had_a_partial_cache_miss(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_environment(monkeypatch, (_run(hits=1, misses=1), _run(), _run(hits=2, misses=0), _run(hits=2, misses=0)))
+
+        assert _main('1.17.0') == 2
+        assert 'run 1' in capsys.readouterr().err
+
+    def it_exits_two_when_the_previous_release_run_printed_no_cache_summary(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        blind = parity.Run(verdicts=dict(VERDICTS), cache=None, seconds=1.0)
+        _stub_environment(monkeypatch, (blind, _run(), _run(hits=2, misses=0), _run(hits=2, misses=0)))
+
+        assert _main('1.17.0') == 2
+        assert 'the previous release run printed no "Cache: N hits, M misses" line' in capsys.readouterr().err
+
+    def it_exits_two_when_the_interpreter_is_not_the_previous_release(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        ran = _stub_environment(monkeypatch)
+        monkeypatch.setattr(parity, '_installed_version', lambda *_: '1.15.0')
+
+        assert _main('1.17.0') == 2
+        error = capsys.readouterr().err
+        assert 'v1.16.1' in error
+        assert '1.15.0' in error
+        assert ran == []
+
+    def it_exits_two_without_touching_an_explicit_workdir_that_is_not_empty(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        ran = _stub_environment(monkeypatch)
+        (tmp_path / 'precious.txt').write_text('keep', encoding='utf-8')
+
+        assert _main('1.17.0', '--workdir', str(tmp_path)) == 2
+        assert 'is not empty' in capsys.readouterr().err
+        assert ran == []
+        assert (tmp_path / 'precious.txt').read_text(encoding='utf-8') == 'keep'
+
+    def it_runs_in_a_fresh_temporary_directory_by_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        seen: list[Path] = []
+        _stub_environment(monkeypatch)
+
+        def four_runs(_python: str, workdir: Path, _sample: Path, _tag: str) -> tuple[object, ...]:
+            seen.append(workdir)
+            return _run(), _run(), _run(hits=2, misses=0), _run(hits=2, misses=0)
+
+        monkeypatch.setattr(parity, '_four_runs', four_runs)
+
+        assert _main('1.17.0') == 0
+        assert [path.name for path in seen] == ['sample']
