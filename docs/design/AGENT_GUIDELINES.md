@@ -5,12 +5,17 @@
 This document defines the guardrails, processes, and standards that all agents (and humans) must
 follow when developing pytest-gremlins.
 
+> **Status note (2026-12-20, v1.17.0).** `CLAUDE.md` in the repository root is the source of truth for the release
+> process, CI details and project structure. Where this page and `CLAUDE.md` or the config files
+> (`pyproject.toml`, `.pre-commit-config.yaml`, `.github/workflows/`) disagree, they win. The excerpts and trees
+> below are abridged.
+
 ---
 
 ## Table of Contents
 
 1. [Core Principles](#core-principles)
-2. [TDD: The Three Laws](#tdd-the-three-laws)
+2. [TDD: The Four Laws](#tdd-the-four-laws)
 3. [BDD: Behavior-Driven Development](#bdd-behavior-driven-development)
 4. [Development Workflow](#development-workflow)
 5. [Git & Branching Strategy](#git--branching-strategy)
@@ -34,7 +39,7 @@ follow when developing pytest-gremlins.
 
 ---
 
-## TDD: The Three Laws
+## TDD: The Four Laws
 
 These four rules apply to every change under `src/`:
 
@@ -127,8 +132,8 @@ Feature: Mutation Switching
     Examples:
       | gremlin_id  | expected_operator |
       | gremlin_001 | age > 18          |
-      | gremlin_002 | age <= 18         |
-      | gremlin_003 | age < 18          |
+      | gremlin_002 | age < 18          |
+      | gremlin_003 | age >= 17         |
 ```
 
 ### Scenario Guidelines
@@ -276,6 +281,10 @@ git worktree remove .worktrees/{branch-name}
 
 ### Project Structure
 
+This tree is abridged. It omits, among others, `control_run.py`, `process_tree.py`, `verdicts.py`,
+`rerun_options.py`, `schema/`, `reporting/stryker_export.py`, `reporting/sonarqube_export.py` and
+`parallel/persistent_pool.py`, and the test tree omits `integration/`, `small/`, `docs/`, `scripts/` and `fixtures/`.
+
 ```text
 pytest-gremlins/
 ├── src/
@@ -376,45 +385,36 @@ annotations stay a ruff finding (`ANN`), because ty has no rule for them.
 
 ### Linting (Ruff)
 
+This is an abridged excerpt. The real config is `[tool.ruff]` in `pyproject.toml`, and it selects many more rule
+families: pep8-naming (`N`), mccabe (`C90`), bandit (`S`), pytest-style (`PT`), `PERF`, builtins (`A`),
+`TRY`, logging (`LOG`), return (`RET`), future-annotations (`FA`), pie (`PIE`), `FLY`, raise
+(`RSE`), pydocstyle (`D`, Google convention) and annotations (`ANN`), on top of the families below.
+
 ```toml
-# pyproject.toml
+# pyproject.toml (excerpt)
 [tool.ruff]
 line-length = 120
 target-version = "py311"
 
 [tool.ruff.lint]
 select = [
-    "E",      # pycodestyle errors
-    "W",      # pycodestyle warnings
-    "F",      # Pyflakes
-    "I",      # isort
-    "B",      # flake8-bugbear
-    "C4",     # flake8-comprehensions
-    "UP",     # pyupgrade
-    "ARG",    # flake8-unused-arguments
-    "SIM",    # flake8-simplify
-    "TCH",    # flake8-type-checking
-    "PTH",    # flake8-use-pathlib
-    "ERA",    # eradicate (commented-out code)
-    "PL",     # Pylint
-    "RUF",    # Ruff-specific rules
+    "E", "W", "F",   # pycodestyle and Pyflakes
+    "B", "C4", "UP", # bugbear, comprehensions, pyupgrade
+    "ARG", "SIM", "TCH", "PTH", "ERA", "PL", "RUF",
+    # ... and the families listed above
 ]
 ignore = [
-    "PLR0913",  # Too many arguments (we'll manage this ourselves)
+    "PLR0913",  # Too many arguments
+    "D100", "D104", "D107", "TRY003", "S603", "PT001", "TC003",
 ]
 
 [tool.ruff.format]
 quote-style = "single"
-
-[tool.ruff.lint.isort]
-force-single-line = false
-force-sort-within-sections = true
-known-first-party = ["pytest_gremlins"]
-combine-as-imports = true
-split-on-trailing-comma = true
 ```
 
-### Import Sorting (isort via Ruff)
+Ruff does not select `I`. Import sorting is the separate `isort` pre-commit hook below.
+
+### Import Sorting (isort pre-commit hook)
 
 Vertical hanging indent with force grid wrap:
 
@@ -436,7 +436,9 @@ from pytest_gremlins.operators import ArithmeticOperator, BooleanOperator, Compa
 
 Ruff and ty run from the uv environment (`uv run --frozen`), so `uv.lock` is the single source of
 truth for their versions. There is no `ruff-pre-commit` entry. This is an excerpt;
-the full config is `.pre-commit-config.yaml`.
+the full config is `.pre-commit-config.yaml`. It also runs isort, bandit, detect-secrets, markdownlint, cspell,
+`check-json`, `check-added-large-files`, a `pyproject.toml` validator and `no-commit-to-branch`, which blocks
+commits made directly on `main`.
 
 ```yaml
 # .pre-commit-config.yaml
@@ -571,7 +573,8 @@ def test_comparison_operator_mutation_count(input_op, expected_mutation_count):
 ### Coverage Requirements
 
 - **Coverage (line and branch combined):** ≥ 97% (`fail_under` in `[tool.coverage.report]`, `pyproject.toml`)
-- **Mutation score:** ≥ 80% (once we can dogfood)
+- **Mutation score:** pytest-gremlins runs on itself in `.github/workflows/dogfood.yml`; see that
+  workflow for the gate it enforces
 
 CI fails if coverage drops below thresholds.
 
@@ -704,8 +707,11 @@ pr-reviewer agents, check that section against the diff.
 ## CI/CD Pipeline
 
 CI runs from `.github/workflows/ci.yml` and releases from `.github/workflows/release.yml`. The workflow
-files are the source of truth for their steps. Branch protection requires the Lint, Type Check,
-Documentation, Security Audit and All Checks Passed checks, linear history, and no bypassing.
+files are the source of truth for their steps. The jobs include Lint, Type Check, Documentation, Security Audit and
+All Checks Passed. Other workflows cover the large test tier (`large-tier.yml`), self-testing (`dogfood.yml`),
+benchmarks (`benchmarks.yml`), docs (`docs.yml`) and tagging a release (`tag-release.yml`). The Test jobs run the
+suite with `-n auto --dist loadgroup` (see "CI Test Parallelism" in `CLAUDE.md`). The branch protection settings
+themselves live on GitHub, not in the repository.
 
 ---
 
@@ -714,7 +720,13 @@ Documentation, Security Audit and All Checks Passed checks, linear history, and 
 The release process (changelog format and docs gate, the cache-marker and wip gates, the CI gate, the release
 branch, and the Test PyPI escape hatch) is documented once, in
 [CLAUDE.md](https://github.com/mikelane/pytest-gremlins/blob/main/CLAUDE.md) under "Release Process". Do not
-duplicate it here. In short: run `scripts/prepare_release.py`, fill in the changelog entry, merge the release PR.
+duplicate it here. In short, there is one path:
+
+1. Run `scripts/prepare_release.py`. It creates `release/v<version>` with the version bump and a changelog entry.
+2. Fill in the changelog entry and open the release PR. The `Release PR Gates` job checks it.
+3. Merge the PR. `tag-release.yml` tags the merge commit and dispatches `release.yml`, which publishes to PyPI once
+   its gates pass. There is no manual PyPI approval step.
+
 Never run `cz bump` by hand.
 
 ### When to Release
@@ -730,37 +742,11 @@ Never run `cz bump` by hand.
 - **Major version bumps:** Discuss with the team first. A major bump signals a
   compatibility contract change and should not be accidental.
 
-### MLP Definition
+### MLP Definition (historical)
 
-v1.0.0 (Minimum Loveable Product) requires:
-
-1. **Core Features**
-   - [ ] Mutation switching architecture working
-   - [ ] Coverage-guided test selection
-   - [ ] Incremental analysis (caching)
-   - [ ] Parallel execution
-   - [ ] 5 core operators (comparison, boundary, boolean, arithmetic, return)
-
-2. **Integration**
-   - [ ] Native pytest plugin (`pytest --gremlins`)
-   - [ ] pytest-test-categories integration
-   - [ ] Configuration via pyproject.toml
-
-3. **Reporting**
-   - [ ] Console output (summary + details)
-   - [ ] HTML report
-
-4. **Documentation**
-   - [ ] Complete user guide
-   - [ ] API reference
-   - [ ] Examples that work
-   - [ ] README with quick start
-
-5. **Quality**
-   - [ ] All tests passing
-   - [ ] 90%+ line coverage
-   - [ ] 80%+ mutation score (dogfooded)
-   - [ ] Tested on real project (not just ourselves)
+The v1.0.0 "Minimum Loveable Product" checklist that stood here shipped long ago, and the project is now at v1.17.0.
+It is removed so it cannot be read as open work. The current quality gates are the ones in the
+[Coverage Requirements](#coverage-requirements) and CI sections.
 
 ---
 
@@ -775,7 +761,6 @@ v1.0.0 (Minimum Loveable Product) requires:
 - Create commits (conventional format)
 - Create PRs (stacked with `gh stack` when needed)
 - Respond to review feedback
-- Bump patch versions
 - Merge PRs (when all checks pass + reviewer approves + no conflicts)
 - Update documentation alongside code
 
@@ -783,8 +768,8 @@ v1.0.0 (Minimum Loveable Product) requires:
 
 - Deviate from agreed roadmap/issue ACs
 - Make architectural decisions not in design docs
-- Bump minor or major versions
-- Create releases to PyPI
+- Change what a release contains or when one is cut (the release PR carries the version bump and changelog, and a
+  human decides to merge it; see the release process above)
 - Modify CI/CD pipeline
 - Change branch protection rules
 - Modify agent guidelines (this document)
