@@ -6,7 +6,7 @@ the repository for detailed contribution guidelines.
 ## Quick Summary
 
 1. Fork the repository
-2. Create a feature branch in a git worktree
+2. Create a feature branch (a git worktree keeps your main checkout clean)
 3. Follow TDD (write tests first!)
 4. Use conventional commits
 5. Submit a pull request
@@ -23,7 +23,7 @@ uv run pre-commit install
 ## Running Tests
 
 ```bash
-uv run pytest tests/small  # Fast unit tests
+uv run pytest tests -m small  # Fast unit tests
 uv run pytest              # All tests
 ```
 
