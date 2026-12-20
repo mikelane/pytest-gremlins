@@ -206,8 +206,8 @@ class DescribeCovReloadAfterPreScan:
             # Should complete without raising AttributeError or TypeError
             pytest_sessionfinish(mock_session, exitstatus=0)
 
-        # Verify get_plugin was called with the correct key
-        mock_session.config.pluginmanager.get_plugin.assert_called_once_with('_cov')
+        # Verify get_plugin was asked for the correct key
+        mock_session.config.pluginmanager.get_plugin.assert_any_call('_cov')
 
     def it_cov_load_not_called_when_cov_attribute_absent(self, tmp_path: Path) -> None:
         """When _cov plugin has no cov attribute, no load is attempted."""

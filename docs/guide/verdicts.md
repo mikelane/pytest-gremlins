@@ -106,7 +106,9 @@ The full table of codes is on the [Exit Codes](exit-codes.md) page.
   limit is exceeded. Every failing gate prints its line, so a run that fails two gates shows both.
 - **Gates also apply with `-p no:terminal`.** The pardon and completeness gates are decided when the session
   finishes, not by the terminal summary. Without the terminal reporter the exit code is the same, and each
-  failing gate's line goes to stderr.
+  failing gate's line goes to stderr. The report files are written then too (see
+  [Reports](reports.md#reports-without-the-terminal-reporter)), and the completeness gate's message then
+  points only at output that exists.
 - **The completeness gate exits 1 (opt-in).** With `--gremlin-min-completeness-pct=PCT` or
   `min-completeness-pct = PCT`, a run where fewer than `PCT`% of eligible gremlins reached a verdict
   ends with exit code 1 after its reports are written. A non-zero exit code that is already set is

@@ -20,6 +20,7 @@ from pytest_gremlins import plugin
 from pytest_gremlins.plugin import (
     GremlinSession,
     _apply_exit_gates,
+    _write_session_reports,
     pytest_terminal_summary,
 )
 from pytest_gremlins.reporting.score import MutationScore
@@ -141,6 +142,7 @@ def _run_summary(
     pytest_session.exitstatus = exitstatus
     reporter = MagicMock(spec=pytest.TerminalReporter)
     with patch('pytest_gremlins.plugin.MutationScore.from_results', return_value=score):
+        _write_session_reports(pytest_session)
         _apply_exit_gates(pytest_session)
         pytest_terminal_summary(reporter, exitstatus=exitstatus, config=MagicMock())  # dynamic attrs; bare-mock: ok
     written = [str(call.args[0]) for call in reporter.write_line.call_args_list if call.args]
