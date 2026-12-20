@@ -156,7 +156,7 @@ _MINIMUM_ADVICE = 'to accept this, lower --gremlin-min-completeness-pct or min-c
 class DescribeCompletenessGateAdvice:
     """A failing gate points only at output that exists."""
 
-    def it_points_at_both_by_default(self) -> None:
+    def it_points_at_both_outputs_by_default(self) -> None:
         line = completeness_gate_line(_SCORE_WITH_ERRORS, 50.0)
 
         assert 'See "Top errored gremlins" above and the error_output field of the JSON report; ' in line
@@ -223,7 +223,7 @@ class DescribePrintReportsWrittenWithoutTerminal:
         session.report_lines.append('JSON report written to: a.json')
         session.terminal_notices.extend(['already printed', 'new warning'])
 
-        plugin._print_reports_written_without_terminal(session, 1)
+        plugin._print_report_lines_to_stderr(session, 1)
 
         captured = capsys.readouterr()
         assert captured.err.splitlines() == ['JSON report written to: a.json', 'new warning']

@@ -2744,13 +2744,15 @@ def _cleanup_instrumented_dir(instrumented_dir: Path | None) -> None:
 
 @pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
-    """After all tests run, execute mutation testing, then decide the exit-status gates.
+    """After all tests run, execute mutation testing, write the reports, then decide the exit-status gates.
 
-    The gates are decided here rather than in ``pytest_terminal_summary``: pytest only calls that hook when the
-    terminal reporter is loaded, and the terminal reporter's own ``pytest_sessionfinish`` wrapper calls it after
-    this hook returns, so the summary prints outcomes that are already decided.
+    The reports and gates are handled here rather than in ``pytest_terminal_summary``: pytest only calls that hook
+    when the terminal reporter is loaded, and the terminal reporter's own ``pytest_sessionfinish`` wrapper calls it
+    after this hook returns, so the summary prints outcomes that are already decided. The reports are written
+    first, so a gate message can point at a report file that exists.
     """
     _run_gremlins_after_baseline(session, exitstatus)
+    _write_session_reports(session)
     _apply_exit_gates(session)
 
 
@@ -5409,12 +5411,12 @@ def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
     if not gremlin_session.gremlins:
         # A run with no gremlins still writes (zero-gremlin) reports, so a stale score is overwritten.
         # Write them first so their locations print before the empty-run report's closing separator.
-        _write_report_lines(terminalreporter, gremlin_session)
+        _print_report_lines(terminalreporter, gremlin_session)
         _write_empty_run_report(terminalreporter, gremlin_session)
         _write_gate_outcomes(terminalreporter, gremlin_session)
         return
 
-    _write_report_lines(terminalreporter, gremlin_session)
+    _print_report_lines(terminalreporter, gremlin_session)
 
     terminalreporter.write_sep('=', 'pytest-gremlins mutation report')
     terminalreporter.write_line('')
@@ -5485,7 +5487,7 @@ def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
     _write_gate_outcomes(terminalreporter, gremlin_session)
 
 
-def _write_report_lines(terminalreporter: pytest.TerminalReporter, gremlin_session: GremlinSession) -> None:
+def _print_report_lines(terminalreporter: pytest.TerminalReporter, gremlin_session: GremlinSession) -> None:
     """Print where each report file went, as the session wrote them before the summary."""
     for line in gremlin_session.report_lines:
         terminalreporter.write_line(line)
@@ -5502,13 +5504,11 @@ def _write_gate_outcomes(terminalreporter: pytest.TerminalReporter, gremlin_sess
             terminalreporter.write_line(outcome.terminal_line)
 
 
-def _apply_exit_gates(session: pytest.Session) -> None:
-    """Decide every exit-status gate once results exist, and fail the session when one fails.
+def _write_session_reports(session: pytest.Session) -> None:
+    """Compute the session's score and write its report files, saying where they went when no terminal will.
 
-    Runs for every session that ran mutation testing, so the gates hold when the terminal reporter is off. An exit
-    status that is already non-zero (a red baseline, an interrupted run) is kept. Without a terminal reporter,
-    nobody prints the gates' lines, so they go to stderr here with the failure messages. With one, the failure
-    messages wait in ``deferred_exit_messages`` until ``pytest_unconfigure``, after the terminal summary.
+    Runs for every session that ran mutation testing, so the files exist when the terminal reporter is off. The
+    score is kept in ``gate_score`` for the gates, and ``json_report_written`` records whether the JSON report landed.
     """
     config = session.config
     gremlin_session = _session_for(config)
@@ -5520,11 +5520,28 @@ def _apply_exit_gates(session: pytest.Session) -> None:
         mutant_attempt_timeout=gremlin_session.mutant_attempt_timeout,
     )
     gremlin_session.gate_score = score
-    terminal_loaded = config.pluginmanager.get_plugin('terminalreporter') is not None
     printed_notice_count = len(gremlin_session.terminal_notices)
     _write_file_reports(gremlin_session, config, score)
-    if not terminal_loaded:
-        _print_reports_written_without_terminal(gremlin_session, printed_notice_count)
+    if config.pluginmanager.get_plugin('terminalreporter') is None:
+        _print_report_lines_to_stderr(gremlin_session, printed_notice_count)
+
+
+def _apply_exit_gates(session: pytest.Session) -> None:
+    """Decide every exit-status gate on the score ``_write_session_reports`` kept, and fail the session when one fails.
+
+    Runs for every session that ran mutation testing, so the gates hold when the terminal reporter is off. An exit
+    status that is already non-zero (a red baseline, an interrupted run) is kept. Without a terminal reporter,
+    nobody prints the gates' lines, so they go to stderr here with the failure messages. With one, the failure
+    messages wait in ``deferred_exit_messages`` until ``pytest_unconfigure``, after the terminal summary.
+    """
+    config = session.config
+    gremlin_session = _session_for(config)
+    if gremlin_session is None or not gremlin_session.enabled or _is_xdist_worker(config):
+        return
+    score = gremlin_session.gate_score
+    if score is None:
+        return
+    terminal_loaded = config.pluginmanager.get_plugin('terminalreporter') is not None
     gremlin_session.gate_outcomes = _evaluate_exit_gates(gremlin_session, score, terminal_loaded=terminal_loaded)
     failed_outcomes = [outcome for outcome in gremlin_session.gate_outcomes if outcome.failed]
     if not failed_outcomes:
@@ -5540,7 +5557,7 @@ def _apply_exit_gates(session: pytest.Session) -> None:
         _print_gate_failure(outcome, include_terminal_line=True)
 
 
-def _print_reports_written_without_terminal(gremlin_session: GremlinSession, printed_notice_count: int) -> None:
+def _print_report_lines_to_stderr(gremlin_session: GremlinSession, printed_notice_count: int) -> None:
     """Say on stderr where the reports went, and what the writers warned, since no terminal summary will."""
     for line in [*gremlin_session.report_lines, *gremlin_session.terminal_notices[printed_notice_count:]]:
         print(_encodable_for_stream(line, sys.stderr), file=sys.stderr)

@@ -25,6 +25,7 @@ from pytest_gremlins.plugin import (
     _print_deferred_exit_messages,
     _print_gate_failure,
     _write_gate_outcomes,
+    _write_session_reports,
     pytest_terminal_summary,
 )
 from pytest_gremlins.reporting.score import MutationScore
@@ -239,6 +240,7 @@ def _decide(
     pytest_session.config.pluginmanager = MagicMock(spec=pytest.PytestPluginManager)
     pytest_session.config.pluginmanager.get_plugin.return_value = terminal_plugin
     with patch('pytest_gremlins.plugin.MutationScore.from_results', return_value=_SEVEN_PARDONED):
+        _write_session_reports(pytest_session)
         _apply_exit_gates(pytest_session)
     return pytest_session
 
