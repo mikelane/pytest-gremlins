@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import cast
+from typing import Literal
 
 import pytest
 
@@ -10,12 +10,11 @@ from pytest_gremlins.config import MAX_TIMEOUT_SECONDS
 from pytest_gremlins.control_run import UnmutatedRunOutcome
 from pytest_gremlins.plugin import (
     GremlinSession,
-    _BaselineRecorder,
-    _own_session_key,
     _slowest_unmutated_seconds,
 )
 from pytest_gremlins.reporting.results import suggested_mutant_timeout
 from pytest_gremlins.slow_tests import slow_baseline_warning
+from tests.plugin.test_skip_on_broken_baseline import _recorder_for
 
 
 @pytest.mark.small
@@ -116,28 +115,14 @@ class DescribeCappedSuggestion:
         assert 'try --gremlin-mutant-timeout 40 (at least 2x the slowest;' in warning
 
 
-class _StashOnlyConfig:
-    """The one ``pytest.Config`` attribute ``_BaselineRecorder`` reads: the stash holding the session."""
-
-    def __init__(self) -> None:
-        self.stash = pytest.Stash()
-
-
-def _recorder_for(gremlin_session: GremlinSession) -> _BaselineRecorder:
-    config = _StashOnlyConfig()
-    config.stash[_own_session_key] = gremlin_session
-    # cast: pytest.Config is final, so no fake can subclass it; the fake has what the code under test reads
-    return _BaselineRecorder(cast('pytest.Config', config))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
-
-
-def _report(node_id: str, when: str, duration: float) -> pytest.TestReport:
+def _report(node_id: str, when: Literal['setup', 'call', 'teardown'], duration: float) -> pytest.TestReport:
     return pytest.TestReport(
         node_id,
         (node_id, 0, node_id),
         {},
         'passed',
         None,
-        when,  # ty: ignore[invalid-argument-type]  # pytest types ``when`` as a Literal of the three phases
+        when,
         duration=duration,
     )
 
