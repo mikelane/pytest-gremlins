@@ -230,6 +230,7 @@ nav:
       - Operators: guide/operators.md
       - Reports: guide/reports.md
       - JSON Report Schema: guide/report-schema.md
+      - Exit Codes: guide/exit-codes.md
       - Verdicts and Exit Codes: guide/verdicts.md
       - Comparison: guide/comparison.md
       - Troubleshooting: guide/troubleshooting.md
