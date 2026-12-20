@@ -404,6 +404,14 @@ The HTML report meets WCAG 2.1 AA standards:
 - Sharing results with team members
 - Tracking mutation score trends across runs
 
+## Reports Without the Terminal Reporter
+
+The HTML and JSON report files are written when the session finishes, not by the terminal summary, so
+`pytest --gremlins --gremlin-report=html,json -p no:terminal` writes both files to the usual locations. With the
+terminal reporter loaded the summary prints where each file went. Without it, those lines go to stderr. A failing
+completeness gate then leaves out the pointer to the `Top errored gremlins` section, which the terminal
+summary prints, and mentions the `error_output` field only when a JSON report was written.
+
 ## JSON Report
 
 The JSON report provides machine-readable output for CI/CD integration and custom tooling.
