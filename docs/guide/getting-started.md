@@ -1,6 +1,6 @@
 # Getting Started
 
-This guide will help you get pytest-gremlins up and running with your project in under five minutes.
+This guide will help you get pytest-gremlins up and running with your project quickly.
 
 ## What is Mutation Testing?
 
@@ -38,14 +38,6 @@ uv add --dev pytest-gremlins
 
 ```bash
 poetry add --group dev pytest-gremlins
-```
-
-### Using pipx (for CLI tools)
-
-If you want to run pytest-gremlins across multiple projects without installing it in each:
-
-```bash
-pipx install pytest-gremlins
 ```
 
 ### Verifying Installation
@@ -270,6 +262,6 @@ Now that you understand the basics:
 | Target specific files | `pytest --gremlins --gremlin-targets=src/mymodule.py` |
 | Generate HTML report | `pytest --gremlins --gremlin-report=html` |
 | Use caching | `pytest --gremlins --gremlin-cache` |
-| Parallel execution (xdist) | `pytest --gremlins -n auto` |
+| Parallel execution (xdist) | `pytest --gremlins -n 4` (needs `pip install pytest-xdist`) |
 | Parallel execution (built-in) | `pytest --gremlins --gremlin-parallel` |
 | Use specific operators | `pytest --gremlins --gremlin-operators=comparison,boolean` |

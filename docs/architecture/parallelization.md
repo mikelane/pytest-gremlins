@@ -1,35 +1,29 @@
 # Parallel Execution
 
 Parallel execution is the fourth pillar of pytest-gremlins' speed architecture. By
-distributing mutations across multiple worker processes, we achieve near-linear speedup
-with available CPU cores.
+running gremlins on several worker processes at once, we cut wall-clock time with the CPU cores you have.
 
 ## The Problem: Sequential Bottleneck
 
-Even with mutation switching, coverage guidance, and caching, sequential execution has limits:
+Even with mutation switching, coverage guidance, and caching, sequential execution has limits. Each gremlin costs
+at least one pytest subprocess start (several hundred milliseconds in the
+[measured runs](../performance/runner-redesign-spike.md)) plus its tests, so the time grows with the gremlin count:
 
 ```text
-1,000 mutations x 10ms average per mutation = 10,000ms = 10 seconds
+1,000 gremlins x 1 second average per gremlin = 1,000 seconds = 16+ minutes
 ```
 
-That is reasonable. But what about larger projects?
-
-```text
-10,000 mutations x 10ms = 100 seconds
-100,000 mutations x 10ms = 1,000 seconds = 16+ minutes
-```
-
-Modern machines have many CPU cores sitting idle during sequential execution. Parallel execution puts them to work.
+The 1 second is an illustration, not a measurement. Modern machines have many CPU cores sitting idle during
+sequential execution. Parallel execution puts them to work.
 
 ## How It Works
 
-pytest-gremlins distributes mutations across a pool of worker processes:
+pytest-gremlins runs gremlins on a pool of worker processes that pull from one shared queue:
 
 ```mermaid
 graph TB
     subgraph "Main Process"
-        QUEUE["Mutation Queue"]
-        COORD["Coordinator"]
+        QUEUE["Gremlin Queue"]
         RESULTS["Result Collector"]
     end
 
@@ -40,11 +34,10 @@ graph TB
         W4["Worker 4"]
     end
 
-    QUEUE --> COORD
-    COORD -->|"g001, g005, g009..."| W1
-    COORD -->|"g002, g006, g010..."| W2
-    COORD -->|"g003, g007, g011..."| W3
-    COORD -->|"g004, g008, g012..."| W4
+    QUEUE -->|"next gremlin"| W1
+    QUEUE -->|"next gremlin"| W2
+    QUEUE -->|"next gremlin"| W3
+    QUEUE -->|"next gremlin"| W4
 
     W1 -->|"results"| RESULTS
     W2 -->|"results"| RESULTS
@@ -54,42 +47,25 @@ graph TB
 
 ### Worker Assignment
 
-Each worker receives a batch of mutation IDs to test:
+Each worker takes one gremlin at a time. For that gremlin it starts a new pytest subprocess with `ACTIVE_GREMLIN`
+set in the subprocess environment, waits for the verdict, then takes the next gremlin:
 
 ```python
-# Worker 1 process
-import os
-os.environ["ACTIVE_GREMLIN"] = "g001"
-run_tests(tests_for_g001)
-
-os.environ["ACTIVE_GREMLIN"] = "g005"
-run_tests(tests_for_g005)
-# ...
+# One worker, sketched
+for gremlin in queue:
+    env = {**os.environ, "ACTIVE_GREMLIN": gremlin.id}
+    run_pytest_subprocess(selected_tests(gremlin), env=env)
 ```
 
-Workers share the same instrumented code but set different environment variables. This is why
+Workers share the same instrumented sources but set different environment variables. This is why
 mutation switching is essential - without it, workers would fight over file modifications.
 
-`run_tests` in the sketch starts a new pytest subprocess for each gremlin, with `ACTIVE_GREMLIN` set in its
-environment. A worker handed several gremlins, including a `--gremlin-batch` batch, still starts one subprocess per
-gremlin.
+A `--gremlin-batch` batch groups gremlins for dispatch, but each gremlin still gets its own subprocess.
 
 ### Result Collection
 
-Results flow back to the main process:
-
-```python
-@dataclass
-class MutationResult:
-    mutation_id: str
-    status: Literal["killed", "survived", "timeout", "error"]
-    killed_by: str | None
-    execution_time_ms: int
-    worker_id: int
-
-# Collected from all workers
-results: list[MutationResult] = coordinator.collect()
-```
+Each worker returns a `WorkerResult` dataclass of plain values (the gremlin id, its status such as zapped,
+survived, timeout or error, the killing test and timing). The main process collects them as futures complete.
 
 ## Why Mutation Switching Enables This
 
@@ -135,83 +111,37 @@ No locks. No file copies. No coordination needed.
 
 ### Process Pool
 
-pytest-gremlins uses Python's `ProcessPoolExecutor`:
+pytest-gremlins wraps Python's `ProcessPoolExecutor` in `WorkerPool` (`pytest_gremlins.parallel.pool`). The plugin
+submits one job per gremlin and collects results as they finish. This sketch shows the shape, not the code:
 
 ```python
-from concurrent.futures import ProcessPoolExecutor
-
-def test_mutations(mutations: list[Mutation], workers: int) -> list[Result]:
-    with ProcessPoolExecutor(max_workers=workers) as pool:
-        # Submit batches to workers
-        futures = [
-            pool.submit(test_mutation_batch, batch)
-            for batch in distribute_mutations(mutations, workers)
-        ]
-
-        # Collect results
-        results = []
-        for future in as_completed(futures):
-            results.extend(future.result())
-
-    return results
+with WorkerPool(max_workers=workers) as pool:
+    futures = [pool.submit(gremlin) for gremlin in gremlins]
+    for future in as_completed(futures):
+        results.append(future.result())  # a WorkerResult
 ```
 
-### Worker Initialization
+### Worker Start-up
 
-Each worker process initializes once:
-
-```python
-def worker_init():
-    """Called once per worker at startup."""
-    # Import the instrumented modules
-    import_instrumented_modules()
-
-    # Warm up any caches
-    warmup_jit()
-
-    # Ready to test mutations
-```
-
-This initialization cost is paid once per worker, not once per mutation.
+A pool worker is a plain Python process that waits for jobs. It does not import your instrumented modules or warm
+anything up. Each job starts a fresh pytest subprocess that bootstraps pytest, installs the import finder for the
+instrumented sources and runs the selected tests (see
+[The Gremlin Execution Loop](gremlin-execution-loop.md)). So the start-up cost is paid once per gremlin.
 
 ### Load Balancing
 
-Mutations are distributed using round-robin with adjustments for estimated test time:
+Assignment is dynamic. All gremlins go onto the executor's shared queue, and each worker takes the next one when it
+finishes its current gremlin. A worker that draws a slow gremlin falls behind while the others keep pulling work, so
+no worker sits idle while another holds a long list. There are no precomputed per-worker lists.
 
-```python
-def distribute_mutations(mutations: list[Mutation], workers: int) -> list[list[Mutation]]:
-    # Sort by estimated test time (from coverage data)
-    sorted_mutations = sorted(mutations, key=lambda m: m.estimated_time, reverse=True)
-
-    # Distribute to balance load
-    batches = [[] for _ in range(workers)]
-    batch_times = [0] * workers
-
-    for mutation in sorted_mutations:
-        # Assign to least-loaded worker
-        min_idx = batch_times.index(min(batch_times))
-        batches[min_idx].append(mutation)
-        batch_times[min_idx] += mutation.estimated_time
-
-    return batches
-```
-
-This prevents the scenario where one worker gets all the slow mutations while others sit idle.
+`pytest_gremlins.parallel.distribution` contains `RoundRobinDistribution` and `WeightedDistribution`, but the plugin
+does not call them.
 
 ### Communication
 
-Workers communicate results back to the main process via queues:
-
-```python
-from multiprocessing import Queue
-
-result_queue = Queue()
-
-def worker_main(mutations: list[str], result_queue: Queue):
-    for mutation_id in mutations:
-        result = test_mutation(mutation_id)
-        result_queue.put(result)
-```
+Each job returns a `WorkerResult` (`pytest_gremlins.parallel.pool`) through the executor's result future. The pool
+also sends a small start report over a queue when a worker begins a gremlin, which is how it detects a worker that
+hangs.
 
 ## The Lightweight Runner Is Disabled
 
@@ -221,8 +151,12 @@ directly, without starting pytest. That is only faithful for a test that needs n
 pytest, and it fabricated verdicts for async, parametrized and fixture-taking tests, for tests
 that depend on `conftest.py` imports or `pytest_configure` hooks, and for tests that import
 helpers from pytest's `sys.path` (the test file's directory or an ini `pythonpath`). Gating
-which tests it may judge kept leaking cases, so it is off in v1.10.1 and the redesign is tracked in
-[#538](https://github.com/mikelane/pytest-gremlins/issues/538). Plain suites are slower as a
+which tests it may judge kept leaking cases, so it is off in v1.10.1. The redesign
+([#538](https://github.com/mikelane/pytest-gremlins/issues/538), closed) produced a spike whose follow-ups are
+[#802](https://github.com/mikelane/pytest-gremlins/issues/802),
+[#803](https://github.com/mikelane/pytest-gremlins/issues/803) and
+[#804](https://github.com/mikelane/pytest-gremlins/issues/804), all open. See the
+[runner redesign spike](../performance/runner-redesign-spike.md). Plain suites are slower as a
 result (roughly 5x in one measurement), in exchange for verdicts that come from pytest itself.
 
 The eligibility predicate (`is_lightweight_safe`), the runner script generator and the
@@ -234,9 +168,10 @@ The eligibility predicate (`is_lightweight_safe`), the runner script generator a
 (exit code 4) that names the value you passed and points to `--gremlin-executor=subprocess`, the
 default. They toggled a flag in the pytest process, whose modules are never instrumented, so they
 did not run the mutated code and could report every gremlin as a survivor. They were removed in
-[#532](https://github.com/mikelane/pytest-gremlins/issues/532), along with the `ForkExecutor` and
-`InProcessExecutor` classes. Any future faster per-mutant path is tracked in
-[#538](https://github.com/mikelane/pytest-gremlins/issues/538).
+[#532](https://github.com/mikelane/pytest-gremlins/issues/532) (closed), along with the `ForkExecutor` and
+`InProcessExecutor` classes. A faster per-gremlin path, if one ships, will come from the open follow-ups
+[#803](https://github.com/mikelane/pytest-gremlins/issues/803) and
+[#804](https://github.com/mikelane/pytest-gremlins/issues/804).
 
 ### Code that runs in `multiprocessing` spawn children
 
@@ -435,48 +370,47 @@ Parallel speedup depends on:
 
 | Factor | Impact |
 |--------|--------|
-| CPU cores | Linear speedup up to core count |
+| CPU cores | More workers help until bootstrap or memory limits bind |
 | Mutation count | More mutations = better parallelization efficiency |
 | Test duration | Longer tests = more overhead hiding |
 | Memory | Workers compete for memory bandwidth |
 
 ### Actual vs. Ideal Speedup
 
-```text
-Ideal: 8 cores = 8x speedup
-Actual: 8 cores = 6-7x speedup
-```
+!!! warning "Projections, not measurements"
+    The figures on this page are estimates, not benchmark results. Every gremlin runs in a fresh pytest
+    subprocess, so worker start-up and pytest bootstrap are a large share of each gremlin's cost, and they do not
+    shrink as you add workers. Measure on your own project, and see
+    [Performance Analysis](../performance/profiling-report.md) for measured numbers.
 
-The gap comes from:
+Speedup is below the core count. The gap comes from:
 
-- Worker startup/shutdown
+- Subprocess start-up and pytest bootstrap per gremlin
 - Result collection overhead
 - Memory bandwidth limits
-- Uneven mutation distribution
+- Uneven gremlin run times
 
 ### When Parallelization Helps Most
 
 | Scenario | Speedup |
 |----------|---------|
-| Many mutations, slow tests | Near-linear |
-| Few mutations, fast tests | Minimal (overhead dominates) |
+| Many gremlins, slow tests | Largest |
+| Few gremlins, fast tests | Minimal (overhead dominates) |
 | Memory-heavy tests | Limited by memory bandwidth |
-| I/O-bound tests | Excellent (I/O waits are parallel) |
+| I/O-bound tests | Good (I/O waits are parallel) |
 
 ## Edge Cases
 
 ### Worker Crashes
 
-If a worker crashes, its mutations are reassigned:
+A crash and a hang are handled differently:
 
-```python
-try:
-    result = future.result(timeout=worker_timeout)
-except Exception as e:
-    log.warning(f"Worker crashed: {e}")
-    # Reassign mutations to healthy workers
-    requeue_mutations(failed_worker.mutations)
-```
+- **A worker that crashes or is killed** (for example by the out-of-memory killer) breaks the process pool
+  (`BrokenProcessPool`). The gremlin that was running scores ERROR. Its tests never ran, so the verdict is not cached
+  and the next run tests it again (#981).
+- **A worker that hangs** past the mutant timeout plus a grace period is killed with everything it started, and the
+  gremlin scores TIMEOUT. The pool replaces its executor and submits the gremlins that were queued or in flight on the
+  other workers again, so their verdicts are unaffected (#976).
 
 ### Test Isolation
 
@@ -520,21 +454,19 @@ def db_session():
 
 ## pytest-xdist Integration (v1.5.0+)
 
-Since v1.5.0, `--gremlins` and `-n` work together via a two-phase model:
+Since v1.5.0, `--gremlins` and `-n` work together. pytest-gremlins reads the worker count xdist resolved and uses it
+as the default for parallel mutation evaluation:
 
-**Phase 1 -- Test Distribution.** xdist distributes the test suite across workers using its
-normal `-n auto` scheduling. This phase collects coverage data and builds the test-to-line
-mapping that drives gremlin evaluation.
+- **The baseline test run** is distributed by xdist as usual.
+- **The coverage pre-scan and every gremlin run** strip the xdist options (`-n`, `--dist` and the like) and run
+  non-distributed. coverage.py does not trace xdist workers, so a distributed run would record no coverage and
+  verdicts would not match a plain run (see `pytest_gremlins.xdist_options`).
+- **Mutation evaluation** uses the same worker count, run by pytest-gremlins' own worker pool. Each worker starts a
+  subprocess per gremlin with its own `ACTIVE_GREMLIN`, so mutations never interfere.
 
-**Phase 2 -- Mutation Evaluation.** pytest-gremlins reads xdist's resolved worker count
-and uses it for parallel mutation evaluation. Each worker sets its own
-`ACTIVE_GREMLIN` environment variable, so mutations never interfere.
-
-The practical upside: `-n auto` is all you need for both test distribution and mutation
-parallelism.
+The practical upside: `-n 4` is all you need for both a distributed baseline run and four mutation workers.
 
 ```bash
-pytest --gremlins -n auto        # recommended
 pytest --gremlins -n 4           # explicit worker count
 ```
 
@@ -561,8 +493,6 @@ For detailed results, generate an HTML report:
 ```bash
 pytest --gremlins --gremlin-parallel --gremlin-report=html
 ```
-
-<!-- TODO: verify whether --progress and --worker-stats flags are planned -->
 
 ## Debugging Parallel Issues
 
@@ -598,14 +528,10 @@ On memory-constrained systems, reduce worker count.
 
 ### Startup Overhead
 
-Workers take time to start and import modules:
-
-```text
-Worker startup: ~500ms each
-For 8 workers: ~500ms (parallel startup)
-```
-
-This overhead is amortized across all mutations. For small projects (< 100 mutations), it might not be worth it.
+Every gremlin starts a fresh pytest subprocess that bootstraps pytest and re-imports your code, so this cost is paid
+once per gremlin, not once per worker. Workers do not amortize it. For a suite with heavy imports or many plugins,
+it can dominate the run, and it is the main reason a small project may not gain much from more workers. See
+[Performance Analysis](../performance/profiling-report.md) for measured numbers.
 
 ### Complexity
 
@@ -618,16 +544,16 @@ Parallel systems are harder to debug. When something goes wrong:
 
 ## Summary
 
-Parallel execution provides near-linear speedup with CPU cores:
+Parallel execution spreads gremlins across worker processes:
 
-1. **Distribute mutations** across worker processes
-2. **Mutation switching enables safety** - no file locking needed
-3. **Collect results** efficiently via queues
-4. **Balance load** based on estimated test times
+1. **Workers pull gremlins** from one shared queue, so a slow gremlin does not hold up the others.
+2. **Mutation switching enables safety** - no file locking needed.
+3. **Each gremlin runs in a fresh subprocess**, so worker start-up and pytest bootstrap are part of every gremlin's
+   cost.
+4. **A crashed worker costs a verdict, not the run.** The gremlin scores ERROR and runs again next time.
 
 Combined with mutation switching, coverage guidance, and incremental analysis, parallel
-execution makes mutation testing practical even for large codebases.
-
-The result: 8 cores means roughly 8x faster analysis. A 16-minute sequential run becomes 2 minutes.
+execution makes mutation testing practical on larger codebases. How much faster depends on your suite: measure it
+with your own run rather than trusting the projections on this page.
 
 <!-- cspell:ignore SIGPIPE SETNOSIGPIPE -->

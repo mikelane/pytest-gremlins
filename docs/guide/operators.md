@@ -119,6 +119,10 @@ To exclude the boundary operator for faster runs:
 pytest --gremlins --gremlin-operators=comparison,boolean,arithmetic,return
 ```
 
+The equivalent `pyproject.toml` setting is `operators = ["comparison", "boolean", "arithmetic", "return"]` under
+`[tool.pytest-gremlins]`. An unknown operator name stops the run with exit code 4 and a message that lists the valid
+names (see [Exit Codes](exit-codes.md)).
+
 ---
 
 ### boolean
@@ -379,17 +383,17 @@ When a gremlin survives, the output shows:
 
 ```text
 Top surviving gremlins:
-  src/auth.py:42    >= -> >     (comparison)
-  src/utils.py:17   + -> -      (arithmetic)
-  src/api.py:88     True -> False (return)
+  /home/dev/app/src/auth.py:42 >= to >              (comparison)
+  /home/dev/app/src/utils.py:17 + to -               (arithmetic)
+  /home/dev/app/src/api.py:88 return True to False   (return)
 ```
 
 Breaking down each line:
 
 | Part | Meaning |
 |------|---------|
-| `src/auth.py:42` | File and line number |
-| `>= -> >` | Original code and mutation |
+| `/home/dev/app/src/auth.py:42` | Absolute file path and line number |
+| `>= to >` | Original code and mutation (a `boundary` gremlin reads `boundary shift +/-1`) |
 | `(comparison)` | Operator that created this gremlin |
 
 ## Equivalent Mutants
@@ -407,8 +411,9 @@ x = a + 0
 x = a - 0  # Same result!
 ```
 
-pytest-gremlins attempts to detect and skip some equivalent mutants, but not all can be detected
-automatically. A mutation score below 100% is normal and expected.
+pytest-gremlins does not detect equivalent mutants. They survive like any other gremlin, so a mutation
+score below 100% is normal and expected. When you have confirmed that a survivor is equivalent, mark it with
+[`# gremlin: pardon[equivalent]`](configuration.md#inline-pardoning) so it no longer counts against the score.
 
 ## Writing Tests That Catch Gremlins
 
@@ -451,7 +456,7 @@ def test_can_access_combinations():
 Use values that expose wrong operators:
 
 ```python
-# Bad: 1 * 2 == 2 and 2 + 2 == 4 (different)
+# Bad: 2 * 2 == 4 and 2 + 2 == 4, so swapping * for + goes unnoticed
 def test_multiply():
     assert multiply(2, 2) == 4  # Also passes for add!
 

@@ -66,7 +66,10 @@ class DescribeIllustrativeDocsConsoleExamples:
             pytest.param('docs/index.md', '## See It In Action', (8, 2, 0, 0), id='index'),
             pytest.param('README.md', '## Example Output', (142, 18, 5, 2), id='readme'),
             pytest.param(
-                'docs/cookbook/pre-commit.md', 'If mutations survive, review the report', (8, 2, 0, 0), id='pre-commit'
+                'docs/cookbook/pre-commit.md',
+                'This is a real run on a small project, trimmed to the lines that matter:',
+                (2, 1, 0, 0),
+                id='pre-commit',
             ),
             pytest.param(
                 'docs/cookbook/tdd-workflow.md', 'One gremlin survives:', (1, 1, 0, 0), id='tdd-mutate-survivor'
