@@ -22,8 +22,13 @@ from pytest_gremlins.operators import (
     BoundaryOperator,     # Off-by-one (value +/- 1)
     ComparisonOperator,   # <, <=, >, >=, ==, !=
     ReturnOperator,       # return value mutations
+    GremlinOperatorWarning,    # Warning for an operator that cannot be used
+    GremlinEntryPointWarning,  # Warning for an entry point that fails to load
 )
 ```
+
+Third-party operators load from the `pytest_gremlins.operators` entry-point group; see
+`pytest_gremlins.operators.entry_points`.
 
 ---
 
@@ -104,7 +109,8 @@ Central registry for managing mutation operators.
 | `register(cls, name=None)` | Register an operator class |
 | `register_decorator(name=None)` | Decorator for registration |
 | `get(name)` | Get single operator by name |
-| `get_all(enabled=None)` | Get list of operator instances |
+| `get_class(name)` | Get the operator class registered under a name (raises `KeyError` if unknown) |
+| `get_all(enabled=None, *, on_skipped=None)` | Get list of operator instances. An unknown name, or an operator whose constructor raises, is skipped with a `GremlinOperatorWarning`, or reported to `on_skipped` when given |
 | `available()` | List registered operator names |
 
 ### Usage Examples
@@ -307,7 +313,7 @@ Mutates return statements to verify tests check return values.
 
 | Original | Mutations |
 |----------|-----------|
-| `return x` | `return None` |
+| `return x` | bare `return` (the function returns `None`) |
 | `return True` | `return False` |
 | `return False` | `return True` |
 
