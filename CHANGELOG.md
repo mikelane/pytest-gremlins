@@ -5,6 +5,87 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.17.0 (2026-12-19)
+
+**A run where gremlins error no longer looks like a clean result: the terminal summary, JSON, HTML, history and
+Stryker reports now say how much of the run reached a verdict, a failed run has no score instead of 0%, and the new
+`--gremlin-min-completeness-pct` gate can fail the session when too few gremlins reach a verdict.**
+
+(cache kept: the guarded source changed only in how results are reported and how the session exits, not in which
+gremlins exist or what verdict one gets: the completeness fields and run status in the score (#1198), no score for failed
+runs in history, HTML and Stryker (#1201, #1225), the terminal summary lines and the head-and-tail cut of overlong
+stderr in `error_output` (#1202), the completeness gate (#1206), the exit gates and report files without the terminal
+reporter (#1209, #1222) and `schema_version` in the JSON report (#1218); each change was reviewed in its own PR with no
+cache marker raised)
+
+### Upgrade notes
+
+- **`history.json` and the Stryker export can now hold `null` scores.** A failed run (every eligible gremlin
+  errored) or a run with no eligible gremlin writes `score: null` to its history entry, and a file whose eligible
+  gremlins all errored is `null` in `by_file`, where earlier versions wrote `0.0`. The Stryker report writes
+  `mutationScore: null` for the same runs, and the Stryker Dashboard rejects that upload, so skip it for those runs.
+  A script that reads these numbers must skip `null`. History entries also gain `evaluation_status`, `eligible`,
+  `evaluated`, `error` and `completeness`, and `score` and `by_file` are stored unrounded, where earlier versions
+  rounded them to 2 decimals. The full Stryker report gains an `evaluation` object under `config.pytestGremlins`.
+  (#1201, #1225)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/reports/#trend-chart)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/reports/#using-strykerexporter)
+
+- **The JSON report gains fields and a schema version.** `summary` adds `eligible`, `evaluated`, `evaluated_score`,
+  `completeness` and `evaluation_status`; each `files` entry adds `timeout`, `error`, `pardoned` and the same five
+  evaluation fields; and the report adds a top-level `schema_version` (now `1`). Existing fields keep their meaning.
+  A consumer that rejects unknown keys must accept these. (#1198, #1216, #1218)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/report-schema/#schema-version)
+
+### Feature
+
+- **The score now reports evaluation completeness.** The JSON report's `summary` adds `evaluated_score` (the score
+  among gremlins that reached a verdict), `completeness` (the share of eligible gremlins that did) and
+  `evaluation_status` (`complete`, `partial`, `failed` or `no_eligible_gremlins`). `percentage` keeps the
+  conservative score, with errors in the denominator. (#1198)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/reports/#field-reference)
+- **The terminal summary states the run status and the score.** After the counts it says whether the run was
+  complete, partial or failed, and prints the conservative score, the score among evaluated gremlins and
+  completeness. Every percentage is rounded down, so a run with a survivor never shows 100%. When gremlins error, it
+  lists the top errored gremlins with the last line of their output. Stderr longer than 2000 characters now keeps its
+  start and its end, so the exception line survives in `error_output`. (#1202)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/reports/#console-output-sections)
+- **Failed runs have no score in the HTML report.** When every eligible gremlin errored, or none was eligible, the
+  Mutation Score card and gauge read `n/a` and a line under the summary says why; a partial run also shows the score
+  among evaluated gremlins. The per-file chart leaves out files whose gremlins all errored and lists them below it as
+  `n/a` with their error count. (#1201, #1225)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/reports/#failed-and-partial-runs)
+- **A completeness gate.** `--gremlin-min-completeness-pct=PCT`, or `min-completeness-pct` in `pyproject.toml`,
+  fails the session with exit code 1 when fewer than `PCT` percent of eligible gremlins reach a verdict. It is off by
+  default. (#1206)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/configuration/#completeness-gate)
+- **A published, versioned JSON Schema for the JSON report.** The schema ships with the package, and each report
+  carries a top-level `schema_version` naming the schema it follows. (#1216, #1218)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/report-schema/#schema-version)
+
+### Fix
+
+- **The pardon and completeness gates were skipped with `-p no:terminal`.** They are now decided when the session
+  finishes, so the exit code is the same without the terminal reporter, and a failing gate's line goes to stderr.
+  (#1209)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/verdicts/#pytests-exit-code)
+- **`--gremlin-report` files were not written with `-p no:terminal`.** The HTML and JSON reports are now written when
+  the session finishes, and the lines saying where they went go to stderr. A report writer that fails no longer
+  stops the exit gates from running. (#1222)
+  [docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/reports/#reports-without-the-terminal-reporter)
+
+### Internal
+
+- Contract tests pin the exit code of every `--gremlins` run path. (#1219)
+- A release now runs the previous release and the new one on a fixed sample project, cold and warm, and fails
+  when any verdict differs without a stated reason. (#1226)
+
+### Documentation
+
+- A new Exit Codes page lists every code a `--gremlins` run can end with and what does not change it. (#1219)
+- A new Compatibility page says what patch, minor and major releases may change, and which release gate
+  enforces each rule. (#1228)
+
 ## v1.16.1 (2026-12-16)
 
 **A failed write no longer empties `history.json`, Windows parallel runs no longer leave test commands running after
