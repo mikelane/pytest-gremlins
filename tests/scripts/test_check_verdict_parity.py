@@ -959,6 +959,23 @@ class DescribeMainProvesWhatItCompares:
         assert _main('1.17.0') == 2
         assert 'run 1' in capsys.readouterr().err
 
+    def it_accepts_a_cold_previous_run_when_a_gremlin_is_pardoned_and_never_looked_up(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        verdicts = {**VERDICTS, 'sample.py:9 pardoned: x to y': 'pardoned'}
+        looked_up = len(VERDICTS)
+        _stub_environment(
+            monkeypatch,
+            (
+                _run(verdicts, misses=looked_up),
+                _run(verdicts, misses=looked_up),
+                _run(verdicts, hits=looked_up, misses=0),
+                _run(verdicts, hits=looked_up, misses=0),
+            ),
+        )
+
+        assert _main('1.17.0') == 0
+
     def it_exits_two_when_the_previous_release_run_printed_no_cache_summary(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:

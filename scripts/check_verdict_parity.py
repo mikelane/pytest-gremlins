@@ -534,7 +534,7 @@ def _run_four_ways_against(args: argparse.Namespace, tag: str) -> tuple[Run, Run
 
 def _require_a_cold_previous_run(previous: Run, tag: str) -> None:
     cache = previous.cache_counts
-    if cache is None or cache.misses != len(previous.verdicts):
+    if cache is None or cache.misses == 0 or cache.misses != _lookups(previous):
         raise CannotCheckError(
             f'run 1 ({tag}) must look up every gremlin in an empty cache, but it reports {cache}; '
             'its cache was not cold, so the cache it left behind proves nothing about the previous release'
