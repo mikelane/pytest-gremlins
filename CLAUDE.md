@@ -29,9 +29,10 @@ Four pillars drive our speed strategy:
 3. **Incremental Analysis** - With `--gremlin-cache`, per-gremlin results are cached by content hash and unchanged
    code and tests are skipped on later runs (`cache/`).
 
-4. **Parallel Execution** - With `--gremlin-parallel` or `--gremlin-workers`, a persistent worker pool runs gremlins
-   concurrently (`parallel/`). Mutation switching makes this safe: each gremlin selects its mutation from its own
-   environment, so no mutable state is shared.
+4. **Parallel Execution** - With `--gremlin-parallel` or `--gremlin-workers`, a `WorkerPool` runs gremlins
+   concurrently; `--gremlin-batch` groups them into tasks on a `PersistentWorkerPool` (both in `parallel/`). Mutation
+   switching makes this safe: each gremlin selects its mutation from its own environment, so no mutable state is
+   shared.
 
 ## Domain Language
 
