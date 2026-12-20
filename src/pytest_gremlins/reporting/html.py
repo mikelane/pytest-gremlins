@@ -889,14 +889,14 @@ class HtmlReporter:
         Returns:
             Dictionary with file_labels, file_scores, op_labels, op_total, op_survived.
         """
-        scored_files = [
+        path_and_score_pairs = [
             (file_path, file_score.reported_score)
             for file_path, file_score in score.by_file().items()
             if file_score.reported_score is not None
         ]
-        scored_files.sort(key=lambda item: item[1])
-        file_labels = [file_path for file_path, _ in scored_files]
-        file_scores_list = [floor_to(file_score) for _, file_score in scored_files]
+        path_and_score_pairs.sort(key=lambda path_and_score: path_and_score[1])
+        file_labels = [file_path for file_path, _ in path_and_score_pairs]
+        file_scores_list = [floor_to(file_score) for _, file_score in path_and_score_pairs]
 
         op_data = _build_operator_data(score)
 
@@ -1127,15 +1127,15 @@ class HtmlReporter:
 
     def _render_unscored_files(self, score: MutationScore) -> str:
         """List the files that have no score as ``n/a``, with their error count, in path order."""
-        items = []
+        list_items = []
         for file_path, file_score in sorted(score.by_file().items()):
             if file_score.reported_score is not None:
                 continue
-            errored = f' ({file_score.error} errored)' if file_score.error else ''
-            items.append(f'<li>{self._escape_html(file_path)}: n/a{errored}</li>')
-        if not items:
+            errored_suffix = f' ({file_score.error} errored)' if file_score.error else ''
+            list_items.append(f'<li>{self._escape_html(file_path)}: n/a{errored_suffix}</li>')
+        if not list_items:
             return ''
-        return f'<ul class="unscored-files">{"".join(items)}</ul>'
+        return f'<ul class="unscored-files">{"".join(list_items)}</ul>'
 
     def _render_results_table(self, score: MutationScore) -> str:
         """Render the results table with collapsible diff panels."""

@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture
-def failed_run(make_result: MakeResult) -> MutationScore:
+def all_errored_score(make_result: MakeResult) -> MutationScore:
     return MutationScore.from_results(
         [
             make_result(GremlinResultStatus.ERROR, file_path='a.py'),
@@ -31,7 +31,7 @@ def failed_run(make_result: MakeResult) -> MutationScore:
 
 
 @pytest.fixture
-def partial_run(make_result: MakeResult) -> MutationScore:
+def mixed_verdicts_score(make_result: MakeResult) -> MutationScore:
     """``good.py`` is scored; ``broken.py`` has only errors; ``pardoned.py`` has nothing eligible."""
     return MutationScore.from_results(
         [
@@ -52,44 +52,82 @@ def _recorded_by_file(tmp_path: Path, score: MutationScore) -> dict[str, object]
 
 @pytest.mark.medium
 class DescribeHistoryByFile:
-    def it_records_no_score_for_every_file_of_a_failed_run(self, tmp_path: Path, failed_run: MutationScore) -> None:
-        assert _recorded_by_file(tmp_path, failed_run) == {'a.py': None, 'b.py': None}
+    def it_records_no_score_for_every_file_of_a_failed_run(
+        self, tmp_path: Path, all_errored_score: MutationScore
+    ) -> None:
+        assert _recorded_by_file(tmp_path, all_errored_score) == {'a.py': None, 'b.py': None}
+
+    def it_records_a_zero_score_as_zero_not_as_no_score(self, tmp_path: Path, make_result: MakeResult) -> None:
+        score = MutationScore.from_results([make_result(GremlinResultStatus.SURVIVED, file_path='weak.py')])
+
+        assert _recorded_by_file(tmp_path, score) == {'weak.py': 0.0}
 
     @pytest.mark.parametrize(
         ('file_path', 'expected'),
         [('good.py', 50.0), ('broken.py', None), ('pardoned.py', None)],
     )
-    def it_records_no_score_only_for_files_without_a_verdict(
-        self, tmp_path: Path, partial_run: MutationScore, file_path: str, expected: float | None
+    def it_records_a_score_only_for_files_with_a_verdict(
+        self, tmp_path: Path, mixed_verdicts_score: MutationScore, file_path: str, expected: float | None
     ) -> None:
-        assert _recorded_by_file(tmp_path, partial_run)[file_path] == expected
+        assert _recorded_by_file(tmp_path, mixed_verdicts_score)[file_path] == expected
 
 
 @pytest.mark.small
 class DescribeHtmlPerFileScore:
-    def it_leaves_files_without_a_score_out_of_the_bar_chart(self, partial_run: MutationScore) -> None:
-        chart_data = HtmlReporter()._build_chart_data(partial_run)
+    def it_leaves_files_without_a_score_out_of_the_bar_chart(self, mixed_verdicts_score: MutationScore) -> None:
+        chart_data = HtmlReporter()._build_chart_data(mixed_verdicts_score)
 
         assert (chart_data['file_labels'], chart_data['file_scores']) == (['good.py'], [50.0])
 
-    def it_lists_a_file_without_a_score_as_n_a_with_its_error_count(self, partial_run: MutationScore) -> None:
-        html = HtmlReporter().to_html(partial_run)
+    def it_lists_a_file_without_a_score_as_n_a_with_its_error_count(self, mixed_verdicts_score: MutationScore) -> None:
+        html = HtmlReporter().to_html(mixed_verdicts_score)
 
         assert '<li>broken.py: n/a (2 errored)</li>' in html
 
-    def it_lists_a_file_with_nothing_eligible_as_n_a_without_an_error_count(self, partial_run: MutationScore) -> None:
-        html = HtmlReporter().to_html(partial_run)
+    def it_lists_a_file_with_nothing_eligible_as_n_a_without_an_error_count(
+        self, mixed_verdicts_score: MutationScore
+    ) -> None:
+        html = HtmlReporter().to_html(mixed_verdicts_score)
 
         assert '<li>pardoned.py: n/a</li>' in html
 
-    def it_lists_every_file_of_a_failed_run_as_n_a(self, failed_run: MutationScore) -> None:
-        html = HtmlReporter().to_html(failed_run)
+    def it_lists_every_file_of_a_failed_run_as_n_a(self, all_errored_score: MutationScore) -> None:
+        html = HtmlReporter().to_html(all_errored_score)
 
         assert '<li>a.py: n/a (1 errored)</li>' in html
         assert '<li>b.py: n/a (1 errored)</li>' in html
 
-    def it_draws_no_bars_for_a_failed_run(self, failed_run: MutationScore) -> None:
-        assert HtmlReporter()._build_chart_data(failed_run)['file_labels'] == []
+    def it_sorts_scored_files_from_lowest_to_highest_score(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results(
+            [
+                make_result(GremlinResultStatus.ZAPPED, file_path='high.py'),
+                make_result(GremlinResultStatus.ZAPPED, file_path='mid.py'),
+                make_result(GremlinResultStatus.SURVIVED, file_path='mid.py'),
+                make_result(GremlinResultStatus.SURVIVED, file_path='low.py'),
+            ]
+        )
+
+        chart_data = HtmlReporter()._build_chart_data(score)
+
+        assert (chart_data['file_labels'], chart_data['file_scores']) == (
+            ['low.py', 'mid.py', 'high.py'],
+            [0.0, 50.0, 100.0],
+        )
+
+    def it_keeps_a_file_scoring_zero_percent_in_the_bar_chart(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results([make_result(GremlinResultStatus.SURVIVED, file_path='weak.py')])
+
+        chart_data = HtmlReporter()._build_chart_data(score)
+
+        assert (chart_data['file_labels'], chart_data['file_scores']) == (['weak.py'], [0.0])
+
+    def it_does_not_list_a_scored_file_as_n_a(self, mixed_verdicts_score: MutationScore) -> None:
+        html = HtmlReporter().to_html(mixed_verdicts_score)
+
+        assert '<li>good.py:' not in html
+
+    def it_draws_no_bars_for_a_failed_run(self, all_errored_score: MutationScore) -> None:
+        assert HtmlReporter()._build_chart_data(all_errored_score)['file_labels'] == []
 
     def it_adds_no_unscored_files_list_when_every_file_has_a_score(self, make_result: MakeResult) -> None:
         score = MutationScore.from_results([make_result(GremlinResultStatus.ZAPPED, file_path='ok.py')])
