@@ -62,58 +62,101 @@ class ExitPath:
     test: str
     args: tuple[str, ...]
     expected: dict[str, pytest.ExitCode]
+    # Text the run prints (stdout or stderr, terminal reporter on or off) to say why it exited, so a row cannot pass
+    # on the right code from the wrong path. Empty for the runs that exit 0: they print nothing in every mode.
+    reason: str = ''
 
 
-PASSING_RUN = ExitPath(_COMPARISON_SAMPLE, _KILLING_TEST, (), _everywhere(pytest.ExitCode.OK))
-SURVIVORS_RUN = ExitPath(_COMPARISON_SAMPLE, _SURVIVING_TEST, (), _everywhere(pytest.ExitCode.OK))
-ALL_ERRORED_RUN = ExitPath(_COMPARISON_SAMPLE, _ERRORING_TEST, (), _everywhere(pytest.ExitCode.OK))
+_OK = _everywhere(pytest.ExitCode.OK)
+_FAILED = _everywhere(pytest.ExitCode.TESTS_FAILED)
+_USAGE = _everywhere(pytest.ExitCode.USAGE_ERROR)
+
+PASSING_RUN = ExitPath(_COMPARISON_SAMPLE, _KILLING_TEST, (), _OK)
+SURVIVORS_RUN = ExitPath(_COMPARISON_SAMPLE, _SURVIVING_TEST, (), _OK)
+ALL_ERRORED_RUN = ExitPath(_COMPARISON_SAMPLE, _ERRORING_TEST, (), _OK)
 COMPLETENESS_GATE_RUN = ExitPath(
     _COMPARISON_SAMPLE,
     _ERRORING_TEST,
     ('--gremlin-min-completeness-pct=50',),
-    _everywhere(pytest.ExitCode.TESTS_FAILED),
+    _FAILED,
+    reason='Completeness gate failed: 0.0% of eligible gremlins reached a verdict (0 of 5)',
 )
 STRICT_PARDONS_RUN = ExitPath(
-    _PARDONED_SAMPLE, _PARDONED_TEST, ('--strict-pardons',), _everywhere(pytest.ExitCode.TESTS_FAILED)
+    _PARDONED_SAMPLE,
+    _PARDONED_TEST,
+    ('--strict-pardons',),
+    _FAILED,
+    reason='--strict-pardons: 2 pardoned gremlins exist',
 )
 MAX_PARDONS_RUN = ExitPath(
-    _PARDONED_SAMPLE, _PARDONED_TEST, ('--max-pardons=0',), _everywhere(pytest.ExitCode.TESTS_FAILED)
+    _PARDONED_SAMPLE,
+    _PARDONED_TEST,
+    ('--max-pardons=0',),
+    _FAILED,
+    reason='--max-pardons=0 exceeded',
 )
 MAX_PARDONS_PCT_RUN = ExitPath(
-    _PARDONED_SAMPLE, _PARDONED_TEST, ('--gremlin-max-pardons-pct=0',), _everywhere(pytest.ExitCode.TESTS_FAILED)
+    _PARDONED_SAMPLE,
+    _PARDONED_TEST,
+    ('--gremlin-max-pardons-pct=0',),
+    _FAILED,
+    reason='Pardoned gremlins (100.0%) exceed the 0.0% limit',
 )
-FAILING_BASELINE_RUN = ExitPath(_COMPARISON_SAMPLE, _FAILING_TEST, (), _everywhere(pytest.ExitCode.TESTS_FAILED))
+FAILING_BASELINE_RUN = ExitPath(_COMPARISON_SAMPLE, _FAILING_TEST, (), _FAILED, reason='1 baseline test(s) failed')
 # pytest-xdist reports a collection error as exit 1, not pytest's own 2, with or without --gremlins.
 COLLECTION_ERROR_RUN = ExitPath(
     _COMPARISON_SAMPLE,
     _UNIMPORTABLE_TEST,
     (),
     {'serial': pytest.ExitCode.INTERRUPTED, 'xdist': pytest.ExitCode.TESTS_FAILED},
+    reason='test collection failed (1 error(s))',
 )
-ABORTED_BASELINE_RUN = ExitPath(_COMPARISON_SAMPLE, _ABORTING_TEST, (), _everywhere(pytest.ExitCode.INTERNAL_ERROR))
-NO_TESTS_RUN = ExitPath(_COMPARISON_SAMPLE, _NO_TESTS, (), _everywhere(pytest.ExitCode.NO_TESTS_COLLECTED))
+ABORTED_BASELINE_RUN = ExitPath(
+    _COMPARISON_SAMPLE,
+    _ABORTING_TEST,
+    (),
+    _everywhere(pytest.ExitCode.INTERNAL_ERROR),
+    reason='the baseline run ended with exit code 3',
+)
+NO_TESTS_RUN = ExitPath(
+    _COMPARISON_SAMPLE,
+    _NO_TESTS,
+    (),
+    _everywhere(pytest.ExitCode.NO_TESTS_COLLECTED),
+    reason='no tests were collected',
+)
 INVALID_OPTION_RUN = ExitPath(
-    _COMPARISON_SAMPLE, _KILLING_TEST, ('--gremlin-max-pardons-pct=150',), _everywhere(pytest.ExitCode.USAGE_ERROR)
+    _COMPARISON_SAMPLE,
+    _KILLING_TEST,
+    ('--gremlin-max-pardons-pct=150',),
+    _USAGE,
+    reason='--gremlin-max-pardons-pct must be between 0 and 100, got 150.0',
 )
 REMOVED_EXECUTOR_RUN = ExitPath(
-    _COMPARISON_SAMPLE, _KILLING_TEST, ('--gremlin-executor=fork',), _everywhere(pytest.ExitCode.USAGE_ERROR)
+    _COMPARISON_SAMPLE,
+    _KILLING_TEST,
+    ('--gremlin-executor=fork',),
+    _USAGE,
+    reason='--gremlin-executor=fork was removed',
 )
 
-EXIT_PATHS = [
-    pytest.param(PASSING_RUN, id='pass'),
-    pytest.param(SURVIVORS_RUN, id='survivors-do-not-fail'),
-    pytest.param(ALL_ERRORED_RUN, id='all-errored-without-a-gate'),
-    pytest.param(COMPLETENESS_GATE_RUN, id='too-few-verdicts'),
-    pytest.param(STRICT_PARDONS_RUN, id='strict-pardons'),
-    pytest.param(MAX_PARDONS_RUN, id='max-pardons'),
-    pytest.param(MAX_PARDONS_PCT_RUN, id='max-pardons-pct'),
-    pytest.param(FAILING_BASELINE_RUN, id='failing-baseline'),
-    pytest.param(COLLECTION_ERROR_RUN, id='collection-error'),
-    pytest.param(ABORTED_BASELINE_RUN, id='aborted-baseline'),
-    pytest.param(NO_TESTS_RUN, id='no-tests-collected'),
-    pytest.param(INVALID_OPTION_RUN, id='invalid-option'),
-    pytest.param(REMOVED_EXECUTOR_RUN, id='removed-executor'),
-]
+_ROWS = (
+    ('pass', PASSING_RUN),
+    ('survivors-do-not-fail', SURVIVORS_RUN),
+    ('all-errored-without-a-gate', ALL_ERRORED_RUN),
+    ('too-few-verdicts', COMPLETENESS_GATE_RUN),
+    ('strict-pardons', STRICT_PARDONS_RUN),
+    ('max-pardons', MAX_PARDONS_RUN),
+    ('max-pardons-pct', MAX_PARDONS_PCT_RUN),
+    ('failing-baseline', FAILING_BASELINE_RUN),
+    ('collection-error', COLLECTION_ERROR_RUN),
+    ('aborted-baseline', ABORTED_BASELINE_RUN),
+    ('no-tests-collected', NO_TESTS_RUN),
+    ('invalid-option', INVALID_OPTION_RUN),
+    ('removed-executor', REMOVED_EXECUTOR_RUN),
+)
+EXIT_PATHS = [pytest.param(path, id=name) for name, path in _ROWS]
+REASONED_EXIT_PATHS = [pytest.param(path, id=name) for name, path in _ROWS if path.reason]
 TERMINAL_MODES = [
     pytest.param((), id='terminal-on'),
     pytest.param(('-p', 'no:terminal'), id='terminal-off'),
@@ -144,3 +187,18 @@ class DescribeExitCodeContract:
         result = pytester_with_markers.runpytest_subprocess(*_COMMON_ARGS, *exit_path.args, *terminal_args, *xdist_args)
 
         assert result.ret == exit_path.expected[xdist_mode]
+
+    @pytest.mark.parametrize('exit_path', REASONED_EXIT_PATHS)
+    @pytest.mark.parametrize('terminal_args', TERMINAL_MODES)
+    def it_says_why_it_exited_in_its_output(
+        self,
+        pytester_with_markers: pytest.Pytester,
+        exit_path: ExitPath,
+        terminal_args: tuple[str, ...],
+    ) -> None:
+        pytester_with_markers.makepyfile(sample=exit_path.sample, test_sample=exit_path.test)
+
+        result = pytester_with_markers.runpytest_subprocess(*_COMMON_ARGS, *exit_path.args, *terminal_args)
+
+        output = '\n'.join([*result.outlines, *result.errlines])
+        assert exit_path.reason in output
