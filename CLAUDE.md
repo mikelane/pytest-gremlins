@@ -407,11 +407,15 @@ every cached verdict when both markers equal their previous-release values, or n
 reuse mixes in old verdicts). Runs 1 and 2 must match unless the entry's prose before its first `###` heading has a
 `(verdicts changed: <reason>)` line, parsed like `(cache kept: <reason>)` (lowercase, non-empty reason, not in a code
 span or block). The evidence is the `Cache: N hits, M misses` line each run prints; a run without it exits 2 rather
-than passing. Cold and warm wall times go to stdout and the job summary. It exits 1 naming each drifting gremlin,
-exits 2 when it could not run, and has no bypass. It runs in the `Release PR Gates` job (last gate, only when the version
-changed) and in the `verdict-parity` job of `release.yml`, which `build` needs; it does not run in the `CHANGELOG.md`
-check of an ordinary PR because it takes about two minutes. A test fails when a built-in operator family has no gremlin
-on the sample, so a new family must extend `sample.py` (which also changes the per-PR verdict check's input).
+than passing. Run 1 must prove it is the previous release (its interpreter reports the tag's version) and that it
+started cold and left a cache behind, or the gate exits 2. Cold and warm wall times go to stdout and the job summary.
+It needs network access (PyPI, for the previous release's build backend and dependencies). It exits 1 naming each
+drifting gremlin, exits 2 when it could not run, and has no bypass: no workflow input or variable skips it, and the
+`--previous-python`, `--sample` and `--workdir` options exist for tests and local runs while the workflows pass none.
+It runs in the `Release PR Gates` job (last gate, only when the version changed) and in the `verdict-parity` job of
+`release.yml`, which `build` needs; it does not run in the `CHANGELOG.md` check of an ordinary PR because it takes about
+two minutes. A test fails when a built-in operator family has no gremlin on the sample, so a new family must extend
+`sample.py` (which also changes the per-PR verdict check's input).
 
 **Release CI gate and wip gate.** `release.yml` does not rerun the OS x Python test matrix. Its `ci-gate` job runs
 `scripts/check_ci_passed.py` for the tagged commit: it looks up the `ci.yml` `push` run by SHA (not by branch) and

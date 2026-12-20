@@ -22,10 +22,17 @@ It fails when
   follows the same placement and parsing rules as ``(cache kept: <reason>)`` (``check_cache_kept.py``).
 
 The cache evidence is the ``Cache: N hits, M misses`` line pytest-gremlins prints when ``--gremlin-cache`` is on.
-A run that prints none cannot prove anything, so the gate exits 2.
+A run that prints none cannot prove anything, so the gate exits 2. Run 1 must prove it is the previous release (the
+interpreter reports the tag's version) and that it started cold (every gremlin a miss) and left a cache behind, or
+the gate exits 2 as well.
 
-The cold and warm wall times go to stdout and, when ``GITHUB_STEP_SUMMARY`` names a file, to the job summary.
-Nothing skips this check: it has no flag, environment variable or input that turns it off.
+The cold and warm wall times go to stdout and, when ``GITHUB_STEP_SUMMARY`` names a file, to the job summary. In
+GitHub Actions each problem is also an ``::error`` annotation.
+
+The gate needs network access: unless ``--previous-python`` is given it builds the previous release from its tag with
+``uv``, which fetches that release's build backend and dependencies from PyPI. Nothing skips this check. The
+``--previous-python``, ``--sample`` and ``--workdir`` options exist for tests and local runs, and the workflows pass
+none of them.
 
 Usage: ``check_verdict_parity.py VERSION`` or ``check_verdict_parity.py --newest`` (the topmost changelog entry).
 ``--previous-python`` names an interpreter that already has the previous release installed; without it the gate
@@ -77,8 +84,8 @@ from check_verdict_change import (
     SAMPLE_DIR,
     VERSIONS_PATH,
     Markers,
-    compare_verdicts,
     change_lines,
+    compare_verdicts,
     released_markers,
     verdicts_from_report,
 )
@@ -437,16 +444,36 @@ def _timing_lines(previous: Run, cold: Run, warm: Run, seeded: Run) -> list[str]
     ]
 
 
-def _publish_timings(lines: Sequence[str]) -> None:
-    print('\n'.join(lines))
+def _append_to_job_summary(text: str) -> None:
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary is None or summary == '':
         return
     try:
         with Path(summary).open('a', encoding='utf-8') as handle:
-            handle.write('### Verdict parity on the sample project\n\n' + '\n'.join(lines) + '\n')
+            handle.write(text)
     except OSError as error:
         print(f'could not write GITHUB_STEP_SUMMARY ({summary}): {error}', file=sys.stderr)
+
+
+def _publish_timings(lines: Sequence[str]) -> None:
+    print('\n'.join(lines))
+    _append_to_job_summary('### Verdict parity on the sample project\n\n' + '\n'.join(lines) + '\n')
+
+
+def _annotation(problem: str) -> str:
+    escaped = problem.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+    return f'::error title=Verdict parity::{escaped}'
+
+
+def _publish_failure(version: str, problems: Sequence[str]) -> None:
+    headline = f'{version} cannot be released with its verdicts as they are:'
+    print(headline)
+    for problem in problems:
+        print(f'{PROBLEM_PREFIX}{problem}')
+    if os.environ.get('GITHUB_ACTIONS') not in {None, ''}:
+        for problem in problems:
+            print(_annotation(problem))
+    _append_to_job_summary('\n'.join(['', headline, *(f'- {problem}' for problem in problems), '']))
 
 
 def _installed_version(python: str) -> str:
@@ -587,11 +614,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     _publish_timings(lines)
     if problems:
-        print(f'{version} cannot be released with its verdicts as they are:')
-        for problem in problems:
-            print(f'{PROBLEM_PREFIX}{problem}')
+        _publish_failure(version, problems)
         return 1
-    print(f'The {version} release keeps every verdict on the sample, warm or cold, or says why they changed.')
+    closing_line = f'The {version} release keeps every verdict on the sample, warm or cold, or says why they changed.'
+    print(closing_line)
+    _append_to_job_summary(f'\n{closing_line}\n')
     return 0
 
 

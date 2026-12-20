@@ -150,9 +150,12 @@ lost warm-cache speedup is visible.
 The check runs in the `Release PR Gates` job on the release PR and in the `verdict-parity` job of `release.yml`, which
 `build` needs. It takes about two minutes and does not run in the `CHANGELOG.md` check of an ordinary PR. It exits 1
 and names each changed gremlin, and exits 2 when it could not run (no earlier tag, a run wrote no report, or a run
-printed no cache summary). There is no bypass: no flag, environment variable or workflow input skips it. To run it
-locally, fetch the tags and run `uv run python scripts/check_verdict_parity.py <version>`; it builds the previous
-release's environment with `uv`.
+printed no cache summary). Run 1 has to prove it is the previous release: its interpreter must report the tag's version,
+its cache must have been empty (every gremlin a miss), and it must leave cache files behind, or the gate exits 2.
+There is no bypass: no workflow input or variable skips it, and the `--previous-python`, `--sample` and `--workdir`
+options exist for tests and local runs while the workflows pass none of them. The gate needs network access, because
+it builds the previous release from its tag with `uv`, which fetches that release's build backend and dependencies from
+PyPI. To run it locally, fetch the tags and run `uv run python scripts/check_verdict_parity.py <version>`.
 
 ## Release CI Gate and wip Tests
 

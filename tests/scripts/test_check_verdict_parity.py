@@ -319,6 +319,7 @@ def _stub_environment(
         return (tag or '').removeprefix('v')
 
     monkeypatch.delenv('GITHUB_STEP_SUMMARY', raising=False)
+    monkeypatch.delenv('GITHUB_ACTIONS', raising=False)
     monkeypatch.setattr(parity, 'previous_release_tag', previous_release_tag)
     monkeypatch.setattr(parity, 'released_markers', released_markers)
     monkeypatch.setattr(parity, 'head_markers', read_markers)
@@ -456,6 +457,48 @@ class DescribeMainReadingFiles:
 
         assert _main('1.17.0') == 0
         assert list(tmp_path.iterdir()) == []
+
+    def it_annotates_each_problem_when_it_runs_in_github_actions(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_environment(monkeypatch, (_run(), _run(), _run(SURVIVING_COMPARISON, hits=2), _run(hits=2)))
+        monkeypatch.setenv('GITHUB_ACTIONS', 'true')
+
+        assert _main('1.17.0') == 1
+        output = capsys.readouterr().out.splitlines()
+        assert '::error title=Verdict parity::the warm run (run 3) differs from the cold run (run 2):' in output
+        assert '::error title=Verdict parity::changed: sample.py:3 comparison: >= to >: zapped -> survived' in output
+
+    def it_prints_no_annotation_outside_github_actions(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_environment(monkeypatch, (_run(), _run(), _run(SURVIVING_COMPARISON, hits=2), _run(hits=2)))
+        monkeypatch.delenv('GITHUB_ACTIONS', raising=False)
+
+        assert _main('1.17.0') == 1
+        assert '::error' not in capsys.readouterr().out
+
+    def it_adds_the_verdict_and_every_problem_to_the_job_summary(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _stub_environment(monkeypatch, (_run(), _run(), _run(SURVIVING_COMPARISON, hits=2), _run(hits=2)))
+        summary = tmp_path / 'summary.md'
+        monkeypatch.setenv('GITHUB_STEP_SUMMARY', str(summary))
+
+        assert _main('1.17.0') == 1
+        text = summary.read_text(encoding='utf-8')
+        assert '1.17.0 cannot be released with its verdicts as they are:' in text
+        assert '- changed: sample.py:3 comparison: >= to >: zapped -> survived' in text
+
+    def it_adds_the_closing_line_to_the_job_summary_when_the_release_passes(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _stub_environment(monkeypatch)
+        summary = tmp_path / 'summary.md'
+        monkeypatch.setenv('GITHUB_STEP_SUMMARY', str(summary))
+
+        assert _main('1.17.0') == 0
+        assert RELEASE_KEPT_ITS_VERDICTS in summary.read_text(encoding='utf-8')
 
     def it_exits_two_when_verdicts_changed_and_the_changelog_has_no_entry(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]

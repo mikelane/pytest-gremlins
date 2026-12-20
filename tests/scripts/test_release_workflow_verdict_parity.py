@@ -80,6 +80,9 @@ class DescribeVerdictParityReleaseJob:
         assert 'RELEASE_TAG' in _workflow_env()
         assert 'RELEASE_TAG' not in json_object(_jobs()[GATE_JOB]['env'])
 
+    def it_asks_for_read_only_contents_permission_only(self) -> None:
+        assert json_object(_jobs()[GATE_JOB]['permissions']) == {'contents': 'read'}
+
     def it_has_no_condition_that_skips_the_gate(self) -> None:
         job = _jobs()[GATE_JOB]
 
