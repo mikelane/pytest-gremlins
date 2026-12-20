@@ -567,6 +567,30 @@ Warning: 3 timeouts counted as errors, not kills: without the mutant, their test
 
 and the JSON report gains a `timeout_warning` object with the count, the timeout, and the message.
 
+**Slow tests: the 50% headroom rule and the two messages.** A timeout counts as a kill only if the same tests finish
+within 50% of the limit without the mutant. A single test that takes longer than that can therefore never confirm a
+timeout: every gremlin that runs it ends as `ERROR`, however long the run takes. pytest-gremlins reports this twice:
+
+- **Before any gremlin runs**, it checks the baseline run's per-test times against the limit (after rerun scaling) and
+  prints one warning on stderr when any test is over half of it:
+
+    <!-- markdownlint-disable MD013 -->
+    ```text
+    pytest-gremlins: warning: 2 baseline tests took more than half the 30s mutant timeout, so a gremlin whose tests include one can only end as an ERROR, never a kill. The slowest is tests/test_report.py::test_big at 41.3s; try --gremlin-mutant-timeout 83 (at least 2x the slowest; a gremlin runs several tests together, so it may need more)
+    ```
+    <!-- markdownlint-enable MD013 -->
+
+  It only warns; the run goes on. The suggested value is twice the slowest test rounded up, at least one second above
+  the current limit, and never above 86400. A gremlin runs several tests together, so treat it as a floor. The check
+  is skipped when the baseline produced no per-test times.
+- **At the end of the run**, the `Warning:` line about downgraded timeouts (and the JSON report's
+  `timeout_warning.message`) also names the slowest unmutated confirmation run and the flag to try, for example
+  `... The slowest unmutated run took 41.3s; try --gremlin-mutant-timeout 83 (at least 2x the slowest; ...)`. The
+  JSON object's fields are unchanged.
+
+Raise the limit with `--gremlin-mutant-timeout N` or `[tool.pytest-gremlins].mutant_timeout`. A limit already at
+86400 seconds cannot rise, so both messages say so instead of suggesting a value.
+
 **Solution:**
 
 1. Raise the timeout with `--gremlin-mutant-timeout` or `[tool.pytest-gremlins].mutant_timeout`

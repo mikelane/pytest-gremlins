@@ -171,6 +171,7 @@ from pytest_gremlins.rootdir_mismatch import (
     node_id_mismatch_message,
     node_ids_that_do_not_resolve,
 )
+from pytest_gremlins.slow_tests import slow_baseline_warning
 from pytest_gremlins.verdicts import (
     _build_test_command,
     _cache_row_from_result,
@@ -449,6 +450,7 @@ class GremlinSession:
     pytest_cov_options: list[str] = field(default_factory=list)
     rerun_ini_warnings: list[str] = field(default_factory=list)
     baseline_rerun_test_ids: set[str] = field(default_factory=set)
+    baseline_test_seconds: dict[str, float] = field(default_factory=dict)
     coverage_timeout: int = DEFAULT_COVERAGE_TIMEOUT_SECONDS
     coverage_attempt_timeout: int | None = None
     prescan_workers: int = DEFAULT_PRESCAN_WORKERS
@@ -691,6 +693,9 @@ class _BaselineRecorder:
         gremlin_session = self._enabled_session()
         if gremlin_session is None:
             return
+        gremlin_session.baseline_test_seconds[report.nodeid] = (
+            gremlin_session.baseline_test_seconds.get(report.nodeid, 0.0) + report.duration
+        )
         if report.failed:
             gremlin_session.baseline_failed_test_ids.add(report.nodeid)
         elif str(report.outcome) == 'rerun':  # pytest-rerunfailures' outcome is not in pytest's Literal
@@ -2835,9 +2840,22 @@ def _collect_coverage_then_run_gremlins(
     if _maybe_short_circuit_for_explain(gremlin_session):
         return False
 
+    _warn_about_slow_baseline_tests(gremlin_session)
     _verify_suite_loads_unmutated(session, gremlin_session)
     gremlin_session.results = _dispatch_mutation_run(session, gremlin_session)
     return True
+
+
+def _warn_about_slow_baseline_tests(gremlin_session: GremlinSession) -> None:
+    """Warn once, before any gremlin runs, about baseline tests too slow to ever confirm a timeout.
+
+    The baseline durations come from the test reports the recorder saw, so a mode that produced none says nothing.
+    """
+    warning = slow_baseline_warning(
+        gremlin_session.baseline_test_seconds, gremlin_session.mutant_timeout, gremlin_session.mutant_attempt_timeout
+    )
+    if warning is not None:
+        print(warning, file=sys.stderr)
 
 
 def _verify_suite_loads_unmutated(session: pytest.Session, gremlin_session: GremlinSession) -> None:
@@ -5409,6 +5427,7 @@ def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
             gremlin_session.results,
             mutant_timeout=gremlin_session.mutant_timeout,
             mutant_attempt_timeout=gremlin_session.mutant_attempt_timeout,
+            slowest_unmutated_seconds=_slowest_unmutated_seconds(gremlin_session),
         )
 
     if not gremlin_session.gremlins:
@@ -5490,6 +5509,14 @@ def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
     _write_gate_outcomes(terminalreporter, gremlin_session)
 
 
+def _slowest_unmutated_seconds(gremlin_session: GremlinSession) -> float | None:
+    """Return the slowest unmutated confirmation run of the session, or ``None`` when none ran."""
+    unmutated_seconds = [
+        outcome.seconds for outcome in gremlin_session.unmutated_timeout_checks.values() if outcome.launch_error is None
+    ]
+    return max(unmutated_seconds, default=None)
+
+
 def _print_report_lines(terminalreporter: pytest.TerminalReporter, gremlin_session: GremlinSession) -> None:
     """Print where each report file went, as the session wrote them before the summary."""
     for line in gremlin_session.report_lines:
@@ -5521,6 +5548,7 @@ def _write_session_reports(session: pytest.Session) -> None:
         gremlin_session.results,
         mutant_timeout=gremlin_session.mutant_timeout,
         mutant_attempt_timeout=gremlin_session.mutant_attempt_timeout,
+        slowest_unmutated_seconds=_slowest_unmutated_seconds(gremlin_session),
     )
     gremlin_session.gate_score = score
     notices_before_writers = len(gremlin_session.terminal_notices)

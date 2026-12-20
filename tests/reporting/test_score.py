@@ -252,6 +252,53 @@ class DescribeMutationScoreWithDowngradedTimeouts:
         assert warning is not None
         assert 'half the 30s timeout. Raise the timeout with --gremlin-mutant-timeout' in warning
 
+    def it_names_the_slowest_unmutated_run_and_a_limit_to_try(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results(
+            [self._downgraded(make_result)], mutant_timeout=30, slowest_unmutated_seconds=41.26
+        )
+
+        warning = score.timeout_warning
+
+        assert warning is not None
+        assert warning.endswith(
+            ' The slowest unmutated run took 41.3s; try --gremlin-mutant-timeout 83 '
+            '(at least 2x the slowest; a gremlin runs several tests together, so it may need more).'
+        )
+
+    def it_suggests_a_limit_above_the_per_attempt_limit_when_reruns_scaled_it(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results(
+            [self._downgraded(make_result)],
+            mutant_timeout=130,
+            mutant_attempt_timeout=30,
+            slowest_unmutated_seconds=5.0,
+        )
+
+        assert score.timeout_warning is not None
+        assert '--gremlin-mutant-timeout 31 ' in score.timeout_warning
+
+    def it_names_the_slowest_unmutated_run_without_a_flag_when_the_limit_is_at_the_maximum(
+        self, make_result: MakeResult
+    ) -> None:
+        score = MutationScore.from_results(
+            [self._downgraded(make_result)], mutant_timeout=86400, slowest_unmutated_seconds=50000.0
+        )
+
+        assert score.timeout_warning is not None
+        assert score.timeout_warning.endswith(' The slowest unmutated run took 50000.0s.')
+
+    def it_leaves_the_message_unchanged_without_a_known_slowest_run(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results([self._downgraded(make_result)], mutant_timeout=30)
+
+        assert score.timeout_warning is not None
+        assert 'slowest' not in score.timeout_warning
+
+    def it_carries_the_slowest_unmutated_run_into_the_per_file_scores(self, make_result: MakeResult) -> None:
+        score = MutationScore.from_results(
+            [self._downgraded(make_result)], mutant_timeout=30, slowest_unmutated_seconds=9.0
+        )
+
+        assert {s.slowest_unmutated_seconds for s in score.by_file().values()} == {9.0}
+
     def it_carries_the_attempt_limit_into_the_per_file_scores(self, make_result: MakeResult) -> None:
         result = self._downgraded(make_result)
         score = MutationScore.from_results([result], mutant_timeout=130, mutant_attempt_timeout=30)

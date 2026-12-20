@@ -27,6 +27,8 @@ from pytest_gremlins.reporting.results import (
     GremlinResultStatus,
     mutant_timeout_advice,
     scaled_limit_note,
+    suggested_mutant_timeout,
+    suggestion_clause,
 )
 
 
@@ -59,6 +61,8 @@ class MutationScore:
             ``None`` when unknown.
         mutant_attempt_timeout: The configured limit before rerun scaling, named alongside the scaled one;
             ``None`` when unknown.
+        slowest_unmutated_seconds: The slowest unmutated confirmation run, named in the timeout warning with a
+            suggested limit; ``None`` when unknown.
     """
 
     total: int
@@ -70,6 +74,7 @@ class MutationScore:
     results: tuple[GremlinResult, ...]
     mutant_timeout: int | None = None
     mutant_attempt_timeout: int | None = None
+    slowest_unmutated_seconds: float | None = None
 
     @classmethod
     def from_results(
@@ -77,6 +82,7 @@ class MutationScore:
         results: Sequence[GremlinResult],
         mutant_timeout: int | None = None,
         mutant_attempt_timeout: int | None = None,
+        slowest_unmutated_seconds: float | None = None,
     ) -> MutationScore:
         """Create a MutationScore from a sequence of GremlinResults.
 
@@ -84,6 +90,7 @@ class MutationScore:
             results: Sequence of GremlinResult objects to aggregate.
             mutant_timeout: Per-gremlin timeout in seconds the run used, named in the timeout warning.
             mutant_attempt_timeout: The limit before rerun scaling, named alongside it when they differ.
+            slowest_unmutated_seconds: The slowest unmutated confirmation run, named in the timeout warning.
 
         Returns:
             MutationScore with counts for each status.
@@ -104,6 +111,7 @@ class MutationScore:
             results=tuple(results),
             mutant_timeout=mutant_timeout,
             mutant_attempt_timeout=mutant_attempt_timeout,
+            slowest_unmutated_seconds=slowest_unmutated_seconds,
         )
 
     @property
@@ -138,7 +146,17 @@ class MutationScore:
             subject = '1 timeout counted as an error, not a kill: without the mutant, its tests'
         else:
             subject = f'{downgraded_count} timeouts counted as errors, not kills: without the mutant, their tests'
-        return f'{subject} do not finish within half the {timeout_label}{scaled_note}. {advice}'
+        return f'{subject} do not finish within half the {timeout_label}{scaled_note}. {advice}{self._slowest_note()}'
+
+    def _slowest_note(self) -> str:
+        """Return the sentence naming the slowest unmutated run and a limit to try, or ``''`` when it is unknown."""
+        if self.slowest_unmutated_seconds is None:
+            return ''
+        note = f' The slowest unmutated run took {self.slowest_unmutated_seconds:.1f}s'
+        limit = self.mutant_attempt_timeout or self.mutant_timeout
+        if limit is None or suggested_mutant_timeout(self.slowest_unmutated_seconds, limit) is None:
+            return f'{note}.'
+        return f'{note}; {suggestion_clause(self.slowest_unmutated_seconds, limit)}.'
 
     @property
     def percentage(self) -> float:
@@ -253,7 +271,10 @@ class MutationScore:
 
         return {
             file_path: MutationScore.from_results(
-                file_results, mutant_timeout=self.mutant_timeout, mutant_attempt_timeout=self.mutant_attempt_timeout
+                file_results,
+                mutant_timeout=self.mutant_timeout,
+                mutant_attempt_timeout=self.mutant_attempt_timeout,
+                slowest_unmutated_seconds=self.slowest_unmutated_seconds,
             )
             for file_path, file_results in results_by_file.items()
         }

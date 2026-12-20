@@ -122,6 +122,30 @@ class DescribeTimeoutScaledByTheRerunBudget:
         assert result.stdout.str().count('Raise the per-attempt limit with --gremlin-mutant-timeout') == 1
 
 
+@pytest.mark.medium
+class DescribeSlowTestsReportedWithASuggestedTimeout:
+    """The baseline run predicts the downgrades and the summary counts them, both naming a limit to try (#1215)."""
+
+    def it_warns_before_the_gremlins_run_and_summarizes_the_slowest_unmutated_run(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        pytester_with_markers.makepyfile(sample=_TARGET_WITH_A_COMPARISON)
+        pytester_with_markers.makepyfile(test_sample=_SLOW_TEST_THAT_ASSERTS_NOTHING)
+
+        result = pytester_with_markers.runpytest_subprocess(
+            *_COMMON_ARGS, '--gremlin-operators=comparison', '--gremlin-mutant-timeout=1'
+        )
+
+        result.stderr.fnmatch_lines(
+            [
+                'pytest-gremlins: warning: 1 baseline test took more than half the 1s mutant timeout, *'
+                'The slowest is test_sample.py::test_is_larger at 2.*s; try --gremlin-mutant-timeout *'
+            ]
+        )
+        result.stdout.fnmatch_lines(['Warning: * The slowest unmutated run took *s; try --gremlin-mutant-timeout *'])
+        assert 'The slowest unmutated run took' in _json_report(pytester_with_markers)['timeout_warning']['message']
+
+
 @pytest.mark.large
 class DescribeTimeoutCausedByTheMutant:
     """A mutant that hangs a test that is fast without it is still a kill."""

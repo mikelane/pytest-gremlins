@@ -178,21 +178,23 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': '2b2cd914a19b87efcd51d0529b6e5aed95185dc8e1d441b2887f059827081dc4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': '3c2c1df0e6ab4e1effe25bb00f7f333783c7a8e4112defb0af6021bbf599c7fb',  # pragma: allowlist secret
+    'plugin.py': '1d7c656512955c5ebb454e02c4a5c26be26a2df61016541ae9d12f199a4c568f',  # pragma: allowlist secret
     # --
     'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
     # --
     'reporting/__init__.py': '89554da09af979ba49dee1f14ae15bfc210a64f59b7de9f99e7fd1ab31480401',  # pragma: allowlist secret  # noqa: E501
     # --
-    'reporting/results.py': '4b3dc36e5cefb9b6051d45fe5ef164269af0735e4d998698b14a7bf49d7638b9',  # pragma: allowlist secret  # noqa: E501
+    'reporting/results.py': 'd9daf98d055dda509c8f9de8d42c67de9874f02a2ee68a44d42102ab01ac3917',  # pragma: allowlist secret  # noqa: E501
     # --
-    'reporting/score.py': '86f9bec433d8a7e5b06d76d23bb3e874e60645af66bc48f1a0ff1dc75f1dc781',  # pragma: allowlist secret  # noqa: E501
+    'reporting/score.py': '7efc02369ca48406bedb7a500a0b4650c847c9bbc3d26fa99e1b4acd39c25830',  # pragma: allowlist secret  # noqa: E501
     # --
     'reporting/types.py': '3ac89d99d3beb56274d94ad0fc1a9fb9981ddff087ebe5a0dd6b2923d5e8e395',  # pragma: allowlist secret  # noqa: E501
     # --
     'rerun_options.py': 'bd00eecb62b7770a97f879df408839df8825c3f6d9363a69538273771beefd5d',  # pragma: allowlist secret
     # --
     'rootdir_mismatch.py': 'da1d561f97b692fbc303589b14f7434584bebbbfdf3174b62d0998b1be2af6c4',  # pragma: allowlist secret  # noqa: E501
+    # --
+    'slow_tests.py': 'a9a232c5a84628ca4a40744f6ae71d705d7d4d8043bd0a236f5b2d675d412f93',  # pragma: allowlist secret
     # --
     'verdicts.py': '4beb2c4f44a52bcaf1ab8b3f95a84ea5aa2ac038ec337aca23ccaeeb693abe0a',  # pragma: allowlist secret
     # --

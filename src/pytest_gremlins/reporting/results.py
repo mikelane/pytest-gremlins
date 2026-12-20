@@ -12,6 +12,7 @@ from dataclasses import (
     field,
 )
 from enum import Enum
+import math
 from typing import TYPE_CHECKING
 
 from pytest_gremlins.config import MAX_TIMEOUT_SECONDS
@@ -38,6 +39,45 @@ MUTANT_TIMEOUT_RAISE_ADVICE = 'raise {limit} with --gremlin-mutant-timeout or [t
 
 COVERAGE_TIMEOUT_RAISE_ADVICE = 'set coverage_timeout / --gremlin-coverage-timeout to raise {limit}'
 """How to raise the coverage pre-scan timeout; ``{limit}`` is where the name of the limit goes."""
+
+
+SUGGESTION_MULTIPLE = 2
+"""A suggested limit is this many times the slowest duration seen."""
+
+SEVERAL_TESTS_CAVEAT = 'a gremlin runs several tests together, so it may need more'
+MAXIMUM_LIMIT_NOTE = f'the limit is already at the {MAX_TIMEOUT_SECONDS}s maximum, so it cannot be raised'
+
+
+def suggested_mutant_timeout(slowest_seconds: float, limit: int) -> int | None:
+    """Return the ``--gremlin-mutant-timeout`` to suggest for a slowest duration, or ``None`` if the limit cannot rise.
+
+    Args:
+        slowest_seconds: The slowest test or unmutated run seen.
+        limit: The per-attempt limit now in force.
+
+    Returns:
+        Twice ``slowest_seconds`` rounded up, at least ``limit + 1``, at most ``MAX_TIMEOUT_SECONDS``;
+        ``None`` when ``limit`` already is the maximum.
+
+    Examples:
+        >>> suggested_mutant_timeout(20.2, limit=10)
+        41
+        >>> suggested_mutant_timeout(6.0, limit=30)
+        31
+        >>> suggested_mutant_timeout(10.0, limit=86400) is None
+        True
+    """
+    if limit >= MAX_TIMEOUT_SECONDS:
+        return None
+    return min(max(math.ceil(slowest_seconds * SUGGESTION_MULTIPLE), limit + 1), MAX_TIMEOUT_SECONDS)
+
+
+def suggestion_clause(slowest_seconds: float, limit: int) -> str:
+    """Return what to try for a slowest duration: a ``--gremlin-mutant-timeout`` value, or why none can be given."""
+    suggested = suggested_mutant_timeout(slowest_seconds, limit)
+    if suggested is None:
+        return MAXIMUM_LIMIT_NOTE
+    return f'try --gremlin-mutant-timeout {suggested} (at least 2x the slowest; {SEVERAL_TESTS_CAVEAT})'
 
 
 def limit_is_capped(timeout: int) -> bool:
