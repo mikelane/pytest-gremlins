@@ -2749,11 +2749,14 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     The reports and gates are handled here rather than in ``pytest_terminal_summary``: pytest only calls that hook
     when the terminal reporter is loaded, and the terminal reporter's own ``pytest_sessionfinish`` wrapper calls it
     after this hook returns, so the summary prints outcomes that are already decided. The reports are written
-    first, so a gate message can point at a report file that exists.
+    first, so a gate message can point at a report file that exists. The gates run even when writing the reports raises,
+    so a crashing writer cannot leave the exit status undecided.
     """
     _run_gremlins_after_baseline(session, exitstatus)
-    _write_session_reports(session)
-    _apply_exit_gates(session)
+    try:
+        _write_session_reports(session)
+    finally:
+        _apply_exit_gates(session)
 
 
 def _run_gremlins_after_baseline(session: pytest.Session, exitstatus: int) -> None:
@@ -5373,7 +5376,7 @@ def _write_file_reports(gremlin_session: GremlinSession, config: pytest.Config, 
                 score, rootdir=rootdir, html_dir=html_dir, skipped_files=gremlin_session.skipped_files
             )
             lines.append(f'HTML report written to: {report_path}')
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             logger.warning('Failed to write HTML report: %s', exc)
             lines.append(f'HTML report write failed: {exc}')
 
@@ -5382,7 +5385,7 @@ def _write_file_reports(gremlin_session: GremlinSession, config: pytest.Config, 
             json_path = _write_json_report(score, rootdir=rootdir, skipped_files=gremlin_session.skipped_files)
             lines.append(f'JSON report written to: {json_path}')
             gremlin_session.json_report_written = True
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             logger.warning('Failed to write JSON report: %s', exc)
             lines.append(f'JSON report write failed: {exc}')
 
