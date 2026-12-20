@@ -80,10 +80,11 @@ the two jobs in parallel, as the workflow below does.
 pytest --gremlins --cov=src --cov-report=term
 ```
 
-This prints the coverage table from your main run, then the mutation report. pytest-gremlins does not use your
-`--cov` data to pick tests. It runs its own coverage pre-scan in a subprocess and strips the `--cov*` options from
-that subprocess and from the gremlin runs. The run takes longer than gremlins alone, because the main pass also
-measures coverage. See [Using pytest-cov with gremlins](../guide/troubleshooting.md#using-pytest-cov-with-gremlins)
+This prints the coverage table, then the mutation report. The table is built from the data of the pre-scan, which
+pytest-gremlins reloads into pytest-cov before reporting. pytest-gremlins does not use your `--cov` run to pick tests:
+it runs its own coverage pre-scan in a subprocess and strips the `--cov*` options from that subprocess and from the
+gremlin runs. The run takes longer than gremlins alone, because the main pass also measures coverage. See
+[Using pytest-cov with gremlins](../guide/troubleshooting.md#using-pytest-cov-with-gremlins)
 for details.
 
 ### CI Workflow
