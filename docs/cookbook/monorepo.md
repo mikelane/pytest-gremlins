@@ -313,8 +313,7 @@ not fail on a low mutation score, because surviving gremlins never change pytest
 add a step that reads `summary.percentage` from each package's `coverage/gremlins/gremlins.json`, as the
 [GitHub Actions workflow](ci-integration.md#github-actions) does. That file exists only when the run passes
 `--gremlin-report=html,json` (the workflow above passes `html` alone).
-Set `--gremlin-min-completeness-pct` as well, so a package
-whose gremlins errored fails as a run.
+Set `--gremlin-min-completeness-pct` as well, so a package whose gremlins errored fails as a run.
 
 ### Running Locally
 

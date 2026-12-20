@@ -253,8 +253,8 @@ each handed to a worker as one task.
 ### Why Batch Execution?
 
 Batching groups gremlins into worker tasks. It does not reduce subprocesses: the plugin's batch path
-still starts one bootstrap subprocess per gremlin. Making a batch share one subprocess is tracked in
-[#538](https://github.com/mikelane/pytest-gremlins/issues/538).
+still starts one bootstrap subprocess per gremlin. Making a batch share one subprocess was the subject of
+[#538](https://github.com/mikelane/pytest-gremlins/issues/538) (closed; its follow-ups are tracked separately).
 
 ```text
 100 gremlins, batch_size=10 = 10 worker tasks
@@ -294,8 +294,8 @@ for result in results:
 
 The lightweight runner is disabled in v1.10.1: the runner script is no longer written, so
 `build_lightweight_command` always returns `None` and every gremlin runs through the pytest
-bootstrap. The pieces below remain, unused, as groundwork for the redesign tracked in
-[#538](https://github.com/mikelane/pytest-gremlins/issues/538). See
+bootstrap. The pieces below remain, unused, as groundwork for the redesign spiked in
+[#538](https://github.com/mikelane/pytest-gremlins/issues/538) (closed). See
 [Parallel Execution](../architecture/parallelization.md#the-lightweight-runner-is-disabled).
 
 - `pytest_gremlins.parallel.runner_eligibility.is_lightweight_safe(item)` decides whether a

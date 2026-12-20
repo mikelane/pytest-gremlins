@@ -803,7 +803,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -1039,7 +1039,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -1196,7 +1196,7 @@ jobs:
           fetch-depth: 0  # SonarQube needs full history
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Set up Python
         uses: actions/setup-python@v5

@@ -234,7 +234,8 @@ Don't pass them as bare arguments: pytest reads those as test paths, collects no
 `no tests ran`. The `separator: ","` input makes the action join the files with commas instead of spaces.
 Pin the action to a full commit SHA, as GitHub recommends for third-party actions.
 
-For two changed files, the step runs this command, and the run mutates only those files:
+For two changed files, the step runs this command, and the run mutates only those files. The output below is
+illustrative, not captured from a real run:
 
 ```console
 $ pytest --gremlins --gremlin-targets=src/shop/pricing.py,src/shop/other.py

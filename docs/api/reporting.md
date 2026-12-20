@@ -422,6 +422,8 @@ Top-level keys:
 | `summary` | Totals and score for the whole run |
 | `files` | The same counts per file, keyed by the absolute path of the file |
 | `results` | One entry per gremlin |
+| `timeout_warning` | Optional. Present only when a timeout was downgraded to an error: `downgraded` (count), `mutant_timeout` (seconds, may be `null`) and `message` |
+| `skipped_files` | Optional. Present only when a file could not be instrumented: a map of file path to the reason it was skipped |
 
 Each entry in `results` has `gremlin_id` (`<file stem>_<4 hex chars>_g<NNN>`), an absolute `file_path`,
 `line_number`, `status`, `operator` and `description`. It adds `killing_test` for a zapped gremlin (`"unknown"` when
@@ -474,7 +476,7 @@ Output (the script exits with status 1):
 FAIL: Mutation score below 80%
 ```
 
-The `<hash>` part of each gremlin id depends on the file path you pass to `transform_source`.
+The four hex characters in each gremlin id depend on the file path you pass to `transform_source`.
 
 ### SonarQubeExporter
 
