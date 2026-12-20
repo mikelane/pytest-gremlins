@@ -63,7 +63,7 @@ uv run pre-commit install
 uv run pre-commit install --hook-type commit-msg
 
 # Verify setup
-uv run pytest tests/small
+uv run pytest tests -m small
 ```
 
 The ruff and ty pre-commit hooks run through `uv run --frozen`, so `uv.lock` pins the same
@@ -138,10 +138,10 @@ test(operators): add tests for boundary mutations
 
 ```bash
 # Run small (unit) tests - always fast
-uv run pytest tests/small
+uv run pytest tests -m small
 
-# Run small + medium tests
-uv run pytest tests/small tests/medium
+# Run small + medium tests (what PR checks run)
+uv run pytest tests -m "small or medium"
 
 # Run all tests
 uv run pytest
@@ -149,53 +149,38 @@ uv run pytest
 # Run with coverage
 uv run pytest --cov=pytest_gremlins --cov-report=html
 
-# Run specific test file
-uv run pytest tests/small/pytest_gremlins/test_operators.py
+# Run the tests of one domain
+uv run pytest tests/operators
 
-# Run specific test
-uv run pytest tests/small/pytest_gremlins/test_operators.py::test_comparison_mutation
+# Run a specific test file or test
+uv run pytest tests/operators/test_comparison.py
+uv run pytest tests/operators/test_comparison.py::DescribeComparisonOperatorMutate
 ```
+
+Tests live in domain directories (`tests/cache/`, `tests/operators/`, ...), and the `small`, `medium` and `large`
+markers pick the size. There is no `tests/small/` directory. Those names exist today; list a
+directory to find the real ones.
 
 ### Code Coverage
 
-We target **69% code coverage**, which may seem low for a TDD project. This is intentional due to
-inherent limitations of measuring coverage for pytest plugins.
+The coverage gate is `fail_under = 97` in `pyproject.toml` (`[tool.coverage.report]`), and the build fails below it.
 
-#### Why pytest plugins have coverage gaps
+pytest loads a plugin before coverage.py starts, so import-time code and code that runs in subprocesses (worker pools,
+parallel and batch execution) cannot be measured the normal way. The project handles this in two places:
 
-When pytest loads a plugin, it imports the entire module tree *before* coverage.py starts
-instrumenting code. This creates unavoidable measurement gaps:
+- Subprocess code carries `# pragma: no cover`.
+- `[tool.coverage.run]` omits files that coverage cannot measure: every `__init__.py` (re-exports only),
+  `operators/protocol.py` (type definitions), `instrumentation/gremlin.py` (a pure dataclass), and `switcher.py`,
+  `results.py`, `score.py` and `types.py` (loaded before coverage starts, though they have full test suites).
 
-1. **Import-time code isn't measured** - Module-level imports, constants, and function definitions
-   execute during plugin loading, before coverage starts
-2. **Multiprocessing code is difficult to measure** - Worker pool code runs in subprocesses where
-   coverage collection is complex
-3. **Integration tests run in subprocesses** - pytester (our integration test fixture) runs pytest
-   in isolated subprocesses
-
-#### What this means in practice
-
-- Files like `switcher.py`, `results.py`, and `score.py` show 0% coverage even though they have
-  comprehensive test suites
-- Function *bodies* are measured when tests call them, but function *definitions* aren't
-- The 69% threshold reflects what's actually measurable, not test quality
-
-#### Our coverage configuration
-
-We exclude from measurement files that can't be properly measured:
-
-- `__init__.py` files (re-exports only)
-- `protocol.py` (type definitions)
-- `gremlin.py` (pure dataclass)
-- Files affected by import timing (`switcher.py`, `results.py`, `score.py`)
-
-See `pyproject.toml` `[tool.coverage]` for full configuration.
+See `pyproject.toml` `[tool.coverage]` for the full configuration.
 
 #### For contributors
 
 - **Don't skip tests** to improve coverage numbers
 - **Do write tests** for all new code (TDD is still mandatory)
-- If coverage drops significantly, investigate whether it's a measurement issue or missing tests
+- **Don't add `# pragma: no cover`** to code that tests can reach. Reserve it for code that runs in a subprocess
+- If coverage drops below the gate, find out whether the new code is untested or only unmeasured
 
 ### Code Quality Checks
 

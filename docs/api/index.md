@@ -22,18 +22,26 @@ pytest_gremlins/
 ├── __init__.py           # Package info, version
 ├── config.py             # Configuration loading
 ├── plugin.py             # pytest plugin hooks
+├── addopts.py            # Splits PYTEST_ADDOPTS and addopts strings
+├── argument_files.py     # Expands @file command-line arguments
 ├── ast_copy.py           # Iterative AST copy of any depth
 ├── control_run.py        # Unmutated control run of the gremlin subprocess
 ├── gremlins_options.py   # Strips plugin options from the pre-scan
 ├── node_id_args.py       # Reads node ids from a file in the child
 ├── node_id_file.py       # Hands node ids to a child through a file
+├── notices.py            # Warnings that must reach the terminal
+├── process_tree.py       # Ends a timed-out test's whole process tree
 ├── rerun_options.py      # Carries rerunfailures settings to subprocesses
+├── rootdir_mismatch.py   # Stops early when the rootdir cannot resolve
+├── verdicts.py           # Turns subprocess outcomes into verdicts
+├── _typing_compat.py     # Typing helpers across Python versions
 ├── xdist_options.py      # Strips xdist options from subprocesses
 │
 ├── operators/            # Mutation operators
 │   ├── protocol.py       # GremlinOperator protocol
 │   ├── entry_points.py   # Third-party operators from entry points
 │   ├── registry.py       # Operator registration
+│   ├── defaults.py       # Built-in operator list
 │   ├── arithmetic.py     # +, -, *, / mutations
 │   ├── boolean.py        # and/or, True/False mutations
 │   ├── boundary.py       # Off-by-one mutations
@@ -55,6 +63,8 @@ pytest_gremlins/
 │   ├── context_plugin.py # Coverage.py dynamic context plugin
 │   ├── nodeid_markers.py # Strips size markers from node IDs
 │   ├── prescan_main.py   # Entry point of the coverage pre-scan
+│   ├── prescan_shards.py # Divides node ids among pre-scan shards
+│   ├── sharded_prescan.py# Runs the pre-scan as several processes
 │   ├── subprocess_bootstrap.py# Self-bootstrapping context plugin
 │   ├── selector.py       # Test selection
 │   ├── prioritized_selector.py  # Prioritized selection
@@ -65,6 +75,7 @@ pytest_gremlins/
 │   ├── store.py          # SQLite result cache
 │   ├── incremental.py    # Cache coordinator
 │   ├── versions.py       # Fingerprint of the installed code
+│   ├── periodic_flush.py # Flush policy for long runs
 │   └── types.py          # Cache type definitions
 │
 ├── parallel/             # Parallel execution
@@ -74,6 +85,7 @@ pytest_gremlins/
 │   ├── batch_executor.py # Batch execution
 │   ├── distribution.py   # Work distribution
 │   ├── exit_codes.py     # Bootstrap subprocess exit codes
+│   ├── worker_kill.py    # Kills a hung worker and its children
 │   ├── lightweight.py    # Lightweight runner command builder
 │   ├── runner_eligibility.py# Which tests the lightweight runner judges
 │   └── aggregator.py     # Result aggregation
@@ -84,6 +96,7 @@ pytest_gremlins/
     ├── console.py        # Terminal output
     ├── html.py           # HTML reports
     ├── json_reporter.py  # JSON reports
+    ├── percent_format.py # Rounds displayed percentages down
     ├── diff.py           # Source diff generation
     ├── history.py        # Run history tracking
     ├── sonarqube_export.py  # SonarQube export
@@ -139,6 +152,8 @@ pytest_gremlins/
   - [GremlinResult](reporting.md#gremlinresult)
   - [MutationScore](reporting.md#mutationscore)
   - [Reporters](reporting.md#reporters)
+  - [SonarQubeExporter](reporting.md#sonarqubeexporter)
+  - [StrykerExporter](reporting.md#strykerexporter)
 
 ## Domain Language
 

@@ -120,8 +120,12 @@ table.
 What each gate checks:
 
 - **Changelog docs gate.** Each bullet under `### Upgrade notes`, `### Feature` and `### Fix` must end with a docs
-  link or a `(no docs: <reason>)` exemption. It does not decide which release type a change belongs to. The format is
-  in `CLAUDE.md`, under "Release Process".
+  link or a `(no docs: <reason>)` exemption. It does not decide which release type a change belongs to. A docs link
+  points at a page and, when the change has a section, an anchor in the built site, for example
+  `[docs](https://pytest-gremlins.readthedocs.io/en/latest/guide/configuration/#completeness-gate)`. Only these
+  `###` headings are allowed in an entry: `Upgrade notes`, `Feature`, `Fix`, `Internal` and `Documentation`.
+  `scripts/check_release_docs.py` runs the check, and the [Contributing](../contributing.md) page covers the
+  release process.
 - **Cache-kept gate.** It compares the guarded code at the previous release tag with the code being released. It
   passes when no guarded file changed, when a marker differs, or when the entry has a `(cache kept: <reason>)` line. See
   [Release Cache Check](../contributing.md#release-cache-check).
