@@ -223,7 +223,7 @@ If your project uses [uv](https://github.com/astral-sh/uv), install it, sync you
 (with `pytest-gremlins>=1.14.0` in its dev dependencies), and run pytest through `uv run`:
 
 ```yaml
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Install project
         run: uv sync

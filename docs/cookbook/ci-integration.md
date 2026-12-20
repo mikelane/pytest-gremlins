@@ -219,9 +219,15 @@ jobs:
 
 - name: Run mutation testing
   if: steps.changed.outputs.any_changed == 'true'
+  env:
+    CHANGED_FILES: ${{ steps.changed.outputs.all_changed_files }}
   run: |
-    pytest --gremlins --gremlin-targets=${{ steps.changed.outputs.all_changed_files }}
+    pytest --gremlins --gremlin-targets="$CHANGED_FILES"
 ```
+
+File names come from the pull request, so the snippet passes them through `env:` and reads them as a shell variable.
+Writing `${{ ... }}` straight into `run:` pastes the names into the script before the shell parses it, and a file named
+`src/$(cmd).py` would then run `cmd`.
 
 The changed files go to `--gremlin-targets`, which takes a comma-separated list of source paths to mutate.
 Don't pass them as bare arguments: pytest reads those as test paths, collects nothing and ends with
