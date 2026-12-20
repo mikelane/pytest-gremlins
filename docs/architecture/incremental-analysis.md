@@ -1,8 +1,8 @@
 # Incremental Analysis
 
 Incremental analysis is the third pillar of pytest-gremlins' speed architecture. By caching
-results and only re-analyzing what actually changed, repeat runs complete in seconds instead
-of minutes.
+results and only re-analyzing what actually changed, repeat runs skip the gremlins whose
+inputs did not change.
 
 ## The Problem: Slow Feedback Loops
 
@@ -44,33 +44,26 @@ flowchart TB
 
 ## How Cache Keys Work
 
-The cache key for a mutation result includes everything that could affect the outcome:
+The cache key for a gremlin's result includes everything that could affect the outcome. Each gremlin is looked up
+on its own, so one changed file misses only the gremlins it affects.
 
-```python
-cache_key = hash(
-    source_file_content +      # The code being mutated
-    mutation_definition +      # What mutation is applied
-    test_file_contents +       # Tests that cover this mutation
-    cache_version +            # Raised when a change can alter a verdict
-    operator_dist_versions +   # Versions of packages that supply operators
-    operator_identities        # Ordered operator identities; absent for the built-in default sequence
-)
-```
+### What the key contains
 
-If any of these change, the cache is invalidated for that mutation.
+The key is one string built from these parts, in this order (`IncrementalCache` in `cache/incremental.py`):
 
-### Example
+| Part | What it covers |
+|------|----------------|
+| Gremlin id | Which mutation (for example `auth_1a2b_g034`) |
+| Source hash | Content hash of the file being mutated |
+| Test hash | Hash of the covering tests' names and contents, plus the `conftest.py` files above them |
+| `opt=` | The interpreter's optimize level (`PYTHONOPTIMIZE`) |
+| `reruns=` and `rr=` | The rerun budget and the other resolved rerun settings |
+| Operators | The active operator sequence; absent for the five built-in operators in their default order |
+| `v=` | Cache version and the versions of packages that supply operators |
+| Markers | Parts that appear only when the session loads pytester, loads xdist, or forwards a config file |
+| Runner marker | `rf22`, raised when a release changes how gremlins run |
 
-```python
-# Cache key for mutation g_auth_42_comparison:
-key = hash(
-    file_hash("src/auth.py"),           # abc123
-    "comparison:>=:>:line42:col8",       # mutation details
-    file_hash("tests/test_auth.py"),     # def456
-    "cache-version=1"                    # cache version and operator package versions
-)
-# Result: a single key string built from all four parts
-```
+If any part changes, the gremlin misses the cache.
 
 ## Cache Invalidation Rules
 
@@ -86,7 +79,7 @@ The cache is smart about what needs re-analysis. An operator package is any dist
 | pytest-gremlins upgraded | Nothing, unless the release raised the cache version (then everything) |
 | Operator package installed, removed or changed version | Everything (old entries stop matching) |
 | Active operator identities, order or multiplicity changed | Entries for a different operator sequence stop matching |
-| Nothing changed | Nothing (instant results) |
+| Nothing changed | Nothing (every gremlin is a cache hit and starts no subprocess) |
 
 The active sequence contains only successfully instantiated, selected operators. The five built-in operators
 in their default registry order add no identity component to the key, and cache version 1 is unchanged. Keys
@@ -134,14 +127,11 @@ invalidated = [
 
 ### Nothing Changed
 
-```python
-# Compare file hashes
-if all_hashes_match(previous_run):
-    # Return cached results immediately
-    return load_cache()
-```
+Each gremlin is looked up individually by its key. When every key still matches, every gremlin is a hit and no
+gremlin subprocess starts. The run still instruments the source, runs the baseline and does the coverage
+pre-scan, so a repeat run is faster, not instant.
 
-This is the common case during development. You run gremlins, see results, think about them, run again - instant feedback.
+This is the common case during development: you run gremlins, read the results, think, and run again.
 
 ## Cache Storage
 
@@ -162,15 +152,8 @@ with the gremlin's outcome (zapped, survived, timeout, or error).
 
 ### Cache Size
 
-The cache is compact:
-
-| Project Size | Mutations | Cache Size |
-|-------------|-----------|------------|
-| Small (1K LOC) | 100 | ~100 KB |
-| Medium (10K LOC) | 1,000 | ~1 MB |
-| Large (100K LOC) | 10,000 | ~10 MB |
-
-Storage is cheap; re-running analysis is expensive.
+The cache holds one small row per gremlin, so it stays compact. We have not measured sizes; check
+`.gremlins_cache/results.db` in your own project. Storage is cheap; re-running analysis is expensive.
 
 ## Configuration
 
@@ -249,6 +232,8 @@ commits that touch only documentation or CI config share the same warm cache.
 
 ## Performance Characteristics
 
+The times below are illustrations, not measurements. Your numbers depend on your suite.
+
 ### First Run
 
 The first run has no cache benefit - everything must be analyzed:
@@ -259,11 +244,8 @@ First run: 5 minutes (1,000 mutations, no cache)
 
 ### Repeat Run (Nothing Changed)
 
-If nothing changed, results are instant:
-
-```text
-Repeat run: < 5 seconds (cache validation only)
-```
+If nothing changed, every gremlin is a cache hit and no gremlin subprocess starts. The run still instruments the
+source, runs the baseline and does the coverage pre-scan, so the time is a fraction of the first run, not zero.
 
 ### Partial Change
 
@@ -272,37 +254,26 @@ Changing one source file invalidates only its mutations:
 ```text
 Changed src/auth.py (100 mutations out of 1,000)
 Re-analyzed: 100 mutations (10% of total)
-Time: 30 seconds
 ```
 
 ### Optimal Workflow
 
 The cache makes this workflow practical:
 
-1. **Full run:** 5 minutes (first time or nightly CI)
+1. **Full run:** the slow one (first time or nightly CI)
 2. **Work on auth.py:** Make changes
-3. **Incremental run:** 30 seconds (only auth.py mutations)
+3. **Incremental run:** only auth.py mutations
 4. **Fix test_auth.py:** Add better tests
-5. **Incremental run:** 20 seconds (only mutations covered by changed tests)
-6. **No changes:** < 5 seconds (everything cached)
+5. **Incremental run:** only mutations covered by changed tests
+6. **No changes:** much faster, since every gremlin is cached (the baseline and coverage pre-scan still run)
 
 ## Cache Integrity
 
 ### Corruption Detection
 
-Each cache entry includes a checksum:
-
-```python
-entry = {
-    "data": {...},
-    "checksum": sha256(json.dumps(data))
-}
-
-# On load
-if sha256(entry["data"]) != entry["checksum"]:
-    log.warning("Cache corruption detected, invalidating entry")
-    delete_entry(key)
-```
+pytest-gremlins does not checksum individual entries. It protects the cache at the database level: if SQLite reports
+that `results.db` is corrupted when the cache opens, `ResultStore` logs a warning, deletes the file and creates a new
+empty database (`cache/store.py`). The run then re-tests every gremlin.
 
 ### Version Compatibility
 
@@ -330,8 +301,6 @@ pytest --gremlins --gremlin-clear-cache --gremlin-cache
 ```
 
 The cache directory (`.gremlins_cache/`) can also be deleted manually.
-
-<!-- TODO: verify whether --cache-stats, --explain-cache, --reanalyze flags are planned -->
 
 ## Trade-offs
 
@@ -389,6 +358,6 @@ Incremental analysis transforms mutation testing from a batch job into an intera
 
 1. **Cache results** keyed by content hashes
 2. **Invalidate smartly** when source or tests change
-3. **Return instantly** when nothing changed
+3. **Skip the subprocess** for every gremlin whose key still matches
 
-The result: seconds for repeat runs, not minutes. Fast enough for TDD.
+The result: repeat runs skip most of the work. How much you save depends on your project, so measure it.
