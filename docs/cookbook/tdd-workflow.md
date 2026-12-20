@@ -51,26 +51,29 @@ version = "1.0.0"
 dev = [
     "pytest>=7.0.0",
     "pytest-gremlins>=1.12",
-    "pytest-watch>=4.2.0",  # For continuous testing
+    "pytest-watcher>=0.4",  # For continuous testing
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers -x --tb=short"
-# -x: stop on first failure (fast feedback)
-# --tb=short: concise tracebacks
+addopts = "-ra --strict-markers --tb=short"
+pythonpath = ["src"]
 
 [tool.pytest-gremlins]
 paths = ["src"]
 
-# TDD-friendly operator selection
+# TDD-friendly operator selection (these five are the built-in operators)
 operators = [
-    "comparison",    # Boundary conditions
+    "comparison",    # Comparison operators: >= to >
+    "boundary",      # Off-by-one constants: 18 to 17 or 19
     "arithmetic",    # Math operations
     "boolean",       # Logic conditions
     "return",        # Return values
 ]
 ```
+
+The `-x` flag stops at the first failure. Pass it on the command line, as the aliases below do, rather than in
+`addopts`, so it does not apply to every pytest run you start.
 
 ### Shell Aliases
 
@@ -79,43 +82,61 @@ Add to your `.bashrc` or `.zshrc`:
 ```bash
 # TDD workflow aliases
 alias t='pytest -x --tb=short'                    # Quick test run
-alias tw='pytest-watch -- -x --tb=short'          # Watch mode
+alias tw='ptw . -x --tb=short'                    # Watch mode
 alias tm='pytest --gremlins --gremlin-cache -x'   # Mutate
 alias tdd='pytest -x && pytest --gremlins --gremlin-cache -x'  # Full cycle
 ```
 
 ## The Workflow
 
+The examples below come from a real run. Every command and report was captured with pytest-gremlins 1.17.0 on a
+project laid out like this, with the configuration shown above:
+
+```text
+myproject/
+├── pyproject.toml
+├── src/myproject/
+│   ├── __init__.py
+│   ├── calculator.py
+│   └── validator.py
+└── tests/
+    ├── test_calculator.py
+    └── test_validator.py
+```
+
+The `pyproject.toml` needs `pythonpath = ["src"]` under `[tool.pytest.ini_options]` so the tests can import
+`myproject` without installing it. The reports print absolute paths; the examples show them as
+`/path/to/myproject/...`.
+
 ### Phase 1: RED - Write a Failing Test
 
-Write a test for the behavior you want:
+Write a test for the behavior you want. This first test checks only that adding zero returns the other number:
 
 ```python
 # tests/test_calculator.py
 """Tests for calculator module."""
 
+from myproject.calculator import add
 
-class TestCalculatorAdd:
-    """Tests for add function."""
 
-    def test_add_positive_numbers(self):
-        """Adding positive numbers returns their sum."""
-        from myproject.calculator import add
-
-        result = add(2, 3)
-
-        assert result == 5
+def test_add_zero_returns_other_number() -> None:
+    """Adding zero returns the other number."""
+    assert add(5, 0) == 5
 ```
 
-Run the test - it should fail:
+Run the test. It fails because `calculator.py` does not exist yet:
 
 ```bash
-t  # or: pytest -x --tb=short
+pytest -x --tb=short
 ```
 
 ```text
-FAILED tests/test_calculator.py::TestCalculatorAdd::test_add_positive_numbers
+tests/test_calculator.py:3: in <module>
+    from myproject.calculator import add
 E   ModuleNotFoundError: No module named 'myproject.calculator'
+=========================== short test summary info ============================
+ERROR tests/test_calculator.py
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
 ```
 
 ### Phase 2: GREEN - Make It Pass
@@ -127,131 +148,96 @@ Write the minimum code to pass:
 """Calculator module."""
 
 
-def add(a, b):
+def add(a: int | float, b: int | float) -> int | float:
     """Add two numbers."""
     return a + b
 ```
 
-Run the test - it should pass:
+Run the test again:
 
 ```bash
-t  # or: pytest -x --tb=short
+pytest -x --tb=short
 ```
 
 ```text
-PASSED tests/test_calculator.py::TestCalculatorAdd::test_add_positive_numbers
+1 passed in 0.00s
 ```
 
 ### Phase 3: REFACTOR - Improve the Code
 
-If needed, refactor while keeping tests green:
-
-```python
-# src/myproject/calculator.py
-"""Calculator module."""
-
-
-def add(a: int | float, b: int | float) -> int | float:
-    """Add two numbers.
-
-    Args:
-        a: First number.
-        b: Second number.
-
-    Returns:
-        Sum of a and b.
-    """
-    return a + b
-```
-
-Verify tests still pass:
-
-```bash
-t
-```
+If the code needs it, refactor while the tests stay green. In this example the code is already as small as it gets,
+so run the tests once more and move on.
 
 ### Phase 4: MUTATE - Verify Test Strength
 
-Now run mutation testing to see if your test would catch bugs:
+Now run mutation testing to see whether your test would catch a bug in `add`:
 
 ```bash
-tm  # or: pytest --gremlins --gremlin-cache -x
+pytest --gremlins --gremlin-cache -x
 ```
 
-If gremlins survive, your test has gaps:
+One gremlin survives:
 
 ```text
-================== pytest-gremlins mutation report ==================
+======================= pytest-gremlins mutation report ========================
 
-Zapped: 0 gremlins (0%)
-Survived: 2 gremlins (100%)
+Zapped: 1 gremlins (50%)
+Survived: 1 gremlins (50%)
 
-Mutation score: 0.0%
+Mutation score: 50.0%
 
-Surviving gremlins:
-  src/myproject/calculator.py:12    + → -   (arithmetic not verified)
-  src/myproject/calculator.py:12    + → *   (arithmetic not verified)
+Top surviving gremlins:
+  /path/to/myproject/src/myproject/calculator.py:6 + to -               (arithmetic)
+
+Run with --gremlin-report=html for detailed report.
 ```
 
-This tells us: if someone changed `+` to `-` or `*`, our test wouldn't catch it!
+The survivor shows that if someone changed `a + b` to `a - b`, your test would still pass. That is true:
+`5 - 0` and `5 + 0` are both 5. Adding zero cannot tell addition from subtraction.
 
 ### Back to RED - Strengthen Tests
 
-Add tests that would catch these mutations:
+Add a test with two non-zero numbers:
 
 ```python
 # tests/test_calculator.py
 """Tests for calculator module."""
 
+from myproject.calculator import add
 
-class TestCalculatorAdd:
-    """Tests for add function."""
 
-    def test_add_positive_numbers(self):
-        """Adding positive numbers returns their sum."""
-        from myproject.calculator import add
+def test_add_zero_returns_other_number() -> None:
+    """Adding zero returns the other number."""
+    assert add(5, 0) == 5
 
-        result = add(2, 3)
 
-        assert result == 5
-
-    def test_add_is_not_subtraction(self):
-        """Addition is different from subtraction."""
-        from myproject.calculator import add
-
-        # If add(5, 3) returned 2, we'd know it's subtracting
-        result = add(5, 3)
-
-        assert result == 8  # Not 2 (5-3) or 15 (5*3)
-
-    def test_add_zero_returns_other(self):
-        """Adding zero returns the other number."""
-        from myproject.calculator import add
-
-        assert add(5, 0) == 5
-        assert add(0, 5) == 5
+def test_add_two_positive_numbers() -> None:
+    """Adding two positive numbers returns their sum."""
+    assert add(2, 3) == 5
 ```
 
-Run mutation testing again:
+`2 - 3` is `-1`, not `5`, so the mutated code fails this test. Run mutation testing again:
 
 ```bash
-tm
+pytest --gremlins --gremlin-cache -x
 ```
 
 ```text
-================== pytest-gremlins mutation report ==================
+======================= pytest-gremlins mutation report ========================
 
 Zapped: 2 gremlins (100%)
 Survived: 0 gremlins (0%)
 
 Mutation score: 100.0%
+
+Run with --gremlin-report=html for detailed report.
 ```
 
-All gremlins zapped. Your tests are strong.
+All gremlins are zapped. The new test is the one that did it.
 
 ## Complete Example: Boundary Conditions
 
-Let's work through a more complex example with boundary conditions.
+A comparison like `age >= 18` has a different kind of weak spot: the boundary.
 
 ### RED - Write the Test
 
@@ -259,15 +245,12 @@ Let's work through a more complex example with boundary conditions.
 # tests/test_validator.py
 """Tests for age validator."""
 
+from myproject.validator import is_adult
 
-class TestIsAdult:
-    """Tests for is_adult function."""
 
-    def test_eighteen_is_adult(self):
-        """Age 18 is considered adult."""
-        from myproject.validator import is_adult
-
-        assert is_adult(18) is True
+def test_eighteen_is_adult() -> None:
+    """Age 18 is an adult."""
+    assert is_adult(18) is True
 ```
 
 ### GREEN - Make It Pass
@@ -278,96 +261,106 @@ class TestIsAdult:
 
 
 def is_adult(age: int) -> bool:
-    """Check if age qualifies as adult.
-
-    Args:
-        age: Age in years.
-
-    Returns:
-        True if 18 or older, False otherwise.
-    """
+    """Return True when age is 18 or older."""
     return age >= 18
 ```
 
 ### MUTATE - Find Gaps
 
 ```bash
-tm
+pytest --gremlins --gremlin-cache -x
 ```
+
+The report now covers both modules, 7 gremlins in all. `add` is fully covered, and one gremlin survives in
+`is_adult`:
 
 ```text
-Surviving gremlins:
-  src/myproject/validator.py:14    >= → >   (boundary not tested)
+======================= pytest-gremlins mutation report ========================
+
+Zapped: 6 gremlins (86%)
+Survived: 1 gremlins (14%)
+
+Mutation score: 85.7%
+
+Top surviving gremlins:
+  /path/to/myproject/src/myproject/validator.py:6 boundary shift +/-1  (boundary)
+
+Run with --gremlin-report=html for detailed report.
 ```
 
-The `>=` to `>` mutation survives. If someone changed `age >= 18` to `age > 18`, our test would
-still pass because we only test with age 18.
+The survivor comes from the `boundary` operator. It shifts the constant `18` by one. When it shifts 18 up to 19, the
+test for age 18 fails and the gremlin is zapped. When it shifts 18 down to 17, `18 >= 17` is still true, so the test
+still passes. The `>=` to `>` gremlin is zapped already: `18 > 18` is false, so the age 18 test catches it.
+
+!!! note
+    The `boundary` operator is on by default. If you list operators in `pyproject.toml` and leave `boundary` out,
+    you never see this survivor. That is why the configuration above lists it.
 
 ### RED Again - Test the Boundary
+
+Add the test for the value just below the boundary:
 
 ```python
 # tests/test_validator.py
 """Tests for age validator."""
 
+from myproject.validator import is_adult
 
-class TestIsAdult:
-    """Tests for is_adult function."""
 
-    def test_eighteen_is_adult(self):
-        """Age 18 is considered adult."""
-        from myproject.validator import is_adult
+def test_eighteen_is_adult() -> None:
+    """Age 18 is an adult."""
+    assert is_adult(18) is True
 
-        assert is_adult(18) is True
 
-    def test_seventeen_is_not_adult(self):
-        """Age 17 is not adult."""
-        from myproject.validator import is_adult
-
-        assert is_adult(17) is False
-
-    def test_nineteen_is_adult(self):
-        """Age 19 is adult."""
-        from myproject.validator import is_adult
-
-        assert is_adult(19) is True
+def test_seventeen_is_not_adult() -> None:
+    """Age 17 is not an adult."""
+    assert is_adult(17) is False
 ```
 
 ### MUTATE - Verify
 
 ```bash
-tm
+pytest --gremlins --gremlin-cache -x
 ```
 
 ```text
-Zapped: 2 gremlins (100%)
+======================= pytest-gremlins mutation report ========================
+
+Zapped: 7 gremlins (100%)
 Survived: 0 gremlins (0%)
 
 Mutation score: 100.0%
+
+Run with --gremlin-report=html for detailed report.
 ```
 
-The boundary is now properly tested.
+The boundary is now tested from both sides. Run the same command a second time and the cache answers every gremlin:
+
+```text
+Cache: 7 hits, 0 misses (100% hit rate)
+```
 
 ## Quick Feedback Loop
 
-### Using pytest-watch
+### Using pytest-watcher
 
-Install pytest-watch for continuous testing:
+Install pytest-watcher for continuous testing. It replaces pytest-watch, which has had no release since 2018:
 
 ```bash
-pip install pytest-watch
+pip install pytest-watcher
 ```
 
-Run in watch mode:
+Run in watch mode. The first argument is the path to watch; pytest-watcher passes the rest to pytest:
 
 ```bash
-pytest-watch -- -x --tb=short
+ptw . -x --tb=short
 ```
 
 Now every time you save a file, tests run automatically.
 
 ### Periodic Mutation Checks
 
-While pytest-watch handles the RED-GREEN-REFACTOR cycle, periodically run mutation testing:
+While pytest-watcher handles the RED-GREEN-REFACTOR cycle, periodically run mutation testing:
 
 ```bash
 # In another terminal, or after completing a feature
@@ -504,8 +497,8 @@ Valid reason codes are `equivalent`, `untestable`, and `out_of_scope`.
    - Boolean operators catch logic errors
 
 3. **Don't chase 100% mutation score**
-   - 85-95% is excellent
    - Some equivalent mutations are unavoidable
+   - Pick a target that fits your project and check it in CI, as the [CI recipe](ci-integration.md) does
 
 4. **Use mutation testing to learn**
    - Surviving gremlins teach you about edge cases
