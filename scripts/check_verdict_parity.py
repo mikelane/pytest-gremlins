@@ -395,6 +395,23 @@ def _publish_timings(lines: Sequence[str]) -> None:
             handle.write('### Verdict parity on the sample project\n\n' + '\n'.join(lines) + '\n')
 
 
+def _runs_against(args: argparse.Namespace, tag: str) -> tuple[Run, Run, Run, Run]:
+    """Run the four ways, building the previous release's environment from ``tag`` unless one was given."""
+    if args.previous_python:
+        return _four_runs(args.previous_python, args.workdir, args.sample)
+    with tempfile.TemporaryDirectory() as scratch_name:
+        scratch = Path(scratch_name)
+        try:
+            return _four_runs(_install_previous_release(tag, scratch, sys.executable), args.workdir, args.sample)
+        finally:
+            subprocess.run(
+                [GIT, 'worktree', 'remove', '--force', str(scratch / 'previous-source')],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                check=False,
+            )
+
+
 def _check(args: argparse.Namespace) -> tuple[str, list[str], list[str]]:
     """Run the gate; return the version checked, its problems, and the lines to print."""
     version = newest_version(args.changelog.read_text(encoding='utf-8')) if args.newest else str(args.version)
@@ -411,19 +428,7 @@ def _check(args: argparse.Namespace) -> tuple[str, list[str], list[str]]:
         raise CannotCheckError(f'cannot read the cache markers at {tag}')
     markers_equal = previous_markers == _candidate_markers()
 
-    with tempfile.TemporaryDirectory() as scratch_name:
-        scratch = Path(scratch_name)
-        previous_python = args.previous_python or _install_previous_release(tag, scratch, sys.executable)
-        try:
-            runs = _four_runs(previous_python, args.workdir, args.sample)
-        finally:
-            if not args.previous_python:
-                subprocess.run(
-                    [GIT, 'worktree', 'remove', '--force', str(scratch / 'previous-source')],
-                    cwd=REPO_ROOT,
-                    capture_output=True,
-                    check=False,
-                )
+    runs = _runs_against(args, tag)
     previous, cold, warm, seeded = runs
     lines = _timing_lines(*runs)
     blind = runs_without_cache_evidence(cold=cold, warm=warm, seeded=seeded)

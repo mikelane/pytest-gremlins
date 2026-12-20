@@ -205,3 +205,131 @@ class DescribeRunsWithoutCacheEvidence:
 
     def it_returns_nothing_when_every_run_printed_one(self) -> None:
         assert parity.runs_without_cache_evidence(cold=_run(), warm=_run(), seeded=_run()) == []
+
+
+MARKERS = parity.Markers(cache_version='1', runner_fidelity_version='rf22')
+CHANGELOG_WITH_REASON = (
+    f'# Changelog\n\n## v1.17.0 (2026-12-20)\n\n{REASON_LINE}\n\n### Fix\n\n- **A fix.** (no docs: test)\n'
+)
+
+
+def _stub_environment(
+    monkeypatch: pytest.MonkeyPatch,
+    runs: tuple[object, object, object, object] | None = None,
+    *,
+    tag: str | None = 'v1.16.1',
+    tagged: bool = False,
+    previous_markers: object = MARKERS,
+) -> list[bool]:
+    """Replace everything that touches git, uv or a child pytest; return a list that records each four-way run."""
+    ran: list[bool] = []
+
+    def four_runs(*_: object) -> tuple[object, ...]:
+        ran.append(True)
+        return runs or (_run(), _run(), _run(hits=2, misses=0, seconds=0.5), _run(hits=2, misses=0, seconds=0.5))
+
+    monkeypatch.setattr(parity, 'previous_release_tag', lambda *_: tag)
+    monkeypatch.setattr(parity, 'released_markers', lambda *_: previous_markers)
+    monkeypatch.setattr(parity, '_candidate_markers', lambda: MARKERS)
+    monkeypatch.setattr(parity, '_is_tagged', lambda *_: tagged)
+    monkeypatch.setattr(parity, '_four_runs', four_runs)
+    return ran
+
+
+def _main(*args: str) -> int:
+    return int(parity.main([*args, '--previous-python', 'unused']))
+
+
+@pytest.mark.small
+class DescribeMain:
+    def it_exits_zero_and_prints_the_timings_when_every_run_agrees(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_environment(monkeypatch)
+        monkeypatch.delenv('GITHUB_STEP_SUMMARY', raising=False)
+
+        assert _main('1.17.0') == 0
+        output = capsys.readouterr().out
+        assert '| 2 candidate, cold | 10.0s | 0 hits, 2 misses |' in output
+        assert '| 3 candidate, warm (own cache) | 0.5s | 2 hits, 0 misses |' in output
+        assert 'Warm cache speedup (run 2 over run 3): 20.0x' in output
+
+    def it_exits_one_naming_the_gremlin_when_the_warm_run_drifts(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        drifted = _run({**VERDICTS, 'sample.py:3 comparison: >= to >': 'survived'}, hits=2, misses=0)
+        _stub_environment(monkeypatch, (_run(), _run(), drifted, _run(hits=2, misses=0)))
+
+        assert _main('1.17.0') == 1
+        assert 'PROBLEM: changed: sample.py:3 comparison: >= to >: zapped -> survived' in capsys.readouterr().out
+
+    def it_exits_two_when_a_candidate_run_printed_no_cache_summary(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        blind = parity.Run(verdicts=dict(VERDICTS), cache=None, seconds=1.0)
+        _stub_environment(monkeypatch, (_run(), _run(), blind, _run(hits=2, misses=0)))
+
+        assert _main('1.17.0') == 2
+        assert 'the warm run printed no "Cache: N hits, M misses" line' in capsys.readouterr().err
+
+    def it_exits_two_when_no_earlier_release_tag_is_reachable(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        ran = _stub_environment(monkeypatch, tag=None)
+
+        assert _main('1.17.0') == 2
+        assert 'no earlier release tag' in capsys.readouterr().err
+        assert ran == []
+
+    def it_treats_markers_that_differ_from_the_previous_release_as_raised(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_environment(monkeypatch, previous_markers=parity.Markers('0', 'rf21'))
+
+        assert _main('1.17.0') == 1
+        assert 'a cache marker was raised' in capsys.readouterr().out
+
+
+@pytest.mark.medium
+class DescribeMainReadingFiles:
+    def it_writes_the_timings_to_the_job_summary_when_github_names_one(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _stub_environment(monkeypatch)
+        summary = tmp_path / 'summary.md'
+        monkeypatch.setenv('GITHUB_STEP_SUMMARY', str(summary))
+
+        _main('1.17.0')
+
+        assert '| 2 candidate, cold | 10.0s |' in summary.read_text(encoding='utf-8')
+
+    def it_exits_two_when_verdicts_changed_and_the_changelog_has_no_entry(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        changed = _run({**VERDICTS, 'sample.py:3 comparison: >= to >': 'survived'})
+        _stub_environment(monkeypatch, (changed, _run(), _run(hits=2, misses=0), _run(hits=2, misses=0)))
+        changelog = tmp_path / 'CHANGELOG.md'
+        changelog.write_text('# Changelog\n\n## v1.0.0 (2026-01-01)\n\nOld.\n', encoding='utf-8')
+
+        assert _main('1.17.0', '--changelog', str(changelog)) == 2
+        assert 'no "## v1.17.0" entry' in capsys.readouterr().err
+
+    def it_exits_zero_when_verdicts_changed_and_the_changelog_says_why(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        changed = _run({**VERDICTS, 'sample.py:3 comparison: >= to >': 'survived'})
+        _stub_environment(monkeypatch, (changed, _run(), _run(hits=2, misses=0), _run(hits=2, misses=0)))
+        changelog = tmp_path / 'CHANGELOG.md'
+        changelog.write_text(CHANGELOG_WITH_REASON, encoding='utf-8')
+
+        assert _main('1.17.0', '--changelog', str(changelog)) == 0
+
+    def it_skips_the_runs_for_a_newest_entry_that_is_already_released(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        ran = _stub_environment(monkeypatch, tagged=True)
+        changelog = tmp_path / 'CHANGELOG.md'
+        changelog.write_text(CHANGELOG_WITH_REASON, encoding='utf-8')
+
+        assert _main('--newest', '--changelog', str(changelog)) == 0
+        assert ran == []
