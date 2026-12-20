@@ -1,6 +1,13 @@
 # Gremlin Operators Design Document
 
 > "Each gremlin is a small act of mischief in your code."
+>
+> **Status note (2026-12-20, v1.17.0).** This is a design record, and it describes more than shipped. Only the five
+> operators in `operators/defaults.py` exist: `comparison`, `arithmetic`, `boolean`, `boundary` and `return`.
+> The Tier 2 and Tier 3 operators, the ordering strategies and the equivalent-mutant filter below were designed and
+> never built; each is marked "Not implemented" where it appears. Passing an unknown name, such as
+> `operators = ["string"]`, logs "Unknown operator ... ignoring". For what the operators do today, read the
+> [operators guide](../guide/operators.md).
 
 ## Overview
 
@@ -18,6 +25,9 @@ The architecture prioritizes:
 ## Architecture
 
 ### The Operator Protocol
+
+This is a sketch of the interface. The real `GremlinOperator` in `operators/protocol.py` is a
+`@runtime_checkable` Protocol with no abstract methods and no default `description`.
 
 ```python
 from abc import abstractmethod
@@ -54,7 +64,9 @@ class GremlinOperator(Protocol):
 
 ### The Registry
 
-The registry is an instance. `get_default_registry()` returns the one a run reads.
+The registry is an instance. `get_default_registry()` returns the one a run reads. The five built-in operators are
+registered from `DEFAULT_OPERATORS` in `operators/defaults.py`; the `@OperatorRegistry.register("name")` lines in the
+operator sketches below show the idea and are not the real registration.
 
 ```python
 class OperatorRegistry:
@@ -105,7 +117,7 @@ Users configure operators in `pyproject.toml`:
 
 ```toml
 [tool.pytest-gremlins]
-# Explicit list of operators to use (in priority order)
+# Explicit list of operators to use. The order sets the sequence of gremlin ids; it is not a priority.
 operators = [
     "comparison",
     "boundary",
@@ -114,9 +126,10 @@ operators = [
 ]
 ```
 
-<!-- TODO: exclude_operators and per-operator configuration
-     (e.g. [tool.pytest-gremlins.operators.comparison] skip_mutations)
-     are not yet implemented. The design below is aspirational. -->
+The same list is available on the command line as `--gremlin-operators`.
+
+Not implemented: `exclude_operators` and per-operator configuration such as
+`[tool.pytest-gremlins.operators.comparison] skip_mutations`.
 
 ---
 
@@ -124,7 +137,8 @@ operators = [
 
 ### Tier 1: High-Value (Ship First)
 
-These catch real bugs with low noise:
+These five shipped. They catch real bugs with low noise. The class sketches show intent; for exactly what each
+operator emits, see the [operators guide](../guide/operators.md):
 
 #### 1. Comparison Operator (`comparison`)
 
@@ -181,7 +195,7 @@ class BooleanOperator(GremlinOperator):
     # and ↔ or
     # not x → x
     # True ↔ False
-    # if cond: → if not cond:
+    # (No `if cond:` → `if not cond:` negation exists.)
 ```
 
 **Why high-value:** Logic bugs from wrong boolean operators are common.
@@ -217,17 +231,18 @@ class ReturnOperator(GremlinOperator):
     """Mutate return statements."""
 
     name = "return"
-    description = "Replace return values with None, empty, or negated"
+    description = "Replace return values with None, or flip a boolean constant"
 
     # return x → return None
-    # return True → return False
-    # return [] → return [None]
-    # return x → return -x (for numbers)
+    # return True → return False   (and False → True)
+    # Not implemented: return [] → return [None], return x → return -x
 ```
 
 **Why high-value:** Tests should verify return values, not just that code runs.
 
 ### Tier 2: Medium-Value (Ship Second)
+
+**Not implemented.** The three operators in this tier were designed and never built.
 
 #### 6. Assignment Operator (`assignment`)
 
@@ -274,6 +289,8 @@ class ExceptionOperator(GremlinOperator):
 ```
 
 ### Tier 3: Lower-Value / Higher-Noise (Optional)
+
+**Not implemented.** The three operators in this tier were designed and never built.
 
 #### 9. Statement Deletion (`statement`)
 
@@ -337,54 +354,25 @@ These require more design work:
 
 ## Operator Priority and Ordering
 
-When running gremlins, order matters for fast feedback:
+**Status:** there is no priority system and no ordering strategy.
 
-### Default Priority (Highest First)
+The default registry holds the five operators in this order: `comparison`, `arithmetic`, `boolean`, `boundary`,
+`return` (`operators/defaults.py`). The order only decides how gremlin ids are numbered within a file, and
+`--gremlin-operators` or `operators = [...]` can pick a different sequence (the cache key records the sequence).
 
-1. **comparison** - Most likely to catch real bugs
-2. **boundary** - Boundary conditions are critical
-3. **boolean** - Logic errors are common
-4. **return** - Return values must be tested
-5. **arithmetic** - Wrong math = wrong results
-6. **assignment** - Less common bugs
-7. **unary** - Edge cases
-8. **exception** - Error handling paths
-9. **statement** - Coverage gaps (noisy)
-10. **string** - Often equivalent (noisy)
-11. **container** - Often equivalent (noisy)
-
-### Smart Ordering Strategies
-
-Beyond static priority, we can order dynamically:
-
-```python
-class OrderingStrategy(Protocol):
-    def order(self, gremlins: list[Gremlin]) -> list[Gremlin]: ...
-
-class PriorityOrdering(OrderingStrategy):
-    """Order by operator priority (default)."""
-    ...
-
-class CoverageOrdering(OrderingStrategy):
-    """Least-covered code first (more likely to survive)."""
-    ...
-
-class HistoryOrdering(OrderingStrategy):
-    """Previously-surviving gremlins first (regression check)."""
-    ...
-
-class RandomOrdering(OrderingStrategy):
-    """Random shuffle (for sampling)."""
-    ...
-```
+The original design listed eleven operators by priority and proposed pluggable ordering strategies
+(`OrderingStrategy`, `PriorityOrdering`, `CoverageOrdering`, `HistoryOrdering`, `RandomOrdering`). None exists. The only
+ordering in the plugin is test selection by specificity (`coverage/prioritized_selector.py`), which puts the tests
+that cover fewer lines first.
 
 ---
 
 ## Equivalent Mutant Detection
 
-Some mutations produce equivalent behavior. We can detect and skip some:
+**Not implemented.** `EquivalentMutantFilter` and `EQUIVALENT_PATTERNS` were designed and never built. The plugin
+does not detect equivalent mutants. The only mechanisms are the ones below, both under your control.
 
-### Compile-Time Detection
+### Compile-Time Detection (planned)
 
 ```python
 class EquivalentMutantFilter:
@@ -397,7 +385,7 @@ class EquivalentMutantFilter:
         return original_code.co_code == mutated_code.co_code
 ```
 
-### Pattern-Based Suppression
+### Pattern-Based Suppression (planned)
 
 Known equivalent patterns:
 
@@ -409,7 +397,7 @@ EQUIVALENT_PATTERNS = [
 ]
 ```
 
-### User Suppression
+### User Suppression (implemented)
 
 Whole files are excluded with the `exclude` glob list; a single line is pardoned with an inline
 pragma:
@@ -441,10 +429,11 @@ Ship these 5 operators first:
 
 ### Architecture Guarantees
 
-1. **Adding operators is trivial** - Implement protocol, use `@register` decorator
+1. **Adding operators is easy** - Implement the protocol and register it with
+   `register_decorator`, an entry point or a `conftest.py`
 2. **Users control what runs** - Config enables/disables operators
 3. **Third parties can extend** - Entry points for external packages
-4. **Ordering is configurable** - Priority, coverage-based, or custom
+4. **Ordering is configurable** - *Not implemented.* You can choose the operator sequence, but there are no ordering strategies
 
 ### Open Questions
 

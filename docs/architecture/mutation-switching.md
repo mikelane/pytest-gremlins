@@ -202,7 +202,8 @@ flowchart TB
 
 ### AST Transformation
 
-The transformer walks the AST looking for patterns that operators can mutate:
+The transformer walks the AST looking for patterns that operators can mutate. This sketch shows the idea; the real
+`visit_Compare` in `instrumentation/transformer.py` does more bookkeeping:
 
 ```python
 class MutationSwitchingTransformer(ast.NodeTransformer):
@@ -269,11 +270,13 @@ Code that runs at import time poses a challenge:
 CONFIG = load_config()  # <- Can we mutate this?
 ```
 
-pytest-gremlins handles this by:
+pytest-gremlins instruments module-level code like any other code: a class attribute default or a constant gets the
+same switch as an expression inside a function. The module reads `ACTIVE_GREMLIN` at the top, before that code
+runs, so the mutated value is in place at import. There is no lazy evaluation and no separate "unmutable" report.
 
-1. Identifying module-level expressions
-2. Wrapping them in lazy evaluation where possible
-3. Flagging unmutable module-level code in reports
+Coverage records import-time lines under the empty context, not under any single test. A gremlin on such a line
+therefore has no covering test, so it runs against the whole suite (see
+[Coverage-Guided Test Selection](coverage-guidance.md)).
 
 ### Class and Function Definitions
 
@@ -330,13 +333,13 @@ pytest --gremlins --gremlin-explain=calculator_e336_g001
 
 ### Increased Memory Usage
 
-All mutations are in memory at once. For large codebases with many mutations, this can
-increase memory usage. In practice, the overhead is modest - a few bytes per mutation point.
+All mutations for a file are embedded in one instrumented tree, so a file with many mutation points produces a
+larger tree. We have not measured the memory cost.
 
 ### Slightly Larger Bytecode
 
-Instrumented code is larger than original code. This has minimal performance impact but
-may affect bytecode cache sizes.
+Instrumented code is larger than original code, and each gremlin subprocess compiles it again. We have not measured
+the effect on run time.
 
 ### Compilation Time
 

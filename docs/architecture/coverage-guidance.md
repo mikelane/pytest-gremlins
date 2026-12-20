@@ -1,8 +1,8 @@
 # Coverage-Guided Test Selection
 
 Coverage-guided test selection is the second pillar of pytest-gremlins' speed architecture.
-By running only the tests that can possibly detect a mutation, we achieve a 10-100x reduction
-in test executions.
+By running only the tests that can possibly detect a mutation, we cut the number of test executions
+(a design target of 10-100x, which depends on how modular your code is).
 
 ## The Problem: Too Many Test Runs
 
@@ -52,48 +52,43 @@ graph TB
 
 ### Step 1: Collect Coverage Data
 
-pytest-gremlins uses pytest-cov (or coverage.py directly) to collect line-level coverage data:
+pytest-gremlins collects line-level coverage with coverage.py, using a dynamic context per test. There are two modes
+(`CoverageMode` in `plugin.py`):
 
-```bash
-# pytest-gremlins runs this automatically during the first phase
-pytest --cov=src --cov-report=json
-```
+- **Private (the default).** With no `--cov` in your session, pytest-gremlins runs its own coverage pre-scan: the
+  test suite runs once under coverage.py with a context plugin that labels each line with the test that ran it. It
+  does not run `pytest --cov`, and it creates no `.coverage` file in your rootdir. `--gremlin-prescan-workers`
+  shards this pre-scan across worker processes.
+- **Piggyback.** When your session already runs with `--cov`, pytest-gremlins reuses pytest-cov's data and starts
+  no separate pre-scan.
 
-This produces coverage data showing which tests executed which lines:
-
-```json
-{
-  "src/auth.py": {
-    "executed_lines": [1, 2, 5, 10, 42, 43, 44],
-    "missing_lines": [15, 16, 17]
-  }
-}
-```
+The pre-scan runs without xdist: coverage.py does not trace xdist workers, so pytest-gremlins strips the xdist
+options from it.
 
 ### Step 2: Build the Test-to-Line Map
 
-During coverage collection, we also track which test was running when each line was executed:
+Because each line was recorded under the context of the test that ran it, the plugin builds a map from
+(file, line) to the tests that executed it:
 
 ```python
 coverage_map = {
-    "src/auth.py:42": {"test_login_success", "test_login_failure"},
-    "src/auth.py:43": {"test_login_success", "test_login_failure"},
-    "src/shipping.py:17": {"test_calculate_shipping"},
-    "src/shipping.py:18": {"test_calculate_shipping", "test_free_shipping"},
+    ("src/auth.py", 42): {"test_login_success", "test_login_failure"},
+    ("src/auth.py", 43): {"test_login_success", "test_login_failure"},
+    ("src/shipping.py", 17): {"test_calculate_shipping"},
+    ("src/shipping.py", 18): {"test_calculate_shipping", "test_free_shipping"},
 }
 ```
+
+The real class is `CoverageMap` in `pytest_gremlins.coverage.mapper`, with `add`, `get_tests`, `locations`,
+`get_incidentally_tested` and `in` support.
 
 ### Step 3: Select Tests for Each Mutation
 
 When we need to test a mutation at `src/auth.py:42`, we look up the map:
 
 ```python
-def get_tests_for_mutation(file: str, line: int) -> set[str]:
-    key = f"{file}:{line}"
-    return coverage_map.get(key, set())
-
-# For mutation at auth.py:42
-tests = get_tests_for_mutation("src/auth.py", 42)
+# For a gremlin on src/auth.py line 42
+tests = coverage_map.get_tests("src/auth.py", 42)
 # Returns: {"test_login_success", "test_login_failure"}
 ```
 
@@ -136,62 +131,14 @@ In practice, the reduction depends on codebase modularity:
 
 ### Coverage Data Format
 
-pytest-gremlins stores coverage data in an efficient format:
+`CoverageMap` keeps a mapping from (file, line) to the set of test names that executed that line. `get_tests(file,
+line)` returns that set, or an empty set when no test ran the line.
 
-```python
-@dataclass
-class CoverageMap:
-    # file -> line -> set of test IDs
-    data: dict[str, dict[int, set[str]]]
+### One Line per Gremlin
 
-    def tests_for_line(self, file: str, line: int) -> set[str]:
-        return self.data.get(file, {}).get(line, set())
-
-    def tests_for_range(self, file: str, start: int, end: int) -> set[str]:
-        """Get tests covering any line in a range (for multi-line mutations)."""
-        tests = set()
-        for line in range(start, end + 1):
-            tests.update(self.tests_for_line(file, line))
-        return tests
-```
-
-### Handling Multi-Line Mutations
-
-Some mutations span multiple lines. We take the union of tests covering all affected lines:
-
-```python
-# Original code spanning lines 42-44
-def validate_age(age):
-    if age >= 18:     # line 42
-        return True   # line 43
-    return False      # line 44
-
-# Mutation affects the entire function
-affected_lines = range(42, 45)
-covering_tests = coverage_map.tests_for_range("validators.py", 42, 44)
-```
-
-### Branch Coverage
-
-Line coverage can miss mutations in conditional branches:
-
-```python
-def process(x):
-    if x > 0:         # line 10 - covered
-        return x * 2  # line 11 - maybe not covered if x is always > 0
-    return x          # line 12 - maybe not covered
-```
-
-pytest-gremlins uses branch coverage when available to improve test selection accuracy:
-
-```python
-# With branch coverage, we know:
-# - Branch "x > 0 == True" covered by: test_positive
-# - Branch "x > 0 == False" covered by: test_negative
-
-# A mutation to line 11 should only run test_positive
-# A mutation to line 12 should only run test_negative
-```
+Selection keys on the single line a gremlin is on. A gremlin does not select tests over a range of lines. Under
+`--gremlin-batch`, the plugin takes the union of the selected tests of all gremlins in the batch (see
+[Order and early exit](#order-and-early-exit)).
 
 ## Configuration
 
@@ -206,23 +153,12 @@ per-test coverage data in a pre-scan and uses it for test selection. Two options
 
 ## Edge Cases
 
-### Tests with No Coverage Data
-
-If a test cannot be mapped to coverage data (perhaps it was added after coverage collection),
-pytest-gremlins treats it conservatively:
-
-```python
-# If we cannot determine coverage, assume the test might cover anything
-if test not in coverage_data:
-    return ALL_TESTS  # Conservative: run everything
-```
-
 ### Mutations in Uncovered Code
 
 Code that no test covers will have no covering tests:
 
 ```python
-tests = coverage_map.tests_for_line("src/legacy.py", 100)
+tests = coverage_map.get_tests("src/legacy.py", 100)
 # Returns: set()  # Empty - no tests cover this line
 ```
 
@@ -260,15 +196,11 @@ pytest --gremlins --gremlin-report=html
 The HTML report lists each surviving gremlin with its file, line, operator,
 and description, giving you enough context to add the missing test.
 
-To check whether test selection caused a survivor, run `--gremlin-explain=<id>`. It prints the
-covering set and the selected list for one gremlin and says whether they drift apart. To rule
-selection out entirely, run with `--gremlin-no-coverage-filter`, which runs every test for
-every gremlin. Both options are described in the
+To check whether test selection caused a survivor, pass the gremlin's full id to `--gremlin-explain`. It prints the
+tests whose coverage includes the gremlin's line, the tests selected for it and any that were dropped, says whether
+the covering set and the selected list drift apart, then skips the mutation run. To rule selection out entirely, run
+with `--gremlin-no-coverage-filter`, which runs every test for every gremlin. Both options are described in the
 [Configuration guide](../guide/configuration.md#explaining-a-survivor).
-
-To check test selection for one gremlin, pass its full id to `--gremlin-explain`. It prints the
-tests whose coverage includes the gremlin's line, the tests selected for it, and any that were
-dropped, then skips the mutation run:
 
 ```bash
 pytest --gremlins --gremlin-explain=calculator_e336_g001
@@ -278,30 +210,17 @@ pytest --gremlins --gremlin-explain=calculator_e336_g001
 
 ### Coverage Collection Overhead
 
-Collecting coverage data adds overhead to test runs:
-
-| Configuration | Overhead |
-|---------------|----------|
-| Line coverage | 5-15% slower |
-| Branch coverage | 10-25% slower |
-
-This is a one-time cost. Subsequent gremlin runs use cached coverage data.
+The pre-scan runs the test suite once under coverage.py, so it costs more than a plain run. We have not measured a
+general overhead figure. It is a one-time cost per run, not per gremlin, and `--gremlin-prescan-workers` is the main
+lever for reducing it (see [Performance Analysis](../performance/profiling-report.md)).
 
 ### Memory Usage
 
-The coverage map is stored in memory. For large projects:
-
-| Lines of Code | Tests | Map Size |
-|---------------|-------|----------|
-| 10,000 | 500 | ~5 MB |
-| 100,000 | 5,000 | ~50 MB |
-| 1,000,000 | 50,000 | ~500 MB |
-
-For very large projects, coverage data can be stored on disk and loaded on demand.
+The coverage map is stored in memory. Its size grows with the number of covered lines and the tests that cover them.
 
 ### Lookup Performance
 
-Coverage lookups are O(1) hash table operations - essentially instant compared to running a test.
+A lookup is a dictionary access, which is cheap compared to running a test.
 
 ## Inspiration and Prior Art
 
@@ -317,7 +236,7 @@ pytest-gremlins brings these same benefits to Python.
 
 ## Summary
 
-Coverage-guided test selection delivers 10-100x speedup by eliminating pointless test runs:
+Coverage-guided test selection cuts the test runs per gremlin (a design target of 10-100x) by eliminating pointless runs:
 
 1. **Collect coverage data** showing which tests execute which lines
 2. **Build a map** from code locations to covering tests
