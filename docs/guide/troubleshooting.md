@@ -128,13 +128,15 @@ pytest-gremlins needs (like dynamic contexts for test selection).
 ERROR: pytest-gremlins: --gremlin-operators has unknown operator 'comparision'. Valid operators: ...
 ```
 
-(The run stops with exit code 4 and the message lists the valid operator names. A misspelled name in the
+(The run stops with exit code 4 and the message lists the valid operator names: the operators registered on the
+default registry when the check runs, so a registered custom operator appears in the list too. A misspelled name in the
 `operators` key of `pyproject.toml` produces the same error, naming `[tool.pytest-gremlins].operators`.)
 
 **Cause:** You specified an operator name in configuration that doesn't exist. Common causes:
 
 - Typo in operator name
-- Asking for an operator that is not built in (pytest-gremlins has no custom operator registration)
+- A custom operator that was not registered: its `conftest.py` was not loaded, its package is not installed, or its
+  entry point failed to load (see [Registration](extensibility.md#registration))
 
 **Solution:**
 
