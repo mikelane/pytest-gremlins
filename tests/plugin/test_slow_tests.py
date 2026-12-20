@@ -81,3 +81,21 @@ class DescribeSlowBaselineWarning:
         assert warning is not None
         assert '--gremlin-mutant-timeout' not in warning
         assert 'already at the 86400s maximum' in warning
+
+
+@pytest.mark.small
+class DescribeCappedSuggestion:
+    def it_does_not_claim_twice_the_slowest_when_the_cap_is_lower(self) -> None:
+        slowest = MAX_TIMEOUT_SECONDS * 0.6  # twice this is over the maximum
+        warning = slow_baseline_warning({'t.py::test_a': slowest}, limit=30)
+
+        assert warning is not None
+        assert f'--gremlin-mutant-timeout {MAX_TIMEOUT_SECONDS}' in warning
+        assert 'at least 2x the slowest' not in warning
+        assert 'may still not fit' in warning
+
+    def it_keeps_the_twice_the_slowest_claim_when_the_cap_is_not_reached(self) -> None:
+        warning = slow_baseline_warning({'t.py::test_a': 20.0}, limit=30)
+
+        assert warning is not None
+        assert 'try --gremlin-mutant-timeout 40 (at least 2x the slowest;' in warning

@@ -77,6 +77,11 @@ def suggestion_clause(slowest_seconds: float, limit: int) -> str:
     suggested = suggested_mutant_timeout(slowest_seconds, limit)
     if suggested is None:
         return MAXIMUM_LIMIT_NOTE
+    if suggested < math.ceil(slowest_seconds * SUGGESTION_MULTIPLE):
+        return (
+            f'try --gremlin-mutant-timeout {suggested} (the maximum; it is less than 2x the slowest, '
+            'so these tests may still not fit)'
+        )
     return f'try --gremlin-mutant-timeout {suggested} (at least 2x the slowest; {SEVERAL_TESTS_CAVEAT})'
 
 

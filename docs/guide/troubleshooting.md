@@ -581,7 +581,9 @@ timeout: every gremlin that runs it ends as `ERROR`, however long the run takes.
     <!-- markdownlint-enable MD013 -->
 
   It only warns; the run goes on. The suggested value is twice the slowest test rounded up, at least one second above
-  the current limit, and never above 86400. A gremlin runs several tests together, so treat it as a floor. The check
+  the current limit, and never above 86400. When the slowest test is so slow that twice its time is over 86400, the
+  message gives 86400 and says it is the maximum and less than 2x the slowest, so those tests may still not fit.
+  A gremlin runs several tests together, so treat the value as a floor. The check
   is skipped when the baseline produced no per-test times.
 - **At the end of the run**, the `Warning:` line about downgraded timeouts (and the JSON report's
   `timeout_warning.message`) also names the slowest unmutated confirmation run and the flag to try, for example

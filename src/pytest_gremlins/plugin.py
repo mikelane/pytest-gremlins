@@ -2855,7 +2855,7 @@ def _warn_about_slow_baseline_tests(gremlin_session: GremlinSession) -> None:
         gremlin_session.baseline_test_seconds, gremlin_session.mutant_timeout, gremlin_session.mutant_attempt_timeout
     )
     if warning is not None:
-        print(warning, file=sys.stderr)
+        print(f'\n{warning}', file=sys.stderr)
 
 
 def _verify_suite_loads_unmutated(session: pytest.Session, gremlin_session: GremlinSession) -> None:
