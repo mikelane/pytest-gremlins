@@ -5,8 +5,8 @@ Complete CI/CD configurations for running pytest-gremlins in your pipelines.
 !!! tip "Prefer the GitHub Action?"
     If you use GitHub Actions, the easiest way to add mutation testing is the
     [`pytest-gremlins-action`](github-action.md). It installs pytest-gremlins, runs it,
-    and ratchets the mutation score in a single step. Its cache step currently caches
-    nothing (see [Caching](github-action.md#caching)). The manual workflows below are for
+    and ratchets the mutation score in a single step, with the cache rules below built in
+    (see [Caching](github-action.md#caching)). The manual workflows below are for
     teams that need more control or use a different CI platform.
 
 !!! note "pytest-gremlins has no score threshold"
@@ -124,12 +124,13 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gremlins-
 
+      # --gremlin-min-completeness-pct=95 exits 1 if under 95% of gremlins reach a verdict
       - name: Run mutation testing
         run: |
           pytest --gremlins \
             --gremlin-report=html,json \
             --gremlin-cache \
-            --gremlin-min-completeness-pct=95  # Exit 1 if under 95% of gremlins reach a verdict
+            --gremlin-min-completeness-pct=95
 
       - name: Check mutation score
         run: |
@@ -210,15 +211,38 @@ jobs:
 # Option 2: Run only on changed files
 - name: Get changed files
   id: changed
-  uses: tj-actions/changed-files@v41
+  uses: tj-actions/changed-files@v47
   with:
     files: |
       src/**/*.py
+    separator: ","
 
 - name: Run mutation testing
   if: steps.changed.outputs.any_changed == 'true'
+  env:
+    CHANGED_FILES: ${{ steps.changed.outputs.all_changed_files }}
   run: |
-    pytest --gremlins ${{ steps.changed.outputs.all_changed_files }}
+    pytest --gremlins --gremlin-targets="$CHANGED_FILES"
+```
+
+File names come from the pull request, so the snippet passes them through `env:` and reads them as a shell variable.
+Writing `${{ ... }}` straight into `run:` pastes the names into the script before the shell parses it, and a file named
+`src/$(cmd).py` would then run `cmd`.
+
+The changed files go to `--gremlin-targets`, which takes a comma-separated list of source paths to mutate.
+Don't pass them as bare arguments: pytest reads those as test paths, collects nothing and ends with
+`no tests ran`. The `separator: ","` input makes the action join the files with commas instead of spaces.
+Pin the action to a full commit SHA, as GitHub recommends for third-party actions.
+
+For two changed files, the step runs this command, and the run mutates only those files:
+
+```console
+$ pytest --gremlins --gremlin-targets=src/shop/pricing.py,src/shop/other.py
+...
+Zapped: 10 gremlins (77%)
+Survived: 3 gremlins (23%)
+
+Mutation score: 76.9%
 ```
 
 ---
@@ -289,7 +313,8 @@ mutation-testing:
         - pyproject.toml
     paths:
       - .gremlins_cache/
-    policy: pull-push     # Restore before job, save after (even on failure)
+    policy: pull-push     # Restore before the job, save after it
+    when: always          # Save even if the job fails; the default is on_success
   artifacts:
     paths:
       - coverage/gremlins/
@@ -315,14 +340,22 @@ mutation-quick:
     paths:
       - .gremlins_cache/
     policy: pull-push
+    when: always
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   allow_failure: true
 ```
 
 GitLab's `cache.key.files` accepts a list of files and computes a hash of their contents natively.
-This is equivalent to GitHub's `hashFiles()`. Using `policy: pull-push` restores the cache before
-the job starts and saves it after the job finishes, including on failure.
+This is equivalent to GitHub's `hashFiles()`. GitLab accepts at most two entries under `files`, so
+the example lists one glob and `pyproject.toml`. The glob also matches your test files, which keeps the
+key tied to both source and tests.
+
+`policy: pull-push` restores the cache before the job starts and saves it after the job finishes.
+GitLab's `cache:when` defaults to `on_success`, so on its own the save is skipped when the job fails,
+for example when the completeness gate or a pardon limit exits 1. The next run then starts cold.
+`when: always` saves the cache whether or not the job succeeds, which is the GitLab form of
+`if: always()` above.
 
 Add to `pyproject.toml`:
 
@@ -464,9 +497,9 @@ jobs:
       - run:
           name: Split mutation testing
           command: |
-            FILES=$(find src -name "*.py" | circleci tests split)
+            FILES=$(find src -name '*.py' | circleci tests split | paste -sd, -)
             pytest --gremlins \
-              --gremlin-targets=$FILES \
+              "--gremlin-targets=$FILES" \
               --gremlin-report=html \
               --gremlin-cache
       - save-gremlin-cache
@@ -505,6 +538,11 @@ workflows:
           requires:
             - test
 ```
+
+`circleci tests split` prints one file per line, but `--gremlin-targets` takes a comma-separated list. The
+`paste -sd, -` joins the lines with commas, and the quotes keep the value as one argument. With a newline-separated
+list, pytest-gremlins reports `No gremlins found: no source paths were discovered`. With the list unquoted, the
+shell splits it, pytest reads the extra files as test paths, and the run ends with `no tests ran`.
 
 Note: by default, CircleCI runs no further steps in a job after a step fails. If the mutation
 step exits non-zero (for example, an exceeded pardon limit), a plain `save_cache` step after it

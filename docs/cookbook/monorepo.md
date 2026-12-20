@@ -44,15 +44,29 @@ my-monorepo/
 ## Steps
 
 1. Configure each package with pytest-gremlins
-2. Create a root configuration for shared settings
+2. Declare the workspace at the repository root
 3. Set up CI to run mutation testing per package
 4. Configure path-based filtering
 
 ## Configuration
 
+### How Settings Are Found
+
+pytest-gremlins reads one file: the `pyproject.toml` in pytest's rootdir. It merges nothing. When you run
+pytest from `packages/core`, pytest's rootdir is `packages/core`, so pytest-gremlins reads
+`packages/core/pyproject.toml` and ignores a `[tool.pytest-gremlins]` table at the repository root. A package
+table is not layered over a root table. It replaces it, so a package without its own table gets the defaults.
+
+Two ways to share settings:
+
+- Repeat the shared keys, such as `exclude`, in each package's `[tool.pytest-gremlins]` table. This recipe does that.
+- Run pytest from the repository root and point `--gremlin-targets` at the package. The root table then applies to
+  every package, and no package table is read.
+
 ### Root Configuration
 
-Create `pyproject.toml` at the repository root:
+Create `pyproject.toml` at the repository root. It declares the workspace and holds no pytest-gremlins settings,
+because a run from a package directory would not read them:
 
 ```toml
 [project]
@@ -62,22 +76,6 @@ description = "Monorepo root"
 
 [tool.uv.workspace]
 members = ["packages/*"]
-
-[tool.pytest-gremlins]
-# Shared settings for all packages
-
-exclude = [
-    "**/migrations/*",
-    "**/__pycache__/*",
-]
-
-# Default operators (can be overridden per package)
-operators = [
-    "comparison",
-    "arithmetic",
-    "boolean",
-    "return",
-]
 ```
 
 ### Package Configuration
@@ -98,12 +96,20 @@ dev = [
 ]
 
 [tool.pytest-gremlins]
-# Package-specific paths
 paths = ["src/core"]
 
-# Package-specific exclusions
 exclude = [
+    "**/migrations/*",
+    "**/__pycache__/*",
     "src/core/generated/*",
+]
+
+# An example set. The default is comparison and boundary.
+operators = [
+    "comparison",
+    "arithmetic",
+    "boolean",
+    "return",
 ]
 ```
 
@@ -122,8 +128,24 @@ dev = [
     "pytest-gremlins>=1.12",
 ]
 
+# Resolve core from the workspace, not from PyPI
+[tool.uv.sources]
+core = { workspace = true }
+
 [tool.pytest-gremlins]
 paths = ["src/api"]
+
+exclude = [
+    "**/migrations/*",
+    "**/__pycache__/*",
+]
+
+operators = [
+    "comparison",
+    "arithmetic",
+    "boolean",
+    "return",
+]
 ```
 
 Create `packages/cli/pyproject.toml`:
@@ -141,12 +163,24 @@ dev = [
     "pytest-gremlins>=1.12",
 ]
 
+# Resolve core from the workspace, not from PyPI
+[tool.uv.sources]
+core = { workspace = true }
+
 [tool.pytest-gremlins]
 paths = ["src/cli"]
 
-# Skip mutations in argparse setup
 exclude = [
+    "**/migrations/*",
+    "**/__pycache__/*",
     "src/cli/main.py",  # Mostly argparse boilerplate
+]
+
+operators = [
+    "comparison",
+    "arithmetic",
+    "boolean",
+    "return",
 ]
 ```
 
@@ -208,7 +242,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
@@ -218,12 +252,18 @@ jobs:
           uv sync --extra dev
 
       - name: Restore mutation cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: packages/${{ matrix.package }}/.gremlins_cache
-          key: gremlins-${{ matrix.package }}-${{ hashFiles(format('packages/{0}/src/**/*.py', matrix.package)) }}
+          key: >-
+            ${{ runner.os }}-gremlins-${{ matrix.package }}-${{
+            hashFiles(
+            format('packages/{0}/src/**/*.py', matrix.package),
+            format('packages/{0}/tests/**/*.py', matrix.package),
+            format('packages/{0}/pyproject.toml', matrix.package)
+            ) }}
           restore-keys: |
-            gremlins-${{ matrix.package }}-
+            ${{ runner.os }}-gremlins-${{ matrix.package }}-
 
       - name: Run mutation testing
         working-directory: packages/${{ matrix.package }}
@@ -231,6 +271,19 @@ jobs:
           uv run pytest --gremlins \
             --gremlin-report=html \
             --gremlin-cache
+
+      - name: Save mutation cache
+        uses: actions/cache/save@v4
+        if: always()   # Save even if an earlier step fails
+        with:
+          path: packages/${{ matrix.package }}/.gremlins_cache
+          key: >-
+            ${{ runner.os }}-gremlins-${{ matrix.package }}-${{
+            hashFiles(
+            format('packages/{0}/src/**/*.py', matrix.package),
+            format('packages/{0}/tests/**/*.py', matrix.package),
+            format('packages/{0}/pyproject.toml', matrix.package)
+            ) }}
 
       - name: Upload report
         uses: actions/upload-artifact@v4
@@ -254,6 +307,14 @@ jobs:
           fi
           echo "All mutation tests passed"
 ```
+
+This workflow fails a package's job when pytest exits non-zero, for example when the baseline tests fail. It does
+not fail on a low mutation score, because surviving gremlins never change pytest's exit code. To gate on the score,
+add a step that reads `summary.percentage` from each package's `coverage/gremlins/gremlins.json`, as the
+[GitHub Actions workflow](ci-integration.md#github-actions) does. That file exists only when the run passes
+`--gremlin-report=html,json` (the workflow above passes `html` alone).
+Set `--gremlin-min-completeness-pct` as well, so a package
+whose gremlins errored fails as a run.
 
 ### Running Locally
 
@@ -347,50 +408,29 @@ uv pip install -e ../core  # Install core as editable
 
 ### Cache not shared between packages
 
-If packages share code (e.g., API uses Core), you might want shared cache:
+pytest-gremlins writes the cache to `.gremlins_cache/` in pytest's rootdir. The workflow above runs pytest from
+each package directory, so each package has its own `packages/<package>/.gremlins_cache/`, and the cache steps
+use that path. A `.gremlins_cache` path at the repository root would stay empty.
+
+If you run pytest from the repository root instead, the cache lives in `.gremlins_cache/` at the root, and one
+cache covers every package. Key it on the files of all packages and keep a `restore-keys` fallback:
 
 ```yaml
-# In CI workflow
 - name: Restore shared cache
-  uses: actions/cache@v4
+  uses: actions/cache/restore@v4
   with:
     path: .gremlins_cache
-    key: gremlins-monorepo-${{ hashFiles('packages/*/src/**/*.py') }}
+    key: >-
+      ${{ runner.os }}-gremlins-monorepo-${{
+      hashFiles('packages/*/src/**/*.py', 'packages/*/tests/**/*.py', 'packages/*/pyproject.toml') }}
+    restore-keys: |
+      ${{ runner.os }}-gremlins-monorepo-
 ```
 
-## Advanced: Dependency-Aware Testing
+Pair it with a `actions/cache/save` step that has `if: always()` and the same key, as in the workflow above.
 
-For monorepos where changes to core packages should trigger mutation testing in dependent packages:
+## Dependent Packages
 
-```yaml
-# .github/workflows/mutation.yml
-jobs:
-  detect-changes:
-    # ... (same as above)
-
-  build-dependency-graph:
-    runs-on: ubuntu-latest
-    outputs:
-      affected: ${{ steps.deps.outputs.affected }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Compute affected packages
-        id: deps
-        run: |
-          # Simple dependency resolution
-          AFFECTED="[]"
-
-          # If core changed, all packages are affected
-          if echo "${{ needs.detect-changes.outputs.packages }}" | grep -q "core"; then
-            AFFECTED='["core", "api", "cli"]'
-          # If only api changed
-          elif echo "${{ needs.detect-changes.outputs.packages }}" | grep -q "api"; then
-            AFFECTED='["api"]'
-          # If only cli changed
-          elif echo "${{ needs.detect-changes.outputs.packages }}" | grep -q "cli"; then
-            AFFECTED='["cli"]'
-          fi
-
-          echo "affected=$AFFECTED" >> $GITHUB_OUTPUT
-```
+The `detect-changes` job already handles dependencies. Its `api` and `cli` filters include `packages/core/**`,
+so a change to `core` selects all three packages. Add a filter entry for each new dependency edge there. A separate
+job that computes the affected packages is not needed.
