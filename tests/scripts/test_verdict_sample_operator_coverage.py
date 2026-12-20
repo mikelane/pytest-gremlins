@@ -14,7 +14,7 @@ import pytest
 from pytest_gremlins.instrumentation.transformer import transform_source
 from pytest_gremlins.operators.defaults import DEFAULT_OPERATORS
 
-SAMPLE = Path(__file__).resolve().parents[1] / 'fixtures' / 'verdict_sample' / 'sample.py'
+SAMPLE_SOURCE = Path(__file__).resolve().parents[1] / 'fixtures' / 'verdict_sample' / 'sample.py'
 
 
 def _operator_families_with_a_gremlin(source: str) -> set[str]:
@@ -23,12 +23,14 @@ def _operator_families_with_a_gremlin(source: str) -> set[str]:
 
 
 @pytest.mark.medium
-class DescribeVerdictSampleOperatorCoverage:
+class DescribeVerdictSample:
     @pytest.mark.parametrize('family', [name for _, name in DEFAULT_OPERATORS])
-    def it_gives_the_family_a_gremlin(self, family: str) -> None:
-        families = _operator_families_with_a_gremlin(SAMPLE.read_text(encoding='utf-8'))
+    def it_gives_every_operator_family_a_gremlin(self, family: str) -> None:
+        families = _operator_families_with_a_gremlin(SAMPLE_SOURCE.read_text(encoding='utf-8'))
 
-        assert family in families, f'the sample in {SAMPLE.parent} has nothing for the {family!r} operator to mutate'
+        assert family in families, (
+            f'the sample in {SAMPLE_SOURCE.parent} has nothing for the {family!r} operator to mutate'
+        )
 
 
 @pytest.mark.small

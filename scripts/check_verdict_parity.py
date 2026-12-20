@@ -86,7 +86,7 @@ from check_verdict_change import (
 PROBLEM_PREFIX = 'PROBLEM: '
 VERDICTS_CHANGED = re.compile(r'\(verdicts changed:([^)]*)\)')
 VERDICTS_CHANGED_ANY_CASE = re.compile(r'\(verdicts changed:', re.IGNORECASE)
-LINE_FORMAT = '(verdicts changed: <reason>)'
+VERDICTS_CHANGED_LINE_FORMAT = '(verdicts changed: <reason>)'
 CACHE_SUMMARY = re.compile(r'^Cache: (\d+) hits, (\d+) misses \(\d+% hit rate\)$', re.MULTILINE)
 UV = shutil.which('uv') or 'uv'
 RUN_TIMEOUT_SECONDS = 900
@@ -124,7 +124,7 @@ class Run:
     """One run of the sample: its verdicts, its cache evidence (None when it printed none) and its wall time."""
 
     verdicts: Mapping[str, str]
-    cache: CacheCounts | None
+    cache_counts: CacheCounts | None
     seconds: float
 
 
@@ -163,10 +163,10 @@ def runs_without_cache_evidence(*, previous: Run, cold: Run, warm: Run, seeded: 
         'the warm run': warm,
         'the seeded run': seeded,
     }
-    return [name for name, run in named.items() if run.cache is None]
+    return [name for name, run in named.items() if run.cache_counts is None]
 
 
-def _drift(label: str, reference: str, expected: Mapping[str, str], actual: Mapping[str, str]) -> list[str]:
+def _drift_problems(label: str, reference: str, expected: Mapping[str, str], actual: Mapping[str, str]) -> list[str]:
     diff = compare_verdicts(expected, actual)
     if diff.is_empty:
         return []
@@ -175,7 +175,7 @@ def _drift(label: str, reference: str, expected: Mapping[str, str], actual: Mapp
 
 def _lookups(cold: Run) -> int:
     """The gremlins the cold run looked up in the cache; pardoned or unrunnable ones are never looked up."""
-    return len(cold.verdicts) if cold.cache is None else cold.cache.total
+    return len(cold.verdicts) if cold.cache_counts is None else cold.cache_counts.total
 
 
 def _reused_everything(cache: CacheCounts, lookups: int) -> bool:
@@ -183,8 +183,8 @@ def _reused_everything(cache: CacheCounts, lookups: int) -> bool:
 
 
 def _warm_problems(cold: Run, warm: Run) -> list[str]:
-    problems = _drift('the warm run (run 3)', 'the cold run (run 2)', cold.verdicts, warm.verdicts)
-    cache = warm.cache
+    problems = _drift_problems('the warm run (run 3)', 'the cold run (run 2)', cold.verdicts, warm.verdicts)
+    cache = warm.cache_counts
     lookups = _lookups(cold)
     if cache is not None and not _reused_everything(cache, lookups):
         problems.append(
@@ -194,29 +194,29 @@ def _warm_problems(cold: Run, warm: Run) -> list[str]:
     return problems
 
 
-def _seeded_problems(cold: Run, seeded: Run, *, markers_equal: bool) -> list[str]:
-    problems = _drift(
+def _seeded_problems(cold: Run, seeded: Run, *, are_markers_unchanged: bool) -> list[str]:
+    problems = _drift_problems(
         "the run on the previous release's cache (run 4)", 'the cold run (run 2)', cold.verdicts, seeded.verdicts
     )
-    cache = seeded.cache
+    cache = seeded.cache_counts
     if cache is None:
         return problems
-    gremlins = _lookups(cold)
-    if markers_equal and not _reused_everything(cache, gremlins):
+    gremlin_count = _lookups(cold)
+    if are_markers_unchanged and not _reused_everything(cache, gremlin_count):
         problems.append(
             f'the cache markers are equal to the previous release, so the run on its cache (run 4) must have reused '
-            f'every cached verdict, but it read {cache.hits} of {gremlins} gremlins from it'
+            f'every cached verdict, but it read {cache.hits} of {gremlin_count} gremlins from it'
         )
-    if not markers_equal and cache.hits != 0:
+    if not are_markers_unchanged and cache.hits != 0:
         problems.append(
             f'a cache marker was raised since the previous release, so the run on its cache (run 4) must discard it, '
-            f'but it read {cache.hits} of {gremlins} gremlins from it: verdicts of the old release were mixed in'
+            f'but it read {cache.hits} of {gremlin_count} gremlins from it: verdicts of the old release were mixed in'
         )
     return problems
 
 
 def _cold_problems(cold: Run) -> list[str]:
-    cache = cold.cache
+    cache = cold.cache_counts
     if cache is None or cache.hits == 0:
         return []
     return [
@@ -239,13 +239,16 @@ def _release_problems(previous: Run, cold: Run, preamble: str) -> list[str]:
     if reasons:
         return [
             *drift,
-            f'the {LINE_FORMAT} line has an empty reason; say why these verdicts changed',
+            f'the {VERDICTS_CHANGED_LINE_FORMAT} line has an empty reason; say why these verdicts changed',
         ]
     if VERDICTS_CHANGED_ANY_CASE.search(prose_only(preamble)):
-        return [*drift, f'the {LINE_FORMAT} line must be spelled in lowercase, exactly as shown, to be recognized']
+        return [
+            *drift,
+            f'the {VERDICTS_CHANGED_LINE_FORMAT} line must be spelled in lowercase, exactly as shown, to be recognized',
+        ]
     return [
         *drift,
-        f'Say why with a line {LINE_FORMAT} in the changelog entry, before its first "###" heading.',
+        f'Say why with a line {VERDICTS_CHANGED_LINE_FORMAT} in the changelog entry, before its first "###" heading.',
     ]
 
 
@@ -255,7 +258,7 @@ def check_parity(
     warm: Run,
     seeded: Run,
     *,
-    markers_equal: bool,
+    are_markers_unchanged: bool,
     preamble: str,
 ) -> list[str]:
     """Return why the release fails, one entry per problem line; empty when it passes.
@@ -265,7 +268,7 @@ def check_parity(
         cold: Run 2, the candidate with a cold cache.
         warm: Run 3, the candidate on the cache run 2 wrote.
         seeded: Run 4, the candidate on the cache run 1 wrote.
-        markers_equal: Whether both cache markers equal their values at the previous release.
+        are_markers_unchanged: Whether both cache markers equal their values at the previous release.
         preamble: The changelog entry's prose before its first ``###`` heading.
 
     Returns:
@@ -274,7 +277,7 @@ def check_parity(
     return [
         *_cold_problems(cold),
         *_warm_problems(cold, warm),
-        *_seeded_problems(cold, seeded, markers_equal=markers_equal),
+        *_seeded_problems(cold, seeded, are_markers_unchanged=are_markers_unchanged),
         *_release_problems(previous, cold, preamble),
     ]
 
@@ -356,7 +359,7 @@ def _run_sample(python: str, workdir: Path, label: str) -> Run:
             f'{label}: `{shlex.join(command)}` exited {completed.returncode} and produced no gremlin on the sample '
             f'at {workdir}\n{output}'
         )
-    return Run(verdicts=verdicts, cache=parse_cache_counts(completed.stdout), seconds=seconds)
+    return Run(verdicts=verdicts, cache_counts=parse_cache_counts(completed.stdout), seconds=seconds)
 
 
 def _install_previous_release(tag: str, scratch: Path, candidate_python: str) -> str:
@@ -385,8 +388,8 @@ def _install_previous_release(tag: str, scratch: Path, candidate_python: str) ->
 def _four_runs(previous_python: str, workdir: Path, sample: Path, tag: str) -> tuple[Run, Run, Run, Run]:
     """Run the sample the four ways in ``workdir``; the cache is part of the keys, so the path never changes."""
     cache_dir = workdir / '.gremlins_cache'
-    with tempfile.TemporaryDirectory() as stash:
-        previous_cache = Path(stash) / 'previous-cache'
+    with tempfile.TemporaryDirectory() as stash_dir:
+        previous_cache = Path(stash_dir) / 'previous-cache'
         _fresh_workdir(sample, workdir)
         previous = _run_sample(previous_python, workdir, 'run 1, previous release, cold')
         if not cache_dir.is_dir() or not any(path.is_file() for path in cache_dir.rglob('*')):
@@ -406,13 +409,17 @@ def _four_runs(previous_python: str, workdir: Path, sample: Path, tag: str) -> t
     return previous, cold, warm, seeded
 
 
-def _seconds(run: Run) -> str:
+def _format_wall_time(run: Run) -> str:
     return f'{run.seconds:.1f}s'
 
 
 def _timing_lines(previous: Run, cold: Run, warm: Run, seeded: Run) -> list[str]:
-    def counts(run: Run) -> str:
-        return 'no cache summary' if run.cache is None else f'{run.cache.hits} hits, {run.cache.misses} misses'
+    def cache_column(run: Run) -> str:
+        return (
+            'no cache summary'
+            if run.cache_counts is None
+            else f'{run.cache_counts.hits} hits, {run.cache_counts.misses} misses'
+        )
 
     rows = [
         ('1 previous release, cold', previous),
@@ -424,7 +431,7 @@ def _timing_lines(previous: Run, cold: Run, warm: Run, seeded: Run) -> list[str]
     return [
         '| Run | Wall time | Cache |',
         '| --- | --- | --- |',
-        *(f'| {name} | {_seconds(run)} | {counts(run)} |' for name, run in rows),
+        *(f'| {name} | {_format_wall_time(run)} | {cache_column(run)} |' for name, run in rows),
         '',
         f'Warm cache speedup (run 2 over run 3): {speedup}',
     ]
@@ -483,7 +490,7 @@ def _remove_worktree(source: Path) -> None:
         print(f'could not remove the worktree {source}: {_tail(completed.stderr, 3)}', file=sys.stderr)
 
 
-def _runs_against(args: argparse.Namespace, tag: str) -> tuple[Run, Run, Run, Run]:
+def _run_four_ways_against(args: argparse.Namespace, tag: str) -> tuple[Run, Run, Run, Run]:
     """Run the four ways, building the previous release's environment from ``tag`` unless one was given."""
     if args.previous_python:
         _require_the_previous_release(args.previous_python, tag)
@@ -499,7 +506,7 @@ def _runs_against(args: argparse.Namespace, tag: str) -> tuple[Run, Run, Run, Ru
 
 
 def _require_a_cold_previous_run(previous: Run, tag: str) -> None:
-    cache = previous.cache
+    cache = previous.cache_counts
     if cache is None or cache.misses != len(previous.verdicts):
         raise CannotCheckError(
             f'run 1 ({tag}) must look up every gremlin in an empty cache, but it reports {cache}; '
@@ -507,7 +514,7 @@ def _require_a_cold_previous_run(previous: Run, tag: str) -> None:
         )
 
 
-def _check(args: argparse.Namespace) -> tuple[str, list[str], list[str]]:
+def _evaluate_release(args: argparse.Namespace) -> tuple[str, list[str], list[str]]:
     """Run the gate; return the version checked, its problems, and the lines to print."""
     changelog = read_changelog(args.changelog)
     version = newest_version(changelog) if args.newest else str(args.version)
@@ -525,22 +532,24 @@ def _check(args: argparse.Namespace) -> tuple[str, list[str], list[str]]:
             f'cannot read the cache markers at {tag} ({VERSIONS_PATH}, {INCREMENTAL_PATH}); '
             'the tag may be missing: fetch tags (fetch-depth: 0)'
         )
-    markers_equal = previous_markers == head_markers()
+    are_markers_unchanged = previous_markers == head_markers()
 
-    runs = _runs_against(args, tag)
+    runs = _run_four_ways_against(args, tag)
     previous, cold, warm, seeded = runs
     lines = _timing_lines(*runs)
-    blind = runs_without_cache_evidence(previous=previous, cold=cold, warm=warm, seeded=seeded)
-    if blind:
+    runs_without_evidence = runs_without_cache_evidence(previous=previous, cold=cold, warm=warm, seeded=seeded)
+    if runs_without_evidence:
         _publish_timings(lines)
         raise CannotCheckError(
-            f'{" and ".join(blind)} printed no "Cache: N hits, M misses" line, so it proves nothing; '
+            f'{" and ".join(runs_without_evidence)} printed no "Cache: N hits, M misses" line, so it proves nothing; '
             'check that the candidate still prints the cache summary with --gremlin-cache'
         )
     _require_a_cold_previous_run(previous, tag)
     needs_reason = not compare_verdicts(previous.verdicts, cold.verdicts).is_empty
     preamble = changelog_preamble(changelog, version) if needs_reason else ''
-    problems = check_parity(previous, cold, warm, seeded, markers_equal=markers_equal, preamble=preamble)
+    problems = check_parity(
+        previous, cold, warm, seeded, are_markers_unchanged=are_markers_unchanged, preamble=preamble
+    )
     return version, problems, [f'Compared {tag} with the {version} release on {len(cold.verdicts)} gremlins.', *lines]
 
 
@@ -568,7 +577,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point; returns 0 when the release passes, 1 when it fails, 2 when the check could not run."""
     args = _parse_args(argv)
     try:
-        version, problems, lines = _check(args)
+        version, problems, lines = _evaluate_release(args)
     except CannotCheckError as error:
         print(f'could not check verdict parity: {error}', file=sys.stderr)
         return 2
