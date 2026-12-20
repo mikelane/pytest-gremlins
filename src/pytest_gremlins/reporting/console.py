@@ -63,13 +63,24 @@ _COMPLETENESS_GATE_NOT_APPLIED = (
     'Completeness gate not applied: no eligible gremlins, so there is nothing to measure. '
     'This is not a pass on evidence.'
 )
-_COMPLETENESS_GATE_ADVICE = (
-    'See "Top errored gremlins" above and the error_output field of the JSON report; '
-    'to accept this, lower --gremlin-min-completeness-pct or min-completeness-pct.'
-)
+_COMPLETENESS_GATE_THRESHOLD_ADVICE = 'to accept this, lower --gremlin-min-completeness-pct or min-completeness-pct.'
 
 
-def completeness_gate_line(score: MutationScore, minimum: float) -> str:
+def _completeness_gate_advice(*, top_errored_section: bool, json_error_output: bool) -> str:
+    """Point only at the output that exists, then say what to lower to accept the result."""
+    places = []
+    if top_errored_section:
+        places.append('"Top errored gremlins" above')
+    if json_error_output:
+        places.append('the error_output field of the JSON report')
+    if not places:
+        return f'T{_COMPLETENESS_GATE_THRESHOLD_ADVICE[1:]}'
+    return f'See {" and ".join(places)}; {_COMPLETENESS_GATE_THRESHOLD_ADVICE}'
+
+
+def completeness_gate_line(
+    score: MutationScore, minimum: float, *, top_errored_section: bool = True, json_error_output: bool = True
+) -> str:
     """State the completeness gate's outcome in one line: completeness, threshold and error count.
 
     A failure also says where to look and what to lower. The decision itself is
@@ -78,6 +89,8 @@ def completeness_gate_line(score: MutationScore, minimum: float) -> str:
     Args:
         score: The aggregated results.
         minimum: The lowest acceptable completeness, from 0 to 100.
+        top_errored_section: Whether the terminal summary prints a ``Top errored gremlins`` section to point at.
+        json_error_output: Whether a JSON report with the ``error_output`` field exists to point at.
 
     Returns:
         The pass or failure line, or the line saying the gate was not applied when nothing was eligible.
@@ -99,7 +112,10 @@ def completeness_gate_line(score: MutationScore, minimum: float) -> str:
         f'({score.evaluated} of {score.eligible}), {comparison} the minimum of {_threshold_text(minimum)}; '
         f'{score.error} errored.'
     )
-    return line if meets_minimum else f'{line} {_COMPLETENESS_GATE_ADVICE}'
+    if meets_minimum:
+        return line
+    advice = _completeness_gate_advice(top_errored_section=top_errored_section, json_error_output=json_error_output)
+    return f'{line} {advice}'
 
 
 def _threshold_text(minimum: float) -> str:
