@@ -140,9 +140,6 @@ PASSWORD_HASHERS = [
     'django.contrib.auth.hashers.MD5PasswordHasher',
 ]
 
-# Disable logging during tests
-LOGGING = {}
-
 # Use fast email backend
 EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
 
@@ -168,7 +165,13 @@ The settings above already select in-memory SQLite, which is what pytest-django 
 ```python
 """Pytest configuration for Django mutation testing."""
 
+import logging
+
 import pytest
+
+# Silence logging during tests. Django's own LOGGING setting cannot do this: an empty
+# dict leaves its default handlers in place.
+logging.disable(logging.CRITICAL)
 
 
 @pytest.fixture
@@ -186,10 +189,9 @@ def authenticated_client(django_user_model, client):
 ### Example: Models
 
 The model tests below run against these models. `Product.save` rejects negative prices, which is what
-`test_price_must_be_positive` checks:
+`test_negative_price_is_rejected` checks. This is `myapp/models.py`:
 
 ```python
-# myapp/models.py
 """Models for the cookbook example."""
 
 from decimal import Decimal
@@ -206,7 +208,7 @@ class Product(models.Model):
     def save(self, *args, **kwargs):
         """Reject negative prices before saving."""
         if Decimal(self.price) < 0:
-            raise ValueError('Price must be positive')
+            raise ValueError('Price must not be negative')
         super().save(*args, **kwargs)
 
     def discounted_price(self, discount_percent):
@@ -257,9 +259,9 @@ from myapp.models import Product, Order
 class TestProductModel:
     """Tests for Product model."""
 
-    def test_price_must_be_positive(self):
+    def test_negative_price_is_rejected(self):
         """Product rejects negative prices."""
-        with pytest.raises(ValueError, match='Price must be positive'):
+        with pytest.raises(ValueError, match='Price must not be negative'):
             Product.objects.create(name='Test', price=Decimal('-10.00'))
 
     def test_discounted_price_applies_percentage(self):
@@ -445,11 +447,11 @@ class TestCheckoutView:
            """A price of zero saves."""
            product = Product.objects.create(name='Free', price=Decimal('0.00'))
 
-           assert product.pk is not None
+           assert Product.objects.get(pk=product.pk).price == Decimal('0.00')
 
        def test_smallest_negative_price_is_rejected(self):
            """A price just below zero is rejected."""
-           with pytest.raises(ValueError, match='Price must be positive'):
+           with pytest.raises(ValueError, match='Price must not be negative'):
                Product.objects.create(name='Test', price=Decimal('-0.01'))
    ```
 

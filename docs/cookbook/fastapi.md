@@ -377,7 +377,6 @@ Create `tests/test_routers/test_users.py`:
 ```python
 """Tests for user API endpoints - designed for mutation testing."""
 
-import pytest
 from fastapi import status
 
 
@@ -508,6 +507,16 @@ class TestListUsers:
             offset_users = response2.json()
 
             assert len(offset_users) == len(all_users) - 1
+
+
+class TestListUsersAsync:
+    """Tests that use the async client."""
+
+    async def test_list_users_returns_200(self, async_client):
+        """The async client reaches the same endpoint."""
+        response = await async_client.get('/users/')
+
+        assert response.status_code == status.HTTP_200_OK
 ```
 
 ### Example: Async Tests
@@ -520,18 +529,26 @@ For testing async code directly:
 import pytest
 
 
+@pytest.fixture
+def mock_external_api(mocker):
+    """Replace the weather API call so the test never touches the network."""
+    return mocker.patch(
+        'myapi.services.external.fetch_weather',
+        return_value={'temperature': 18, 'conditions': 'cloudy'},
+    )
+
+
 class TestAsyncOperations:
     """Tests for async operations."""
 
-    async def test_fetch_external_data_returns_result(self):
-        """External data fetch returns parsed result."""
+    async def test_fetch_external_data_returns_result(self, mock_external_api):
+        """External data fetch returns the parsed result."""
         from myapi.services.external import fetch_weather
 
-        # Using mock or test double
         result = await fetch_weather(city='London', api_key='test')
 
-        assert 'temperature' in result
-        assert 'conditions' in result
+        assert result == {'temperature': 18, 'conditions': 'cloudy'}
+        mock_external_api.assert_awaited_once_with(city='London', api_key='test')
 
     async def test_batch_process_handles_empty_list(self):
         """Batch processor handles empty input."""
@@ -639,7 +656,7 @@ Async tests can be slow. Optimize with:
    ```python
    @pytest.fixture
    def mock_external_api(mocker):
-       return mocker.patch('myapi.services.external.fetch_data', return_value={'data': 'mocked'})
+       return mocker.patch('myapi.services.external.fetch_weather', return_value={'temperature': 18})
    ```
 
 3. Run subset of operators:

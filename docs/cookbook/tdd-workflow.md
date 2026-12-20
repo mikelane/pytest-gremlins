@@ -141,10 +141,9 @@ ERROR tests/test_calculator.py
 
 ### Phase 2: GREEN - Make It Pass
 
-Write the minimum code to pass:
+Write the minimum code to pass, in `src/myproject/calculator.py`:
 
 ```python
-# src/myproject/calculator.py
 """Calculator module."""
 
 
@@ -255,8 +254,9 @@ def test_eighteen_is_adult() -> None:
 
 ### GREEN - Make It Pass
 
+In `src/myproject/validator.py`:
+
 ```python
-# src/myproject/validator.py
 """Age validation module."""
 
 
