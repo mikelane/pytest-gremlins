@@ -7,8 +7,15 @@ in a child process; the small tests pin the completeness gate's pointer text.
 
 from __future__ import annotations
 
+from unittest.mock import (
+    MagicMock,
+    patch,
+)
+
 import pytest
 
+from pytest_gremlins import plugin
+from pytest_gremlins.plugin import GremlinSession
 from pytest_gremlins.reporting.console import completeness_gate_line
 from pytest_gremlins.reporting.score import MutationScore
 
@@ -169,5 +176,55 @@ class DescribeCompletenessGateAdvice:
     def it_gives_only_the_threshold_advice_when_there_is_nothing_to_see(self) -> None:
         line = completeness_gate_line(_SCORE_WITH_ERRORS, 50.0, top_errored_section=False, json_error_output=False)
 
-        assert line.endswith(f'4 errored. {_MINIMUM_ADVICE[0].upper()}{_MINIMUM_ADVICE[1:]}')
+        assert line.endswith(f'4 errored. To {_MINIMUM_ADVICE.removeprefix("to ")}')
         assert 'See' not in line
+
+
+@pytest.mark.small
+class DescribeWriteFileReportsFailures:
+    """A report the writer cannot save is recorded as a failure line, never as a written one."""
+
+    def it_records_a_failure_line_and_no_written_flag_when_the_json_write_fails(self) -> None:
+        session = GremlinSession(enabled=True, report_formats=['json'])
+        score = MutationScore(total=0, zapped=0, survived=0, timeout=0, error=0, pardoned=0, results=())
+
+        with patch('pytest_gremlins.plugin._write_json_report', side_effect=OSError('disk full')):
+            plugin._write_file_reports(session, MagicMock(), score)  # bare-mock: ok
+
+        assert session.report_lines == ['JSON report write failed: disk full']
+        assert session.json_report_written is False
+
+    def it_records_a_failure_line_when_the_html_write_fails(self) -> None:
+        session = GremlinSession(enabled=True, report_formats=['html'])
+        score = MutationScore(total=0, zapped=0, survived=0, timeout=0, error=0, pardoned=0, results=())
+
+        with patch('pytest_gremlins.plugin._write_html_report', side_effect=OSError('read-only')):
+            plugin._write_file_reports(session, MagicMock(), score)  # bare-mock: ok
+
+        assert session.report_lines == ['HTML report write failed: read-only']
+
+    def it_sets_the_written_flag_when_the_json_write_succeeds(self) -> None:
+        session = GremlinSession(enabled=True, report_formats=['json'])
+        score = MutationScore(total=0, zapped=0, survived=0, timeout=0, error=0, pardoned=0, results=())
+
+        with patch('pytest_gremlins.plugin._write_json_report', return_value='out/gremlins.json'):
+            plugin._write_file_reports(session, MagicMock(), score)  # bare-mock: ok
+
+        assert session.report_lines == ['JSON report written to: out/gremlins.json']
+        assert session.json_report_written is True
+
+
+@pytest.mark.small
+class DescribePrintReportsWrittenWithoutTerminal:
+    """The stderr fallback prints the report lines and only the notices raised after the earlier ones printed."""
+
+    def it_prints_report_lines_then_new_notices_to_stderr(self, capsys: pytest.CaptureFixture[str]) -> None:
+        session = GremlinSession(enabled=True)
+        session.report_lines.append('JSON report written to: a.json')
+        session.terminal_notices.extend(['already printed', 'new warning'])
+
+        plugin._print_reports_written_without_terminal(session, 1)
+
+        captured = capsys.readouterr()
+        assert captured.err.splitlines() == ['JSON report written to: a.json', 'new warning']
+        assert captured.out == ''

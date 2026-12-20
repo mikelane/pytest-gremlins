@@ -63,7 +63,7 @@ _COMPLETENESS_GATE_NOT_APPLIED = (
     'Completeness gate not applied: no eligible gremlins, so there is nothing to measure. '
     'This is not a pass on evidence.'
 )
-_COMPLETENESS_GATE_THRESHOLD_ADVICE = 'to accept this, lower --gremlin-min-completeness-pct or min-completeness-pct.'
+_COMPLETENESS_GATE_LOWER_THRESHOLD = 'lower --gremlin-min-completeness-pct or min-completeness-pct'
 
 
 def _completeness_gate_advice(*, top_errored_section: bool, json_error_output: bool) -> str:
@@ -74,8 +74,8 @@ def _completeness_gate_advice(*, top_errored_section: bool, json_error_output: b
     if json_error_output:
         places.append('the error_output field of the JSON report')
     if not places:
-        return f'T{_COMPLETENESS_GATE_THRESHOLD_ADVICE[1:]}'
-    return f'See {" and ".join(places)}; {_COMPLETENESS_GATE_THRESHOLD_ADVICE}'
+        return f'To accept this, {_COMPLETENESS_GATE_LOWER_THRESHOLD}.'
+    return f'See {" and ".join(places)}; to accept this, {_COMPLETENESS_GATE_LOWER_THRESHOLD}.'
 
 
 def completeness_gate_line(
