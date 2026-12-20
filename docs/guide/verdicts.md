@@ -91,6 +91,8 @@ don't need to be removed for `--gremlins`.
 
 ## pytest's Exit Code
 
+The full table of codes is on the [Exit Codes](exit-codes.md) page.
+
 - **Survivors don't fail the run.** pytest's exit code is the same as it would be without
   `--gremlins`, however many gremlins survive. To fail CI on a low score, check
   `summary.percentage` in the [JSON report](reports.md#json-report).
