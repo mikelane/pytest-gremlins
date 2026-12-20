@@ -37,8 +37,8 @@ The schema carries its version in two places:
 - `x-schema-version`: an integer, currently `1`.
 - `$id`: `https://pytest-gremlins.readthedocs.io/schema/report.v1.json`. The `v1` follows `x-schema-version`.
 
-The report itself does not carry a version field. Read the version from the schema shipped with the installed
-pytest-gremlins.
+Every report carries the same integer as a top-level `schema_version` field, so a consumer can read it from the
+report and pick the schema that matches. The schema requires the field and allows only its own version.
 
 The version goes up whenever the report's shape changes: a field added, removed or renamed, a type or allowed value
 changed, or a field made optional or required. Each new version is announced in the changelog under

@@ -431,6 +431,7 @@ lives and what it guarantees. An example report:
 
 ```json
 {
+  "schema_version": 1,
   "summary": {
     "total": 160,
     "zapped": 142,
@@ -503,6 +504,11 @@ lives and what it guarantees. An example report:
 ```
 
 ### Field Reference
+
+**Schema Version (`schema_version`):**
+
+A top-level integer, currently `1`. It equals the `x-schema-version` of the schema the report follows; read it to pick
+the schema, see [JSON Report Schema](report-schema.md#schema-version).
 
 **Summary Object:**
 

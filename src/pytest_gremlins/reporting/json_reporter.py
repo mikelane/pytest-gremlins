@@ -7,7 +7,10 @@ and automated analysis of mutation testing results.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+    Final,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -22,12 +25,16 @@ if TYPE_CHECKING:
         JsonSummary,
     )
 
+# Must equal `x-schema-version` and the `schema_version` const in schema/report.schema.json.
+REPORT_SCHEMA_VERSION: Final[int] = 1
+
 
 class JsonReporter:
     """Reporter that produces JSON output for CI integration.
 
     JSON structure:
         {
+            "schema_version": 1,
             "summary": {
                 "total": 10,
                 "zapped": 8,
@@ -101,6 +108,7 @@ class JsonReporter:
             Dictionary suitable for JSON serialization.
         """
         report: JsonReport = {
+            'schema_version': REPORT_SCHEMA_VERSION,
             'summary': self._build_summary(score),
             'files': self._build_file_breakdown(score),
             'results': [self._build_result(r) for r in score.results],
