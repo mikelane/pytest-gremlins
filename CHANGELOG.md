@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.17.1 (2026-12-20)
+
+**When a baseline test is too slow for its gremlins' timeouts to be confirmed, pytest-gremlins now says so before any
+gremlin runs and names a `--gremlin-mutant-timeout` to try, instead of letting those gremlins end as errors unexplained.**
+
+(cache kept: the guarded files changed only to measure test durations and to word the new warnings; no verdict or
+cache key changes)
+
+### Upgrade notes
+
+### Feature
+
+- **An early warning about baseline tests too slow to confirm a timeout.** The unmutated baseline run already times
+  every test. When one takes more than half the mutant timeout, a gremlin whose tests include it can only end as an
+  ERROR, never a kill, so pytest-gremlins now warns before the gremlins run, names the slowest test and suggests a
+  `--gremlin-mutant-timeout` to try. The end-of-run timeout warning (terminal and the JSON report's
+  `timeout_warning.message`) also names the slowest unmutated run and a limit to try. The JSON schema is unchanged.
+  (#1215, #1250)
+  [docs](guide/troubleshooting.md#error-test-timeout-exceeded)
+
+### Fix
+
+### Internal
+
+### Documentation
+
+- Fixed drift between the docs and the code: gremlin ids and examples in the API reference (#1240), troubleshooting,
+  FAQ and comparison (#1239), the core guide, reports and operator pages (#1241), and the architecture and design
+  pages (#1242).
+- Rewrote the CI cookbook for action v1.3.0 and fixed its recipes (#1248), and verified the framework cookbook
+  recipes against real runs (#1249).
+- Brought the contributor notes in `CLAUDE.md` in line with the architecture (#1251).
+
 ## v1.17.0 (2026-12-19)
 
 **A run where gremlins error no longer looks like a clean result: the terminal summary, JSON, HTML, history and
