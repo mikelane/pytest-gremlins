@@ -69,8 +69,13 @@ Rules for the blocks:
 - A recipe with no `run` block on its pages fails the suite, because it would check nothing. A comment that starts
   with `<!-- recipe` in any letter case, or `<!-- recipes`, but is not a lowercase
   `<!-- recipe: <name> <action> -->` marker fails too.
-- A `run` that prints `No gremlins found` fails the suite, because the example mutates nothing. Show that line in the
-  `output` block right after the `run` if the page means to demonstrate it.
+- A recipe whose last step is a `file` or `append` fails the suite, because nothing checks what it writes. End it
+  with a `run` or an `output`.
+- A recipe marker on a cookbook page that the test does not list (`COOKBOOK_RECIPE_PAGES` in
+  `tests/docs/recipe_markers.py`) fails the suite, because the recipe would never run. Add the page to the list.
+- A command that prints `No gremlins found`, `No gremlins tested.` or `N file(s) skipped and not mutation tested`
+  fails the suite, because the example mutates nothing. Each command of a `run` block is checked on its own. Show
+  the line in the `output` block right after the `run` if the page means to demonstrate it.
 - A `file` or `append` path is relative to the recipe project and stays inside it: an absolute path or a `..`
   part fails the suite.
 - A block nested in a list item keeps the list's indentation, and the marker takes the same indentation.

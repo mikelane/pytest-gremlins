@@ -1,10 +1,10 @@
-"""Adversarial QA (run 4): separator canonicalization must not let a doc line match text it does not show."""
+"""A separator line shown on a page matches only a printed line of the same kind, never text that merely contains it."""
 
 from __future__ import annotations
 
 import pytest
 
-from .recipes import first_missing_line
+from .recipe_output import first_missing_line
 
 PROJECT = '/home/runner/project'
 REPORT_FOOTER = '=' * 70
@@ -30,6 +30,16 @@ class DescribeABareSeparatorShownOnThePage:
         missing = first_missing_line((shown,), '--- a/src/app.py\n', PROJECT)
 
         assert missing == shown
+
+    def it_reads_three_fill_characters_as_a_separator(self) -> None:
+        missing = first_missing_line(('===',), 'a === b\n', PROJECT)
+
+        assert missing == '==='
+
+    def it_reads_two_fill_characters_as_ordinary_text(self) -> None:
+        missing = first_missing_line(('==',), 'a == b\n', PROJECT)
+
+        assert missing is None
 
 
 @pytest.mark.small
@@ -60,6 +70,19 @@ class DescribeALongTitleWhoseWindowsFillDropsBelowThree:
     def it_matches_the_windows_rendering(self, shown: str, printed: str) -> None:
         assert first_missing_line((shown,), f'{printed}\n', PROJECT) is None
 
+    def it_reads_a_72_character_title_with_one_fill_character_each_side_as_a_separator(self) -> None:
+        title = 'x' * 72
+
+        assert first_missing_line((f'= {title} =',), f'=== {title} ===\n', PROJECT) is None
+
+    def it_reads_a_71_character_title_with_one_fill_character_each_side_as_ordinary_text(self) -> None:
+        title = 'x' * 71
+        shown = f'= {title} ='
+
+        missing = first_missing_line((shown,), f'=== {title} ===\n', PROJECT)
+
+        assert missing == shown
+
 
 @pytest.mark.small
 class DescribeAnRstTableRow:
@@ -71,3 +94,38 @@ class DescribeAnRstTableRow:
         missing = first_missing_line((shown,), '===  =====  ===\n', PROJECT)
 
         assert missing == shown
+
+    def it_does_not_match_a_single_spaced_row_with_other_outer_widths(self) -> None:
+        shown = '===== ===== ====='
+
+        missing = first_missing_line((shown,), '=== ===== ===\n', PROJECT)
+
+        assert missing == shown
+
+
+@pytest.mark.small
+class DescribeAOneCharacterFillTitleShownOnThePage:
+    """A title with a single fill character each side is ordinary text, not a pytest separator."""
+
+    def it_does_not_match_a_wider_separator_with_the_same_title(self) -> None:
+        shown = '- item -'
+
+        missing = first_missing_line((shown,), '--- item ---\n', PROJECT)
+
+        assert missing == shown
+
+    def it_matches_the_same_line_printed_as_it_is_shown(self) -> None:
+        assert first_missing_line(('- item -',), '- item -\n', PROJECT) is None
+
+    def it_does_not_read_a_printed_one_character_fill_title_as_a_separator(self) -> None:
+        shown = '--- item ---'
+
+        missing = first_missing_line((shown,), '- item -\n', PROJECT)
+
+        assert missing == shown
+
+    def it_reads_a_short_title_with_two_fill_characters_on_one_side_as_a_separator(self) -> None:
+        assert first_missing_line(('=== item ==',), '===== item =====\n', PROJECT) is None
+
+    def it_reads_a_short_title_with_two_fill_characters_each_side_as_a_separator(self) -> None:
+        assert first_missing_line(('== item ==',), '===== item =====\n', PROJECT) is None

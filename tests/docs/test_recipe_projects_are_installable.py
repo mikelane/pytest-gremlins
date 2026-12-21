@@ -10,7 +10,7 @@ import tomllib
 
 import pytest
 
-from .recipes import (
+from .recipe_markers import (
     WriteFile,
     cookbook_recipes,
 )
