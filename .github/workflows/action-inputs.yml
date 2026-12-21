@@ -3,6 +3,9 @@ name: Action Inputs Snapshot
 # Compares tests/docs/action_inputs_snapshot.json, which the docs tests check the documented action inputs and
 # defaults against, with action.yml at the latest release of pytest-gremlins-action. A release whose inputs
 # differ opens (or comments on) an issue, so the docs and the snapshot get updated here.
+#
+# Two jobs, so the token that can write issues never reaches code resolved from PyPI (`uv run --with pyyaml`):
+# `compare` runs the script with a read-only token, and `report` runs only `gh` with the differences it is handed.
 on:
   schedule:
     # Mondays 06:41 UTC.
@@ -11,18 +14,20 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: action-inputs
   cancel-in-progress: false
 
 jobs:
-  check-action-inputs:
+  compare:
     name: Check Action Inputs Snapshot
     runs-on: ubuntu-latest
-    env:
-      ISSUE_TITLE: 'Docs drift: pytest-gremlins-action inputs differ from the snapshot'
+    permissions:
+      contents: read
+    outputs:
+      differs: ${{ steps.compare.outputs.differs }}
+      differences: ${{ steps.compare.outputs.differences }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,23 +51,39 @@ jobs:
           # Only the script's DIFF: lines count as a difference; an exit 1 from uv or PyPI never prints one.
           if [[ "$status" == "1" ]] && grep -q '^DIFF: ' "${RUNNER_TEMP}/differences.txt"; then
             echo "differs=true" >> "$GITHUB_OUTPUT"
+            delimiter="differences-$(openssl rand -hex 16)"
+            {
+              echo "differences<<${delimiter}"
+              cat "${RUNNER_TEMP}/differences.txt"
+              echo "${delimiter}"
+            } >> "$GITHUB_OUTPUT"
           fi
           if [[ "$status" == "2" ]]; then
             echo "::error::Could not compare the snapshot with the latest action release. This is not a difference."
           fi
           exit "$status"
 
+  report:
+    name: Open or Update the Action Inputs Issue
+    needs: compare
+    if: failure() && needs.compare.outputs.differs == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      ISSUE_TITLE: 'Docs drift: pytest-gremlins-action inputs differ from the snapshot'
+    steps:
       - name: Open or update the action inputs issue
-        if: failure() && steps.compare.outputs.differs == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          DIFFERENCES: ${{ needs.compare.outputs.differences }}
         run: |
           {
             echo "The inputs of the latest pytest-gremlins-action release differ from \`tests/docs/action_inputs_snapshot.json\`."
             echo "Update the docs that use the action (\`docs/cookbook/github-action.md\`, \`docs/guide/configuration.md\`), then the snapshot."
             echo
             echo '```text'
-            cat "${RUNNER_TEMP}/differences.txt"
+            printf '%s\n' "$DIFFERENCES"
             echo '```'
             echo
             echo "Found by ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
