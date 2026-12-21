@@ -24,6 +24,9 @@ ACTION_REF_PREFIX = 'mikelane/pytest-gremlins-action@'
 FENCE_OPENER = re.compile(r'(?P<indent>[ \t]*)(?P<fence>`{3,}|~{3,})[ \t]*(?P<language>[^\s`{]*)')
 YAML_LANGUAGES = frozenset({'yaml', 'yml'})
 MERGE_KEY_TAG = 'tag:yaml.org,2002:merge'
+ACTION_USES_LINE = re.compile(
+    r'(?:^\s*(?:-\s+)?|[{,]\s*)uses:\s*[\'"]?' + re.escape(ACTION_REF_PREFIX), re.MULTILINE | re.IGNORECASE
+)
 
 
 @dataclass(frozen=True)
@@ -151,3 +154,12 @@ def action_with_keys(markdown: str) -> list[tuple[str, ...]]:
 def action_step_count(markdown: str) -> int:
     """Count the action steps in the fenced blocks of the page, whatever the language tag of each block."""
     return sum(len(_steps_of(block)) for block in _code_blocks(markdown))
+
+
+def action_uses_line_count(markdown: str) -> int:
+    """Count the ``uses: mikelane/pytest-gremlins-action@...`` lines anywhere in the page, parsed or not.
+
+    This count does not go through the YAML parser, so a step the parser cannot read, or never sees (a console block,
+    an indented code block), is still in it. Compare it with ``action_with_keys`` to find such a step.
+    """
+    return len(ACTION_USES_LINE.findall(markdown))

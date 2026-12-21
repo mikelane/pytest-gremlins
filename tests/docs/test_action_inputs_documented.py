@@ -21,7 +21,7 @@ from tests.script_module import load_script
 
 from .action_usage import (
     ACTION_REF_PREFIX,
-    action_step_count,
+    action_uses_line_count,
     action_with_keys,
 )
 
@@ -65,7 +65,7 @@ class DescribeDocsAgainstTheSnapshot:
     def it_parses_every_action_step_on_the_page(self, page: Path) -> None:
         text = _read(page)
 
-        assert len(action_with_keys(text)) == action_step_count(text)
+        assert len(action_with_keys(text)) == action_uses_line_count(text)
 
     @pytest.mark.parametrize('page', PAGES_USING_THE_ACTION, ids=lambda page: page.name)
     def it_uses_only_inputs_the_action_has(self, page: Path) -> None:

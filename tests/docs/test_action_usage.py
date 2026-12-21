@@ -6,6 +6,7 @@ import pytest
 
 from .action_usage import (
     action_step_count,
+    action_uses_line_count,
     action_with_keys,
 )
 
@@ -224,3 +225,62 @@ class DescribeActionStepsAsGitHubResolvesThem:
         page = '```bash\n# pin mikelane/pytest-gremlins-action@v1 in the workflow\necho hi: {there\n```\n'
 
         assert action_with_keys(page) == []
+
+
+@pytest.mark.small
+class DescribeActionUsesLineCount:
+    """An independent count of the page's ``uses:`` lines, so a step the parser cannot read still shows up."""
+
+    def it_counts_list_and_mapping_uses_lines_but_not_prose(self) -> None:
+        page = (
+            'Use `mikelane/pytest-gremlins-action@v1`.\n\n'
+            '```yaml\n- uses: mikelane/pytest-gremlins-action@v1\n  uses: mikelane/pytest-gremlins-action@v1\n```\n'
+        )
+
+        assert action_uses_line_count(page) == 2
+
+    @pytest.mark.parametrize('quote', ["'", '"'])
+    def it_counts_a_quoted_uses_value_as_the_parser_reads_it(self, quote: str) -> None:
+        page = f'```yaml\n- uses: {quote}mikelane/pytest-gremlins-action@v1{quote}\n```\n'
+
+        assert action_uses_line_count(page) == len(action_with_keys(page)) == 1
+
+    def it_counts_a_step_whose_owner_differs_in_letter_case(self) -> None:
+        page = "```yaml\n- uses: MikeLane/pytest-gremlins-action@v1\n  with:\n    bogus: 'x'\n```\n"
+
+        assert action_uses_line_count(page) == 1
+
+    def it_counts_a_flow_style_step_so_it_cannot_offset_a_step_the_parser_skipped(self) -> None:
+        page = (
+            '```console\n$ cat gremlins.yml\n- uses: mikelane/pytest-gremlins-action@v1\n```\n\n'
+            "```yaml\n- {uses: mikelane/pytest-gremlins-action@v1, with: {workers: '2'}}\n```\n"
+        )
+
+        assert (len(action_with_keys(page)), action_uses_line_count(page)) == (1, 2)
+
+
+@pytest.mark.small
+class DescribeAStepTheParserCannotRead:
+    """A step the parser skips is missing from ``action_with_keys`` but not from the independent line count."""
+
+    @pytest.mark.parametrize(
+        'page',
+        [
+            pytest.param(
+                '```console\n$ cat .github/workflows/gremlins.yml\n'
+                "- uses: mikelane/pytest-gremlins-action@v1\n  with:\n    bogus: 'x'\n```\n",
+                id='console-block-showing-a-workflow-file',
+            ),
+            pytest.param(
+                "```\n- uses: mikelane/pytest-gremlins-action@v1\n  with:\n    bogus: 'x'\n  with:\n"
+                "    workers: '2'\n```\n",
+                id='untagged-block-with-a-repeated-key',
+            ),
+            pytest.param(
+                "Add this step:\n\n    - uses: mikelane/pytest-gremlins-action@v1\n      with:\n        bogus: 'x'\n",
+                id='indented-code-block',
+            ),
+        ],
+    )
+    def it_leaves_the_parsed_steps_short_of_the_line_count(self, page: str) -> None:
+        assert (len(action_with_keys(page)), action_uses_line_count(page)) == (0, 1)
