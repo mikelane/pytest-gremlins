@@ -260,13 +260,15 @@ def first_missing_line(shown: tuple[str, ...], printed: str, project: str) -> st
     """
     printed_lines = iter(_normalized_printed(line, project) for line in printed.splitlines())
     for line in shown:
-        wanted = _whole_words(_DURATION.sub(_DURATION_PLACEHOLDER, _PAGE_PROJECT_PATH.sub(_PROJECT_PLACEHOLDER, line)))
+        wanted = _whole_word_pattern(
+            _DURATION.sub(_DURATION_PLACEHOLDER, _PAGE_PROJECT_PATH.sub(_PROJECT_PLACEHOLDER, line))
+        )
         if not any(wanted.search(candidate) for candidate in printed_lines):
             return line
     return None
 
 
-def _whole_words(text: str) -> re.Pattern[str]:
+def _whole_word_pattern(text: str) -> re.Pattern[str]:
     return re.compile(rf'(?<!\w){re.escape(text)}(?!\w)')
 
 
@@ -275,7 +277,7 @@ def _normalized_printed(line: str, project: str) -> str:
     return _DURATION.sub(_DURATION_PLACEHOLDER, with_placeholder)
 
 
-def recipe_environment(requirements: Path, venv: Path) -> str:
+def create_recipe_venv(requirements: Path, venv: Path) -> str:
     """Create a virtual environment with this checkout of pytest-gremlins and ``requirements``; return its python."""
     create = ['uv', 'venv', str(venv), '--quiet', '--python', sys.executable]
     subprocess.run(create, check=True, timeout=COMMAND_TIMEOUT_SECONDS)

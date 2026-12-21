@@ -20,8 +20,8 @@ from .recipes import (
     RECIPE_FIXTURES,
     REQUIREMENTS_FILE,
     cookbook_recipes,
+    create_recipe_venv,
     fixture_project_names,
-    recipe_environment,
     run_recipe,
 )
 
@@ -79,7 +79,7 @@ class DescribeCookbookRecipesWithExtraPackages:
     @pytest.mark.parametrize('name', _recipe_names(needs_packages=True))
     def it_runs_the_recipe_as_its_page_shows(self, name: str, tmp_path: Path) -> None:
         fixture = RECIPE_FIXTURES / name
-        python = recipe_environment(fixture / REQUIREMENTS_FILE, tmp_path / 'venv')
+        python = create_recipe_venv(fixture / REQUIREMENTS_FILE, tmp_path / 'venv')
 
         run_recipe(RECIPES[name], fixture, tmp_path / 'project', python)
 

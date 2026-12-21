@@ -25,7 +25,7 @@ from .recipes import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-PRINT_APP = ('python', 'app.py')
+RUN_APP_COMMAND = ('python', 'app.py')
 
 
 def _recipe(*steps: WriteFile | RunCommands | ExpectOutput) -> Recipe:
@@ -42,7 +42,7 @@ class DescribeRunRecipe:
         (fixture / 'helper.py').write_text('GREETING = "hello"\n', encoding='utf-8')
         recipe = _recipe(
             WriteFile(path='app.py', text='from helper import GREETING\nprint(GREETING)\n', append=False),
-            RunCommands(commands=(PRINT_APP,), exit_code=0),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
             ExpectOutput(lines=('hello',), rerun=False),
         )
 
@@ -56,7 +56,7 @@ class DescribeRunRecipe:
         check = f'from pathlib import Path\nprint(Path("{REQUIREMENTS_FILE}").exists())\n'
         recipe = _recipe(
             WriteFile(path='app.py', text=check, append=False),
-            RunCommands(commands=(PRINT_APP,), exit_code=0),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
             ExpectOutput(lines=('False',), rerun=False),
         )
 
@@ -66,7 +66,7 @@ class DescribeRunRecipe:
         recipe = _recipe(
             WriteFile(path='app.py', text='print("one")\n', append=False),
             WriteFile(path='app.py', text='print("two")\n', append=True),
-            RunCommands(commands=(PRINT_APP,), exit_code=0),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
             ExpectOutput(lines=('one', 'two'), rerun=False),
         )
 
@@ -75,7 +75,7 @@ class DescribeRunRecipe:
     def it_fails_when_a_command_exits_with_another_code(self, tmp_path: Path) -> None:
         recipe = _recipe(
             WriteFile(path='app.py', text='raise SystemExit(3)\n', append=False),
-            RunCommands(commands=(PRINT_APP,), exit_code=0),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
         )
 
         with pytest.raises(RecipeError, match='exited with 3, expected 0'):
@@ -84,7 +84,7 @@ class DescribeRunRecipe:
     def it_accepts_the_nonzero_exit_code_the_marker_expects(self, tmp_path: Path) -> None:
         recipe = _recipe(
             WriteFile(path='app.py', text='raise SystemExit(2)\n', append=False),
-            RunCommands(commands=(PRINT_APP,), exit_code=2),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=2),
         )
 
         run_recipe(recipe, _empty_fixture(tmp_path), tmp_path / 'project', sys.executable)
@@ -92,7 +92,7 @@ class DescribeRunRecipe:
     def it_fails_when_a_shown_line_is_not_printed(self, tmp_path: Path) -> None:
         recipe = _recipe(
             WriteFile(path='app.py', text='print("actual")\n', append=False),
-            RunCommands(commands=(PRINT_APP,), exit_code=0),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
             ExpectOutput(lines=('expected',), rerun=False),
         )
 
@@ -102,7 +102,7 @@ class DescribeRunRecipe:
     def it_names_the_page_line_of_a_command_that_exits_with_another_code(self, tmp_path: Path) -> None:
         recipe = _recipe(
             WriteFile(path='app.py', text='raise SystemExit(3)\n', append=False),
-            RunCommands(commands=(PRINT_APP,), exit_code=0, location='page.md:12'),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0, location='page.md:12'),
         )
 
         with pytest.raises(RecipeError, match=r"^page\.md:12: recipe 'demo': 'python app\.py' exited with 3"):
@@ -111,7 +111,7 @@ class DescribeRunRecipe:
     def it_names_the_page_line_and_the_command_of_a_shown_line_that_is_not_printed(self, tmp_path: Path) -> None:
         recipe = _recipe(
             WriteFile(path='app.py', text='print("actual")\n', append=False),
-            RunCommands(commands=(PRINT_APP,), exit_code=0),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
             ExpectOutput(lines=('expected',), rerun=False, location='page.md:20'),
         )
 
@@ -125,7 +125,7 @@ class DescribeRunRecipe:
         script = 'import time\nprint("started", flush=True)\ntime.sleep(30)\n'
         recipe = _recipe(
             WriteFile(path='app.py', text=script, append=False),
-            RunCommands(commands=(PRINT_APP,), exit_code=0, location='page.md:7'),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0, location='page.md:7'),
         )
 
         with pytest.raises(RecipeError, match=r"(?s)^page\.md:7: .*'python app\.py' timed out after 1s.*started"):
@@ -135,7 +135,7 @@ class DescribeRunRecipe:
         counter = 'from pathlib import Path\np = Path("n")\nn = int(p.read_text()) + 1 if p.exists() else 1\n'
         recipe = _recipe(
             WriteFile(path='app.py', text=f'{counter}p.write_text(str(n))\nprint(f"run {{n}}")\n', append=False),
-            RunCommands(commands=(PRINT_APP,), exit_code=0),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
             ExpectOutput(lines=('run 2',), rerun=True),
         )
 
@@ -172,7 +172,7 @@ class DescribeRunRecipe:
         monkeypatch.setenv(variable, 'leaked')
         recipe = _recipe(
             WriteFile(path='app.py', text=f'import os\nprint(os.environ.get("{variable}", "unset"))\n', append=False),
-            RunCommands(commands=(PRINT_APP,), exit_code=0),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
             ExpectOutput(lines=('unset',), rerun=False),
         )
 
@@ -184,7 +184,7 @@ class DescribeRunRecipe:
         monkeypatch.setenv('PYTEST_ADDOPTS', '-n auto')
         recipe = _recipe(
             WriteFile(path='app.py', text='import os\nprint(os.environ["PYTEST_ADDOPTS"])\n', append=False),
-            RunCommands(commands=(PRINT_APP,), exit_code=0),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
             ExpectOutput(lines=(CHILD_PYTEST_OPTIONS,), rerun=False),
         )
 
