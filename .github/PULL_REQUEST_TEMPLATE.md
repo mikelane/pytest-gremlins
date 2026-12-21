@@ -26,10 +26,16 @@
 Tick exactly one. User-facing behavior means: options or defaults, verdicts, exit codes,
 console, report or warning output, or what gets mutated.
 A PR that changes user-facing behavior without touching docs/ is a MEDIUM review finding.
+Search docs/ and README.md for the option name, the old default value and the old message text.
+Every hit the PR leaves unchanged is a MEDIUM finding unless you explain why that page is still accurate.
 -->
 
 - [ ] User-facing behavior changed; docs updated in: <!-- list the files under docs/ -->
 - [ ] No user-facing change <!-- if docs/ is untouched but behavior changed, say why no docs change is needed -->
+
+Pages that mention the changed behavior (or "none"):
+
+-
 
 ## Related Issues
 
