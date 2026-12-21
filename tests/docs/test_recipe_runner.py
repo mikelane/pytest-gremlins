@@ -13,6 +13,7 @@ from .recipes import (
     RecipeError,
     RunCommands,
     WriteFile,
+    fixture_project_names,
     run_recipe,
 )
 
@@ -125,6 +126,18 @@ class DescribeRunRecipe:
 
         with pytest.raises(RecipeError, match='before any run'):
             run_recipe(recipe, _empty_fixture(tmp_path), tmp_path / 'project', sys.executable)
+
+
+@pytest.mark.medium
+class DescribeFixtureProjectNames:
+    """Each directory under the fixture root is a recipe's project, except what Python writes there itself."""
+
+    def it_ignores_the_bytecode_cache_of_the_fixture_root_conftest(self, tmp_path: Path) -> None:
+        (tmp_path / 'tdd').mkdir()
+        (tmp_path / '__pycache__').mkdir()
+        (tmp_path / 'conftest.py').write_text('', encoding='utf-8')
+
+        assert fixture_project_names(tmp_path) == {'tdd'}
 
 
 def _empty_fixture(tmp_path: Path) -> Path:

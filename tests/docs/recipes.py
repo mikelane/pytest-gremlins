@@ -117,6 +117,11 @@ class _Marker:
     arguments: tuple[str, ...]
 
 
+def fixture_project_names(root: Path = RECIPE_FIXTURES) -> set[str]:
+    """Return the names of the recipe projects under ``root``; Python's own ``__pycache__`` is not one."""
+    return {path.name for path in root.iterdir() if path.is_dir() and path.name != '__pycache__'}
+
+
 def cookbook_recipes(pages: Iterable[Path] = COOKBOOK_RECIPE_PAGES) -> dict[str, Recipe]:
     """Return the recipes marked on ``pages``, keyed by name; a name used on two pages is an error."""
     recipes: dict[str, Recipe] = {}

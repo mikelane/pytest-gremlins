@@ -20,6 +20,7 @@ from .recipes import (
     RECIPE_FIXTURES,
     REQUIREMENTS_FILE,
     cookbook_recipes,
+    fixture_project_names,
     recipe_environment,
     run_recipe,
 )
@@ -57,9 +58,7 @@ class DescribeCookbookRecipeMarkers:
         assert not missing, f'recipes without a fixture project under {RECIPE_FIXTURES}: {missing}'
 
     def it_has_a_recipe_for_every_fixture_project(self) -> None:
-        fixture_names = {path.name for path in RECIPE_FIXTURES.iterdir() if path.is_dir()}
-
-        orphans = sorted(fixture_names - RECIPES.keys())
+        orphans = sorted(fixture_project_names() - RECIPES.keys())
 
         assert not orphans, f'fixture projects that no cookbook page marks a recipe for: {orphans}'
 
