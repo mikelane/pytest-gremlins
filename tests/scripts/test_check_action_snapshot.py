@@ -10,6 +10,7 @@ import email.message
 import importlib.util
 from pathlib import Path
 import sys
+import textwrap
 from typing import TYPE_CHECKING
 import urllib.error
 
@@ -64,6 +65,21 @@ class DescribeCompareInputs:
 
         assert differences == ["input `parallel` default: the snapshot has 'true', the release has 'false'"]
 
+    def it_lists_additions_then_removals_then_default_changes_each_in_name_order(self) -> None:
+        snapshot = {'cache': 'true', 'parallel': 'true', 'workers': '', 'targets': ''}
+        release = {'cache': 'false', 'parallel': 'false', 'shard': '', 'baseline': ''}
+
+        differences = checker.compare_inputs(snapshot, release)
+
+        assert differences == [
+            'input `baseline` is in the release but not in the snapshot',
+            'input `shard` is in the release but not in the snapshot',
+            'input `targets` is in the snapshot but not in the release',
+            'input `workers` is in the snapshot but not in the release',
+            "input `cache` default: the snapshot has 'true', the release has 'false'",
+            "input `parallel` default: the snapshot has 'true', the release has 'false'",
+        ]
+
 
 REPO = 'owner/action'
 RELEASE_PATH = f'/repos/{REPO}/releases/latest'
@@ -105,6 +121,19 @@ class DescribeLatestReleaseInputs:
         release = checker.latest_release_inputs(fetch, REPO)
 
         assert (release.tag, release.inputs) == ('v1.4.0', {'parallel': 'true', 'workers': ''})
+
+    @pytest.mark.parametrize('tag', ['v1', 'v1.4', 'v2.0.0-rc.1'])
+    def it_accepts_a_short_or_prerelease_version_tag(self, tag: str) -> None:
+        fetch = _fake_fetch({RELEASE_PATH: {'tag_name': tag}, _contents_path(tag): _encoded(ACTION_YML)})
+
+        assert checker.latest_release_inputs(fetch, REPO).tag == tag
+
+    def it_decodes_base64_content_that_github_wraps_across_lines(self) -> None:
+        encoded = _encoded(ACTION_YML)
+        wrapped = {**encoded, 'content': '\n'.join(textwrap.wrap(encoded['content'], 60)) + '\n'}
+        fetch = _fake_fetch({RELEASE_PATH: {'tag_name': 'v1.4.0'}, _contents_path('v1.4.0'): wrapped})
+
+        assert checker.latest_release_inputs(fetch, REPO).inputs == {'parallel': 'true', 'workers': ''}
 
     @pytest.mark.parametrize('tag', ['v1.4.0?ref=main', '../v1', '', 'latest'])
     def it_refuses_a_tag_that_is_not_a_version(self, tag: str) -> None:
@@ -187,7 +216,7 @@ class DescribeMain:
         code = self._main(monkeypatch, tmp_path, _fake_fetch(MATCHING_RELEASE))
 
         assert code == 0
-        assert 'v1.3.0' in capsys.readouterr().out
+        assert capsys.readouterr().out == 'The snapshot (v1.3.0) matches the inputs of the latest release (v1.4.0).\n'
 
     def it_exits_1_with_a_diff_line_for_each_difference(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -197,7 +226,11 @@ class DescribeMain:
         code = self._main(monkeypatch, tmp_path, _fake_fetch(MATCHING_RELEASE), drifted)
 
         assert code == 1
-        assert "DIFF: input `workers` default: the snapshot has '4', the release has ''" in capsys.readouterr().out
+        assert capsys.readouterr().out.splitlines() == [
+            'The inputs of owner/action at its latest release (v1.4.0) differ from the snapshot (v1.3.0). '
+            'Update the docs that use the action, then the snapshot:',
+            "DIFF: input `workers` default: the snapshot has '4', the release has ''",
+        ]
 
     @pytest.mark.parametrize(
         'error',
@@ -220,23 +253,48 @@ class DescribeMain:
         assert 'could not check' in capsys.readouterr().err
 
     def it_exits_2_when_the_release_action_yml_is_not_yaml(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         answers = {RELEASE_PATH: {'tag_name': 'v1.4.0'}, _contents_path('v1.4.0'): _encoded('inputs: [')}
 
-        assert self._main(monkeypatch, tmp_path, _fake_fetch(answers)) == 2
+        code = self._main(monkeypatch, tmp_path, _fake_fetch(answers))
 
-    def it_exits_2_when_the_snapshot_is_malformed(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        assert self._main(monkeypatch, tmp_path, _fake_fetch(MATCHING_RELEASE), '{}') == 2
+        assert code == 2
+        assert 'could not check the action snapshot: action.yml is not valid YAML' in capsys.readouterr().err
+
+    def it_exits_2_when_the_snapshot_is_malformed(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code = self._main(monkeypatch, tmp_path, _fake_fetch(MATCHING_RELEASE), '{}')
+
+        assert code == 2
+        assert 'the snapshot needs an "action" and a "tag" string' in capsys.readouterr().err
 
     def it_exits_2_when_the_snapshot_file_is_missing(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.setenv('GITHUB_TOKEN', 'token')
 
         assert checker.main([str(tmp_path / 'missing.json')]) == 2
 
-    def it_exits_2_without_a_github_token(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def it_exits_2_when_the_snapshot_file_is_not_utf_8(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        snapshot_path = tmp_path / 'snapshot.json'
+        snapshot_path.write_bytes(b'\xff\xfe{}')
+        monkeypatch.setenv('GITHUB_TOKEN', 'token')
+
+        code = checker.main([str(snapshot_path)])
+
+        assert code == 2
+        assert 'cannot read the snapshot' in capsys.readouterr().err
+
+    def it_exits_2_without_a_github_token(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         snapshot_path = tmp_path / 'snapshot.json'
         snapshot_path.write_text(SNAPSHOT_JSON, encoding='utf-8')
         monkeypatch.delenv('GITHUB_TOKEN', raising=False)
 
-        assert checker.main([str(snapshot_path)]) == 2
+        code = checker.main([str(snapshot_path)])
+
+        assert code == 2
+        assert 'GITHUB_TOKEN is not set' in capsys.readouterr().err
