@@ -32,7 +32,7 @@ No wonder it takes hours.
 
 ## Pillar 1: Mutation Switching
 
-**Problem solved:** File I/O and module reloads are slow.
+**Problem solved:** Rewriting a source file and rebuilding the mutation set for every mutant is slow.
 
 **Solution:** Instrument the code once with all mutations embedded. An environment variable
 selects which mutation is active at runtime.
@@ -42,15 +42,18 @@ selects which mutation is active at runtime.
 def is_adult(age):
     return age >= 18
 
-# Instrumented code (simplified)
-import os as __gremlin_os__
+# Instrumented code (shape produced by the transformer, trimmed)
+import os as _gremlin_os
+__gremlin_active__ = _gremlin_os.environ.get('ACTIVE_GREMLIN')
+del _gremlin_os
 
 def is_adult(age):
-    _g = __gremlin_os__.environ.get('ACTIVE_GREMLIN', '')
-    if _g == "g001": return age > 18   # >= to >
-    if _g == "g002": return age <= 18  # >= to <=
-    if _g == "g003": return age < 18   # >= to <
-    return age >= 18  # original
+    if __gremlin_active__ == 'calculator_48f7_g005':
+        return                                      # return value to None
+    else:
+        return (age > 18 if __gremlin_active__ == 'calculator_48f7_g001'   # >= to >
+            else age < 18 if __gremlin_active__ == 'calculator_48f7_g002'  # >= to <
+            else age >= 18)                                                # original
 ```
 
 **Why it is faster:**
@@ -59,10 +62,12 @@ def is_adult(age):
 - Single AST parse per file
 - Every gremlin uses the same instrumented code, so workers need no file locks or copies
 
-Each gremlin's tests still run in a fresh pytest subprocess (since v1.10.1), so the test
-process is not reused between gremlins.
+Each gremlin's tests still run in a fresh pytest subprocess (since v1.10.1), which starts pytest and imports your
+code again. The test process is not reused between gremlins, so mutation switching saves the rewrite and the
+analysis, not the process start-up.
 
-**Expected speedup:** 2-5x compared to file-modification approaches
+**Expected speedup:** a design projection, not a measurement (see the warning under
+[Cumulative Speedup Analysis](#cumulative-speedup-analysis))
 
 [Full details: Mutation Switching Deep-Dive](mutation-switching.md)
 
@@ -113,19 +118,23 @@ graph TB
 actually changes.
 
 ```python
+# Sketch only: the real key has more parts (see Incremental Analysis)
 cache_key = hash(
+    gremlin_id +
     source_file_content +
-    test_file_content +
-    mutation_definition
+    covering_test_content
 )
 
 if cache_key in history:
-    return history[cache_key]  # Instant
+    return history[cache_key]  # No subprocess
 else:
     result = run_tests()
     history[cache_key] = result
     return result
 ```
+
+The real key also carries the optimize level, rerun settings, the active operators, a cache version and a runner
+fidelity marker. [Incremental Analysis](incremental-analysis.md#what-the-key-contains) lists them.
 
 **Cache invalidation rules:**
 
@@ -136,7 +145,7 @@ else:
 | New test added | Mutations the new test covers |
 | Test deleted | Mutations that test was zapping |
 | Operator package (one providing a `pytest_gremlins.operators` entry point, or owning a registered operator's module) installed, removed or changed version, or a pytest-gremlins release that raised the cache version | Every mutation |
-| Nothing changed | Return cached results instantly |
+| Nothing changed | Cached verdicts are read; no gremlin subprocess starts |
 
 An operator keeps cache hits only when it comes from an installed distribution. That means the operator class is
 importable by its qualified name (walking `__qualname__` from its module returns the same class object), and an
@@ -174,15 +183,16 @@ too (one in a sibling directory under the rootdir is tracked in
 
 **Problem solved:** Even with optimizations, sequential execution is slow.
 
-**Solution:** Distribute mutations across worker processes. Mutation switching makes this safe.
+**Solution:** Run gremlins on several worker processes. Workers take the next gremlin from a shared queue as they
+finish, so no worker waits behind a long list. Mutation switching makes this safe.
 
 ```mermaid
 graph TB
-    MAIN["Main Process"]
-    W1["Worker 1<br/>GREMLIN=1,5,9..."]
-    W2["Worker 2<br/>GREMLIN=2,6,10..."]
-    W3["Worker 3<br/>GREMLIN=3,7,11..."]
-    W4["Worker 4<br/>GREMLIN=4,8,12..."]
+    MAIN["Main Process<br/>shared gremlin queue"]
+    W1["Worker 1"]
+    W2["Worker 2"]
+    W3["Worker 3"]
+    W4["Worker 4"]
 
     MAIN --> W1
     MAIN --> W2
@@ -208,7 +218,8 @@ graph TB
 - Mutation testing is embarrassingly parallel
 - Each mutation is completely independent
 
-**Expected speedup:** Near-linear with core count (8 cores = roughly 8x faster)
+**Expected speedup:** below the core count. Every gremlin starts its own pytest subprocess, and that start-up cost
+does not shrink with more workers.
 
 [Full details: Parallel Execution Deep-Dive](parallelization.md)
 
@@ -282,16 +293,14 @@ A project with:
 
 ## Benchmark Comparisons
 
-> **Note: Benchmarks Coming**
->
-> We are building a benchmark suite to provide concrete performance comparisons.
-> The numbers above are projections based on:
->
-> - PIT's documented 10-100x speedup from incremental analysis
-> - Stryker's documented 20-70% speedup from mutation switching
-> - Standard parallel execution scaling
->
-> Real benchmarks will be published as the implementation matures.
+The numbers above are projections based on:
+
+- PIT's documented 10-100x speedup from incremental analysis
+- Stryker's documented 20-70% speedup from mutation switching
+- Standard parallel execution scaling
+
+Measured numbers live in [Performance Analysis](../performance/profiling-report.md), and the repository's
+`benchmarks/` directory holds the benchmark suite that the `benchmarks.yml` workflow runs.
 
 ## Performance Tuning
 
@@ -299,11 +308,17 @@ Each pillar has configuration options for tuning performance:
 
 ### Mutation Switching
 
-No tuning needed - it is always faster than file modification.
+No tuning needed. Instrumentation always runs once per file.
 
 ### Coverage Guidance
 
-Coverage guidance is built in and always active. No separate configuration is needed.
+Coverage guidance is on by default. It has these options:
+
+- `--gremlin-no-coverage-filter` turns test selection off, so every gremlin runs the whole suite.
+- `--gremlin-coverage-timeout` (`coverage_timeout`) bounds the coverage pre-scan.
+- `--gremlin-prescan-workers` shards the pre-scan across worker processes.
+
+See [Coverage-Guided Test Selection](coverage-guidance.md) for what each does.
 
 ### Incremental Analysis
 
@@ -352,16 +367,16 @@ test optimization or running gremlins only against fast tests.
 **Massive mutation counts:** Some files generate thousands of mutations. Consider focusing
 on critical paths or using mutation sampling.
 
-**Import-heavy codebases:** Heavy imports (numpy, pandas, torch) slow down worker startup.
-This is mitigated by worker pooling but not eliminated.
+**Import-heavy codebases:** Heavy imports (numpy, pandas, torch) are paid again for every gremlin, because each
+gremlin starts a fresh pytest subprocess that imports your code. Worker pooling does not help with this.
 
 ## Summary
 
 Speed is not a feature - it is a requirement. pytest-gremlins achieves practical mutation testing speeds through:
 
-1. **Mutation Switching** - No file I/O, no reloads
+1. **Mutation Switching** - No source-file rewrites; one analysis per file
 2. **Coverage Guidance** - 10-100x fewer test runs
-3. **Incremental Analysis** - Instant repeat runs
+3. **Incremental Analysis** - Unchanged gremlins skip their subprocess on repeat runs
 4. **Parallel Execution** - Scale with available cores
 
 These pillars work together to transform mutation testing from an overnight CI job into a tool you can use during development.

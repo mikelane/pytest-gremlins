@@ -10,10 +10,10 @@ Configuration values are resolved in this order (highest priority first):
 1. **Command-line options** -- Flags passed to pytest (e.g., `--gremlin-targets`)
 2. **pyproject.toml** -- `[tool.pytest-gremlins]` section
 
-When the same option is specified at both levels, the CLI value wins. This applies to all eleven
+When the same option is specified at both levels, the CLI value wins. This applies to all thirteen
 `[tool.pytest-gremlins]` keys: `operators`, `paths`, `exclude`, `workers`, `cache`, `report`,
-`batch_size`, `max_pardons`, `max-pardons-pct`, `coverage_timeout` and `mutant_timeout`. All
-other options are CLI-only.
+`batch_size`, `max_pardons`, `max-pardons-pct`, `min-completeness-pct`, `coverage_timeout`,
+`prescan_workers` and `mutant_timeout`. All other options are CLI-only.
 
 **Source path auto-discovery** is a separate mechanism that kicks in only when neither
 `--gremlin-targets` nor `[tool.pytest-gremlins] paths` is set. It tries seven strategies in
@@ -32,7 +32,7 @@ Every command-line option starts with `--gremlin-*` or `--gremlins*`, except `--
 | `--gremlin-operators` | string | all | Comma-separated list of operators to use |
 | `--gremlin-targets` | string | auto-discovered | Comma-separated list of files/directories to mutate (see [precedence](#configuration-precedence)) |
 | `--gremlin-exclude` | string | none | Glob pattern to exclude from mutation (repeatable, overrides pyproject.toml) |
-| `--gremlin-report` | string | `console` | Report format: `console`, `html`, or `json` (repeatable: pass multiple times to combine formats) |
+| `--gremlin-report` | string | `console` | Report format: `console`, `html`, or `json` (repeatable, or comma-separated: `--gremlin-report=html,json` combines formats) |
 
 ### Performance Options
 
@@ -70,6 +70,12 @@ Every command-line option starts with `--gremlin-*` or `--gremlins*`, except `--
 | `--gremlin-audit-pardons` | flag | `false` | List all active suppression pragmas with location, reason, and justification |
 | `--gremlin-max-pardons-pct` | float | disabled | Fail if pardoned gremlins exceed this percentage of total |
 | `--max-pardons` | integer | disabled | Fail if absolute pardoned gremlin count exceeds N |
+
+### Completeness Options
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `--gremlin-min-completeness-pct` | float | disabled | Fail the session (exit 1) when fewer than this percentage (0-100) of eligible gremlins reach a verdict ([details](#completeness-gate)) |
 
 ### Usage Examples
 
@@ -306,6 +312,11 @@ max_pardons = 10
 # Maximum percentage of pardoned gremlins (0-100)
 # Default: no limit
 max-pardons-pct = 5.0
+
+# Lowest percentage (0-100) of eligible gremlins that must reach a verdict;
+# below it the session exits 1 (see "Completeness gate" below)
+# Default: disabled
+min-completeness-pct = 95
 ```
 
 ### Configuration Options Table
@@ -324,6 +335,7 @@ max-pardons-pct = 5.0
 | `mutant_timeout` | int | `30` | Seconds (1-86400) one attempt of a gremlin's test run may take before the gremlin is reported as a timeout; scaled up when pytest-rerunfailures reruns are configured ([details](#flaky-tests-and-pytest-rerunfailures)) |
 | `max_pardons` | int | no limit | Absolute ceiling on pardoned gremlins |
 | `max-pardons-pct` | float | no limit | Maximum percentage of pardoned gremlins (0-100) |
+| `min-completeness-pct` | float | disabled | Lowest percentage (0-100) of eligible gremlins that must reach a verdict; below it the session exits 1 ([details](#completeness-gate)) |
 
 ### Key Spelling, Validation and Unknown Keys
 
@@ -527,9 +539,56 @@ A project-wide find-and-replace handles this:
 # Preview changes
 grep -rn 'gremlin: survivor\[' src/
 
-# Apply
-sed -i 's/gremlin: survivor\[/gremlin: pardon\[/g' src/**/*.py
+# Apply (GNU sed; on macOS use `sed -i ''` instead of `sed -i`)
+find src -name '*.py' -exec sed -i 's/gremlin: survivor\[/gremlin: pardon\[/g' {} +
 ```
+
+## Completeness Gate
+
+A gremlin reaches a verdict when it is zapped, survives or times out. A gremlin that errors has no verdict: the run
+could not tell whether the tests catch it. **Completeness** is the share of eligible (not pardoned) gremlins that
+reached a verdict. Without a gate, a run where every gremlin errored still exits 0.
+
+`--gremlin-min-completeness-pct=PCT` fails the session when completeness is below `PCT`, a number from 0 to 100:
+
+```bash
+pytest --gremlins --gremlin-min-completeness-pct=95
+```
+
+or, in `pyproject.toml` (the command line wins when both are set):
+
+```toml
+[tool.pytest-gremlins]
+min-completeness-pct = 95
+```
+
+The gate prints one line after the mutation report, with the completeness, the threshold and the error count:
+
+```text
+Completeness gate failed: 93.4% of eligible gremlins reached a verdict (156 of 167), below the minimum of 95%; 11 errored.
+```
+
+A failure is written in red and bold, and the line goes on to say where to look (the "Top errored gremlins"
+section and the `error_output` field of the JSON report) and which option or key to lower.
+
+- **Without the terminal reporter** (`-p no:terminal`), the gate still decides the exit code, and a failing
+  gate's line is written to stderr. The pardon gates behave the same way.
+- **Below the threshold:** the session exits 1. Completeness exactly at the threshold passes; the gate compares
+  the counts, so 29 of 100 meets a threshold of 29.
+- **No verdicts at all:** a run with eligible gremlins and no verdict is 0% complete, so it fails at any threshold
+  above 0.
+- **No eligible gremlins:** a run with no gremlins, or with every gremlin pardoned, has nothing to be incomplete.
+  The gate does not fail it, and says it was not applied rather than reporting a pass:
+  `Completeness gate not applied: no eligible gremlins, so there is nothing to measure. This is not a pass on evidence.`
+- **Reports first:** the JSON and HTML reports are written before the exit status is set, so a failing job still
+  has them.
+- **Existing failures win:** an exit status that is already non-zero (a red baseline, an interrupted run) is kept.
+  The gate still prints its line.
+- **Every execution mode:** serial, `--gremlin-parallel` and `--gremlin-batch` runs are gated the same way.
+- **Invalid values:** a value outside 0 to 100, `nan`, or a value that is not a number is a usage error (exit 4).
+
+Without the option, the exit status is the same as before the gate existed. The gate checks completeness only; gate
+the mutation score itself outside the plugin, as the [CI recipe](../cookbook/ci-integration.md) does.
 
 ## Performance Tuning
 
@@ -941,8 +1000,9 @@ gremlin is reported as an error, not a kill, with the measured unmutated time an
 summary and JSON report say how many were downgraded. A limit that is too short can only lower the
 score. Downgraded results are not written to the incremental cache.
 
-If you see downgrades, raise the limit (or speed up the slow tests): a real hang outlasts any limit,
-so a longer one costs you no kills. The trade-off is time, since in parallel and batch mode each
+If you see downgrades, raise the limit (the baseline warning and the end-of-run line suggest a value; see
+[slow tests](troubleshooting.md#error-test-timeout-exceeded)), or speed up the slow tests: a real hang outlasts
+any limit, so a longer one costs you no kills. The trade-off is time, since in parallel and batch mode each
 genuine hang costs one extra solo run, up to the limit. A limit already at the 86400-second maximum
 cannot be raised, so the message says to lower any reruns or rerun delays, or to speed up the tests.
 
@@ -1061,7 +1121,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -1137,6 +1197,11 @@ pytest-gremlins looks for source code in this order:
 If your source code is elsewhere, use: pytest --gremlins --gremlin-targets=your_package
 ```
 
+That message applies when no source path is found at all. When strategies 1 to 6 find nothing and there is no `src/`
+directory, pytest-gremlins instead logs a warning ("No source paths discovered; scanning the entire project root")
+and scans the whole project root, which is slower and can include files you did not mean to mutate. Set
+`--gremlin-targets` or `paths` to avoid it.
+
 The plugin auto-discovers source paths using seven strategies, tried in order:
 
 1. `--gremlin-targets` CLI option
@@ -1172,18 +1237,13 @@ If parallel mode hangs or is very slow:
 
 ### Debug Mode
 
-Enable verbose output to debug configuration issues:
+pytest-gremlins adds no output of its own under `-v`; the flag only makes pytest itself more verbose. To debug
+configuration issues, read what the run already reports:
 
-```bash
-pytest --gremlins -v
-```
-
-This shows:
-
-- Which files are being scanned
-- Number of gremlins found per file
-- Which operators are active
-- Cache hit/miss statistics
+- The console report shows the gremlin counts and a `Cache: N hits, M misses` line.
+- `--gremlin-report=json` lists every gremlin with its file, status and selected tests (see
+  [JSON Report](reports.md#json-report)).
+- `--gremlin-report=html` shows the same data per file (see [HTML Report](reports.md#html-report)).
 
 ## Configuration Validation
 

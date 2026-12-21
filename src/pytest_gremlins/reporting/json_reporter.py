@@ -7,7 +7,10 @@ and automated analysis of mutation testing results.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+    Final,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -15,11 +18,15 @@ if TYPE_CHECKING:
     from pytest_gremlins.reporting.results import GremlinResult
     from pytest_gremlins.reporting.score import MutationScore
     from pytest_gremlins.reporting.types import (
+        JsonEvaluation,
         JsonFileStats,
         JsonReport,
         JsonResultEntry,
         JsonSummary,
     )
+
+# Must equal `x-schema-version` and the `schema_version` const in schema/report.schema.json.
+REPORT_SCHEMA_VERSION: Final[int] = 1
 
 
 class JsonReporter:
@@ -27,17 +34,26 @@ class JsonReporter:
 
     JSON structure:
         {
+            "schema_version": 1,
             "summary": {
                 "total": 10,
                 "zapped": 8,
                 "survived": 2,
                 "timeout": 0,
                 "error": 0,
-                "percentage": 80.0
+                "pardoned": 0,
+                "percentage": 80.0,
+                "eligible": 10,
+                "evaluated": 10,
+                "completeness": 100.0,
+                "evaluated_score": 80.0,
+                "evaluation_status": "complete"
             },
             "files": {
-                "auth.py": {"total": 5, "zapped": 4, "survived": 1, "percentage": 80.0},
-                "utils.py": {"total": 5, "zapped": 4, "survived": 1, "percentage": 80.0}
+                "auth.py": {"total": 5, "zapped": 4, "survived": 1, "timeout": 0, "error": 0, "pardoned": 0,
+                            "percentage": 80.0, "eligible": 5, "evaluated": 5, "completeness": 100.0,
+                            "evaluated_score": 80.0, "evaluation_status": "complete"},
+                "utils.py": {...}
             },
             "results": [
                 {
@@ -92,6 +108,7 @@ class JsonReporter:
             Dictionary suitable for JSON serialization.
         """
         report: JsonReport = {
+            'schema_version': REPORT_SCHEMA_VERSION,
             'summary': self._build_summary(score),
             'files': self._build_file_breakdown(score),
             'results': [self._build_result(r) for r in score.results],
@@ -122,6 +139,17 @@ class JsonReporter:
             'error': score.error,
             'pardoned': score.pardoned,
             'percentage': score.percentage,
+            **self._build_evaluation(score),
+        }
+
+    def _build_evaluation(self, score: MutationScore) -> JsonEvaluation:
+        """Build the evaluation completeness fields shared by the summary and each file entry."""
+        return {
+            'eligible': score.eligible,
+            'evaluated': score.evaluated,
+            'completeness': score.completeness,
+            'evaluated_score': score.evaluated_score,
+            'evaluation_status': score.evaluation_status.value,
         }
 
     def _build_file_breakdown(self, score: MutationScore) -> dict[str, JsonFileStats]:
@@ -139,7 +167,11 @@ class JsonReporter:
                 'total': file_score.total,
                 'zapped': file_score.zapped,
                 'survived': file_score.survived,
+                'timeout': file_score.timeout,
+                'error': file_score.error,
+                'pardoned': file_score.pardoned,
                 'percentage': file_score.percentage,
+                **self._build_evaluation(file_score),
             }
             for file_path, file_score in file_scores.items()
         }

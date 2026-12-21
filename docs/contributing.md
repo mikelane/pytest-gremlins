@@ -6,7 +6,7 @@ the repository for detailed contribution guidelines.
 ## Quick Summary
 
 1. Fork the repository
-2. Create a feature branch in a git worktree
+2. Create a feature branch (a git worktree keeps your main checkout clean)
 3. Follow TDD (write tests first!)
 4. Use conventional commits
 5. Submit a pull request
@@ -23,9 +23,74 @@ uv run pre-commit install
 ## Running Tests
 
 ```bash
-uv run pytest tests/small  # Fast unit tests
+uv run pytest tests -m small  # Fast unit tests
 uv run pytest              # All tests
 ```
+
+What each release type may change, and which gate enforces it, is in the
+[Compatibility Policy](guide/compatibility.md).
+
+## Runnable Cookbook Recipes
+
+The recipes on the TDD, Django, FastAPI and pytest-plugins cookbook pages are run by the test suite
+(`tests/docs/test_cookbook_recipes.py`), so a recipe that stops working fails the suite. A code block takes part when the
+line just above its opening fence is a recipe marker. The marker is an HTML comment, so the page does not show it:
+
+````markdown
+<!-- recipe: tdd file tests/test_calculator.py -->
+```python
+from myproject.calculator import add
+```
+````
+
+The marker names the recipe (`tdd`) and an action:
+
+| Action | What the test does with the block |
+| --- | --- |
+| `file <path>` | Writes the block to `<path>` in the recipe project, replacing the file. |
+| `append <path>` | Adds the block to the end of `<path>`. |
+| `run` | Runs each line as a command in the project and fails unless every one exits 0. |
+| `run exit=<code>` | The same, but every command must exit with `<code>`, for a step that shows a failing run. |
+| `output` | Fails unless the last `run` printed each non-blank line of the block, in order. |
+| `output rerun` | Repeats the last `run` first, for output such as a second run's cache hits. |
+
+Rules for the blocks:
+
+- A `run` block holds `pytest` or `python` commands, one per line, without `&&`, pipes or redirection. `#` comments
+  are skipped. The commands run with `COLUMNS=80`, under the interpreter of the test suite or, for a recipe with
+  `recipe-requires.txt` (below), of its own virtual environment. Variables an outer pytest-gremlins or coverage run
+  sets, such as `ACTIVE_GREMLIN` and `COVERAGE_PROCESS_START`, and `PYTHONPATH` do not reach them.
+- An `output` block may leave lines out, and a shown line may be part of a longer printed line, so
+  `1 passed in 0.00s` matches the pytest summary bar. It must not be part of a longer word or number:
+  `1 passed` does not match `11 passed`. Write the project directory as `/path/to/<name>` and any duration as you
+  like: both are normalized before the comparison.
+- A `run` block without a command, an `output` block without a line, and a comment that starts with `<!-- recipe`
+  but is not a whole marker on one line fail the suite, so a step cannot drop out of a recipe unnoticed.
+- A recipe with no `run` block on its pages fails the suite, because it would check nothing. A comment that starts
+  with `<!-- recipe` in any letter case, or `<!-- recipes`, but is not a lowercase
+  `<!-- recipe: <name> <action> -->` marker fails too.
+- A `run` that prints `No gremlins found` fails the suite, because the example mutates nothing. Show that line in the
+  `output` block right after the `run` if the page means to demonstrate it.
+- A `file` or `append` path is relative to the recipe project and stays inside it: an absolute path or a `..`
+  part fails the suite.
+- A block nested in a list item keeps the list's indentation, and the marker takes the same indentation.
+- Steps run in page order, so a later `file` step can rewrite a file to show the next stage of a tutorial.
+
+Each recipe runs in a copy of its fixture project, `tests/fixtures/recipes/<name>/`. The fixture holds only the
+files the page does not show, such as an empty `__init__.py`. Everything the page shows comes from the page, so the
+page cannot drift from what runs. A recipe without a fixture project, or a fixture project without a recipe, fails
+the suite.
+
+A recipe that needs packages this repository does not install, such as Django or pytest-bdd, lists them in
+`recipe-requires.txt` in its fixture project, one requirement per line. That file is not copied into the project. The
+recipe then runs in the `large` tier, in a fresh virtual environment with those packages and the checkout of
+pytest-gremlins under test. The large tier runs nightly (`.github/workflows/large-tier.yml`), not on every PR, so a
+broken framework recipe fails within a day. Recipes without the file run in the `medium` tier on every PR.
+
+YAML blocks on the recipe pages are not run, but each must parse as a YAML mapping.
+
+Leave illustration blocks unmarked: abridged snippets, commands for other tools (`pip install`, `open`) and
+output that is not captured from a real run.
 
 ## Verdict Change Check
 
@@ -111,6 +176,51 @@ The check runs in the same three places as the release docs gate: the `CHANGELOG
 `Release PR Gates` job on the release PR, and the `verify-tag` job of `release.yml`. There is no bypass: no flag,
 environment variable or workflow input skips it. To run it locally, fetch the tags and run
 `uv run python scripts/check_cache_kept.py --newest`. A lowered marker is rejected by the per-PR check, not by this one.
+
+## Release Verdict Parity
+
+Projects that keep `.gremlins_cache/` between CI runs gate merges on the score, so a release that changes verdicts, or
+returns a cached verdict that is no longer right, changes their results. The cache-marker checks above only prove a
+marker was raised. `scripts/check_verdict_parity.py` checks the verdicts themselves. It runs pytest-gremlins with
+`--gremlin-cache` on the sample project in `tests/fixtures/verdict_sample/` four ways, always in the same directory
+because the cache keys include the path:
+
+1. the previous release (the newest `v*` tag reachable from the release, not counting its own tag), cold cache
+2. the release, cold cache
+3. the release, on the cache that run 2 wrote
+4. the release, on the cache that run 1 wrote
+
+The release fails when:
+
+- Runs 2 and 3 differ for any gremlin, or run 3 did not read every gremlin from the cache. A warm run that re-executes
+  everything would match trivially, so the check reads the `Cache: N hits, M misses` line of the run.
+- Run 4 differs from run 2 for any gremlin, or the old cache was neither reused nor discarded as the markers say. With
+  `CACHE_VERSION` and `RUNNER_FIDELITY_VERSION` unchanged since the previous release, every gremlin must come from the
+  old cache. With either raised, none may. Anything in between mixes in verdicts of the old release.
+- Runs 1 and 2 differ for any gremlin, unless the release's `CHANGELOG.md` entry has a `(verdicts changed: <reason>)`
+  line.
+
+Write the line like the `(cache kept: <reason>)` line above: in the entry's prose before its first `###` heading,
+spelled in lowercase with a non-empty reason, and not in a code span, code block, HTML comment or code fence. The
+reason is public and is reviewed in the changelog PR.
+
+```markdown
+(verdicts changed: a flaky test that passed on rerun now counts as a survivor)
+```
+
+The sample has to give every built-in operator family something to mutate; a test fails when a family has no gremlin
+in it. The job prints the wall time of each run and the speedup of run 3 over run 2 to its log and job summary, so a
+lost warm-cache speedup is visible.
+
+The check runs in the `Release PR Gates` job on the release PR and in the `verdict-parity` job of `release.yml`, which
+`build` needs. It takes about two minutes and does not run in the `CHANGELOG.md` check of an ordinary PR. It exits 1
+and names each changed gremlin, and exits 2 when it could not run (no earlier tag, a run wrote no report, or a run
+printed no cache summary). Run 1 has to prove it is the previous release: its interpreter must report the tag's version,
+its cache must have been empty (every gremlin a miss), and it must leave cache files behind, or the gate exits 2.
+There is no bypass: no workflow input or variable skips it, and the `--previous-python`, `--sample` and `--workdir`
+options exist for tests and local runs while the workflows pass none of them. The gate needs network access, because
+it builds the previous release from its tag with `uv`, which fetches that release's build backend and dependencies from
+PyPI. To run it locally, fetch the tags and run `uv run python scripts/check_verdict_parity.py <version>`.
 
 ## Release CI Gate and wip Tests
 

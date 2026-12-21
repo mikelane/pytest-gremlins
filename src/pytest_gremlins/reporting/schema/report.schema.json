@@ -1,0 +1,273 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pytest-gremlins.readthedocs.io/schema/report.v1.json",
+  "title": "pytest-gremlins JSON report",
+  "x-schema-version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "summary",
+    "files",
+    "results"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "summary": {
+      "$ref": "#/$defs/summary"
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/file_stats"
+      }
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/result"
+      }
+    },
+    "skipped_files": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "timeout_warning": {
+      "$ref": "#/$defs/timeout_warning"
+    }
+  },
+  "$defs": {
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "zapped",
+        "survived",
+        "timeout",
+        "error",
+        "pardoned",
+        "percentage",
+        "eligible",
+        "evaluated",
+        "completeness",
+        "evaluated_score",
+        "evaluation_status"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "zapped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "survived": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pardoned": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "percentage": {
+          "type": "number"
+        },
+        "eligible": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "evaluated": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "completeness": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "evaluated_score": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "evaluation_status": {
+          "enum": [
+            "no_eligible_gremlins",
+            "failed",
+            "partial",
+            "complete"
+          ]
+        }
+      }
+    },
+    "file_stats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "zapped",
+        "survived",
+        "timeout",
+        "error",
+        "pardoned",
+        "percentage",
+        "eligible",
+        "evaluated",
+        "completeness",
+        "evaluated_score",
+        "evaluation_status"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "zapped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "survived": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pardoned": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "percentage": {
+          "type": "number"
+        },
+        "eligible": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "evaluated": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "completeness": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "evaluated_score": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "evaluation_status": {
+          "enum": [
+            "no_eligible_gremlins",
+            "failed",
+            "partial",
+            "complete"
+          ]
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gremlin_id",
+        "file_path",
+        "line_number",
+        "status",
+        "operator",
+        "description"
+      ],
+      "properties": {
+        "gremlin_id": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "line_number": {
+          "type": "integer"
+        },
+        "status": {
+          "enum": [
+            "zapped",
+            "survived",
+            "timeout",
+            "error",
+            "pardoned"
+          ]
+        },
+        "operator": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "killing_test": {
+          "type": "string"
+        },
+        "error_output": {
+          "type": "string"
+        },
+        "execution_time_ms": {
+          "type": "number"
+        },
+        "selected_tests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "timeout_warning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "downgraded",
+        "mutant_timeout",
+        "message"
+      ],
+      "properties": {
+        "downgraded": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mutant_timeout": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

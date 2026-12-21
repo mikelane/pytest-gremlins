@@ -1,5 +1,7 @@
 # Plugin Module
 
+<!-- cspell:ignore hookwrapper conftests -->
+
 The plugin module provides the pytest integration for pytest-gremlins. It implements pytest hooks
 that enable mutation testing as part of the test lifecycle.
 
@@ -40,6 +42,7 @@ The plugin handles:
 | `--gremlin-audit-pardons` | `False` | Audit pardon pragma usage |
 | `--gremlin-max-pardons-pct` | None | Maximum percentage of pardoned gremlins |
 | `--max-pardons` | None | Maximum absolute number of pardoned gremlins |
+| `--gremlin-min-completeness-pct` | None | Lowest percentage (0-100) of eligible gremlins that must reach a verdict; below it the session exits 1 |
 
 ## Usage Examples
 
@@ -128,6 +131,9 @@ mutant_timeout = 60
 # Pardon budget (percentage and absolute cap)
 max-pardons-pct = 5.0
 max_pardons = 10
+
+# Fail the session when fewer than 95% of eligible gremlins reach a verdict
+min-completeness-pct = 95
 ```
 
 ### Configuration Precedence
@@ -154,6 +160,7 @@ max_pardons = 10
         - batch_size
         - max_pardons_pct
         - max_pardons
+        - min_completeness_pct
         - coverage_timeout
         - prescan_workers
         - mutant_timeout
@@ -182,6 +189,9 @@ The `GremlinSession` dataclass maintains state throughout a mutation testing run
       show_source: true
 
 ### Session Attributes
+
+The table lists the main attributes. The dataclass has more (see the source above), for example `gate_outcomes`,
+`gate_score`, `skipped_files`, `explain_gremlin_id` and the baseline and rerun settings.
 
 | Attribute | Type | Description |
 |-----------|------|-------------|
@@ -218,12 +228,16 @@ The `GremlinSession` dataclass maintains state throughout a mutation testing run
 | `audit_pardons` | `bool` | Whether to audit pardon pragma usage |
 | `max_pardons_pct` | `float \| None` | Maximum percentage of pardoned gremlins |
 | `max_pardons` | `int \| None` | Maximum absolute pardon count |
+| `min_completeness_pct` | `float \| None` | Lowest completeness percentage the run must reach, or None when the gate is off |
+| `coverage_timeout` | `int` | Seconds the coverage pre-scan may run |
+| `prescan_workers` | `int` | Number of workers the coverage pre-scan uses |
+| `mutant_timeout` | `int` | Seconds one gremlin's tests may run |
 
 ---
 
 ## pytest Hooks
 
-The plugin implements these pytest hooks:
+The plugin implements these pytest hooks (the hooks the plugin registers in the gremlin subprocesses are not listed):
 
 ### pytest_addoption
 
@@ -294,13 +308,25 @@ def pytest_terminal_summary(
     """Add mutation testing results to terminal output."""
 ```
 
-### pytest_unconfigure
+### pytest_load_initial_conftests
 
-Cleans up temporary files and closes resources.
+A hook wrapper that moves an installed gremlin finder back to the front of `sys.meta_path`, ahead of the
+assertion-rewrite hook that an in-process pytester session installs.
 
 ```python
-def pytest_unconfigure(config: pytest.Config) -> None:
-    """Clean up after pytest-gremlins."""
+@pytest.hookimpl(hookwrapper=True)
+def pytest_load_initial_conftests() -> Generator[None, None, None]:
+    """Keep an installed gremlin finder ahead of the assertion-rewrite hook."""
+```
+
+### pytest_unconfigure
+
+A hook wrapper that cleans up temporary files and closes resources after the other `pytest_unconfigure` hooks run.
+
+```python
+@pytest.hookimpl(hookwrapper=True)
+def pytest_unconfigure(config: pytest.Config) -> Generator[None, None, None]:
+    """Clean up the session this Config owns and restore the one it displaced."""
 ```
 
 ---

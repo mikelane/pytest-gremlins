@@ -3,13 +3,15 @@
 This guide provides a fair, factual comparison of pytest-gremlins with other Python mutation testing tools.
 
 !!! note "Data Currency"
-    Tool information verified as of March 2026. Check each tool's repository for the latest updates.
+    The statements about pytest-gremlins match the code at v1.17.0. The statements about other tools come from their
+    public documentation as of early 2026 and are not re-checked on each release. Check each tool's repository
+    for the latest details.
 
 ## Quick Comparison
 
 | Feature | pytest-gremlins | mutmut | cosmic-ray | mutatest |
 | ------- | --------------- | ------ | ---------- | -------- |
-| **Speed Architecture** | Mutation schemata (worker process based) | Mutation schemata (fork-based) | Import hooks (custom finder/loader) | `__pycache__` modification |
+| **Speed Architecture** | Mutation schemata (one subprocess per gremlin) | Mutation schemata (fork-based) | Import hooks (custom finder/loader) | `__pycache__` modification |
 | **pytest Integration** | Native plugin | Runs pytest externally | Standalone CLI | Standalone CLI |
 | **Parallelization** | Built-in worker pool + pytest-xdist | Built-in (v3+) | Celery distributors (multi-machine) | Built-in (Python 3.8+) |
 | **Coverage Guidance** | Yes (built-in) | Yes (`mutate_only_covered_lines`) | Yes | Yes |
@@ -18,7 +20,7 @@ This guide provides a fair, factual comparison of pytest-gremlins with other Pyt
 | **Python Support** | 3.11+ | 3.8+ | 3.9+ | 3.7+ |
 | **Installation** | `pip install pytest-gremlins` | `pip install mutmut` | `pip install cosmic-ray` | `pip install mutatest` |
 | **Platform** | All | Unix/WSL only | All | All |
-| **Maintenance** | Active | Active (v3.5.0, Feb 2026) | Active | Inactive (last release 2022) |
+| **Maintenance** | Active | Active | Active | Inactive (last release 2022) |
 
 ## Detailed Comparisons
 
@@ -28,7 +30,7 @@ This guide provides a fair, factual comparison of pytest-gremlins with other Pyt
 
 #### Strengths
 
-- **Large community**: 1.2k GitHub stars, used by 700+ projects
+- **Large community**: widely used, with a long track record
 - **Interactive browser**: Terminal UI for exploring surviving mutants
 - **Apply mutations**: Easy `mutmut apply` command to try out surviving mutants
 - **Active development**: Regular updates and maintenance
@@ -48,13 +50,15 @@ environment in parallel and for state isolation. It supports coverage-guided tes
 current release but a contributor is upstreaming improvements.
 
 The key architectural difference is in isolation: mutmut uses `fork()` to create isolated
-processes per mutation, while pytest-gremlins runs mutations in subprocesses with the
-active mutation selected by environment variable. Both avoid reloading modules per mutation.
+processes per mutation from a parent that has already imported your code. pytest-gremlins
+starts a fresh subprocess for every gremlin that runs, and each subprocess starts pytest and
+imports your project again, with the active gremlin selected by environment variable. See
+[The Gremlin Execution Loop](../architecture/gremlin-execution-loop.md).
 
 The practical speed difference depends on your project. mutmut requires `fork()` (Unix
 only), while pytest-gremlins uses subprocesses (cross-platform). For projects with slow
-imports (NumPy, Pandas, Django), mutmut's fork-based approach may be faster since the
-modules are already loaded in the parent process.
+imports (NumPy, Pandas, Django), mutmut's fork-based approach may be faster, because the
+modules are already loaded in the parent process and each gremlin pays no import cost.
 
 #### When to Choose mutmut
 
@@ -139,19 +143,25 @@ pytest-gremlins workflow:
 
 | Optimization | pytest-gremlins | mutmut | cosmic-ray | mutatest |
 | ------------ | --------------- | ------ | ---------- | -------- |
-| Mutation switching | Yes (env var + subprocess) | Yes (env var + fork) | No | No |
+| Mutation switching | Yes (env var, fresh subprocess per gremlin) | Yes (env var + fork) | No | No |
 | Coverage-guided test selection | Yes | Yes (`mutate_only_covered_lines`) | Yes | Yes |
 | Incremental analysis | Hash-based | Yes (`mutants/` dir) | Session-based | Limited |
 | Parallel execution | Built-in worker pool + pytest-xdist | Built-in | Celery distributors | Multiprocessing |
 | GitHub Action | Yes | No | No | No |
 
-**Mutation switching** is the key architectural difference. Traditional tools modify files, reload
-modules, and run tests for each mutation. pytest-gremlins instruments code once and toggles
-mutations via environment variables, eliminating:
+**Mutation switching** is the key architectural difference. Traditional tools write a mutated copy of
+the file for each mutation. pytest-gremlins instruments each target file once, with every mutation
+embedded, and picks the active one with the `ACTIVE_GREMLIN` environment variable. That removes the
+per-mutation file rewrite.
 
-- File I/O operations per mutation
-- Module reload time (significant for heavy imports)
-- Import-time side effects
+It does not remove the per-gremlin process. Every gremlin that runs gets a fresh subprocess and a real
+pytest run, so your project's import time is paid again for each one. The savings come from three
+places:
+
+- Instrumenting once instead of once per mutation
+- Running only the tests that cover the gremlin's line (coverage-guided selection)
+- Skipping gremlins whose result is already in the cache (`--gremlin-cache`), and running the rest in
+  parallel (`--gremlin-parallel`)
 
 ### Operator Coverage
 
@@ -184,7 +194,7 @@ mutations via environment variables, eliminating:
     # pyproject.toml
     [tool.pytest-gremlins]
     operators = ["comparison", "boundary", "boolean"]
-    exclude = ["tests/", "migrations/"]
+    exclude = ["**/migrations/*"]
     ```
 
 === "mutmut"
@@ -217,6 +227,7 @@ mutations via environment variables, eliminating:
 | HTML report | Yes | Yes | Yes | Yes |
 | JSON export | Yes | Yes | Yes | Limited |
 | CI annotations | No | No | No | No |
+| Stryker Dashboard and SonarQube export | Yes (see [Reports](reports.md)) | Not checked | Not checked | Not checked |
 | Surviving mutant details | Yes | Yes | Yes | Yes |
 
 ## Migration Guides
@@ -254,9 +265,9 @@ If you're switching from mutmut to pytest-gremlins:
    ```
 
 4. **Key differences to note**:
-   - No separate `mutmut apply` command (yet)
+   - No equivalent of `mutmut apply`
    - Results integrated into pytest output
-   - Works on Windows without WSL
+   - Runs on Windows without WSL (pytest-gremlins starts subprocesses and does not use `fork()`)
 
 ### Coming from cosmic-ray
 
@@ -304,8 +315,8 @@ If you're switching from cosmic-ray to pytest-gremlins:
 
 | Scenario | pytest-gremlins Advantage |
 | -------- | ------------------------- |
-| Heavy imports (NumPy, Django) | Significant (no reimport per mutation) |
-| Many small mutations | Significant (no file I/O per mutation) |
+| Heavy imports (NumPy, Django) | None. Each gremlin subprocess imports your project again; mutmut's fork model may be faster |
+| Many mutations in one file | Significant (instrumented once, only covering tests run) |
 | Repeat runs on unchanged code | Significant (hash-based caching) |
 | Small projects with fast imports | Moderate |
 | Distributed across machines | cosmic-ray may be faster |

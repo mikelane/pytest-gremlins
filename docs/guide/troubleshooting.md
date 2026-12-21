@@ -128,14 +128,15 @@ pytest-gremlins needs (like dynamic contexts for test selection).
 ERROR: pytest-gremlins: --gremlin-operators has unknown operator 'comparision'. Valid operators: ...
 ```
 
-(The run stops with exit code 4 and the message lists the valid operator names. A misspelled name in the
+(The run stops with exit code 4 and the message lists the valid operator names: the operators registered on the
+default registry when the check runs, so a registered custom operator appears in the list too. A misspelled name in the
 `operators` key of `pyproject.toml` produces the same error, naming `[tool.pytest-gremlins].operators`.)
 
 **Cause:** You specified an operator name in configuration that doesn't exist. Common causes:
 
 - Typo in operator name
-- Using a deprecated operator name
-- Missing a custom operator registration
+- A custom operator that was not registered: its `conftest.py` was not loaded, its package is not installed, or its
+  entry point failed to load (see [Registration](extensibility.md#registration))
 
 **Solution:**
 
@@ -179,9 +180,9 @@ pytest-gremlins looks for source code in this order:
   1. --gremlin-targets CLI option
   2. [tool.pytest-gremlins] paths in pyproject.toml
   3. [tool.setuptools] package config in pyproject.toml
-  4. [project].name heuristic
-  5. setup.cfg packages config
-  6. importlib.metadata (installed package metadata)
+  4. [project].name heuristic in pyproject.toml
+  5. setup.cfg [options] / [options.packages.find]
+  6. Installed package metadata (importlib.metadata)
   7. src/ directory
 
 If your source code is elsewhere, use: pytest --gremlins --gremlin-targets=your_package
@@ -201,6 +202,13 @@ If your source code is elsewhere, use: pytest --gremlins --gremlin-targets=your_
 
    ```bash
    pytest --gremlins --gremlin-targets=mypackage
+   ```
+
+2. Or set the paths once in `pyproject.toml`:
+
+   ```toml
+   [tool.pytest-gremlins]
+   paths = ["mypackage"]
    ```
 
 **Prevention:** Always verify your project structure matches your configuration.
@@ -567,6 +575,32 @@ Warning: 3 timeouts counted as errors, not kills: without the mutant, their test
 
 and the JSON report gains a `timeout_warning` object with the count, the timeout, and the message.
 
+**Slow tests: the 50% headroom rule and the two messages.** A timeout counts as a kill only if the same tests finish
+within 50% of the limit without the mutant. A single test that takes longer than that can therefore never confirm a
+timeout: every gremlin that runs it ends as `ERROR`, however long the run takes. pytest-gremlins reports this twice:
+
+- **Before any gremlin runs**, it checks the baseline run's per-test times against the limit (after rerun scaling) and
+  prints one warning on stderr when any test is over half of it:
+
+    <!-- markdownlint-disable MD013 -->
+    ```text
+    pytest-gremlins: warning: 2 baseline tests took more than half the 30s mutant timeout, so a gremlin whose tests include one can only end as an ERROR, never a kill. The slowest is tests/test_report.py::test_big at 41.3s; try --gremlin-mutant-timeout 83 (at least 2x the slowest; a gremlin runs several tests together, so it may need more)
+    ```
+    <!-- markdownlint-enable MD013 -->
+
+  It only warns; the run goes on. The suggested value is twice the slowest test rounded up, at least one second above
+  the current limit, and never above 86400. When the slowest test is so slow that twice its time is over 86400, the
+  message gives 86400 and says it is the maximum and less than 2x the slowest, so those tests may still not fit.
+  A gremlin runs several tests together, so treat the value as a floor. The check
+  is skipped when the baseline produced no per-test times.
+- **At the end of the run**, the `Warning:` line about downgraded timeouts (and the JSON report's
+  `timeout_warning.message`) also names the slowest unmutated confirmation run and the flag to try, for example
+  `... The slowest unmutated run took 41.3s; try --gremlin-mutant-timeout 83 (at least 2x the slowest; ...)`. The
+  JSON object's fields are unchanged.
+
+Raise the limit with `--gremlin-mutant-timeout N` or `[tool.pytest-gremlins].mutant_timeout`. A limit already at
+86400 seconds cannot rise, so both messages say so instead of suggesting a value.
+
 **Solution:**
 
 1. Raise the timeout with `--gremlin-mutant-timeout` or `[tool.pytest-gremlins].mutant_timeout`
@@ -579,7 +613,8 @@ and the JSON report gains a `timeout_warning` object with the count, the timeout
 
    A timeout already at the 86400-second maximum cannot be raised, so lower any reruns or rerun delays instead.
 
-2. Exclude specific slow tests from mutation testing using pytest marks.
+2. Narrow the run to the files you are changing with `--gremlin-targets`, so fewer gremlins (and fewer slow
+   tests) run.
 
 **Prevention:** Keep individual tests fast (under 1 second when possible).
 
@@ -676,40 +711,37 @@ This indicates a bug in pytest-gremlins. Please:
 
 ---
 
-### Error: Invalid pool configuration
+### Error: Invalid worker or timeout value
 
 **Symptom:**
 
-```text
-ValueError: Invalid start method: 'forkk'. Valid methods are: ['auto', 'fork', 'forkserver', 'spawn']
-```
-
-Or:
+The run stops before any test runs, with exit code 4 (see [Exit Codes](exit-codes.md)). For a bad worker count:
 
 ```text
-ValueError: max_workers must be positive, got -1
+python -m pytest: error: argument --gremlin-workers: Workers must be a positive integer, got '-1'
 ```
 
-Or:
+For a bad per-gremlin timeout:
 
 ```text
-ValueError: timeout must be positive, got 0
+Exit: --gremlin-mutant-timeout must be a positive integer number of seconds no greater than 86400, got 0.
 ```
 
-**Cause:** Invalid configuration values for parallel execution settings.
+**Cause:** A `--gremlin-*` option (or the matching `[tool.pytest-gremlins]` key) is outside its allowed range.
 
 **Solution:**
 
-Use valid configuration values via CLI arguments:
+Use valid values:
 
-- `--gremlin-workers`: A positive integer (or omit to use CPU count)
-- `--gremlin-batch-size`: A positive integer (default: 10)
+- `--gremlin-workers`: a positive integer (omit it to use the CPU count)
+- `--gremlin-batch-size`: a positive integer (default: 10)
+- `--gremlin-mutant-timeout`: a positive integer number of seconds, at most 86400
 
 ```bash
 pytest --gremlins --gremlin-workers=4
 ```
 
-Since v1.5.0, `workers` and `batch_size` are configurable via `pyproject.toml`. See
+`workers` and `batch_size` are also configurable via `pyproject.toml`. See
 [Configuration](configuration.md#complete-configuration-reference) for the full list of keys.
 
 ---
@@ -873,37 +905,33 @@ add `--gremlin-clear-cache` to one run with `--gremlin-cache`.
 
 ---
 
-### Low code coverage numbers for pytest-gremlins itself
+### Low coverage numbers when measuring a plugin
 
 **Symptom:**
 
-When running coverage on pytest-gremlins itself (as a contributor), you see lower coverage than
-expected (around 69%) despite comprehensive tests.
+When you run coverage on a pytest plugin (pytest-gremlins itself, or your own plugin), module-level lines
+such as imports, constants and function definitions show as uncovered even though tests exercise the code.
 
-**Cause:** This is an inherent limitation of measuring code coverage for pytest plugins, not a testing
-gap. The issue occurs because:
+**Cause:** This is a property of measuring coverage for pytest plugins, not a testing gap:
 
-1. **Plugin import timing**: When pytest loads a plugin, it imports the entire module tree *before*
-   coverage.py starts instrumenting code. Module-level imports, constants, and function definitions
-   execute during loading, so they show as uncovered.
+1. **Plugin import timing**: pytest imports the plugin module tree *before* coverage.py starts measuring.
+   Module-level code runs during loading, so it shows as uncovered.
 
-2. **Multiprocessing code paths**: Worker pool code runs in subprocesses where coverage measurement
-   is complex to coordinate.
+2. **Subprocess code paths**: Code that runs in a child process (worker pools, the per-gremlin subprocesses)
+   needs coverage's subprocess support to be measured.
 
-3. **Integration tests**: pytester (the pytest integration test fixture) runs pytest in isolated
-   subprocesses, which don't share coverage data with the main process.
+3. **In-process pytester runs**: pytester runs pytest inside or beside the main process, and coverage data
+   from those runs does not reach the main report unless you configure it to.
 
 **Solution:**
 
-This is expected behavior, not a bug. The test suite is comprehensive:
-
-- Files like `results.py` and `score.py` have full test coverage in `tests/small/reporting/`
-- The 69% coverage target reflects what's measurable, not test quality
-- Function *bodies* are measured when tests call them; only function *definitions* appear uncovered
+Start coverage before pytest imports the plugin, for example `coverage run -m pytest` instead of
+`pytest --cov`, and enable subprocess measurement in your coverage configuration. pytest-gremlins itself
+enforces `fail_under = 97` in `pyproject.toml`, so the numbers there are the result of that setup.
 
 For contributors: see the
 [Code Coverage section in CONTRIBUTING.md][coverage-docs]
-for details on our coverage configuration.
+for the coverage configuration this project uses.
 
 [coverage-docs]: https://github.com/mikelane/pytest-gremlins/blob/main/CONTRIBUTING.md#code-coverage
 
@@ -923,15 +951,33 @@ show every test selected, for example:
 Gremlin 4/120: utils_1a2b_g004 - running 250/250 tests
 ```
 
-pytest-gremlins doesn't print a separate warning for this. When coverage maps no test to a
-gremlin's line, it runs all tests for that gremlin rather than marking it survived. The
-verdicts stay correct, but the run is slower.
+pytest-gremlins prints one of these warnings to stderr before the gremlins run, depending on what went wrong
+(each prints on one line; the first two are wrapped here):
+
+```text
+Coverage collection returned no data. If you have --cov in pytest addopts, this may interfere with
+gremlins' coverage-guided test selection. See https://github.com/mikelane/pytest-gremlins/issues/113
+```
+
+```text
+pytest-gremlins: coverage pre-scan exceeded 120s; coverage-guided test selection disabled
+(set coverage_timeout / --gremlin-coverage-timeout to raise it)
+```
+
+```text
+pytest-gremlins: coverage pre-scan could not start (<cause>); coverage-guided test selection disabled, so every gremlin runs the full test suite
+```
+
+When coverage maps no test to a gremlin's line, pytest-gremlins runs all tests for that gremlin rather than
+marking it survived. The verdicts stay correct, but the run is slower.
 
 **Cause:** Coverage collection failed to map tests to source lines. Common causes:
 
 - Source files are outside the coverage measurement scope
 - Tests import modules before coverage starts
 - Dynamic imports that bypass coverage
+- The pre-scan ran longer than its limit (120 seconds by default)
+- `--cov` in your pytest `addopts` interferes with the pre-scan
 
 **Solution:**
 
@@ -949,6 +995,10 @@ verdicts stay correct, but the run is slower.
    ```
 
 3. Check for import order issues in conftest.py.
+
+4. If the pre-scan timed out, raise `--gremlin-coverage-timeout` (up to 86400 seconds) or shard the pre-scan
+   with `--gremlin-prescan-workers`. To rule coverage guidance out while you debug, pass
+   `--gremlin-no-coverage-filter`. Every gremlin then runs the full suite, which is slow.
 
 ---
 
@@ -1016,8 +1066,13 @@ Mutation testing works locally but fails in CI with:
    - uses: actions/cache@v4
      with:
        path: .gremlins_cache
-       key: gremlins-cache-${{ hashFiles('src/**/*.py') }}
+       key: ${{ runner.os }}-gremlins-${{ hashFiles('src/**/*.py', 'tests/**/*.py', 'pyproject.toml') }}
+       restore-keys: |
+         ${{ runner.os }}-gremlins-
    ```
+
+   The cache is used only when you run with `--gremlin-cache`. For the full recipe, including saving the cache
+   when a gate fails, see [CI Integration](../cookbook/ci-integration.md).
 
 ---
 
@@ -1127,10 +1182,11 @@ to fail.
    Then open `coverage/gremlins/index.html` in your browser for a detailed breakdown of all gremlins and
    their status.
 
-4. **Disable caching to rule out cache issues:**
+4. **Rule out cache issues:** the cache is off unless you pass `--gremlin-cache`, so run without that flag. To
+   start from an empty cache, clear it before the run:
 
    ```bash
-   pytest --gremlins --gremlin-clear-cache
+   pytest --gremlins --gremlin-cache --gremlin-clear-cache
    ```
 
 ### Reporting Issues
@@ -1152,8 +1208,10 @@ If you encounter a bug not covered here:
 3. **Include your environment:**
 
    ```bash
-   pip freeze > requirements.txt
+   pip freeze
    ```
+
+   Paste the output into the issue.
 
 ### Community Resources
 

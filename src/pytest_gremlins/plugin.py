@@ -132,6 +132,11 @@ from pytest_gremlins.parallel.pool import (
     WATCHDOG_TICK_SECONDS,
     WorkerPool,
 )
+from pytest_gremlins.reporting.console import (
+    completeness_gate_line,
+    errored_gremlin_lines,
+    evaluation_lines,
+)
 from pytest_gremlins.reporting.html import (
     HtmlReporter,
     resolve_html_output_path,
@@ -166,6 +171,7 @@ from pytest_gremlins.rootdir_mismatch import (
     node_id_mismatch_message,
     node_ids_that_do_not_resolve,
 )
+from pytest_gremlins.slow_tests import slow_baseline_warning
 from pytest_gremlins.verdicts import (
     _build_test_command,
     _cache_row_from_result,
@@ -211,6 +217,8 @@ _XDIST_AVAILABLE = importlib.util.find_spec('xdist') is not None
 
 
 logger = logging.getLogger(__name__)
+
+_USAGE_ERROR_EXIT_CODE = pytest.ExitCode.USAGE_ERROR
 
 GREMLIN_SOURCES_ENV_VAR = SOURCES_FILE_ENV_VAR
 
@@ -292,6 +300,20 @@ class CoveragePrescanLaunchError(Exception):
     def __init__(self, cause: OSError) -> None:
         super().__init__(f'coverage pre-scan could not start ({cause})')
         self.cause = cause
+
+
+@dataclass(frozen=True)
+class GateOutcome:
+    """What one exit-status gate decided (issue #1204).
+
+    ``terminal_line`` is the line the terminal summary prints, if the gate prints one. ``failure_message`` is what a
+    failing gate says on stderr, where pytest writes the message of the ``pytest.exit`` that used to fail the run.
+    """
+
+    terminal_line: str | None
+    failure_message: str | None
+    failed: bool
+    emphasized: bool = False
 
 
 @dataclass
@@ -408,6 +430,12 @@ class GremlinSession:
     audit_pardons: bool = False
     max_pardons_pct: float | None = None
     max_pardons: int | None = None
+    min_completeness_pct: float | None = None
+    gate_outcomes: list[GateOutcome] = field(default_factory=list)
+    gate_score: MutationScore | None = None
+    report_lines: list[str] = field(default_factory=list)
+    json_report_written: bool = False
+    deferred_exit_messages: list[str] = field(default_factory=list)
     no_coverage_filter: bool = False
     test_name_to_node_ids: dict[str, list[str]] = field(default_factory=dict)
     unmapped_selections: dict[str, list[str]] = field(default_factory=dict)
@@ -422,6 +450,7 @@ class GremlinSession:
     pytest_cov_options: list[str] = field(default_factory=list)
     rerun_ini_warnings: list[str] = field(default_factory=list)
     baseline_rerun_test_ids: set[str] = field(default_factory=set)
+    baseline_test_seconds: dict[str, float] = field(default_factory=dict)
     coverage_timeout: int = DEFAULT_COVERAGE_TIMEOUT_SECONDS
     coverage_attempt_timeout: int | None = None
     prescan_workers: int = DEFAULT_PRESCAN_WORKERS
@@ -664,6 +693,9 @@ class _BaselineRecorder:
         gremlin_session = self._enabled_session()
         if gremlin_session is None:
             return
+        gremlin_session.baseline_test_seconds[report.nodeid] = (
+            gremlin_session.baseline_test_seconds.get(report.nodeid, 0.0) + report.duration
+        )
         if report.failed:
             gremlin_session.baseline_failed_test_ids.add(report.nodeid)
         elif str(report.outcome) == 'rerun':  # pytest-rerunfailures' outcome is not in pytest's Literal
@@ -903,6 +935,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help='Fail if absolute pardoned gremlin count exceeds N (default: disabled)',
     )
     group.addoption(
+        '--gremlin-min-completeness-pct',
+        action='store',
+        type=float,
+        default=None,
+        dest='gremlin_min_completeness_pct',
+        help='Fail if fewer than this %% of eligible gremlins reach a verdict (default: disabled)',
+    )
+    group.addoption(
         '--gremlin-executor',
         default='auto',
         dest='gremlin_executor',
@@ -1017,20 +1057,20 @@ def _read_validated_pardon_limits(config: pytest.Config) -> tuple[float | None, 
     Returns:
         Tuple of (max_pardons_pct, max_pardons), each None if unset.
     """
-    max_pardons_pct = _read_float_option(config.option, 'gremlin_max_pardons_pct')
-    if max_pardons_pct is not None and not (0 <= max_pardons_pct <= 100):  # noqa: PLR2004
-        pytest.exit(
-            f'--gremlin-max-pardons-pct must be between 0 and 100, got {max_pardons_pct!r}.',
-            returncode=4,
-        )
+    max_pardons_pct = _read_percentage_option(config, 'gremlin_max_pardons_pct', '--gremlin-max-pardons-pct')
 
     max_pardons = _read_int_option(config.option, 'max_pardons')
     if max_pardons is not None and max_pardons < 0:
-        pytest.exit(
-            f'--max-pardons must be >= 0, got {max_pardons!r}.',
-            returncode=4,
-        )
+        pytest.exit(f'--max-pardons must be >= 0, got {max_pardons!r}.', returncode=_USAGE_ERROR_EXIT_CODE)
     return max_pardons_pct, max_pardons
+
+
+def _read_percentage_option(config: pytest.Config, dest: str, flag: str) -> float | None:
+    """Read a percentage option, exiting with a usage error unless it is a number from 0 to 100 (``nan`` fails)."""
+    value = _read_float_option(config.option, dest)
+    if value is not None and not (0 <= value <= 100):  # noqa: PLR2004
+        pytest.exit(f'{flag} must be between 0 and 100, got {value!r}.', returncode=_USAGE_ERROR_EXIT_CODE)
+    return value
 
 
 def _resolve_target_paths(rootdir: Path, merged_config: object) -> list[Path]:
@@ -1220,6 +1260,9 @@ def pytest_configure(config: pytest.Config) -> None:
     rootdir = _get_rootdir(config)
 
     cli_max_pardons_pct, cli_max_pardons = _read_validated_pardon_limits(config)
+    cli_min_completeness_pct = _read_percentage_option(
+        config, 'gremlin_min_completeness_pct', '--gremlin-min-completeness-pct'
+    )
 
     cli_coverage_timeout = _read_cli_timeout(config, '--gremlin-coverage-timeout')
     cli_mutant_timeout = _read_cli_timeout(config, '--gremlin-mutant-timeout')
@@ -1249,6 +1292,7 @@ def pytest_configure(config: pytest.Config) -> None:
             cli_batch_size=config.option.gremlin_batch_size,
             cli_max_pardons_pct=cli_max_pardons_pct,
             cli_max_pardons=cli_max_pardons,
+            cli_min_completeness_pct=cli_min_completeness_pct,
             cli_coverage_timeout=cli_coverage_timeout,
             cli_prescan_workers=cli_prescan_workers,
             cli_mutant_timeout=cli_mutant_timeout,
@@ -1323,6 +1367,7 @@ def pytest_configure(config: pytest.Config) -> None:
             audit_pardons=bool(config.option.gremlin_audit_pardons),
             max_pardons_pct=toml_max_pardons_pct,
             max_pardons=toml_max_pardons,
+            min_completeness_pct=merged_config.min_completeness_pct,
             no_coverage_filter=bool(getattr(config.option, 'gremlin_no_coverage_filter', False)),
             explain_gremlin_id=getattr(config.option, 'gremlin_explain', None),
             xdist_active=xdist_active,
@@ -2704,7 +2749,23 @@ def _cleanup_instrumented_dir(instrumented_dir: Path | None) -> None:
 
 @pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
-    """After all tests run, execute mutation testing.
+    """After all tests run, execute mutation testing, write the reports, then decide the exit-status gates.
+
+    The reports and gates are handled here rather than in ``pytest_terminal_summary``: pytest only calls that hook
+    when the terminal reporter is loaded, and the terminal reporter's own ``pytest_sessionfinish`` wrapper calls it
+    after this hook returns, so the summary prints outcomes that are already decided. The reports are written
+    first, so a gate message can point at a report file that exists. The gates run even when writing the reports raises,
+    so a crashing writer cannot leave the exit status undecided.
+    """
+    _run_gremlins_after_baseline(session, exitstatus)
+    try:
+        _write_session_reports(session)
+    finally:
+        _apply_exit_gates(session)
+
+
+def _run_gremlins_after_baseline(session: pytest.Session, exitstatus: int) -> None:
+    """Execute mutation testing once the baseline run is over.
 
     **Two-phase xdist flow**: when xdist is active, this hook (decorated with
     ``trylast=True``) fires after xdist tears down its workers.  It reconstructs
@@ -2779,9 +2840,22 @@ def _collect_coverage_then_run_gremlins(
     if _maybe_short_circuit_for_explain(gremlin_session):
         return False
 
+    _warn_about_slow_baseline_tests(gremlin_session)
     _verify_suite_loads_unmutated(session, gremlin_session)
     gremlin_session.results = _dispatch_mutation_run(session, gremlin_session)
     return True
+
+
+def _warn_about_slow_baseline_tests(gremlin_session: GremlinSession) -> None:
+    """Warn once, before any gremlin runs, about baseline tests too slow to ever confirm a timeout.
+
+    The baseline durations come from the test reports the recorder saw, so a mode that produced none says nothing.
+    """
+    warning = slow_baseline_warning(
+        gremlin_session.baseline_test_seconds, gremlin_session.mutant_timeout, gremlin_session.mutant_attempt_timeout
+    )
+    if warning is not None:
+        print(f'\n{warning}', file=sys.stderr)
 
 
 def _verify_suite_loads_unmutated(session: pytest.Session, gremlin_session: GremlinSession) -> None:
@@ -2956,11 +3030,34 @@ def _skip_mutation_unless_baseline_is_green(gremlin_session: GremlinSession, exi
     return True
 
 
+def _encodable_for_stream(text: str, stream: object) -> str:
+    """Return ``text`` with any character ``stream`` cannot encode replaced by its backslash escape.
+
+    A stream with no known encoding is treated as UTF-8.
+
+    Args:
+        text: The text about to be written.
+        stream: The text stream it is written to.
+
+    Returns:
+        ``text``, unchanged when the stream can encode it.
+
+    Examples:
+        >>> from unittest import mock
+        >>> dash = chr(0x2014)
+        >>> escaped = _encodable_for_stream(f'a {dash} b', mock.Mock(encoding='ascii'))
+        >>> escaped == 'a ' + chr(92) + 'u2014 b'
+        True
+        >>> kept = _encodable_for_stream(f'a {dash} b', mock.Mock(encoding='utf-8'))
+        >>> kept == f'a {dash} b'
+        True
+    """
+    encoding = getattr(stream, 'encoding', None) or 'utf-8'
+    return text.encode(encoding, errors='backslashreplace').decode(encoding, errors='replace')
+
+
 def _encodable_for_stdout(text: str) -> str:
     """Return ``text`` with any character the current stdout cannot encode replaced, so printing never raises.
-
-    A character the stdout encoding cannot hold is replaced by its backslash escape. Stdout with no known encoding is
-    treated as UTF-8.
 
     Args:
         text: The text about to be printed.
@@ -2976,13 +3073,8 @@ def _encodable_for_stdout(text: str) -> str:
         ...     escaped = _encodable_for_stdout(f'a {dash} b')
         >>> escaped == 'a ' + chr(92) + 'u2014 b'
         True
-        >>> with mock.patch.object(sys, 'stdout', mock.Mock(encoding='utf-8')):
-        ...     kept = _encodable_for_stdout(f'a {dash} b')
-        >>> kept == f'a {dash} b'
-        True
     """
-    encoding = getattr(sys.stdout, 'encoding', None) or 'utf-8'
-    return text.encode(encoding, errors='backslashreplace').decode(encoding, errors='replace')
+    return _encodable_for_stream(text, sys.stdout)
 
 
 def _print_to_stdout(text: str, *, end: str = '\n', flush: bool = False) -> None:
@@ -5285,31 +5377,14 @@ def _write_empty_run_report(terminalreporter: pytest.TerminalReporter, gremlin_s
     terminalreporter.write_sep('=', '')
 
 
-def _write_file_reports(
-    terminalreporter: pytest.TerminalReporter,
-    gremlin_session: GremlinSession,
-    config: pytest.Config,
-    score: MutationScore,
-) -> None:
-    """Write the HTML and JSON reports the session asked for and say where they went.
+def _write_file_reports(gremlin_session: GremlinSession, config: pytest.Config, score: MutationScore) -> None:
+    """Write the HTML and JSON reports the session asked for and record the lines saying where they went.
 
-    A warning the writers raise (an unreadable history file) is queued as a terminal notice after the summary
-    already printed the queue, so the notices added here are printed before returning.
+    Runs in ``pytest_sessionfinish`` so the files exist without the terminal reporter. A warning the writers raise
+    (an unreadable history file) is queued as a terminal notice, which the summary prints with the other notices.
     """
-    printed_notice_count = len(gremlin_session.terminal_notices)
-    _write_requested_reports(terminalreporter, gremlin_session, config, score)
-    for notice in gremlin_session.terminal_notices[printed_notice_count:]:
-        terminalreporter.write_line(notice)
-
-
-def _write_requested_reports(
-    terminalreporter: pytest.TerminalReporter,
-    gremlin_session: GremlinSession,
-    config: pytest.Config,
-    score: MutationScore,
-) -> None:
-    """Write each requested report format, saying where it went or why it failed."""
     rootdir = _get_rootdir(config)
+    lines = gremlin_session.report_lines
 
     if 'html' in gremlin_session.report_formats:
         raw_html_dir = config.getoption('gremlins_html_dir', default=None)
@@ -5318,26 +5393,27 @@ def _write_requested_reports(
             report_path = _write_html_report(
                 score, rootdir=rootdir, html_dir=html_dir, skipped_files=gremlin_session.skipped_files
             )
-            terminalreporter.write_line(f'HTML report written to: {report_path}')
-        except OSError as exc:
+            lines.append(f'HTML report written to: {report_path}')
+        except (OSError, ValueError) as exc:
             logger.warning('Failed to write HTML report: %s', exc)
-            terminalreporter.write_line(f'HTML report write failed: {exc}')
+            lines.append(f'HTML report write failed: {exc}')
 
     if 'json' in gremlin_session.report_formats:
         try:
             json_path = _write_json_report(score, rootdir=rootdir, skipped_files=gremlin_session.skipped_files)
-            terminalreporter.write_line(f'JSON report written to: {json_path}')
-        except OSError as exc:
+            lines.append(f'JSON report written to: {json_path}')
+            gremlin_session.json_report_written = True
+        except (OSError, ValueError) as exc:
             logger.warning('Failed to write JSON report: %s', exc)
-            terminalreporter.write_line(f'JSON report write failed: {exc}')
+            lines.append(f'JSON report write failed: {exc}')
 
 
 def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
     terminalreporter: pytest.TerminalReporter,
-    exitstatus: int,  # noqa: ARG001
+    exitstatus: int,  # noqa: ARG001 - part of the hook signature; the gates read the session's status instead
     config: pytest.Config,
 ) -> None:
-    """Add mutation testing results to terminal output."""
+    """Add mutation testing results to terminal output, and print what the exit-status gates decided."""
     gremlin_session = _session_for(config)
     if gremlin_session is None or not gremlin_session.enabled:
         return
@@ -5345,20 +5421,24 @@ def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
     for notice in gremlin_session.terminal_notices:
         terminalreporter.write_line(notice)
 
-    score = MutationScore.from_results(
-        gremlin_session.results,
-        mutant_timeout=gremlin_session.mutant_timeout,
-        mutant_attempt_timeout=gremlin_session.mutant_attempt_timeout,
-    )
+    score = gremlin_session.gate_score
+    if score is None:
+        score = MutationScore.from_results(
+            gremlin_session.results,
+            mutant_timeout=gremlin_session.mutant_timeout,
+            mutant_attempt_timeout=gremlin_session.mutant_attempt_timeout,
+            slowest_unmutated_seconds=_slowest_unmutated_seconds(gremlin_session),
+        )
 
     if not gremlin_session.gremlins:
         # A run with no gremlins still writes (zero-gremlin) reports, so a stale score is overwritten.
         # Write them first so their locations print before the empty-run report's closing separator.
-        _write_file_reports(terminalreporter, gremlin_session, config, score)
+        _print_report_lines(terminalreporter, gremlin_session)
         _write_empty_run_report(terminalreporter, gremlin_session)
+        _write_gate_outcomes(terminalreporter, gremlin_session)
         return
 
-    _write_file_reports(terminalreporter, gremlin_session, config, score)
+    _print_report_lines(terminalreporter, gremlin_session)
 
     terminalreporter.write_sep('=', 'pytest-gremlins mutation report')
     terminalreporter.write_line('')
@@ -5381,6 +5461,9 @@ def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
             terminalreporter.write_line(f'Pardoned: {score.pardoned} gremlins (excluded from score)')
         if score.timeout_warning is not None:
             terminalreporter.write_line(f'Warning: {score.timeout_warning}')
+        terminalreporter.write_line('')
+        for line in evaluation_lines(score):
+            terminalreporter.write_line(line)
 
         # Show cache statistics if caching was enabled
         if gremlin_session.cache_enabled:
@@ -5402,6 +5485,12 @@ def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
                 location = f'{gremlin.file_path}:{gremlin.line_number}'
                 terminalreporter.write_line(f'  {location:<30} {gremlin.description:<20} ({gremlin.operator_name})')
 
+        errored_lines = errored_gremlin_lines(score)
+        if errored_lines:
+            terminalreporter.write_line('')
+            for line in errored_lines:
+                terminalreporter.write_line(line)
+
     terminalreporter.write_line('')
     if 'html' not in gremlin_session.report_formats:
         terminalreporter.write_line('Run with --gremlin-report=html for detailed report.')
@@ -5417,60 +5506,225 @@ def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
                 location = f'{pardoned_gremlin.file_path}:{pardoned_gremlin.line_number}'
                 terminalreporter.write_line(f'  {location}  {reason}')
 
-    if gremlin_session.strict_pardons and score.pardoned > 0:
-        pytest.exit(f'--strict-pardons: {score.pardoned} pardoned gremlins exist', returncode=1)
+    _write_gate_outcomes(terminalreporter, gremlin_session)
 
-    max_pardons_pct = gremlin_session.max_pardons_pct
-    if max_pardons_pct is not None and score.total > 0:
-        pardoned_pct = score.pardoned / score.total * 100
-        if pardoned_pct > max_pardons_pct:
-            logger.warning(
-                'max-pardons-pct exceeded: %.1f%% pardoned (%d of %d) — limit is %.1f%%',
-                pardoned_pct,
-                score.pardoned,
-                score.total,
-                max_pardons_pct,
-            )
-            terminalreporter.write_line(
-                f'Max pardons exceeded: {pardoned_pct:.1f}% pardoned ({score.pardoned} of {score.total})'
-                f' — limit is {max_pardons_pct:.1f}%'
-            )
-            pytest.exit(
-                f'Pardoned gremlins ({pardoned_pct:.1f}%) exceed the {max_pardons_pct:.1f}% limit.'
-                f' Zap the {score.pardoned} pardoned gremlins or raise --gremlin-max-pardons-pct.',
-                returncode=1,
-            )
-        else:
-            logger.info(
-                'max-pardons-pct OK: %.1f%% pardoned (%d of %d) — limit is %.1f%%',
-                pardoned_pct,
-                score.pardoned,
-                score.total,
-                max_pardons_pct,
-            )
 
-    max_pardons = gremlin_session.max_pardons
-    if max_pardons is not None:
-        if score.pardoned > max_pardons:
-            logger.warning(
-                'max-pardons exceeded: %d pardoned — limit is %d',
-                score.pardoned,
-                max_pardons,
-            )
-            terminalreporter.write_line(
-                f'Max pardons exceeded: {score.pardoned} pardoned gremlins — limit is {max_pardons}'
-            )
-            pytest.exit(
-                f'--max-pardons={max_pardons} exceeded — {score.pardoned} pardons active (limit: {max_pardons}).'
-                f' Zap the {score.pardoned} pardoned gremlins or raise --max-pardons.',
-                returncode=1,
-            )
+def _slowest_unmutated_seconds(gremlin_session: GremlinSession) -> float | None:
+    """Return the slowest unmutated confirmation run of the session, or ``None`` when none ran."""
+    unmutated_seconds = [
+        outcome.seconds for outcome in gremlin_session.unmutated_timeout_checks.values() if outcome.launch_error is None
+    ]
+    return max(unmutated_seconds, default=None)
+
+
+def _print_report_lines(terminalreporter: pytest.TerminalReporter, gremlin_session: GremlinSession) -> None:
+    """Print where each report file went, as the session wrote them before the summary."""
+    for line in gremlin_session.report_lines:
+        terminalreporter.write_line(line)
+
+
+def _write_gate_outcomes(terminalreporter: pytest.TerminalReporter, gremlin_session: GremlinSession) -> None:
+    """Print the line of every gate that has one, in bold red when the gate marks its failure so."""
+    for outcome in gremlin_session.gate_outcomes:
+        if outcome.terminal_line is None:
+            continue
+        if outcome.emphasized:
+            terminalreporter.write_line(outcome.terminal_line, red=True, bold=True)
         else:
-            logger.info(
-                'max-pardons OK: %d pardoned — limit is %d',
-                score.pardoned,
-                max_pardons,
+            terminalreporter.write_line(outcome.terminal_line)
+
+
+def _write_session_reports(session: pytest.Session) -> None:
+    """Compute the session's score and write its report files, saying where they went when no terminal will.
+
+    Runs for every session that ran mutation testing, so the files exist when the terminal reporter is off. The
+    score is kept in ``gate_score`` for the gates, and ``json_report_written`` records whether the JSON report landed.
+    """
+    config = session.config
+    gremlin_session = _session_for(config)
+    if gremlin_session is None or not gremlin_session.enabled or _is_xdist_worker(config):
+        return
+    score = MutationScore.from_results(
+        gremlin_session.results,
+        mutant_timeout=gremlin_session.mutant_timeout,
+        mutant_attempt_timeout=gremlin_session.mutant_attempt_timeout,
+        slowest_unmutated_seconds=_slowest_unmutated_seconds(gremlin_session),
+    )
+    gremlin_session.gate_score = score
+    notices_before_writers = len(gremlin_session.terminal_notices)
+    _write_file_reports(gremlin_session, config, score)
+    if config.pluginmanager.get_plugin('terminalreporter') is None:
+        _print_report_lines_to_stderr(gremlin_session, notices_before_writers)
+
+
+def _apply_exit_gates(session: pytest.Session) -> None:
+    """Decide every exit-status gate on the score ``_write_session_reports`` kept, and fail the session when one fails.
+
+    Runs for every session that ran mutation testing, so the gates hold when the terminal reporter is off. An exit
+    status that is already non-zero (a red baseline, an interrupted run) is kept. Without a terminal reporter,
+    nobody prints the gates' lines, so they go to stderr here with the failure messages. With one, the failure
+    messages wait in ``deferred_exit_messages`` until ``pytest_unconfigure``, after the terminal summary.
+    """
+    config = session.config
+    gremlin_session = _session_for(config)
+    if gremlin_session is None or not gremlin_session.enabled or _is_xdist_worker(config):
+        return
+    score = gremlin_session.gate_score
+    if score is None:
+        return
+    terminal_loaded = config.pluginmanager.get_plugin('terminalreporter') is not None
+    gremlin_session.gate_outcomes = _evaluate_exit_gates(gremlin_session, score, terminal_loaded=terminal_loaded)
+    failed_outcomes = [outcome for outcome in gremlin_session.gate_outcomes if outcome.failed]
+    if not failed_outcomes:
+        return
+    if session.exitstatus == pytest.ExitCode.OK:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+    if terminal_loaded:
+        gremlin_session.deferred_exit_messages = [
+            outcome.failure_message for outcome in failed_outcomes if outcome.failure_message is not None
+        ]
+        return
+    for outcome in failed_outcomes:
+        _print_gate_failure(outcome, include_terminal_line=True)
+
+
+def _print_report_lines_to_stderr(gremlin_session: GremlinSession, notices_before_writers: int) -> None:
+    """Say on stderr where the reports went, and what the writers warned, since no terminal summary will."""
+    for line in [*gremlin_session.report_lines, *gremlin_session.terminal_notices[notices_before_writers:]]:
+        print(_encodable_for_stream(line, sys.stderr), file=sys.stderr)
+
+
+def _print_gate_failure(outcome: GateOutcome, *, include_terminal_line: bool) -> None:
+    """Write a failing gate's message to stderr, behind its terminal line when nothing else prints that."""
+    lines: list[str] = []
+    if include_terminal_line and outcome.terminal_line is not None and outcome.terminal_line != outcome.failure_message:
+        lines.append(outcome.terminal_line)
+    if outcome.failure_message is not None:
+        lines.append(f'Exit: {outcome.failure_message}')
+    for line in lines:
+        print(_encodable_for_stream(line, sys.stderr), file=sys.stderr)
+
+
+def _print_deferred_exit_messages(gremlin_session: GremlinSession) -> None:
+    """Write the ``Exit:`` lines held back until the terminal summary was printed, once, in order."""
+    messages, gremlin_session.deferred_exit_messages = gremlin_session.deferred_exit_messages, []
+    for message in messages:
+        print(_encodable_for_stream(f'Exit: {message}', sys.stderr), file=sys.stderr)
+
+
+def _evaluate_exit_gates(
+    gremlin_session: GremlinSession, score: MutationScore, *, terminal_loaded: bool = True
+) -> list[GateOutcome]:
+    """Evaluate the pardon gates and the completeness gate, in that order, and return each one's outcome."""
+    outcomes = [
+        outcome
+        for outcome in (
+            _strict_pardons_outcome(gremlin_session, score),
+            _max_pardons_pct_outcome(gremlin_session, score),
+            _max_pardons_outcome(gremlin_session, score),
+        )
+        if outcome is not None
+    ]
+    if gremlin_session.min_completeness_pct is not None:
+        outcomes.append(
+            _completeness_outcome(
+                score,
+                gremlin_session.min_completeness_pct,
+                top_errored_section=terminal_loaded,
+                json_error_output=terminal_loaded or gremlin_session.json_report_written,
             )
+        )
+    return outcomes
+
+
+def _strict_pardons_outcome(gremlin_session: GremlinSession, score: MutationScore) -> GateOutcome | None:
+    """Fail when ``--strict-pardons`` is set and any gremlin is pardoned."""
+    if not gremlin_session.strict_pardons or score.pardoned == 0:
+        return None
+    logger.warning('strict-pardons failed: %d pardoned gremlins exist', score.pardoned)
+    return GateOutcome(
+        terminal_line=f'Strict pardons failed: {score.pardoned} pardoned gremlins exist',
+        failure_message=(
+            f'--strict-pardons: {score.pardoned} pardoned gremlins exist.'
+            f' Zap the {score.pardoned} pardoned gremlins or drop --strict-pardons.'
+        ),
+        failed=True,
+    )
+
+
+def _max_pardons_pct_outcome(gremlin_session: GremlinSession, score: MutationScore) -> GateOutcome | None:
+    """Fail when the pardoned share of gremlins exceeds ``--gremlin-max-pardons-pct``."""
+    limit = gremlin_session.max_pardons_pct
+    if limit is None or score.total == 0:
+        return None
+    pardoned_pct = score.pardoned / score.total * 100
+    if pardoned_pct <= limit:
+        logger.info(
+            'max-pardons-pct OK: %.1f%% pardoned (%d of %d) — limit is %.1f%%',
+            pardoned_pct,
+            score.pardoned,
+            score.total,
+            limit,
+        )
+        return None
+    logger.warning(
+        'max-pardons-pct exceeded: %.1f%% pardoned (%d of %d) — limit is %.1f%%',
+        pardoned_pct,
+        score.pardoned,
+        score.total,
+        limit,
+    )
+    return GateOutcome(
+        terminal_line=(
+            f'Max pardons exceeded: {pardoned_pct:.1f}% pardoned ({score.pardoned} of {score.total})'
+            f' — limit is {limit:.1f}%'
+        ),
+        failure_message=(
+            f'Pardoned gremlins ({pardoned_pct:.1f}%) exceed the {limit:.1f}% limit.'
+            f' Zap the {score.pardoned} pardoned gremlins or raise --gremlin-max-pardons-pct.'
+        ),
+        failed=True,
+    )
+
+
+def _max_pardons_outcome(gremlin_session: GremlinSession, score: MutationScore) -> GateOutcome | None:
+    """Fail when more gremlins are pardoned than ``--max-pardons`` allows."""
+    limit = gremlin_session.max_pardons
+    if limit is None:
+        return None
+    if score.pardoned <= limit:
+        logger.info('max-pardons OK: %d pardoned — limit is %d', score.pardoned, limit)
+        return None
+    logger.warning('max-pardons exceeded: %d pardoned — limit is %d', score.pardoned, limit)
+    return GateOutcome(
+        terminal_line=f'Max pardons exceeded: {score.pardoned} pardoned gremlins — limit is {limit}',
+        failure_message=(
+            f'--max-pardons={limit} exceeded — {score.pardoned} pardons active (limit: {limit}).'
+            f' Zap the {score.pardoned} pardoned gremlins or raise --max-pardons.'
+        ),
+        failed=True,
+    )
+
+
+def _completeness_outcome(
+    score: MutationScore, minimum: float, *, top_errored_section: bool, json_error_output: bool
+) -> GateOutcome:
+    """Report the completeness gate's line, failing it when completeness is below ``minimum``."""
+    line = completeness_gate_line(
+        score, minimum, top_errored_section=top_errored_section, json_error_output=json_error_output
+    )
+    if score.meets_completeness(minimum) is not False:
+        logger.info('completeness gate: %s', line)
+        return GateOutcome(terminal_line=line, failure_message=None, failed=False)
+    logger.warning('completeness gate: %s', line)
+    return GateOutcome(terminal_line=line, failure_message=line, failed=True, emphasized=True)
+
+
+def _print_exit_messages_deferred_past_the_summary(config: pytest.Config) -> None:
+    """Print the failed gates' ``Exit:`` lines now that the terminal summary is out, where ``pytest.exit`` put them."""
+    gremlin_session = _session_for(config)
+    if gremlin_session is not None:
+        _print_deferred_exit_messages(gremlin_session)
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -5478,4 +5732,5 @@ def pytest_unconfigure(config: pytest.Config) -> collections.abc.Generator[None,
     """Clean up the session this Config owns and restore the one it displaced."""
     yield
     if any(configured is config for configured in _configured_configs):
+        _print_exit_messages_deferred_past_the_summary(config)
         _release_session(config)

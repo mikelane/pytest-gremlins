@@ -116,7 +116,7 @@ combined = hasher.hash_combined([hash1, file_hash])
 
 - **Deterministic**: Same content always produces same hash
 - **Collision-resistant**: Different content produces different hashes
-- **Fast**: SHA-256 is hardware-accelerated on modern CPUs
+- **Fast**: One pass over the content, no per-file setup
 - **Fixed-size**: Always 64 hexadecimal characters
 
 ---
@@ -141,6 +141,7 @@ SQLite-backed cache for gremlin test results.
 | `has(cache_key)` | `bool` | Check if key exists |
 | `delete(cache_key)` | `None` | Remove single entry |
 | `delete_by_prefix(prefix)` | `None` | Remove entries by prefix |
+| `delete_keys_not_ending_with(suffix)` | `None` | Remove entries whose key does not end with `suffix` (the cache uses it to drop rows written under an older runner-fidelity marker) |
 | `prune_stale_source_hashes(current_hashes)` | `None` | Remove rows whose source hash is not a current hash of their file prefix |
 | `clear()` | `None` | Remove all entries |
 | `keys()` | `list[str]` | Get all cache keys |
@@ -157,14 +158,14 @@ from pytest_gremlins.cache import ResultStore
 store = ResultStore(Path('.gremlins_cache/results.db'))
 
 # Store a result (immediate commit)
-store.put('g001:abc123:def456', {
+store.put('pricing_685a_g001:abc123:def456', {
     'status': 'zapped',
     'killing_test': 'test_boundary',
     'execution_time_ms': 150.5,
 })
 
 # Retrieve a result
-result = store.get('g001:abc123:def456')
+result = store.get('pricing_685a_g001:abc123:def456')
 if result:
     print(f"Status: {result['status']}")
 
@@ -233,17 +234,27 @@ Coordinates content hashing and result storage for smart cache invalidation.
 
 ### Cache Key Structure
 
-Cache keys incorporate three components:
+A cache key starts with three components and then carries the settings and versions the verdict depends on:
 
 ```text
-{gremlin_id}:{source_hash}:{combined_test_hash}
+{gremlin_id}:{source_hash}:{combined_test_hash}:opt={n}:reruns={r}x{d}:rr={rerun_settings}[:ops=...]:v={versions}[:pytester-615][:xdist-668][:config-file-951]:rf22
 ```
+
+Parts in square brackets appear only when they apply. The key ends with the runner-fidelity marker
+(`RUNNER_FIDELITY_VERSION`, currently `rf22`).
 
 | Component | Changes When |
 |-----------|--------------|
-| `gremlin_id` | Never (uniquely identifies mutation) |
+| `gremlin_id` | Never for the same file path and operator order (`<file stem>_<4 hex chars>_g<NNN>`, e.g. `pricing_685a_g001`) |
 | `source_hash` | Source file content changes |
 | `combined_test_hash` | Any covering test file changes |
+| `opt=<n>` | The optimize level of the gremlin subprocess changes |
+| `reruns=<r>x<d>` | The rerun count or rerun delay changes |
+| `rr=<settings>` | Any other resolved rerun setting changes |
+| `ops=<hash>` | The run uses an operator sequence other than the built-in default. The part is absent for the default sequence |
+| `v=<hash>` | An operator package, the cache version or a registered `conftest.py` operator changes |
+| `pytester-615`, `xdist-668`, `config-file-951` | The session loads pytester, loads xdist itself, or forwards a `-c` file |
+| `rf22` | The runner-fidelity marker changes |
 
 The cache also records which code produced its verdicts: an internal cache version, and every distribution that
 provides a `pytest_gremlins.operators` entry point or owns the module of an operator registered for the run
@@ -259,6 +270,12 @@ disabled adds `xdist-668` (#668). Earlier versions could report false kills for 
 `--disable-plugin-autoload` came with `-p pytest_rerunfailures` in `addopts`, because the gremlin runs went without
 xdist. A session that keeps autoload on but inherits `-p no:xdist` and loads xdist on its command line gets the part as
 well (#685). Other sessions with the part just re-test once. Every other session keeps its key.
+
+<!-- cspell:ignore conftests -->
+
+The `IncrementalCache` constructor takes the inputs that feed these parts: `operators` (the active operators, in
+mutation order), `project_root` (the pytest rootdir), `pytester_loaded` and `xdist_loader_loaded` (callables), plus the
+keyword arguments `loaded_conftests` and `config_file_forwarded`.
 
 ### Invalidation Rules
 
@@ -331,7 +348,7 @@ test_hashes = {
 
 # Try to get cached result
 result = cache.get_cached_result(
-    gremlin_id='g001',
+    gremlin_id='pricing_685a_g001',
     source_hash=source_hash,
     test_hashes=test_hashes,
 )
@@ -340,11 +357,11 @@ if result is not None:
     print(f"Cache hit: {result['status']}")
 else:
     # Run the test
-    actual_result = run_mutation_test('g001')
+    actual_result = run_mutation_test('pricing_685a_g001')
 
     # Cache the result
     cache.cache_result(
-        gremlin_id='g001',
+        gremlin_id='pricing_685a_g001',
         source_hash=source_hash,
         test_hashes=test_hashes,
         result={
@@ -389,7 +406,7 @@ from pathlib import Path
 from pytest_gremlins.cache import IncrementalCache
 
 with IncrementalCache(Path('.gremlins_cache')) as cache:
-    result = cache.get_cached_result('g001', 'abc', {'test': 'def'})
+    result = cache.get_cached_result('pricing_685a_g001', 'abc', {'test': 'def'})
 # Automatically closes
 ```
 
@@ -438,6 +455,8 @@ After changing one 50-gremlin file:
 ### Best Practices
 
 1. **Enable caching in development** - Faster feedback during TDD
-2. **Disable in CI** - Start fresh for authoritative results
+2. **Keep the cache in CI** - Store `.gremlins_cache/` between runs, keyed on a hash of source, test files and
+   `pyproject.toml`. The cache key covers source, tests, versions and operators, so a hit is safe to reuse. Pass
+   `--gremlin-clear-cache` for a from-scratch run. See the [CI cookbook](../cookbook/ci-integration.md)
 3. **Clear cache after refactoring** - Major changes may confuse the cache
 4. **Monitor hit rates** - Low hit rates may indicate frequent test changes

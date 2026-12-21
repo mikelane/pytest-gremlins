@@ -1,10 +1,19 @@
 # Pre-commit Hook
 
-Configure pytest-gremlins as a pre-commit hook for fast feedback during development.
+Configure pytest-gremlins as a pre-commit hook for feedback on test quality during development.
 
 ## Goal
 
-Run incremental mutation testing on changed files before each commit, catching test quality issues early.
+Run mutation testing with a small operator set before each commit, so you see surviving gremlins early.
+The `--gremlin-cache` flag makes repeat runs skip gremlins whose code and tests did not change. It does not limit the
+run to changed files: the baseline test run and the coverage pre-scan still cover the whole suite. To mutate only
+the files you staged, use the [staged-files recipe](#advanced-staged-files-only).
+
+!!! note "The hook is advisory"
+    Surviving gremlins don't change pytest's exit code, so this hook never fails because gremlins survived. It
+    fails when the baseline tests fail, or when a pardon limit or `--gremlin-min-completeness-pct` gate trips.
+    pre-commit also hides the output of a hook that passes, unless the hook sets `verbose: true`. See
+    [Verification](#verification).
 
 ## Prerequisites
 
@@ -36,6 +45,8 @@ uv add pre-commit --dev
 ### Create .pre-commit-config.yaml
 
 Create `.pre-commit-config.yaml`:
+
+The `rev` values below are examples. Run `pre-commit autoupdate` to move them to current releases.
 
 ```yaml
 default_language_version:
@@ -70,7 +81,7 @@ repos:
         args: [--strict]
         files: ^src/
 
-  # Run tests on changed files
+  # Run the whole test suite on every commit
   - repo: local
     hooks:
       - id: pytest-quick
@@ -86,7 +97,7 @@ repos:
         always_run: true
         stages: [pre-commit]
 
-  # Mutation testing on changed files (optional, can be slow)
+  # Mutation testing (optional, can be slow)
   - repo: local
     hooks:
       - id: gremlins-quick
@@ -95,11 +106,12 @@ repos:
         args:
           - --gremlins
           - --gremlin-cache
-          - --gremlin-operators=comparison,boolean  # Fast subset
+          - --gremlin-operators=comparison,boolean  # Fast subset; the default also runs boundary
           - -x
           - --tb=short
         language: system
         pass_filenames: false
+        verbose: true   # Show the report; pre-commit hides output when a hook passes
         stages: [pre-commit]
         # Only run when Python source files change
         files: ^src/.*\.py$
@@ -116,7 +128,8 @@ Add configuration optimized for pre-commit:
 ```toml
 [tool.pytest-gremlins]
 paths = ["src"]
-# Use fewer operators for speed during development
+# Use fewer operators for speed during development.
+# The default is ["comparison", "boundary"]; this set swaps boundary for boolean.
 operators = ["comparison", "boolean"]
 ```
 
@@ -180,17 +193,37 @@ SKIP=gremlins-quick git commit -m "feat: quick fix"
    git commit -m "test: verify pre-commit hook"
    ```
 
-3. Observe the mutation testing output
-
-4. If mutations survive, review the report to understand test gaps:
+3. Read the hook's output. With `verbose: true`, pre-commit prints the report even though the hook passed.
+   This is a real run on a small project, trimmed to the lines that matter:
 
    ```text
-   gremlins (incremental)..............................................Passed
+   gremlins (incremental)...................................................Passed
    - hook id: gremlins-quick
+   - duration: 5.6s
 
-   Zapped: 8 gremlins (80%)
-   Survived: 2 gremlins (20%)
+   ...
+   Zapped: 2 gremlins (67%)
+   Survived: 1 gremlins (33%)
+
+   Mutation score: 66.6%
+   ...
+   Top surviving gremlins:
+     /path/to/project/src/shop/pricing.py:2 >= to >              (comparison)
+
+   Run with --gremlin-report=html for detailed report.
    ```
+
+   The hook reports `Passed` although a gremlin survived, because surviving gremlins don't change pytest's exit
+   code. Read the survivors list, then add or strengthen a test for each one.
+
+   Without `verbose: true`, the same run prints only the first line, `gremlins (incremental)....Passed`, and none
+   of the report.
+
+To make a commit fail on the score, the hook needs a step that reads `summary.percentage` from
+`coverage/gremlins/gremlins.json` and exits 1 below your threshold, as the
+[GitHub Actions workflow](ci-integration.md#github-actions) does. That file exists only when the run passes
+`--gremlin-report=json`. `--gremlin-min-completeness-pct` does not gate the score. It fails a run where too few
+gremlins reached a verdict.
 
 ## Troubleshooting
 
@@ -259,21 +292,49 @@ Pre-commit uses a subset of operators for speed. CI should run the full suite:
 
 ## Advanced: Staged Files Only
 
-Run mutation testing only on staged Python files:
+Run mutation testing only on staged Python files. Put the logic in a script. An empty target list would make
+pytest-gremlins mutate the default paths, so the script exits early when nothing under `src/` is staged.
+
+Create `scripts/gremlins-staged.sh` and make it executable with `chmod +x`:
+
+```bash
+#!/bin/sh
+set -eu
+
+# Staged, added or modified Python files under src/, joined with commas
+TARGETS=$(git diff --cached --name-only --diff-filter=AM -- 'src/*.py' | paste -sd, -)
+
+if [ -z "$TARGETS" ]; then
+    echo "No staged source files to mutate"
+    exit 0
+fi
+
+exec pytest --gremlins --gremlin-cache "--gremlin-targets=$TARGETS"
+```
+
+Then add the hook:
 
 ```yaml
 - repo: local
   hooks:
     - id: gremlins-staged
       name: gremlins (staged files)
-      entry: >
-        bash -c 'pytest --gremlins --gremlin-cache
-        --gremlin-targets=$(git diff --cached --name-only --diff-filter=AM
-        | grep "\.py$" | grep "^src/" | tr "\n" ",")'
+      entry: scripts/gremlins-staged.sh
       language: system
       pass_filenames: false
+      verbose: true
       stages: [pre-commit]
       files: ^src/.*\.py$
+```
+
+With nothing staged under `src/`, the hook ends at once:
+
+```text
+gremlins (staged files)..................................................Passed
+- hook id: gremlins-staged
+- duration: 0.07s
+
+No staged source files to mutate
 ```
 
 ## Advanced: Different Hooks for Different Stages

@@ -58,19 +58,22 @@ myapi/
 ### Install Dependencies
 
 ```bash
-pip install pytest-gremlins pytest-asyncio httpx
+pip install pytest-gremlins pytest-asyncio httpx pytest-mock
 ```
 
 Or with uv:
 
 ```bash
-uv add pytest-gremlins pytest-asyncio httpx
+uv add pytest-gremlins pytest-asyncio httpx pytest-mock
 ```
+
+`pytest-mock` provides the `mocker` fixture used in [Slow async tests](#slow-async-tests-during-mutation-testing).
 
 ### pyproject.toml
 
 Create or update `pyproject.toml`:
 
+<!-- recipe: fastapi file pyproject.toml -->
 ```toml
 [project]
 name = "myapi"
@@ -88,6 +91,7 @@ dev = [
     "pytest-asyncio>=0.23.0",
     "pytest-gremlins>=1.12",
     "httpx>=0.26.0",
+    "pytest-mock>=3.12.0",
 ]
 
 [tool.pytest.ini_options]
@@ -108,9 +112,6 @@ exclude = [
 
     # Main app setup is boilerplate
     "**/main.py",
-
-    # Cache and generated
-    "**/__pycache__/*",
 ]
 ```
 
@@ -118,6 +119,7 @@ exclude = [
 
 Create `tests/conftest.py`:
 
+<!-- recipe: fastapi file tests/conftest.py -->
 ```python
 """Pytest configuration for FastAPI mutation testing."""
 
@@ -129,17 +131,20 @@ from fastapi.testclient import TestClient
 from httpx import AsyncClient, ASGITransport
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from myapi.main import app
 from myapi.dependencies import get_db
 from myapi.models import Base
 
 
-# Test database setup
-SQLALCHEMY_DATABASE_URL = 'sqlite:///./test.db'
+# Test database setup: in-memory SQLite. StaticPool gives every connection the
+# same in-memory database, and each pytest process builds its own copy, so
+# parallel gremlin workers never share state.
 engine = create_engine(
-    SQLALCHEMY_DATABASE_URL,
+    'sqlite://',
     connect_args={'check_same_thread': False},
+    poolclass=StaticPool,
 )
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
@@ -222,10 +227,22 @@ def test_user(db_session: Session) -> dict[str, Any]:
     }
 ```
 
+Do not point the test engine at a file such as `sqlite:///./test.db`. Mutation runs start many pytest processes, and
+with `-n` or `--gremlin-parallel` several run at once. They would share the file, and one process's `drop_all` would
+remove the tables under the others. The
+[configuration guide](../guide/configuration.md#parallel-coverage-pre-scan) gives the same rule for the coverage
+pre-scan: tests must not share a database, port or temp file. If you need a file, build the path per process from
+`tmp_path_factory`.
+
 ### Example: Service Tests
+
+The service and async examples use `myapi.services.user_service`, `myapi.services.external` and
+`myapi.services.batch`. The project structure above lists only `user_service.py`; add the other two modules to your
+own project or treat those examples as illustrations of the test style.
 
 Create `tests/test_services/test_user_service.py`:
 
+<!-- recipe: fastapi file tests/test_services/test_user_service.py -->
 ```python
 """Tests for UserService - designed for mutation testing."""
 
@@ -242,6 +259,7 @@ class TestUserServiceCreate:
     async def test_create_user_hashes_password(self):
         """Password is hashed before storage."""
         mock_repo = Mock()
+        mock_repo.get_by_email = AsyncMock(return_value=None)  # No existing user
         mock_repo.create = AsyncMock(return_value={'id': 1, 'email': 'test@example.com'})
         mock_hasher = Mock()
         mock_hasher.hash = Mock(return_value='hashed_password')
@@ -256,6 +274,7 @@ class TestUserServiceCreate:
     async def test_create_user_returns_user_without_password(self):
         """Created user response excludes password."""
         mock_repo = Mock()
+        mock_repo.get_by_email = AsyncMock(return_value=None)
         mock_repo.create = AsyncMock(return_value={
             'id': 1,
             'email': 'test@example.com',
@@ -360,10 +379,10 @@ class TestUserServiceAuthenticate:
 
 Create `tests/test_routers/test_users.py`:
 
+<!-- recipe: fastapi file tests/test_routers/test_users.py -->
 ```python
 """Tests for user API endpoints - designed for mutation testing."""
 
-import pytest
 from fastapi import status
 
 
@@ -408,7 +427,8 @@ class TestCreateUser:
             json={'email': 'not-an-email', 'password': 'securepass123'},
         )
 
-        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        # 422 literal: Starlette renamed the HTTP_422 constant, so the literal works on every version
+        assert response.status_code == 422
 
     def test_create_user_short_password_returns_422(self, client):
         """Short password returns 422."""
@@ -417,7 +437,7 @@ class TestCreateUser:
             json={'email': 'new@example.com', 'password': '123'},
         )
 
-        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert response.status_code == 422
 
     def test_create_duplicate_email_returns_400(self, client, test_user):
         """Duplicate email returns 400."""
@@ -493,30 +513,49 @@ class TestListUsers:
             offset_users = response2.json()
 
             assert len(offset_users) == len(all_users) - 1
+
+
+class TestListUsersAsync:
+    """Tests that use the async client."""
+
+    async def test_list_users_returns_200(self, async_client):
+        """The async client reaches the same endpoint."""
+        response = await async_client.get('/users/')
+
+        assert response.status_code == status.HTTP_200_OK
 ```
 
 ### Example: Async Tests
 
-For testing async code directly:
+For testing async code directly, create `tests/test_services/test_async_operations.py`:
 
+<!-- recipe: fastapi file tests/test_services/test_async_operations.py -->
 ```python
 """Tests for async functions."""
 
 import pytest
 
 
+@pytest.fixture
+def mock_external_api(mocker):
+    """Replace the weather API call so the test never touches the network."""
+    return mocker.patch(
+        'myapi.services.external.fetch_weather',
+        return_value={'temperature': 18, 'conditions': 'cloudy'},
+    )
+
+
 class TestAsyncOperations:
     """Tests for async operations."""
 
-    async def test_fetch_external_data_returns_result(self):
-        """External data fetch returns parsed result."""
+    async def test_fetch_external_data_returns_result(self, mock_external_api):
+        """External data fetch returns the parsed result."""
         from myapi.services.external import fetch_weather
 
-        # Using mock or test double
         result = await fetch_weather(city='London', api_key='test')
 
-        assert 'temperature' in result
-        assert 'conditions' in result
+        assert result == {'temperature': 18, 'conditions': 'cloudy'}
+        mock_external_api.assert_awaited_once_with(city='London', api_key='test')
 
     async def test_batch_process_handles_empty_list(self):
         """Batch processor handles empty input."""
@@ -539,18 +578,21 @@ class TestAsyncOperations:
 
 1. Verify pytest-asyncio works:
 
+   <!-- recipe: fastapi run -->
    ```bash
    pytest tests/ -v
    ```
 
 2. Run mutation testing:
 
+   <!-- recipe: fastapi run -->
    ```bash
    pytest --gremlins
    ```
 
 3. Generate HTML report:
 
+   <!-- recipe: fastapi run -->
    ```bash
    pytest --gremlins --gremlin-report=html
    ```
@@ -624,19 +666,21 @@ Async tests can be slow. Optimize with:
    ```python
    @pytest.fixture
    def mock_external_api(mocker):
-       return mocker.patch('myapi.services.external.fetch_data', return_value={'data': 'mocked'})
+       return mocker.patch('myapi.services.external.fetch_weather', return_value={'temperature': 18})
    ```
 
 3. Run subset of operators:
 
+   <!-- recipe: fastapi run -->
    ```bash
    pytest --gremlins --gremlin-operators=comparison
    ```
 
 ## Pydantic Model Testing
 
-While we exclude schemas from mutation, you can still test validation:
+While we exclude schemas from mutation, you can still test validation. Create `tests/test_schemas.py`:
 
+<!-- recipe: fastapi file tests/test_schemas.py -->
 ```python
 """Tests for Pydantic schemas."""
 
@@ -668,3 +712,12 @@ class TestUserCreateSchema:
 
         assert 'password' in str(exc_info.value)
 ```
+
+Run them with the rest of the suite, or on their own:
+
+<!-- recipe: fastapi run -->
+```bash
+pytest tests/test_schemas.py
+```
+
+<!-- cspell:ignore poolclass -->

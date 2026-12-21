@@ -5,17 +5,24 @@ Complete CI/CD configurations for running pytest-gremlins in your pipelines.
 !!! tip "Prefer the GitHub Action?"
     If you use GitHub Actions, the easiest way to add mutation testing is the
     [`pytest-gremlins-action`](github-action.md). It installs pytest-gremlins, runs it,
-    and ratchets the mutation score in a single step. Its cache step currently caches
-    nothing (see [Caching](github-action.md#caching)). The manual workflows below are for
+    and ratchets the mutation score in a single step, with the cache rules below built in
+    (see [Caching](github-action.md#caching)). The manual workflows below are for
     teams that need more control or use a different CI platform.
 
 !!! note "pytest-gremlins has no score threshold"
-    There is no threshold setting in `pyproject.toml` or on the command line. Surviving
-    gremlins don't change pytest's exit code. The only result-based failure is an exceeded
-    pardon limit (`--strict-pardons`, `--gremlin-max-pardons-pct`, `--max-pardons`), which
-    exits 1.
+    There is no score threshold in `pyproject.toml` or on the command line. Surviving
+    gremlins don't change pytest's exit code. Two kinds of result exit 1: an exceeded pardon
+    limit (`--strict-pardons`, `--gremlin-max-pardons-pct`, `--max-pardons`), and, when you opt
+    in, a run where too few gremlins reached a verdict
+    ([`--gremlin-min-completeness-pct`](../guide/configuration.md#completeness-gate)).
     To fail CI on a low score, read `summary.percentage` from the JSON report in a separate
     step, as the GitHub Actions example below does.
+
+!!! warning "Check completeness before the score"
+    A gremlin that errors has no verdict. A run where every gremlin errored exits 0 without a
+    gate, and a score check then reads 0% and blames the tests. Set
+    `--gremlin-min-completeness-pct` so a run that could not evaluate its gremlins fails as a run,
+    before any score check reads its numbers.
 
 ## How Caching Works in CI
 
@@ -38,12 +45,13 @@ the inner cache instantly.
 
 ### Why `if: always()` on cache save
 
-If the mutation score falls below the threshold in your score check step, that step fails and
-the job exits non-zero. Without explicit handling, CI skips the cache save. The next run starts
-cold and re-analyzes everything — even the code that didn't change.
+If the completeness gate fails the mutation step, or the mutation score falls below the threshold
+in your score check step, that step fails and the job exits non-zero. Without explicit handling, CI
+skips the cache save. The next run starts cold and re-analyzes everything — even the code that
+didn't change.
 
-Save the cache with `if: always()` so that a failing score gate preserves the warm cache.
-Subsequent runs only re-test what changed.
+Save the cache with `if: always()` so that a failing completeness or score gate preserves the warm
+cache. Subsequent runs only re-test what changed.
 
 ---
 
@@ -51,8 +59,8 @@ Subsequent runs only re-test what changed.
 
 ### Goal
 
-Run mutation testing on every PR and fail the job if the mutation score drops below a threshold
-that the workflow checks.
+Run mutation testing on every PR. Fail the job if too few gremlins reach a verdict, then if the
+mutation score drops below a threshold that the workflow checks.
 
 ### Prerequisites
 
@@ -63,8 +71,9 @@ that the workflow checks.
 ### Steps
 
 1. Create the workflow file at `.github/workflows/mutation.yml`
-2. Set the minimum score in its "Check mutation score" step (80 in the example)
-3. Push changes and verify the workflow runs
+2. Set the minimum completeness on the mutation step (95 in the example)
+3. Set the minimum score in its "Check mutation score" step (80 in the example)
+4. Push changes and verify the workflow runs
 
 ### Configuration
 
@@ -115,14 +124,21 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gremlins-
 
+      # --gremlin-min-completeness-pct=95 exits 1 if under 95% of gremlins reach a verdict
       - name: Run mutation testing
         run: |
           pytest --gremlins \
             --gremlin-report=html,json \
-            --gremlin-cache
+            --gremlin-cache \
+            --gremlin-min-completeness-pct=95
 
       - name: Check mutation score
         run: |
+          STATUS=$(jq -r '.summary.evaluation_status' coverage/gremlins/gremlins.json)
+          if [ "$STATUS" = "no_eligible_gremlins" ]; then
+            echo "No eligible gremlins: there is no mutation score to check"
+            exit 0
+          fi
           SCORE=$(jq '.summary.percentage' coverage/gremlins/gremlins.json)
           echo "Mutation score: $SCORE%"
           if (( $(echo "$SCORE < 80" | bc -l) )); then
@@ -132,7 +148,7 @@ jobs:
 
       - name: Save gremlins cache
         uses: actions/cache/save@v4
-        if: always()   # Save even if the score check fails
+        if: always()   # Save even if the completeness gate or the score check fails
         with:
           path: .gremlins_cache
           key: ${{ runner.os }}-gremlins-${{ hashFiles('src/**/*.py', 'tests/**/*.py', 'pyproject.toml') }}
@@ -149,7 +165,11 @@ jobs:
 Note: The restore and save steps use `actions/cache/restore` and `actions/cache/save` separately,
 not the combined `actions/cache`. The combined action ties the save to the step's success condition,
 which means `if: always()` cannot be applied independently. The split approach lets the save run
-regardless of whether the score check passed.
+regardless of whether the completeness gate and the score check passed.
+
+The completeness gate runs first. When it fails, the mutation step exits 1, the score check is
+skipped, and the job reports a run that could not evaluate its gremlins instead of a low score.
+The reports are written before the gate sets the exit code, so the upload step still has them.
 
 The cache key includes `pyproject.toml` because operator configuration lives there — changing which
 operators run changes mutation results, so the old cache is invalid.
@@ -171,7 +191,8 @@ exclude = [
 1. Push a commit to trigger the workflow
 2. Check the Actions tab for the "Mutation Testing" workflow
 3. Verify the mutation report artifact is uploaded
-4. Check that the "Check mutation score" step prints the score
+4. Check that the mutation step prints a `Completeness gate passed:` line
+5. Check that the "Check mutation score" step prints the score
 
 This workflow doesn't comment on PRs. The [GitHub Action](github-action.md) does.
 
@@ -190,15 +211,39 @@ jobs:
 # Option 2: Run only on changed files
 - name: Get changed files
   id: changed
-  uses: tj-actions/changed-files@v41
+  uses: tj-actions/changed-files@v47
   with:
     files: |
       src/**/*.py
+    separator: ","
 
 - name: Run mutation testing
   if: steps.changed.outputs.any_changed == 'true'
+  env:
+    CHANGED_FILES: ${{ steps.changed.outputs.all_changed_files }}
   run: |
-    pytest --gremlins ${{ steps.changed.outputs.all_changed_files }}
+    pytest --gremlins --gremlin-targets="$CHANGED_FILES"
+```
+
+File names come from the pull request, so the snippet passes them through `env:` and reads them as a shell variable.
+Writing `${{ ... }}` straight into `run:` pastes the names into the script before the shell parses it, and a file named
+`src/$(cmd).py` would then run `cmd`.
+
+The changed files go to `--gremlin-targets`, which takes a comma-separated list of source paths to mutate.
+Don't pass them as bare arguments: pytest reads those as test paths, collects nothing and ends with
+`no tests ran`. The `separator: ","` input makes the action join the files with commas instead of spaces.
+Pin the action to a full commit SHA, as GitHub recommends for third-party actions.
+
+For two changed files, the step runs this command, and the run mutates only those files. The output below is
+illustrative, not captured from a real run:
+
+```console
+$ pytest --gremlins --gremlin-targets=src/shop/pricing.py,src/shop/other.py
+...
+Zapped: 10 gremlins (77%)
+Survived: 3 gremlins (23%)
+
+Mutation score: 76.9%
 ```
 
 ---
@@ -269,7 +314,8 @@ mutation-testing:
         - pyproject.toml
     paths:
       - .gremlins_cache/
-    policy: pull-push     # Restore before job, save after (even on failure)
+    policy: pull-push     # Restore before the job, save after it
+    when: always          # Save even if the job fails; the default is on_success
   artifacts:
     paths:
       - coverage/gremlins/
@@ -295,14 +341,22 @@ mutation-quick:
     paths:
       - .gremlins_cache/
     policy: pull-push
+    when: always
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   allow_failure: true
 ```
 
 GitLab's `cache.key.files` accepts a list of files and computes a hash of their contents natively.
-This is equivalent to GitHub's `hashFiles()`. Using `policy: pull-push` restores the cache before
-the job starts and saves it after the job finishes, including on failure.
+This is equivalent to GitHub's `hashFiles()`. GitLab accepts at most two entries under `files`, so
+the example lists one glob and `pyproject.toml`. The glob also matches your test files, which keeps the
+key tied to both source and tests.
+
+`policy: pull-push` restores the cache before the job starts and saves it after the job finishes.
+GitLab's `cache:when` defaults to `on_success`, so on its own the save is skipped when the job fails,
+for example when the completeness gate or a pardon limit exits 1. The next run then starts cold.
+`when: always` saves the cache whether or not the job succeeds, which is the GitLab form of
+`if: always()` above.
 
 Add to `pyproject.toml`:
 
@@ -444,9 +498,9 @@ jobs:
       - run:
           name: Split mutation testing
           command: |
-            FILES=$(find src -name "*.py" | circleci tests split)
+            FILES=$(find src -name '*.py' | circleci tests split | paste -sd, -)
             pytest --gremlins \
-              --gremlin-targets=$FILES \
+              "--gremlin-targets=$FILES" \
               --gremlin-report=html \
               --gremlin-cache
       - save-gremlin-cache
@@ -485,6 +539,11 @@ workflows:
           requires:
             - test
 ```
+
+`circleci tests split` prints one file per line, but `--gremlin-targets` takes a comma-separated list. The
+`paste -sd, -` joins the lines with commas, and the quotes keep the value as one argument. With a newline-separated
+list, pytest-gremlins reports `No gremlins found: no source paths were discovered`. With the list unquoted, the
+shell splits it, pytest reads the extra files as test paths, and the run ends with `no tests ran`.
 
 Note: by default, CircleCI runs no further steps in a job after a step fails. If the mutation
 step exits non-zero (for example, an exceeded pardon limit), a plain `save_cache` step after it
@@ -605,7 +664,8 @@ Apply mutation testing best practices to any CI system.
    - pytest-gremlins caches results in `.gremlins_cache/`
    - Key cache by source and test file hashes, not commit SHA
    - Use `restore-keys` prefix fallback so a file change gets a warm partial cache
-   - Save the cache with `if: always()` (or equivalent) — a failing score check must not discard it
+   - Save the cache with `if: always()` (or equivalent) — a failing completeness gate or score check must not
+     discard it
 
 2. **Use incremental caching**
    - Use `--gremlin-cache` to skip unchanged code
@@ -617,6 +677,11 @@ Apply mutation testing best practices to any CI system.
 
 4. **Store reports as artifacts**
    - Always generate HTML reports for debugging with `--gremlin-report=html`
+
+5. **Check completeness before the score**
+   - Set `--gremlin-min-completeness-pct` (or `min-completeness-pct` in `pyproject.toml`) so a run where gremlins
+     errored fails as a run, not as a low score
+   - Read the score only from a run that passed the gate
 
 ### Recommended Configuration
 

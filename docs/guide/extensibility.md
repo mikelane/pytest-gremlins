@@ -61,7 +61,7 @@ class GremlinOperator(Protocol):
 | Method         | Purpose                                                                         |
 | -------------- | ------------------------------------------------------------------------------- |
 | `name`         | Unique string identifier used in configuration and reports                      |
-| `description`  | Shown in reports and `--help` output                                            |
+| `description`  | Informational only. No report or `--help` output reads it; `get_description()` sets the report text |
 | `can_mutate()` | Fast check - called for every node of an offered type (see below), return `True` only for nodes you handle |
 | `mutate()`     | Generate mutation variants - called only when `can_mutate()` returns `True`     |
 | `get_description(original, mutated)` | Optional - returns the text shown for each gremlin in reports. Without it, or if it raises, or if reading it raises, or returns `None` or an empty or whitespace-only string, a custom gremlin reads `<name> mutation` |
@@ -129,6 +129,10 @@ class StringEmptyOperator:
     def description(self) -> str:
         """Return human-readable description for reports."""
         return 'Replace non-empty string literals with empty strings'
+
+    def get_description(self, original: ast.AST, mutated: ast.AST) -> str:
+        """Return the text reports show for each gremlin this operator creates."""
+        return f'{original.value!r} to {mutated.value!r}'
 
     def can_mutate(self, node: ast.AST) -> bool:
         """Return True if this is a non-empty string constant.
@@ -270,6 +274,13 @@ gremlins appear in the reports under its name (`string-empty`). The name also wo
 pytest --gremlins --gremlin-operators=string-empty
 ```
 
+Because `StringEmptyOperator` defines `get_description()`, a surviving gremlin reads like this:
+
+```text
+Top surviving gremlins:
+  /home/dev/app/src/app/greet.py:2 'Hello, ' to ''      (string-empty)
+```
+
 ### Method 2: Decorator Registration
 
 The default registry also supports a decorator:
@@ -391,7 +402,8 @@ def mutate(self, node: ast.AST) -> list[ast.AST]:
 
 ### Pattern 2: Operator Swapping
 
-Replace one operator with another (like comparison operators):
+Replace one operator with another (like comparison operators). pytest-gremlins calls `mutate()` only after
+`can_mutate()` returns `True`, so `can_mutate()` must reject any node whose operator is not a key of `MUTATIONS`:
 
 ```python
 MUTATIONS = {
@@ -428,7 +440,8 @@ def mutate(self, node: ast.AST) -> list[ast.AST]:
 
 ### Pattern 4: Argument Removal
 
-Remove optional arguments:
+Remove optional arguments. As in Pattern 2, `mutate()` runs only for nodes that `can_mutate()` accepted, so
+`can_mutate()` must check that the node is an `ast.Call`:
 
 ```python
 def mutate(self, node: ast.AST) -> list[ast.AST]:
@@ -514,16 +527,10 @@ Decide whether your operator should target:
 - **All occurrences**: Mutate every matching pattern
 - **Specific contexts**: Only mutate in certain scopes (function bodies, class methods)
 
-```python
-def can_mutate(self, node: ast.AST) -> bool:
-    # Only mutate strings inside function definitions
-    # Requires tracking parent nodes during traversal
-    return (
-        isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and self._is_inside_function(node)
-    )
-```
+`can_mutate()` receives a single node and no parent information, so an operator cannot work out its scope on its
+own. Limiting an operator to certain scopes needs your own pre-pass over the module that records which nodes sit
+in those scopes, or a filter on the `paths` and `exclude` settings. Most operators stay simple and mutate every
+match.
 
 ### Document Your Mutations
 
@@ -780,7 +787,7 @@ Creating custom operators involves:
 2. **Understand your AST targets**: Use `ast.dump()` to explore patterns
 3. **Always deep copy**: Never modify the original AST
 4. **Write thorough tests**: Unit test each method
-5. **Register properly**: Use entry points for packages, `conftest.py` for local use
+5. **Register properly**: Use `conftest.py` for a project's own operators, entry points for operators you ship as a package
 
 Custom operators let you extend pytest-gremlins to catch domain-specific bugs that generic operators
 miss. Start simple, test thoroughly, and iterate based on what bugs you find in your codebase.

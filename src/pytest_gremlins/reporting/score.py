@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
+from enum import StrEnum
+from fractions import Fraction
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -25,7 +27,21 @@ from pytest_gremlins.reporting.results import (
     GremlinResultStatus,
     mutant_timeout_advice,
     scaled_limit_note,
+    suggested_mutant_timeout,
+    suggestion_clause,
 )
+
+
+class EvaluationStatus(StrEnum):
+    """How many of the eligible gremlins reached a verdict (zapped, survived or confirmed timeout)."""
+
+    NO_ELIGIBLE_GREMLINS = 'no_eligible_gremlins'
+    FAILED = 'failed'
+    PARTIAL = 'partial'
+    COMPLETE = 'complete'
+
+
+_STATUSES_WITHOUT_SCORE = frozenset({EvaluationStatus.NO_ELIGIBLE_GREMLINS, EvaluationStatus.FAILED})
 
 
 @dataclass(frozen=True)
@@ -45,6 +61,8 @@ class MutationScore:
             ``None`` when unknown.
         mutant_attempt_timeout: The configured limit before rerun scaling, named alongside the scaled one;
             ``None`` when unknown.
+        slowest_unmutated_seconds: The slowest unmutated confirmation run, named in the timeout warning with a
+            suggested limit; ``None`` when unknown.
     """
 
     total: int
@@ -56,6 +74,7 @@ class MutationScore:
     results: tuple[GremlinResult, ...]
     mutant_timeout: int | None = None
     mutant_attempt_timeout: int | None = None
+    slowest_unmutated_seconds: float | None = None
 
     @classmethod
     def from_results(
@@ -63,6 +82,7 @@ class MutationScore:
         results: Sequence[GremlinResult],
         mutant_timeout: int | None = None,
         mutant_attempt_timeout: int | None = None,
+        slowest_unmutated_seconds: float | None = None,
     ) -> MutationScore:
         """Create a MutationScore from a sequence of GremlinResults.
 
@@ -70,6 +90,7 @@ class MutationScore:
             results: Sequence of GremlinResult objects to aggregate.
             mutant_timeout: Per-gremlin timeout in seconds the run used, named in the timeout warning.
             mutant_attempt_timeout: The limit before rerun scaling, named alongside it when they differ.
+            slowest_unmutated_seconds: The slowest unmutated confirmation run, named in the timeout warning.
 
         Returns:
             MutationScore with counts for each status.
@@ -90,6 +111,7 @@ class MutationScore:
             results=tuple(results),
             mutant_timeout=mutant_timeout,
             mutant_attempt_timeout=mutant_attempt_timeout,
+            slowest_unmutated_seconds=slowest_unmutated_seconds,
         )
 
     @property
@@ -124,7 +146,17 @@ class MutationScore:
             subject = '1 timeout counted as an error, not a kill: without the mutant, its tests'
         else:
             subject = f'{downgraded_count} timeouts counted as errors, not kills: without the mutant, their tests'
-        return f'{subject} do not finish within half the {timeout_label}{scaled_note}. {advice}'
+        return f'{subject} do not finish within half the {timeout_label}{scaled_note}. {advice}{self._slowest_note()}'
+
+    def _slowest_note(self) -> str:
+        """Return the sentence naming the slowest unmutated run and a limit to try, or ``''`` when it is unknown."""
+        if self.slowest_unmutated_seconds is None:
+            return ''
+        note = f' The slowest unmutated run took {self.slowest_unmutated_seconds:.1f}s'
+        limit = self.mutant_attempt_timeout or self.mutant_timeout
+        if limit is None or suggested_mutant_timeout(self.slowest_unmutated_seconds, limit) is None:
+            return f'{note}.'
+        return f'{note}; {suggestion_clause(self.slowest_unmutated_seconds, limit)}.'
 
     @property
     def percentage(self) -> float:
@@ -139,10 +171,93 @@ class MutationScore:
         Returns:
             Mutation score percentage (0.0 to 100.0).
         """
-        effective_total = self.total - self.pardoned
-        if effective_total == 0:
+        if self.eligible == 0:
             return 0.0
-        return (self.zapped + self.timeout) / effective_total * 100
+        return (self.zapped + self.timeout) / self.eligible * 100
+
+    @property
+    def eligible(self) -> int:
+        """Number of gremlins that count toward the score: every one except the pardoned."""
+        return self.total - self.pardoned
+
+    @property
+    def evaluated(self) -> int:
+        """Number of gremlins that reached a verdict: zapped, survived or confirmed timeout.
+
+        Errors have no verdict, and a downgraded timeout is already an error.
+        """
+        return self.zapped + self.survived + self.timeout
+
+    @property
+    def completeness(self) -> float | None:
+        """Percentage of eligible gremlins that reached a verdict, or ``None`` when none were eligible."""
+        if self.eligible == 0:
+            return None
+        return self.evaluated / self.eligible * 100
+
+    def meets_completeness(self, minimum: float) -> bool | None:
+        """Whether the share of eligible gremlins that reached a verdict is at least ``minimum``.
+
+        Compares the counts, not the rounded percentage, so reaching the minimum exactly passes.
+
+        Args:
+            minimum: The lowest acceptable completeness, from 0 to 100.
+
+        Returns:
+            ``None`` when no gremlin was eligible, because there is nothing to measure; otherwise whether the
+            minimum is met.
+
+        Examples:
+            >>> score = MutationScore(total=100, zapped=29, survived=0, timeout=0, error=71, pardoned=0, results=())
+            >>> score.meets_completeness(29.0)
+            True
+            >>> score.meets_completeness(29.1)
+            False
+            >>> all_pardoned = MutationScore(total=2, zapped=0, survived=0, timeout=0, error=0, pardoned=2, results=())
+            >>> all_pardoned.meets_completeness(1) is None
+            True
+            >>> at_decimal_minimum = MutationScore(total=250, zapped=161, survived=0, timeout=0, error=89, pardoned=0,
+            ...                                    results=())
+            >>> at_decimal_minimum.meets_completeness(64.4)
+            True
+        """
+        if self.eligible == 0:
+            return None
+        # str() gives the decimal the user wrote (64.4 -> 322/5); Fraction(minimum) would use the binary value.
+        exact_minimum = Fraction(str(minimum))
+        return Fraction(self.evaluated * 100) >= exact_minimum * self.eligible
+
+    @property
+    def evaluated_score(self) -> float | None:
+        """Score among gremlins that reached a verdict, or ``None`` when none did.
+
+        Shown next to ``percentage``, never in its place: the gremlins that errored may differ from the ones that ran.
+        """
+        if self.evaluated == 0:
+            return None
+        return (self.zapped + self.timeout) / self.evaluated * 100
+
+    @property
+    def evaluation_status(self) -> EvaluationStatus:
+        """Classify the run: nothing eligible, nothing evaluated, some evaluated, or all evaluated."""
+        if self.eligible == 0:
+            return EvaluationStatus.NO_ELIGIBLE_GREMLINS
+        if self.evaluated == 0:
+            return EvaluationStatus.FAILED
+        if self.evaluated < self.eligible:
+            return EvaluationStatus.PARTIAL
+        return EvaluationStatus.COMPLETE
+
+    @property
+    def reported_score(self) -> float | None:
+        """The score every report shows, or ``None`` when the run has none to show.
+
+        A run where nothing was eligible or nothing reached a verdict has no score: ``percentage`` reads 0.0 there,
+        which would pass for a result.
+        """
+        if self.evaluation_status in _STATUSES_WITHOUT_SCORE:
+            return None
+        return self.percentage
 
     def by_file(self) -> dict[str, MutationScore]:
         """Break down mutation score by file.
@@ -156,7 +271,10 @@ class MutationScore:
 
         return {
             file_path: MutationScore.from_results(
-                file_results, mutant_timeout=self.mutant_timeout, mutant_attempt_timeout=self.mutant_attempt_timeout
+                file_results,
+                mutant_timeout=self.mutant_timeout,
+                mutant_attempt_timeout=self.mutant_attempt_timeout,
+                slowest_unmutated_seconds=self.slowest_unmutated_seconds,
             )
             for file_path, file_results in results_by_file.items()
         }
@@ -182,4 +300,4 @@ class MutationScore:
         Returns:
             List of GremlinResult objects with ERROR status and non-empty error_output.
         """
-        return [r for r in self.results if r.status == GremlinResultStatus.ERROR and r.error_output][:limit]
+        return [r for r in self.results if r.status == GremlinResultStatus.ERROR and r.error_output.strip()][:limit]

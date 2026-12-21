@@ -71,10 +71,23 @@ class StrykerScoreCounts(TypedDict):
     pardoned: int
 
 
-class StrykerScoreSummary(TypedDict):
-    """pytest-gremlins' own score, stored under the schema's free-form ``config`` object."""
+class StrykerEvaluation(TypedDict):
+    """How many of the eligible gremlins reached a verdict, beside the embedded pytest-gremlins score."""
 
-    mutationScore: float
+    status: str
+    eligible: int
+    evaluated: int
+    completeness: float | None
+
+
+class StrykerScoreSummary(TypedDict):
+    """pytest-gremlins' own score, stored under the schema's free-form ``config`` object.
+
+    ``mutationScore`` is ``None`` for a failed run, which has no score.
+    """
+
+    mutationScore: float | None
+    evaluation: StrykerEvaluation
     counts: StrykerScoreCounts
     note: str
 
@@ -98,7 +111,17 @@ class StrykerReport(TypedDict):
 # ── Internal JSON report format ───────────────────────────────────────
 
 
-class JsonSummary(TypedDict):
+class JsonEvaluation(TypedDict):
+    """How many of the eligible gremlins reached a verdict; shared by the summary and each file entry."""
+
+    eligible: int
+    evaluated: int
+    completeness: float | None
+    evaluated_score: float | None
+    evaluation_status: str
+
+
+class JsonSummary(JsonEvaluation):
     """Summary section of the internal JSON report."""
 
     total: int
@@ -110,12 +133,15 @@ class JsonSummary(TypedDict):
     percentage: float
 
 
-class JsonFileStats(TypedDict):
+class JsonFileStats(JsonEvaluation):
     """Per-file statistics in the internal JSON report."""
 
     total: int
     zapped: int
     survived: int
+    timeout: int
+    error: int
+    pardoned: int
     percentage: float
 
 
@@ -145,6 +171,7 @@ class JsonTimeoutWarning(TypedDict):
 class JsonReport(TypedDict):
     """Top-level internal JSON report structure."""
 
+    schema_version: int
     summary: JsonSummary
     files: dict[str, JsonFileStats]
     results: list[JsonResultEntry]

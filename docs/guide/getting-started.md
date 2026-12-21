@@ -1,6 +1,6 @@
 # Getting Started
 
-This guide will help you get pytest-gremlins up and running with your project in under five minutes.
+This guide will help you get pytest-gremlins up and running with your project quickly.
 
 ## What is Mutation Testing?
 
@@ -38,14 +38,6 @@ uv add --dev pytest-gremlins
 
 ```bash
 poetry add --group dev pytest-gremlins
-```
-
-### Using pipx (for CLI tools)
-
-If you want to run pytest-gremlins across multiple projects without installing it in each:
-
-```bash
-pipx install pytest-gremlins
 ```
 
 ### Verifying Installation
@@ -161,6 +153,8 @@ with the project directory shortened to `/home/you/calc`):
 Zapped: 9 gremlins (75%)
 Survived: 3 gremlins (25%)
 
+Mutation score: 75.0%
+
 Top surviving gremlins:
   /home/you/calc/calculator.py:8 > to >=              (comparison)
   /home/you/calc/calculator.py:8 boundary shift +/-1  (boundary)
@@ -178,7 +172,7 @@ Each survivor line shows the location, what the gremlin changed, and the operato
 |------|---------|
 | **Zapped** | Your tests caught these mutations - good! |
 | **Survived** | Your tests missed these mutations - these are test gaps |
-| **Mutation Score** | `(zapped + timeout) / (total - pardoned)`, as a percentage (higher is better). The console doesn't print it; the `Zapped` percentage is `zapped / total`. The JSON report's `summary.percentage` holds the score. |
+| **Mutation Score** | `(zapped + timeout) / (total - pardoned)`, as a percentage (higher is better). The console prints it as `Mutation score:` after the counts (rounded down, so a run with a survivor never shows `100.0%`); the `Zapped` percentage is `zapped / total`. The JSON report's `summary.percentage` holds the same score. |
 
 In this example, all three survivors are on line 8, `return n > 0` in `is_positive()`:
 
@@ -215,6 +209,8 @@ Now you should see:
 
 Zapped: 12 gremlins (100%)
 Survived: 0 gremlins (0%)
+
+Mutation score: 100.0%
 
 Run with --gremlin-report=html for detailed report.
 =======================================  =======================================
@@ -266,6 +262,6 @@ Now that you understand the basics:
 | Target specific files | `pytest --gremlins --gremlin-targets=src/mymodule.py` |
 | Generate HTML report | `pytest --gremlins --gremlin-report=html` |
 | Use caching | `pytest --gremlins --gremlin-cache` |
-| Parallel execution (xdist) | `pytest --gremlins -n auto` |
+| Parallel execution (xdist) | `pytest --gremlins -n 4` (needs `pip install pytest-xdist`) |
 | Parallel execution (built-in) | `pytest --gremlins --gremlin-parallel` |
 | Use specific operators | `pytest --gremlins --gremlin-operators=comparison,boolean` |

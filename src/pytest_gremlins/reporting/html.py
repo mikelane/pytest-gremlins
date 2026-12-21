@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
@@ -27,7 +28,13 @@ from pytest_gremlins.reporting.history import (
     append_history_entry,
     load_history,
 )
+from pytest_gremlins.reporting.percent_format import (
+    FLOAT_ERROR_ALLOWANCE,
+    floor_percent,
+    floor_to,
+)
 from pytest_gremlins.reporting.results import GremlinResultStatus
+from pytest_gremlins.reporting.score import EvaluationStatus
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +50,8 @@ class ChartData(TypedDict):
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from pytest_gremlins.instrumentation.gremlin import Gremlin
     from pytest_gremlins.reporting.results import GremlinResult
     from pytest_gremlins.reporting.score import MutationScore
@@ -57,6 +66,123 @@ __all__ = [
 _SCORE_GREEN_THRESHOLD = 80
 _SCORE_AMBER_THRESHOLD = 60
 _HISTORY_MIN_ENTRIES_FOR_CHART = 2
+_HISTORY_RUNS_HEADER = ''.join(
+    f'<th>{name}</th>' for name in ('Run', 'Status', 'Score', 'Evaluated', 'Errors', 'Completeness')
+)
+
+
+def _entries_that_are_objects(entries: Sequence[object]) -> list[HistoryEntry]:
+    """Keep the entries that are JSON objects: a history file edited by hand may hold anything."""
+    return [entry for entry in entries if isinstance(entry, dict)]
+
+
+def _score_text(score: MutationScore) -> str:
+    """The score as the report shows it: ``n/a`` for a run that has none, never ``0%``."""
+    reported_score = score.reported_score
+    if reported_score is None:
+        return 'n/a'
+    return f'{floor_percent(reported_score, 0)}%'
+
+
+def _errored_pointer(score: MutationScore) -> str:
+    """Say how many gremlins errored and where the report lists them."""
+    noun = 'gremlin' if score.error == 1 else 'gremlins'
+    return f'{score.error} {noun} errored: see Errored Gremlins below.'
+
+
+def _evaluation_note(score: MutationScore) -> str:
+    """One sentence saying why a run's score is missing or provisional, or ``''`` for a complete run."""
+    if score.evaluation_status is EvaluationStatus.NO_ELIGIBLE_GREMLINS:
+        return 'No gremlin was eligible: every gremlin was pardoned or none was generated, so there is no score.'
+    if score.evaluation_status is EvaluationStatus.FAILED:
+        return (
+            f'The run failed: none of the {score.eligible} eligible gremlins reached a verdict, so there is no score. '
+            f'{_errored_pointer(score)}'
+        )
+    if score.evaluation_status is EvaluationStatus.PARTIAL:
+        return (
+            f'The run is partial: {score.evaluated} of {score.eligible} eligible gremlins '
+            f'({floor_percent(score.completeness)}%) reached a verdict. The score counts the rest as not caught. '
+            f'Score among evaluated gremlins: {floor_percent(score.evaluated_score)}%. '
+            f'{_errored_pointer(score)}'
+        )
+    return ''
+
+
+def _readable_number(value: object) -> float | None:
+    """The value as a float when a percentage can be shown for it, else ``None``.
+
+    ``None`` stands for a non-number, a huge integer and ``nan`` or infinity. ``bool`` is not a number here: it
+    subclasses ``int`` in Python, but ``true`` is not a number to the chart script's ``typeof value === 'number'``,
+    and the two must agree on which runs are plotted.
+    """
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _has_score(entry: HistoryEntry) -> bool:
+    """Whether a history entry carries a plottable score: a failed run's is ``None``, an edited file's may be absent."""
+    return _readable_number(entry.get('score')) is not None
+
+
+def _or_not_available(value: object) -> object:
+    """Show a missing or explicitly ``null`` history field as ``n/a`` instead of ``None``."""
+    return 'n/a' if value is None else value
+
+
+def _is_failed_run(entry: HistoryEntry) -> bool:
+    """Whether a history entry records a failed run: every eligible gremlin errored."""
+    return str(entry.get('evaluation_status')) == EvaluationStatus.FAILED.value
+
+
+def _is_partial_run(entry: HistoryEntry) -> bool:
+    """Whether a history entry records a partial run: some eligible gremlins errored."""
+    return str(entry.get('evaluation_status')) == EvaluationStatus.PARTIAL.value
+
+
+def _plural(count: int, singular: str, plural: str) -> str:
+    return singular if count == 1 else plural
+
+
+def _trend_notes(*, not_objects: int, failed: int, unreadable: int, partial_plotted: int) -> str:
+    """One plain note per kind of run the trend leaves out or draws differently; nothing for a kind with no runs."""
+    skipped = []
+    if failed:
+        skipped.append(
+            f'{failed} failed {_plural(failed, "run is", "runs are")} not plotted: no gremlin reached a verdict. '
+            f'{_plural(failed, "It stays", "They stay")} in the run list below.'
+        )
+    if unreadable:
+        skipped.append(
+            f'{unreadable} history {_plural(unreadable, "entry has", "entries have")} no readable score and '
+            f'{_plural(unreadable, "is", "are")} not plotted.'
+        )
+    if not_objects:
+        skipped.append(
+            f'{not_objects} history '
+            f'{_plural(not_objects, "entry is not a JSON object", "entries are not JSON objects")} '
+            f'and {_plural(not_objects, "is", "are")} ignored.'
+        )
+    notes = [f'<p class="history-skipped">{text}</p>' for text in skipped]
+    if partial_plotted:
+        notes.append(
+            f'<p class="history-note">{partial_plotted} partial {_plural(partial_plotted, "run is", "runs are")} '
+            f'plotted with {_plural(partial_plotted, "a provisional score", "provisional scores")} (orange).</p>'
+        )
+    return ''.join(notes)
+
+
+def _format_percent(value: object, missing: str) -> str:
+    """Format a history percentage to one decimal place, or return *missing* when the entry has no number."""
+    number = _readable_number(value)
+    if number is None:
+        return missing
+    return f'{floor_percent(number)}%'
 
 
 def resolve_html_output_path(rootdir: Path, html_dir: Path | None) -> Path:
@@ -498,6 +624,20 @@ class HtmlReporter:
 
         .no-history { color: var(--text-secondary); font-style: italic; padding: 16px 0; }
 
+        .evaluation-note { color: var(--text-secondary); margin: 12px 0 0; }
+
+        .history-skipped, .history-note { color: var(--text-secondary); margin: 12px 0 0; }
+
+        .history-runs { margin-top: 12px; }
+
+        .history-runs table { width: 100%; border-collapse: collapse; }
+
+        .history-runs th, .history-runs td {
+            text-align: left;
+            padding: 6px 10px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
         @media (max-width: 600px) {
             body { padding: 12px; }
             .container { padding: 16px; }
@@ -534,13 +674,17 @@ class HtmlReporter:
         Returns:
             JavaScript string that creates all Chart.js charts.
         """
-        pct = score.percentage
-        if pct >= _SCORE_GREEN_THRESHOLD:
-            gauge_color = '#4caf50'
+        reported_score = score.reported_score
+        pct = reported_score if reported_score is not None else 0.0
+        ring = floor_to(pct)
+        if reported_score is None:
+            gauge_colors = 'borderColor, borderColor'
+        elif pct >= _SCORE_GREEN_THRESHOLD:
+            gauge_colors = "'#4caf50', borderColor"
         elif pct >= _SCORE_AMBER_THRESHOLD:
-            gauge_color = '#ffa726'
+            gauge_colors = "'#ffa726', borderColor"
         else:
-            gauge_color = '#ef5350'
+            gauge_colors = "'#ef5350', borderColor"
 
         file_labels = json.dumps(chart_data['file_labels'])
         file_scores = json.dumps(chart_data['file_scores'])
@@ -559,8 +703,8 @@ class HtmlReporter:
                     type: 'doughnut',
                     data: {{
                         datasets: [{{
-                            data: [{pct:.1f}, {100 - pct:.1f}],
-                            backgroundColor: ['{gauge_color}', borderColor],
+                            data: [{ring:.1f}, {100 - ring:.1f}],
+                            backgroundColor: [{gauge_colors}],
                             borderWidth: 0,
                         }}]
                     }},
@@ -665,14 +809,18 @@ class HtmlReporter:
         Emitted for every report, including runs with no gremlins tested, because the
         history box is rendered whenever there are two or more entries.
         """
-        return """
+        script = """
         window.addEventListener('load', function() {
             var textColor = getComputedStyle(document.documentElement).getPropertyValue('--text-primary').trim();
             var borderColor = getComputedStyle(document.documentElement).getPropertyValue('--border-color').trim();
 
+            function floorTenth(x) { return Math.floor(x * 10 + __ALLOWANCE__) / 10; }
+
             var histEl = document.getElementById('historyChart');
             if (histEl) {
-                var entries = JSON.parse(histEl.dataset.history || '[]');
+                var entries = JSON.parse(histEl.dataset.history || '[]').filter(function(e) {
+                    return typeof e.score === 'number';
+                });
                 if (entries.length >= 2) {
                     new Chart(histEl, {
                         type: 'line',
@@ -680,9 +828,12 @@ class HtmlReporter:
                             labels: entries.map(function(e) { return e.timestamp.substring(0, 10); }),
                             datasets: [{
                                 label: 'Mutation Score %',
-                                data: entries.map(function(e) { return e.score; }),
+                                data: entries.map(function(e) { return floorTenth(e.score); }),
                                 borderColor: '#4caf50',
                                 backgroundColor: 'rgba(76, 175, 80, 0.1)',
+                                pointBackgroundColor: entries.map(function(e) {
+                                    return e.evaluation_status === '__PARTIAL_STATUS__' ? '#ff9800' : '#4caf50';
+                                }),
                                 tension: 0.3,
                                 fill: true,
                             }]
@@ -690,7 +841,16 @@ class HtmlReporter:
                         options: {
                             responsive: true,
                             maintainAspectRatio: false,
-                            plugins: { legend: { labels: { color: textColor } } },
+                            plugins: {
+                                legend: { labels: { color: textColor } },
+                                tooltip: { callbacks: { afterLabel: function(context) {
+                                    var e = entries[context.dataIndex];
+                                    var isPartial = e.evaluation_status === '__PARTIAL_STATUS__';
+                                    if (!isPartial || typeof e.completeness !== 'number') { return ''; }
+                                    var floored = floorTenth(e.completeness).toFixed(1);
+                                    return 'partial run: ' + floored + '% evaluated';
+                                } } }
+                            },
                             scales: {
                                 x: { ticks: { color: textColor }, grid: { color: borderColor } },
                                 y: { min: 0, max: 100, ticks: { color: textColor }, grid: { color: borderColor } }
@@ -701,6 +861,9 @@ class HtmlReporter:
             }
         });
         """
+        return script.replace('__PARTIAL_STATUS__', EvaluationStatus.PARTIAL.value).replace(
+            '__ALLOWANCE__', repr(FLOAT_ERROR_ALLOWANCE)
+        )
 
     def _get_expand_collapse_script(self) -> str:
         """Get inline JS for expand-all / collapse-all diff panels."""
@@ -719,13 +882,21 @@ class HtmlReporter:
         Args:
             score: The MutationScore to extract data from.
 
+        Files with no score (nothing eligible, or every eligible gremlin errored) get no bar: they are listed
+        after the chart by ``_render_unscored_files`` instead, so a 0% bar never passes for a result. Scored
+        files stay sorted from lowest score to highest.
+
         Returns:
             Dictionary with file_labels, file_scores, op_labels, op_total, op_survived.
         """
-        file_scores_map = score.by_file()
-        file_items = sorted(file_scores_map.items(), key=lambda kv: kv[1].percentage)
-        file_labels = [fp for fp, _ in file_items]
-        file_scores_list = [round(fs.percentage, 1) for _, fs in file_items]
+        path_and_score_pairs = [
+            (file_path, file_score.reported_score)
+            for file_path, file_score in score.by_file().items()
+            if file_score.reported_score is not None
+        ]
+        path_and_score_pairs.sort(key=lambda path_and_score: path_and_score[1])
+        file_labels = [file_path for file_path, _ in path_and_score_pairs]
+        file_scores_list = [floor_to(file_score) for _, file_score in path_and_score_pairs]
 
         op_data = _build_operator_data(score)
 
@@ -767,6 +938,9 @@ class HtmlReporter:
                 <div class="stat-label">Pardoned</div>
             </div>"""
 
+        note = _evaluation_note(score)
+        evaluation_note = f'\n        <p class="evaluation-note" role="status">{note}</p>' if note else ''
+
         return f"""
         <div class="summary">
             <div class="stat-card">
@@ -782,10 +956,10 @@ class HtmlReporter:
                 <div class="stat-label">Survived</div>
             </div>{timeout_card}{error_card}{pardoned_card}
             <div class="stat-card">
-                <div class="stat-value">{score.percentage:.0f}%</div>
+                <div class="stat-value">{_score_text(score)}</div>
                 <div class="stat-label">Mutation Score</div>
             </div>
-        </div>
+        </div>{evaluation_note}
         """
 
     def _render_skipped_section(self, skipped_files: dict[str, str] | None) -> str:
@@ -915,12 +1089,12 @@ class HtmlReporter:
             <div class="chart-card">
                 <h3>Mutation Score</h3>
                 <div class="chart-container">
-                    <canvas id="scoreGauge" role="img" aria-label="Mutation score gauge: {score.percentage:.0f}%">
-                        Mutation score: {score.percentage:.0f}%. Chart requires JavaScript.
+                    <canvas id="scoreGauge" role="img" aria-label="Mutation score gauge: {_score_text(score)}">
+                        Mutation score: {_score_text(score)}. Chart requires JavaScript.
                     </canvas>
                 </div>
                 <p style="text-align:center;font-size:1.5em;font-weight:700;color:var(--text-heading);margin:8px 0 0">
-                    {score.percentage:.0f}%
+                    {_score_text(score)}
                 </p>
             </div>
             <div class="chart-card">
@@ -938,6 +1112,7 @@ class HtmlReporter:
                         Per-file mutation scores chart. Chart requires JavaScript.
                     </canvas>
                 </div>
+                {self._render_unscored_files(score)}
             </div>
             <div class="chart-card" style="grid-column: 1 / -1;">
                 <h3>Operator Distribution</h3>
@@ -949,6 +1124,18 @@ class HtmlReporter:
             </div>
         </div>
         """
+
+    def _render_unscored_files(self, score: MutationScore) -> str:
+        """List the files that have no score as ``n/a``, with their error count, in path order."""
+        list_items = []
+        for file_path, file_score in sorted(score.by_file().items()):
+            if file_score.reported_score is not None:
+                continue
+            errored_suffix = f' ({file_score.error} errored)' if file_score.error else ''
+            list_items.append(f'<li>{self._escape_html(file_path)}: n/a{errored_suffix}</li>')
+        if not list_items:
+            return ''
+        return f'<ul class="unscored-files">{"".join(list_items)}</ul>'
 
     def _render_results_table(self, score: MutationScore) -> str:
         """Render the results table with collapsible diff panels."""
@@ -1063,17 +1250,31 @@ class HtmlReporter:
                             </div>
                         </details>"""
 
-    def _render_history_section(self, history: list[HistoryEntry]) -> str:
+    def _render_history_section(self, history: Sequence[object]) -> str:
         """Render the historical trend section.
 
+        A run with no score is left out of the chart, and the section says how many runs it left out and why.
+        Every run, scored or not, stays in the table below with its status and completeness.
+
         Args:
-            history: List of history entry dicts.  Empty list renders the
-                     placeholder; two or more entries render the chart canvas.
+            history: History entries. Entries that are not JSON objects are ignored, and counted in a note. Fewer
+                     than two entries render the placeholder; two or more entries with a score render the chart
+                     canvas.
 
         Returns:
             HTML string for the history section.
         """
-        if len(history) < _HISTORY_MIN_ENTRIES_FOR_CHART:
+        entries = _entries_that_are_objects(history)
+        not_objects = len(history) - len(entries)
+        if not_objects:
+            logger.warning(
+                'Ignoring %d history %s that %s not a JSON object',
+                not_objects,
+                'entry' if not_objects == 1 else 'entries',
+                'is' if not_objects == 1 else 'are',
+                extra=TERMINAL_NOTICE,
+            )
+        if len(entries) < _HISTORY_MIN_ENTRIES_FOR_CHART:
             return """
         <div class="history-section" id="historySection">
             <h2>Historical Trend</h2>
@@ -1081,18 +1282,55 @@ class HtmlReporter:
         </div>
         """
 
-        history_json = self._escape_html(json.dumps(history))
-        return f"""
-        <div class="history-section" id="historySection">
-            <h2>Historical Trend</h2>
-            <div class="chart-container-tall">
+        plotted = [entry for entry in entries if _has_score(entry)]
+        unplotted = [entry for entry in entries if not _has_score(entry)]
+        if len(plotted) < _HISTORY_MIN_ENTRIES_FOR_CHART:
+            chart_html = '<p class="no-history">Not enough scored runs to plot a trend yet.</p>'
+        else:
+            history_json = self._escape_html(json.dumps(entries))
+            chart_html = f"""<div class="chart-container-tall">
                 <canvas id="historyChart" role="img" data-history="{history_json}"
                     aria-label="Historical mutation score trend">
                     Historical mutation score trend chart. Chart requires JavaScript.
                 </canvas>
-            </div>
+            </div>"""
+        notes = _trend_notes(
+            not_objects=not_objects,
+            failed=sum(1 for entry in unplotted if _is_failed_run(entry)),
+            unreadable=sum(1 for entry in unplotted if not _is_failed_run(entry)),
+            partial_plotted=sum(1 for entry in plotted if _is_partial_run(entry)),
+        )
+        return f"""
+        <div class="history-section" id="historySection">
+            <h2>Historical Trend</h2>
+            {chart_html}
+            {notes}
+            {self._render_history_runs(entries)}
         </div>
         """
+
+    def _render_history_runs(self, history: list[HistoryEntry]) -> str:
+        """Render every run with its status, score and completeness; a missing status reads as unknown."""
+        rows = ''.join(self._render_history_run(entry) for entry in history)
+        return f"""<details class="history-runs">
+                <summary>Run details</summary>
+                <table>
+                    <thead><tr>{_HISTORY_RUNS_HEADER}</tr></thead>
+                    <tbody>{rows}</tbody>
+                </table>
+            </details>"""
+
+    def _render_history_run(self, entry: HistoryEntry) -> str:
+        """Render one run as a table row."""
+        timestamp = self._escape_html(str(entry.get('timestamp', ''))[:16].replace('T', ' '))
+        status = self._escape_html(str(entry.get('evaluation_status', 'unknown')))
+        evaluated, eligible = entry.get('evaluated'), entry.get('eligible')
+        evaluated_cell = f'{evaluated} / {eligible}' if evaluated is not None and eligible is not None else 'n/a'
+        return (
+            f'<tr><td>{timestamp}</td><td>{status}</td><td>{_format_percent(entry.get("score"), "&mdash;")}</td>'
+            f'<td>{self._escape_html(evaluated_cell)}</td><td>{self._escape_html(str(_or_not_available(entry.get("error"))))}</td>'
+            f'<td>{_format_percent(entry.get("completeness"), "n/a")}</td></tr>'
+        )
 
     def _escape_html(self, text: str) -> str:
         """Escape HTML special characters."""

@@ -10,8 +10,9 @@ documents it as ``''`` in a code span, the same as an input whose default is the
 
 Exit codes: 0 when they match, 1 on drift (each drift line is printed on stdout with a ``DRIFT:`` prefix),
 2 when either file cannot be read or parsed, or anything unexpected goes wrong (the reason is printed on
-stderr). Exit 2 is never drift: a cookbook whose tables cannot be found fails loudly instead of passing
-vacuously.
+stderr). An action.yml input or output name with a control character (a newline, say) is a parse error, so no
+name can split a drift line or start a line the Actions runner reads as a workflow command. Exit 2 is never
+drift: a cookbook whose tables cannot be found fails loudly instead of passing vacuously.
 """
 
 from __future__ import annotations
@@ -81,9 +82,20 @@ def parse_action(text: str) -> ActionSpec:
     if not isinstance(outputs, dict):
         raise ParseError('action.yml `outputs` is not a mapping')
     return ActionSpec(
-        inputs={str(name): _input_default(str(name), spec) for name, spec in inputs.items()},
-        outputs=frozenset(str(name) for name in outputs),
+        inputs={_printable_name('input', name): _input_default(str(name), spec) for name, spec in inputs.items()},
+        outputs=frozenset(_printable_name('output', name) for name in outputs),
     )
+
+
+def _printable_name(kind: str, name: object) -> str:
+    text = str(name)
+    if not text.isprintable():
+        raise ParseError(f'action.yml {kind} name {text!r} contains a control character')
+    return text
+
+
+def _shown(name: str) -> str:
+    return f'`{name}`' if name.isprintable() else repr(name)
 
 
 def _input_default(name: str, spec: object) -> str:
@@ -167,9 +179,11 @@ def parse_cookbook(markdown: str) -> CookbookSpec:
 
 
 def _compare_names(kind: str, in_action: frozenset[str], in_cookbook: frozenset[str]) -> list[str]:
+    only_in_action = sorted(in_action - in_cookbook)
+    only_in_cookbook = sorted(in_cookbook - in_action)
     return [
-        *(f'{kind} `{name}` is in action.yml but not in the cookbook' for name in sorted(in_action - in_cookbook)),
-        *(f'{kind} `{name}` is in the cookbook but not in action.yml' for name in sorted(in_cookbook - in_action)),
+        *(f'{kind} {_shown(name)} is in action.yml but not in the cookbook' for name in only_in_action),
+        *(f'{kind} {_shown(name)} is in the cookbook but not in action.yml' for name in only_in_cookbook),
     ]
 
 
@@ -179,7 +193,7 @@ def compare(action: ActionSpec, cookbook: CookbookSpec) -> list[str]:
     for name in sorted(set(action.inputs) & set(cookbook.inputs)):
         if action.inputs[name] != cookbook.inputs[name]:
             expected, documented = action.inputs[name], cookbook.inputs[name]
-            drift.append(f'input `{name}` default: action.yml has {expected!r}, cookbook has {documented!r}')
+            drift.append(f'input {_shown(name)} default: action.yml has {expected!r}, cookbook has {documented!r}')
     drift.extend(_compare_names('output', action.outputs, cookbook.outputs))
     return drift
 

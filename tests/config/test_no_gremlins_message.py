@@ -21,6 +21,7 @@ from pytest_gremlins.reporting.results import (
     GremlinResult,
     GremlinResultStatus,
 )
+from pytest_gremlins.reporting.score import MutationScore
 
 pytestmark = pytest.mark.usefixtures('hooks_read_global_session')
 
@@ -147,14 +148,20 @@ class DescribeMutationResultsReport:
     is bypassed and the results display path is exercised.
     """
 
-    def _run_terminal_summary(self, session: GremlinSession) -> list[str]:
-        """Run pytest_terminal_summary and capture written lines."""
+    def _run_terminal_summary(self, session: GremlinSession, *, write_reports: bool = False) -> list[str]:
+        """Run pytest_terminal_summary and capture written lines.
+
+        Report files are written at session finish, before the summary prints where they went, so a test that
+        expects reports asks for them to be written first.
+        """
         lines: list[str] = []
         mock_reporter = MagicMock(spec=TerminalReporter)
         mock_reporter.write_line = lambda text='': lines.append(text)
         mock_reporter.write_sep = lambda char, text: lines.append(f'{char} {text}')
         mock_config = MagicMock()  # pytest.Config sets attrs dynamically; bare-mock: ok
         plugin._set_session(session)
+        if write_reports:
+            plugin._write_file_reports(session, mock_config, MutationScore.from_results(session.results))
         plugin.pytest_terminal_summary(mock_reporter, 0, mock_config)
         return lines
 
@@ -286,7 +293,7 @@ class DescribeMutationResultsReport:
             'pytest_gremlins.plugin._write_html_report',
             return_value=Path('gremlin-report.html'),
         ) as mock_write_html:
-            lines = self._run_terminal_summary(gs)
+            lines = self._run_terminal_summary(gs, write_reports=True)
 
         output = '\n'.join(lines)
         mock_write_html.assert_called_once()
@@ -305,7 +312,7 @@ class DescribeMutationResultsReport:
             'pytest_gremlins.plugin._write_json_report',
             return_value=Path('gremlins.json'),
         ) as mock_write_json:
-            lines = self._run_terminal_summary(gs)
+            lines = self._run_terminal_summary(gs, write_reports=True)
 
         output = '\n'.join(lines)
         mock_write_json.assert_called_once()
@@ -330,7 +337,7 @@ class DescribeMutationResultsReport:
                 return_value=Path('gremlins.json'),
             ) as mock_write_json,
         ):
-            lines = self._run_terminal_summary(gs)
+            lines = self._run_terminal_summary(gs, write_reports=True)
 
         output = '\n'.join(lines)
         mock_write_html.assert_called_once()

@@ -91,6 +91,8 @@ don't need to be removed for `--gremlins`.
 
 ## pytest's Exit Code
 
+The full table of codes is on the [Exit Codes](exit-codes.md) page.
+
 - **Survivors don't fail the run.** pytest's exit code is the same as it would be without
   `--gremlins`, however many gremlins survive. To fail CI on a low score, check
   `summary.percentage` in the [JSON report](reports.md#json-report).
@@ -101,7 +103,16 @@ don't need to be removed for `--gremlins`.
   block mutation testing (v1.10.1).
 - **Pardon checks exit 1.** `--strict-pardons` ends the run with exit code 1 when any gremlin is
   pardoned. `--gremlin-max-pardons-pct` and `--max-pardons` end it with exit code 1 when their
-  limit is exceeded.
+  limit is exceeded. Every failing gate prints its line, so a run that fails two gates shows both.
+- **Gates also apply with `-p no:terminal`.** The pardon and completeness gates are decided when the session
+  finishes, not by the terminal summary. Without the terminal reporter the exit code is the same, and each
+  failing gate's line goes to stderr. The report files are written then too (see
+  [Reports](reports.md#reports-without-the-terminal-reporter)), and the completeness gate's message then
+  points only at output that exists.
+- **The completeness gate exits 1 (opt-in).** With `--gremlin-min-completeness-pct=PCT` or
+  `min-completeness-pct = PCT`, a run where fewer than `PCT`% of eligible gremlins reached a verdict
+  ends with exit code 1 after its reports are written. A non-zero exit code that is already set is
+  kept. See [Completeness Gate](configuration.md#completeness-gate).
 - **Invalid configuration exits 4 (v1.11.0).** A bad `[tool.pytest-gremlins]` value, an
   out-of-range `--gremlin-*` value, or `--gremlin-executor=fork`/`inprocess` (both removed) stops the run with
   a usage error before any test runs. See
