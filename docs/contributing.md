@@ -33,7 +33,7 @@ What each release type may change, and which gate enforces it, is in the
 ## Runnable Cookbook Recipes
 
 The recipes on the TDD, Django, FastAPI and pytest-plugins cookbook pages are run by the test suite
-(`tests/docs/test_cookbook_recipes.py`), so a recipe that stops working fails a PR. A code block takes part when the
+(`tests/docs/test_cookbook_recipes.py`), so a recipe that stops working fails the suite. A code block takes part when the
 line just above its opening fence is a recipe marker. The marker is an HTML comment, so the page does not show it:
 
 ````markdown
@@ -57,7 +57,8 @@ The marker names the recipe (`tdd`) and an action:
 Rules for the blocks:
 
 - A `run` block holds `pytest` or `python` commands, one per line, without `&&`, pipes or redirection. `#` comments
-  are skipped. The commands run with the interpreter of the test suite and `COLUMNS=80`.
+  are skipped. The commands run with `COLUMNS=80`, under the interpreter of the test suite or, for a recipe with
+  `recipe-requires.txt` (below), of its own virtual environment.
 - An `output` block may leave lines out, and a shown line may be part of a longer printed line, so
   `1 passed in 0.00s` matches the pytest summary bar. Write the project directory as `/path/to/<name>` and any
   duration as you like: both are normalized before the comparison.
