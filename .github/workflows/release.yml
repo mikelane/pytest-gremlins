@@ -302,8 +302,10 @@ jobs:
       - name: Install dependencies
         run: uv sync
 
+      # The framework recipes install Django, FastAPI and other packages from PyPI. An upstream release or a PyPI
+      # outage must not block ours, so they run nightly in large-tier.yml and not here.
       - name: Run the large tier
-        run: uv run pytest tests -m large -v
+        run: uv run pytest tests -m "large and not framework_recipe" -v
 
   # Verdict parity gate. The sample project runs on the previous release and on this one, cold and warm, and on this
   # release with the previous release's cache in place. It fails on verdict drift, on a warm run that did not read the

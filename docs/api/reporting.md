@@ -384,7 +384,7 @@ project path shortened to `/home/you/proj`:
     },
     "results": [
         {
-            "gremlin_id": "pricing_685a_g001",
+            "gremlin_id": "pricing_1a63_g001",
             "file_path": "/home/you/proj/src/shop/pricing.py",
             "line_number": 2,
             "status": "survived",
@@ -397,7 +397,7 @@ project path shortened to `/home/you/proj`:
             ]
         },
         {
-            "gremlin_id": "pricing_685a_g002",
+            "gremlin_id": "pricing_1a63_g002",
             "file_path": "/home/you/proj/src/shop/pricing.py",
             "line_number": 2,
             "status": "zapped",

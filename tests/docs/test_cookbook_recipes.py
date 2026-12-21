@@ -15,11 +15,15 @@ import pytest
 import yaml
 
 from .docs_facts import fenced_blocks
-from .recipes import (
+from .recipe_markers import (
     COOKBOOK_RECIPE_PAGES,
-    RECIPE_FIXTURES,
-    REQUIREMENTS_FILE,
+    COOKBOOK_ROOT,
     cookbook_recipes,
+    unlisted_recipe_pages,
+)
+from .recipe_runner import (
+    RECIPE_FIXTURES,
+    REQUIREMENTS_FILE_NAME,
     create_recipe_venv,
     fixture_project_names,
     run_recipe,
@@ -32,7 +36,9 @@ RECIPES = cookbook_recipes()
 
 
 def _recipe_names(*, needs_packages: bool) -> list[str]:
-    return sorted(name for name in RECIPES if (RECIPE_FIXTURES / name / REQUIREMENTS_FILE).is_file() is needs_packages)
+    return sorted(
+        name for name in RECIPES if (RECIPE_FIXTURES / name / REQUIREMENTS_FILE_NAME).is_file() is needs_packages
+    )
 
 
 def _yaml_blocks() -> list[object]:
@@ -51,6 +57,11 @@ class DescribeCookbookRecipeMarkers:
     @pytest.mark.parametrize('page', COOKBOOK_RECIPE_PAGES, ids=lambda page: page.stem)
     def it_marks_at_least_one_recipe_on_each_page(self, page: Path) -> None:
         assert cookbook_recipes([page]), f'{page.name} marks no recipe'
+
+    def it_lists_every_cookbook_page_that_has_a_recipe_marker(self) -> None:
+        unlisted = unlisted_recipe_pages(COOKBOOK_ROOT, COOKBOOK_RECIPE_PAGES)
+
+        assert not unlisted, f'cookbook pages with a recipe marker that no test runs; list them: {unlisted}'
 
     def it_has_a_fixture_project_for_every_recipe(self) -> None:
         missing = sorted(name for name in RECIPES if not (RECIPE_FIXTURES / name).is_dir())
@@ -73,13 +84,17 @@ class DescribeCookbookRecipesWithoutExtraPackages:
 
 
 @pytest.mark.large
+@pytest.mark.framework_recipe
 class DescribeCookbookRecipesWithExtraPackages:
-    """Recipes for frameworks and plugins this repository does not install. They run nightly in the large tier."""
+    """Recipes for frameworks and plugins this repository does not install. They run nightly in the large tier.
+
+    The class carries the ``framework_recipe`` marker, which keeps these recipes out of the release gate.
+    """
 
     @pytest.mark.parametrize('name', _recipe_names(needs_packages=True))
     def it_runs_the_recipe_as_its_page_shows(self, name: str, tmp_path: Path) -> None:
         fixture = RECIPE_FIXTURES / name
-        python = create_recipe_venv(fixture / REQUIREMENTS_FILE, tmp_path / 'venv')
+        python = create_recipe_venv(fixture / REQUIREMENTS_FILE_NAME, tmp_path / 'venv')
 
         run_recipe(RECIPES[name], fixture, tmp_path / 'project', python)
 

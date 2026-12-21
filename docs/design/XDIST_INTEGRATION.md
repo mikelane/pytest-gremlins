@@ -32,8 +32,8 @@ pytest (controller, --gremlins -n auto)
   ...
   └── pytest_sessionfinish fires on the controller
         ├── gremlins pre-scan subprocess  (coverage run -m pytest, no xdist)
-        ├── gremlins mutation subprocess  (ACTIVE_GREMLIN=g001, xdist options stripped)
-        ├── gremlins mutation subprocess  (ACTIVE_GREMLIN=g002, xdist options stripped)
+        ├── gremlins mutation subprocess  (ACTIVE_GREMLIN=example_3b5e_g001, xdist options stripped)
+        ├── gremlins mutation subprocess  (ACTIVE_GREMLIN=example_3b5e_g002, xdist options stripped)
         ...
 ```
 
@@ -234,8 +234,8 @@ pytest --gremlins -n 4 --cov
 │   ├─ Discover source files, generate gremlins, write instrumented dir
 │   ├─ _collect_coverage subprocess  (single-process, -p no:xdist)  [CHANGED]
 │   └─ _run_parallel_mutation_testing  (ProcessPoolExecutor, 4 workers)
-│       ├─ bootstrap subprocess (ACTIVE_GREMLIN=g001)
-│       ├─ bootstrap subprocess (ACTIVE_GREMLIN=g002)
+│       ├─ bootstrap subprocess (ACTIVE_GREMLIN=example_3b5e_g001)
+│       ├─ bootstrap subprocess (ACTIVE_GREMLIN=example_3b5e_g002)
 │       ...
 │
 └─ pytest_terminal_summary

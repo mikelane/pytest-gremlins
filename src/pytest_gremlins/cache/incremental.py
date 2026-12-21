@@ -307,8 +307,8 @@ class IncrementalCache:
     Example:
         >>> from pathlib import Path
         >>> cache = IncrementalCache(Path('.gremlins_cache'))
-        >>> cache.cache_result('g001', 'src_hash', {'test_foo': 'hash'}, {'status': 'zapped'})
-        >>> cache.get_cached_result('g001', 'src_hash', {'test_foo': 'hash'})
+        >>> cache.cache_result('example_3b5e_g001', 'src_hash', {'test_foo': 'hash'}, {'status': 'zapped'})
+        >>> cache.get_cached_result('example_3b5e_g001', 'src_hash', {'test_foo': 'hash'})
         {'status': 'zapped'}
         >>> cache.close()
     """

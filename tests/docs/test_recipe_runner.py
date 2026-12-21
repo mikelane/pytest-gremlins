@@ -2,23 +2,26 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from typing import TYPE_CHECKING
 
 import pytest
 
-from . import recipes
-from .docs_facts import DocsFormatError
-from .recipes import (
-    CHILD_PYTEST_OPTIONS,
-    RECIPE_FIXTURES,
-    REQUIREMENTS_FILE,
+from . import recipe_runner
+from .recipe_markers import (
     ExpectOutput,
     Recipe,
-    RecipeError,
     RunCommands,
     WriteFile,
     cookbook_recipes,
+)
+from .recipe_runner import (
+    CHILD_PYTEST_OPTIONS,
+    RECIPE_FIXTURES,
+    REQUIREMENTS_FILE_NAME,
+    RecipeError,
+    create_recipe_venv,
     fixture_project_names,
     run_recipe,
 )
@@ -53,8 +56,8 @@ class DescribeRunRecipe:
 
     def it_leaves_the_requirements_file_out_of_the_recipe_project(self, tmp_path: Path) -> None:
         fixture = _empty_fixture(tmp_path)
-        (fixture / REQUIREMENTS_FILE).write_text('django\n', encoding='utf-8')
-        check = f'from pathlib import Path\nprint(Path("{REQUIREMENTS_FILE}").exists())\n'
+        (fixture / REQUIREMENTS_FILE_NAME).write_text('django\n', encoding='utf-8')
+        check = f'from pathlib import Path\nprint(Path("{REQUIREMENTS_FILE_NAME}").exists())\n'
         recipe = _recipe(
             WriteFile(path='app.py', text=check, append=False),
             RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
@@ -122,7 +125,7 @@ class DescribeRunRecipe:
     def it_names_the_command_and_shows_its_output_so_far_when_it_times_out(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(recipes, 'COMMAND_TIMEOUT_SECONDS', 1)
+        monkeypatch.setattr(recipe_runner, 'COMMAND_TIMEOUT_SECONDS', 1)
         script = 'import time\nprint("started", flush=True)\ntime.sleep(30)\n'
         recipe = _recipe(
             WriteFile(path='app.py', text=script, append=False),
@@ -141,6 +144,26 @@ class DescribeRunRecipe:
         )
 
         run_recipe(recipe, _empty_fixture(tmp_path), tmp_path / 'project', sys.executable)
+
+    def it_runs_each_command_of_a_run_block_and_reads_the_output_of_all(self, tmp_path: Path) -> None:
+        recipe = _recipe(
+            WriteFile(path='one.py', text='print("first")\n', append=False),
+            WriteFile(path='two.py', text='print("second")\n', append=False),
+            RunCommands(commands=(('python', 'one.py'), ('python', 'two.py')), exit_code=0),
+            ExpectOutput(lines=('first', 'second'), rerun=False),
+        )
+
+        run_recipe(recipe, _empty_fixture(tmp_path), tmp_path / 'project', sys.executable)
+
+    def it_fails_on_the_command_of_a_run_block_that_exits_with_another_code(self, tmp_path: Path) -> None:
+        recipe = _recipe(
+            WriteFile(path='one.py', text='print("first")\n', append=False),
+            WriteFile(path='two.py', text='raise SystemExit(4)\n', append=False),
+            RunCommands(commands=(('python', 'one.py'), ('python', 'two.py')), exit_code=0),
+        )
+
+        with pytest.raises(RecipeError, match=r"'python two\.py' exited with 4"):
+            run_recipe(recipe, _empty_fixture(tmp_path), tmp_path / 'project', sys.executable)
 
     def it_runs_pytest_with_the_given_interpreter(self, tmp_path: Path) -> None:
         recipe = _recipe(
@@ -205,6 +228,46 @@ class DescribeRunRecipe:
 
 
 @pytest.mark.medium
+class DescribeCreateRecipeVenv:
+    """A failed or hung virtual environment setup names the recipe and its requirements, not just a command."""
+
+    def it_names_the_recipe_and_the_requirements_file_when_uv_fails(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The fake runs a real failing command with the caller's own options, so a lost check=True lets it pass.
+        failing_uv = [sys.executable, '-c', 'import sys; sys.exit("no matching distribution")']
+        real_run = subprocess.run
+
+        def fail(
+            _command: list[str], *, check: bool, timeout: float, **_options: object
+        ) -> subprocess.CompletedProcess[str]:
+            return real_run(failing_uv, capture_output=True, text=True, check=check, timeout=timeout)
+
+        monkeypatch.setattr(recipe_runner.subprocess, 'run', fail)
+        requirements = tmp_path / 'django' / REQUIREMENTS_FILE_NAME
+
+        with pytest.raises(RecipeError, match=r"(?s)recipe 'django'.*recipe-requires\.txt.*no matching distribution"):
+            create_recipe_venv(requirements, tmp_path / 'venv')
+
+    def it_names_the_recipe_when_uv_times_out(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        # The fake runs a real hanging command with the caller's own options, so a lost timeout hangs the test.
+        hanging_uv = [sys.executable, '-c', 'import time; print("resolving", flush=True); time.sleep(30)']
+        real_run = subprocess.run
+
+        def hang(
+            _command: list[str], *, check: bool, timeout: float, **_options: object
+        ) -> subprocess.CompletedProcess[str]:
+            return real_run(hanging_uv, capture_output=True, text=True, check=check, timeout=timeout)
+
+        monkeypatch.setattr(recipe_runner, 'COMMAND_TIMEOUT_SECONDS', 1)
+        monkeypatch.setattr(recipe_runner.subprocess, 'run', hang)
+        requirements = tmp_path / 'fastapi' / REQUIREMENTS_FILE_NAME
+
+        with pytest.raises(RecipeError, match=r"(?s)recipe 'fastapi'.*timed out.*resolving"):
+            create_recipe_venv(requirements, tmp_path / 'venv')
+
+
+@pytest.mark.medium
 class DescribeFixtureProjectNames:
     """Each directory under the fixture root is a recipe's project, except what Python writes there itself."""
 
@@ -214,20 +277,6 @@ class DescribeFixtureProjectNames:
         (tmp_path / 'conftest.py').write_text('', encoding='utf-8')
 
         assert fixture_project_names(tmp_path) == {'tdd'}
-
-
-@pytest.mark.medium
-class DescribeCookbookRecipes:
-    """Recipes are collected from every page by name, and a name belongs to one page only."""
-
-    def it_refuses_a_recipe_name_marked_on_two_pages(self, tmp_path: Path) -> None:
-        marked = '<!-- recipe: demo run -->\n```bash\npytest\n```\n'
-        first, second = tmp_path / 'one.md', tmp_path / 'two.md'
-        first.write_text(marked, encoding='utf-8')
-        second.write_text(marked, encoding='utf-8')
-
-        with pytest.raises(DocsFormatError, match=r"two\.md: recipe 'demo' is also marked on another page"):
-            cookbook_recipes([first, second])
 
 
 def _empty_fixture(tmp_path: Path) -> Path:
@@ -265,6 +314,61 @@ class DescribeAGremlinsRunThatMutatesNothing:
 
         with pytest.raises(RecipeError, match='No gremlins found'):
             run_recipe(recipe, RECIPE_FIXTURES / 'pytest-cov', tmp_path / 'project', sys.executable)
+
+    @pytest.mark.parametrize(
+        'printed',
+        [
+            pytest.param('2 file(s) skipped and not mutation tested:', id='skipped-files'),
+            pytest.param('No gremlins tested.', id='none-tested'),
+        ],
+    )
+    def it_fails_the_recipe_when_the_run_prints_another_line_that_means_nothing_was_mutated(
+        self, printed: str, tmp_path: Path
+    ) -> None:
+        recipe = _recipe(
+            WriteFile(path='app.py', text=f'print({printed!r})\n', append=False),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
+        )
+
+        with pytest.raises(RecipeError, match='mutates nothing'):
+            run_recipe(recipe, _empty_fixture(tmp_path), tmp_path / 'project', sys.executable)
+
+    def it_accepts_a_nothing_mutated_line_the_next_output_block_shows(self, tmp_path: Path) -> None:
+        recipe = _recipe(
+            WriteFile(path='app.py', text="print('No gremlins tested.')\n", append=False),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
+            ExpectOutput(lines=('No gremlins tested.',), rerun=False),
+        )
+
+        run_recipe(recipe, _empty_fixture(tmp_path), tmp_path / 'project', sys.executable)
+
+    def it_accepts_a_nothing_mutated_line_a_rerun_output_block_shows(self, tmp_path: Path) -> None:
+        recipe = _recipe(
+            WriteFile(path='app.py', text="print('No gremlins tested.')\n", append=False),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
+            ExpectOutput(lines=('No gremlins tested.',), rerun=True),
+        )
+
+        run_recipe(recipe, _empty_fixture(tmp_path), tmp_path / 'project', sys.executable)
+
+    def it_reads_the_output_of_each_command_of_a_run_block_on_its_own(self, tmp_path: Path) -> None:
+        recipe = _recipe(
+            WriteFile(path='one.py', text="print('No gremlins ', end='')\n", append=False),
+            WriteFile(path='two.py', text="print('found')\n", append=False),
+            RunCommands(commands=(('python', 'one.py'), ('python', 'two.py')), exit_code=0),
+        )
+
+        run_recipe(recipe, _empty_fixture(tmp_path), tmp_path / 'project', sys.executable)
+
+    def it_fails_on_the_command_of_a_run_block_that_mutates_nothing(self, tmp_path: Path) -> None:
+        recipe = _recipe(
+            WriteFile(path='one.py', text='print("fine")\n', append=False),
+            WriteFile(path='two.py', text="print('No gremlins found')\n", append=False),
+            RunCommands(commands=(('python', 'one.py'), ('python', 'two.py')), exit_code=0, location='page.md:3'),
+        )
+
+        with pytest.raises(RecipeError, match=r"page\.md:3: .*'python two\.py'.*mutates nothing"):
+            run_recipe(recipe, _empty_fixture(tmp_path), tmp_path / 'project', sys.executable)
 
     def it_accepts_the_line_when_the_next_output_block_shows_it(self, tmp_path: Path) -> None:
         recipe = _recipe(
