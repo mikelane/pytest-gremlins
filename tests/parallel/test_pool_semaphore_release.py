@@ -31,8 +31,7 @@ if TYPE_CHECKING:
 
 TIMEOUT_SECONDS = 2
 GRACE_SECONDS = 0.5
-HARD_DEADLINE_SECONDS = 40
-FOREVER = '3600'
+FOREVER_SLEEP_SECONDS = '3600'
 
 
 @pytest.fixture
@@ -46,11 +45,13 @@ def cyclic_collector_paused() -> Iterator[None]:
         gc.enable()
 
 
-def _semaphores() -> list[SemLock]:
+def _find_live_semaphores() -> list[SemLock]:
     return [candidate for candidate in gc.get_objects() if isinstance(candidate, SemLock)]
 
 
-def _submit(pool: WorkerPool, gremlin_id: str, sleep_seconds: str, rootdir: Path) -> Future[WorkerResult]:
+def _submit_sleeping_gremlin(
+    pool: WorkerPool, gremlin_id: str, sleep_seconds: str, rootdir: Path
+) -> Future[WorkerResult]:
     return pool.submit(
         gremlin_id=gremlin_id, test_command=[sleep_seconds], rootdir=str(rootdir), instrumented_dir=None, env_vars={}
     )
@@ -62,12 +63,19 @@ def _semaphores_alive_after_dropping_a_pool(tmp_path: Path, sleep_seconds: list[
     The pool is left right after the last future settles, with no further watchdog call, as a caller that collects
     results and then exits does.
     """
-    existing = {id(semaphore) for semaphore in _semaphores()}
+    semaphore_ids_before_pool = {id(semaphore) for semaphore in _find_live_semaphores()}
     with WorkerPool(
         max_workers=2, timeout=TIMEOUT_SECONDS, grace_seconds=GRACE_SECONDS, worker_target=run_scripted
     ) as pool:
-        futures = [_submit(pool, f'gremlin-{n}', seconds, tmp_path) for n, seconds in enumerate(sleep_seconds)]
-        semaphores = [weakref.ref(semaphore) for semaphore in _semaphores() if id(semaphore) not in existing]
+        futures = [
+            _submit_sleeping_gremlin(pool, f'gremlin-{gremlin_number}', seconds, tmp_path)
+            for gremlin_number, seconds in enumerate(sleep_seconds)
+        ]
+        semaphores = [
+            weakref.ref(semaphore)
+            for semaphore in _find_live_semaphores()
+            if id(semaphore) not in semaphore_ids_before_pool
+        ]
         pending = set(futures)
         while pending:
             pool.service()
@@ -84,7 +92,9 @@ class DescribeADroppedWorkerPool:
         [
             pytest.param(['0'], id='one gremlin'),
             pytest.param(['0', '0', '0'], id='several gremlins'),
-            pytest.param([FOREVER, '0'], id='a hung gremlin that makes the watchdog replace the executor'),
+            pytest.param(
+                [FOREVER_SLEEP_SECONDS, '0'], id='a hung gremlin that makes the watchdog replace the executor'
+            ),
         ],
     )
     def it_frees_every_semaphore_it_created_without_the_cyclic_collector(

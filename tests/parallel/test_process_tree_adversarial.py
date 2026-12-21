@@ -137,12 +137,12 @@ class DescribeRunBoundedUnderSignalsAimedAtTheCaller:
         pid_file = tmp_path / 'command.pid'
         _start_the_watchdog(tmp_path)
         fds_before = _open_fd_count()
-        signal_group = process_tree._signal_group
+        original_signal_group = process_tree._signal_group
 
         def interrupt_half_way_through_the_grace_period(process: subprocess.Popen[bytes], signal_number: int) -> None:
             if signal_number == signal.SIGTERM:
                 wait_for_file(pid_file)  # the command ignores SIGTERM once it has written its pid
-            signal_group(process, signal_number)
+            original_signal_group(process, signal_number)
             if signal_number == signal.SIGTERM:
                 signal.setitimer(signal.ITIMER_REAL, HALF_THE_GRACE_PERIOD_SECONDS)
 
