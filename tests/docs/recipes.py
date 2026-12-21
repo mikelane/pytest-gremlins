@@ -51,6 +51,8 @@ _SHELL_OPERATORS = frozenset({'&&', '||', '|', ';', '>', '>>', '<'})
 _PAGE_PROJECT_PATH = re.compile(r'/path/to/[^/\s]+')
 _DURATION = re.compile(r'\bin \d+(?:\.\d+)?s\b')
 _DURATION_PLACEHOLDER = 'in <t>'
+_SEPARATOR_LINE = re.compile(r'(?P<fill>(?P<char>[=_!-])(?P=char){2,})(?: (?P<title>.+?) (?P=char){2,})?')
+_CANONICAL_FILL_WIDTH = 3
 _PROJECT_PLACEHOLDER = '<project>'
 # pytest-gremlins exits 0 with this line when its configuration finds no source code to mutate.
 _NO_GREMLINS = 'No gremlins found'
@@ -269,7 +271,9 @@ def first_missing_line(shown: tuple[str, ...], printed: str, project: str) -> st
     printed_lines = iter(_normalized_printed(line, project) for line in printed.splitlines())
     for line in shown:
         wanted = _whole_word_pattern(
-            _DURATION.sub(_DURATION_PLACEHOLDER, _PAGE_PROJECT_PATH.sub(_PROJECT_PLACEHOLDER, line))
+            _canonical_separator(
+                _DURATION.sub(_DURATION_PLACEHOLDER, _PAGE_PROJECT_PATH.sub(_PROJECT_PLACEHOLDER, line))
+            )
         )
         if not any(wanted.search(candidate) for candidate in printed_lines):
             return line
@@ -282,7 +286,17 @@ def _whole_word_pattern(text: str) -> re.Pattern[str]:
 
 def _normalized_printed(line: str, project: str) -> str:
     with_placeholder = line.replace('\\', '/').replace(project.replace('\\', '/'), _PROJECT_PLACEHOLDER)
-    return _DURATION.sub(_DURATION_PLACEHOLDER, with_placeholder)
+    return _canonical_separator(_DURATION.sub(_DURATION_PLACEHOLDER, with_placeholder))
+
+
+def _canonical_separator(line: str) -> str:
+    """Rewrite a pytest separator line with a fixed fill width; pytest draws it one column narrower on Windows."""
+    match = _SEPARATOR_LINE.fullmatch(line.strip())
+    if match is None:
+        return line
+    fill = group_text(match, 'char') * _CANONICAL_FILL_WIDTH
+    title = match.group('title') or ''
+    return f'{fill} {title} {fill}' if title else fill
 
 
 def create_recipe_venv(requirements: Path, venv: Path) -> str:

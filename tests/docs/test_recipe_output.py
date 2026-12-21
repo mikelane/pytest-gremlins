@@ -75,3 +75,53 @@ class DescribeFirstMissingLine:
         missing = first_missing_line(('/path/to/myproject/src/app.py:6 + to -',), printed, PROJECT)
 
         assert missing == '/path/to/myproject/src/app.py:6 + to -'
+
+
+@pytest.mark.small
+class DescribeSeparatorLines:
+    """Pytest writes separator lines one column narrower on Windows, so the fill width never decides a match."""
+
+    @pytest.mark.parametrize(
+        ('shown', 'printed'),
+        [
+            pytest.param(
+                '=========================== short test summary info ============================',
+                '=========================== short test summary info ===========================',
+                id='titled-79-wide-against-80-wide',
+            ),
+            pytest.param(
+                '============================= test session starts ==============================',
+                '============================= test session starts =============================',
+                id='session-start',
+            ),
+            pytest.param('_' * 40, '_' * 39, id='bare-run'),
+            pytest.param(
+                '______________________ test_it ______________________',
+                '_____________________ test_it _____________________',
+                id='underscore-fill',
+            ),
+        ],
+    )
+    def it_matches_a_separator_whose_fill_width_differs(self, shown: str, printed: str) -> None:
+        assert first_missing_line((shown,), f'{printed}\n', PROJECT) is None
+
+    def it_does_not_match_a_separator_with_another_title(self) -> None:
+        shown = '=== short test summary info ==='
+
+        missing = first_missing_line((shown,), '=== warnings summary ===\n', PROJECT)
+
+        assert missing == shown
+
+    def it_does_not_match_separators_made_of_different_fill_characters(self) -> None:
+        shown = '=== test session starts ==='
+
+        missing = first_missing_line((shown,), '--- test session starts ---\n', PROJECT)
+
+        assert missing == shown
+
+    def it_does_not_loosen_the_width_of_an_ordinary_line(self) -> None:
+        shown = 'value ===== 1'
+
+        missing = first_missing_line((shown,), 'value ==== 1\n', PROJECT)
+
+        assert missing == shown
