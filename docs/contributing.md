@@ -84,13 +84,21 @@ Rules for the blocks:
 Each recipe runs in a copy of its fixture project, `tests/fixtures/recipes/<name>/`. The fixture holds only the
 files the page does not show, such as an empty `__init__.py`. Everything the page shows comes from the page, so the
 page cannot drift from what runs. A recipe without a fixture project, or a fixture project without a recipe, fails
-the suite.
+the suite. Fixture projects are not shared between recipes, because the harness maps a recipe name to the directory of
+the same name; the `pytest-cov` and `pytest-xdist` fixtures are identical for that reason.
+
+A fixture's `conftest.py` may hold a `sys.path` shim. A shim stands in for an install step that the page shows or
+implies, such as `pip install -e .`, and its docstring says which one. It must not hide a gap in the page's own
+configuration: if the recipe only passes because of the shim, fix the page.
 
 A recipe that needs packages this repository does not install, such as Django or pytest-bdd, lists them in
 `recipe-requires.txt` in its fixture project, one requirement per line. That file is not copied into the project. The
 recipe then runs in the `large` tier, in a fresh virtual environment with those packages and the checkout of
 pytest-gremlins under test. The large tier runs nightly (`.github/workflows/large-tier.yml`), not on every PR, so a
-broken framework recipe fails within a day. Recipes without the file run in the `medium` tier on every PR.
+broken framework recipe fails that night's run (an issue is not opened automatically yet; see #1263). These recipes
+carry the `framework_recipe` marker, and `release.yml` deselects them (`-m "large and not framework_recipe"`). They are
+not a release gate: an upstream framework release or a PyPI outage must not block a release.
+Recipes without the file run in the `medium` tier on every PR.
 
 YAML blocks on the recipe pages are not run, but each must parse as a YAML mapping.
 
@@ -247,7 +255,8 @@ The expected job names live in `scripts/check_ci_passed.py` and are pinned to th
 When you change a matrix in `ci.yml`, update `EXPECTED_TEST_JOBS` in the same PR.
 
 The large tier does not run in `ci.yml`, so the release still runs it (`large-tests`), along with `benchmark` and
-`attrs-compat`.
+`attrs-compat`. The framework recipe tests (`framework_recipe` marker) are the exception: they run nightly in
+`large-tier.yml` and are not a release gate, so an upstream framework release or a PyPI outage cannot block a release.
 
 **A release fails if any `wip` test exists.** Pull requests may carry `wip` tests: they mark BDD scenarios for a
 feature that is not finished, and CI deselects them. A release must not ship an unfinished feature. The first checks
