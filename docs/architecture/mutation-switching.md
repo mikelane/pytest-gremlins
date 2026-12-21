@@ -99,7 +99,7 @@ sequenceDiagram
     Note over Tool: Instrument each target file once for the analysis
 
     loop For each mutation
-        Tool->>Subprocess: Spawn with ACTIVE_GREMLIN=gXXX
+        Tool->>Subprocess: Spawn with ACTIVE_GREMLIN=calculator_93c8_g001
         Subprocess->>Subprocess: Import hook serves the instrumented module
         Subprocess->>Tests: Run targeted tests
         Tests-->>Tool: Exit code
