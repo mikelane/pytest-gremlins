@@ -202,27 +202,32 @@ This workflow doesn't comment on PRs. The [GitHub Action](github-action.md) does
 
 Mutation testing can be slow on large codebases. Solutions:
 
+Option 1: increase the job's timeout.
+
 ```yaml
-# Option 1: Increase timeout
 jobs:
   mutation:
     timeout-minutes: 60  # Default is 360
+```
 
-# Option 2: Run only on changed files
-- name: Get changed files
-  id: changed
-  uses: tj-actions/changed-files@v47
-  with:
-    files: |
-      src/**/*.py
-    separator: ","
+Option 2: run only on changed files. These are steps to add under the job's `steps:` key:
 
-- name: Run mutation testing
-  if: steps.changed.outputs.any_changed == 'true'
-  env:
-    CHANGED_FILES: ${{ steps.changed.outputs.all_changed_files }}
-  run: |
-    pytest --gremlins --gremlin-targets="$CHANGED_FILES"
+```yaml
+steps:
+  - name: Get changed files
+    id: changed
+    uses: tj-actions/changed-files@v47
+    with:
+      files: |
+        src/**/*.py
+      separator: ","
+
+  - name: Run mutation testing
+    if: steps.changed.outputs.any_changed == 'true'
+    env:
+      CHANGED_FILES: ${{ steps.changed.outputs.all_changed_files }}
+    run: |
+      pytest --gremlins --gremlin-targets="$CHANGED_FILES"
 ```
 
 File names come from the pull request, so the snippet passes them through `env:` and reads them as a shell variable.
@@ -574,14 +579,15 @@ exclude = [
 
 #### Parallelism not speeding up runs
 
-Ensure files are split correctly:
+Ensure files are split correctly. Add this step under the job's `steps:` key:
 
 ```yaml
-- run:
-    name: Debug split
-    command: |
-      find src -name "*.py" | circleci tests split | tee /tmp/split.txt
-      echo "This worker will test: $(wc -l < /tmp/split.txt) files"
+steps:
+  - run:
+      name: Debug split
+      command: |
+        find src -name "*.py" | circleci tests split | tee /tmp/split.txt
+        echo "This worker will test: $(wc -l < /tmp/split.txt) files"
 ```
 
 ---
