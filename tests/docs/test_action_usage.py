@@ -187,6 +187,15 @@ class DescribeAMappingKeyRepeatedOrMerged:
         with pytest.raises(ValueError, match='duplicate mapping keys: workers'):
             action_with_keys(page)
 
+    def it_reads_a_step_whose_inputs_merge_an_anchored_mapping(self) -> None:
+        # The inputs of a merged mapping count as the step's inputs, as `yaml.safe_load` resolves `<<:`.
+        page = (
+            "```yaml\ndefaults: &defaults\n  workers: '2'\nsteps:\n"
+            "  - uses: mikelane/pytest-gremlins-action@v1\n    with:\n      <<: *defaults\n      bogus: 'x'\n```\n"
+        )
+
+        assert action_with_keys(page) == [('workers', 'bogus')]
+
 
 @pytest.mark.small
 class DescribeActionStepsAsGitHubResolvesThem:
@@ -215,15 +224,3 @@ class DescribeActionStepsAsGitHubResolvesThem:
         page = '```bash\n# pin mikelane/pytest-gremlins-action@v1 in the workflow\necho hi: {there\n```\n'
 
         assert action_with_keys(page) == []
-
-
-@pytest.mark.small
-class DescribeAnchoredAndFlowStyleActionSteps:
-    def it_reads_a_step_whose_inputs_merge_an_anchored_mapping(self) -> None:
-        # The inputs of a merged mapping count as the step's inputs, as `yaml.safe_load` resolves `<<:`.
-        page = (
-            "```yaml\ndefaults: &defaults\n  workers: '2'\nsteps:\n"
-            "  - uses: mikelane/pytest-gremlins-action@v1\n    with:\n      <<: *defaults\n      bogus: 'x'\n```\n"
-        )
-
-        assert action_with_keys(page) == [('workers', 'bogus')]

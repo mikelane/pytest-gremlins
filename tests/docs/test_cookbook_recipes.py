@@ -23,7 +23,7 @@ from .recipe_markers import (
 )
 from .recipe_runner import (
     RECIPE_FIXTURES,
-    REQUIREMENTS_FILE,
+    REQUIREMENTS_FILE_NAME,
     create_recipe_venv,
     fixture_project_names,
     run_recipe,
@@ -36,7 +36,9 @@ RECIPES = cookbook_recipes()
 
 
 def _recipe_names(*, needs_packages: bool) -> list[str]:
-    return sorted(name for name in RECIPES if (RECIPE_FIXTURES / name / REQUIREMENTS_FILE).is_file() is needs_packages)
+    return sorted(
+        name for name in RECIPES if (RECIPE_FIXTURES / name / REQUIREMENTS_FILE_NAME).is_file() is needs_packages
+    )
 
 
 def _yaml_blocks() -> list[object]:
@@ -88,7 +90,7 @@ class DescribeCookbookRecipesWithExtraPackages:
     @pytest.mark.parametrize('name', _recipe_names(needs_packages=True))
     def it_runs_the_recipe_as_its_page_shows(self, name: str, tmp_path: Path) -> None:
         fixture = RECIPE_FIXTURES / name
-        python = create_recipe_venv(fixture / REQUIREMENTS_FILE, tmp_path / 'venv')
+        python = create_recipe_venv(fixture / REQUIREMENTS_FILE_NAME, tmp_path / 'venv')
 
         run_recipe(RECIPES[name], fixture, tmp_path / 'project', python)
 

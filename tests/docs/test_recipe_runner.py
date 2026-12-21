@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from . import recipe_runner
-from .docs_facts import DocsFormatError
 from .recipe_markers import (
     ExpectOutput,
     Recipe,
@@ -20,7 +19,7 @@ from .recipe_markers import (
 from .recipe_runner import (
     CHILD_PYTEST_OPTIONS,
     RECIPE_FIXTURES,
-    REQUIREMENTS_FILE,
+    REQUIREMENTS_FILE_NAME,
     RecipeError,
     create_recipe_venv,
     fixture_project_names,
@@ -57,8 +56,8 @@ class DescribeRunRecipe:
 
     def it_leaves_the_requirements_file_out_of_the_recipe_project(self, tmp_path: Path) -> None:
         fixture = _empty_fixture(tmp_path)
-        (fixture / REQUIREMENTS_FILE).write_text('django\n', encoding='utf-8')
-        check = f'from pathlib import Path\nprint(Path("{REQUIREMENTS_FILE}").exists())\n'
+        (fixture / REQUIREMENTS_FILE_NAME).write_text('django\n', encoding='utf-8')
+        check = f'from pathlib import Path\nprint(Path("{REQUIREMENTS_FILE_NAME}").exists())\n'
         recipe = _recipe(
             WriteFile(path='app.py', text=check, append=False),
             RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
@@ -245,7 +244,7 @@ class DescribeCreateRecipeVenv:
             return real_run(failing_uv, capture_output=True, text=True, check=check, timeout=timeout)
 
         monkeypatch.setattr(recipe_runner.subprocess, 'run', fail)
-        requirements = tmp_path / 'django' / REQUIREMENTS_FILE
+        requirements = tmp_path / 'django' / REQUIREMENTS_FILE_NAME
 
         with pytest.raises(RecipeError, match=r"(?s)recipe 'django'.*recipe-requires\.txt.*no matching distribution"):
             create_recipe_venv(requirements, tmp_path / 'venv')
@@ -262,7 +261,7 @@ class DescribeCreateRecipeVenv:
 
         monkeypatch.setattr(recipe_runner, 'COMMAND_TIMEOUT_SECONDS', 1)
         monkeypatch.setattr(recipe_runner.subprocess, 'run', hang)
-        requirements = tmp_path / 'fastapi' / REQUIREMENTS_FILE
+        requirements = tmp_path / 'fastapi' / REQUIREMENTS_FILE_NAME
 
         with pytest.raises(RecipeError, match=r"(?s)recipe 'fastapi'.*timed out.*resolving"):
             create_recipe_venv(requirements, tmp_path / 'venv')
@@ -278,20 +277,6 @@ class DescribeFixtureProjectNames:
         (tmp_path / 'conftest.py').write_text('', encoding='utf-8')
 
         assert fixture_project_names(tmp_path) == {'tdd'}
-
-
-@pytest.mark.medium
-class DescribeCookbookRecipes:
-    """Recipes are collected from every page by name, and a name belongs to one page only."""
-
-    def it_refuses_a_recipe_name_marked_on_two_pages(self, tmp_path: Path) -> None:
-        marked = '<!-- recipe: demo run -->\n```bash\npytest\n```\n'
-        first, second = tmp_path / 'one.md', tmp_path / 'two.md'
-        first.write_text(marked, encoding='utf-8')
-        second.write_text(marked, encoding='utf-8')
-
-        with pytest.raises(DocsFormatError, match=r"two\.md: recipe 'demo' is also marked on another page"):
-            cookbook_recipes([first, second])
 
 
 def _empty_fixture(tmp_path: Path) -> Path:

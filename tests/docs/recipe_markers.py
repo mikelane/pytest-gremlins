@@ -110,35 +110,36 @@ def cookbook_recipes(pages: Iterable[Path] = COOKBOOK_RECIPE_PAGES) -> dict[str,
     return recipes
 
 
-def unlisted_recipe_pages(cookbook_root: Path, listed: Iterable[Path]) -> list[Path]:
-    """Return the pages under ``cookbook_root`` that have a recipe marker but are not in ``listed``.
+def unlisted_recipe_pages(cookbook_root: Path, listed_pages: Iterable[Path]) -> list[Path]:
+    """Return the pages under ``cookbook_root`` that have a recipe marker but are not in ``listed_pages``.
 
     A marker on an unlisted page is never read, so its recipe would never run.
     """
-    listed_pages = set(listed)
+    listed_page_set = set(listed_pages)
     return [
         page
         for page in sorted(cookbook_root.glob('*.md'))
-        if page not in listed_pages and any(_MARKER_START.match(line) for line in page.read_text('utf-8').splitlines())
+        if page not in listed_page_set
+        and any(_MARKER_START.match(line) for line in page.read_text('utf-8').splitlines())
     ]
 
 
-def parse_recipes(text: str, source: str) -> dict[str, Recipe]:
-    """Return the recipes marked in ``text``, keyed by name; ``source`` names the page in error messages."""
+def parse_recipes(text: str, page_name: str) -> dict[str, Recipe]:
+    """Return the recipes marked in ``text``, keyed by name; ``page_name`` names the page in error messages."""
     steps: dict[str, list[Step]] = {}
     lines = text.splitlines()
     for index, line in enumerate(lines):
         match = _MARKER.match(line)
         if match is None:
-            _refuse_malformed_marker(line, f'{source}:{index + 1}')
+            _refuse_malformed_marker(line, f'{page_name}:{index + 1}')
             continue
         marker = _Marker(
-            location=f'{source}:{index + 1}',
+            location=f'{page_name}:{index + 1}',
             action=group_text(match, 'action'),
             arguments=tuple(group_text(match, 'arguments').split()),
         )
         block = _block_after(lines, index, marker.location)
-        steps.setdefault(group_text(match, 'name'), []).append(_step(marker, block))
+        steps.setdefault(group_text(match, 'name'), []).append(_parse_step(marker, block))
     return {name: Recipe(name=name, steps=tuple(recipe_steps)) for name, recipe_steps in steps.items()}
 
 
@@ -170,18 +171,18 @@ def _block_after(lines: list[str], marker_index: int, location: str) -> str:
     raise DocsFormatError(msg)
 
 
-def _step(marker: _Marker, block: str) -> Step:
+def _parse_step(marker: _Marker, block: str) -> Step:
     if marker.action in {'file', 'append'}:
-        return _write_file(marker, block)
+        return _write_file_step(marker, block)
     if marker.action == 'run':
-        return _run_commands(marker, block)
+        return _run_commands_step(marker, block)
     if marker.action == 'output':
-        return _expect_output(marker, block)
+        return _expect_output_step(marker, block)
     msg = f'{marker.location}: unknown action {marker.action!r}; use file, append, run or output'
     raise DocsFormatError(msg)
 
 
-def _write_file(marker: _Marker, block: str) -> WriteFile:
+def _write_file_step(marker: _Marker, block: str) -> WriteFile:
     if len(marker.arguments) != 1:
         msg = f'{marker.location}: a {marker.action} marker takes one path, got {list(marker.arguments)}'
         raise DocsFormatError(msg)
@@ -197,15 +198,15 @@ def _leaves_the_project(path: str) -> bool:
     return PurePosixPath(path).is_absolute() or bool(windows_path.anchor) or '..' in windows_path.parts
 
 
-def _run_commands(marker: _Marker, block: str) -> RunCommands:
-    commands = tuple(_command(marker, line) for line in block.splitlines() if shlex.split(line, comments=True))
+def _run_commands_step(marker: _Marker, block: str) -> RunCommands:
+    commands = tuple(_command_words(marker, line) for line in block.splitlines() if shlex.split(line, comments=True))
     if not commands:
         msg = f'{marker.location}: the run block has no command; add one or remove the marker'
         raise DocsFormatError(msg)
     return RunCommands(commands=commands, exit_code=_exit_code(marker), location=marker.location)
 
 
-def _command(marker: _Marker, line: str) -> tuple[str, ...]:
+def _command_words(marker: _Marker, line: str) -> tuple[str, ...]:
     words = tuple(shlex.split(line, comments=True))
     if _SHELL_OPERATORS.intersection(words):
         msg = f'{marker.location}: each line of a run block must be one command without shell operators: {line!r}'
@@ -223,7 +224,7 @@ def _exit_code(marker: _Marker) -> int:
     return int(group_text(match, 'code'))
 
 
-def _expect_output(marker: _Marker, block: str) -> ExpectOutput:
+def _expect_output_step(marker: _Marker, block: str) -> ExpectOutput:
     if marker.arguments not in {(), ('rerun',)}:
         msg = f'{marker.location}: an output marker takes only the word rerun, got {list(marker.arguments)}'
         raise DocsFormatError(msg)

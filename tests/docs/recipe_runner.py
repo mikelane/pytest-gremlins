@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 RECIPE_FIXTURES = REPO_ROOT / 'tests' / 'fixtures' / 'recipes'
 # Lists the packages a recipe needs beyond pytest-gremlins; the file stays out of the recipe project.
-REQUIREMENTS_FILE = 'recipe-requires.txt'
+REQUIREMENTS_FILE_NAME = 'recipe-requires.txt'
 
 # pytest-gremlins exits 0 with one of these lines when it mutates nothing: no source code found, every file skipped, or
 # no gremlin tested.
@@ -97,39 +97,39 @@ def create_recipe_venv(requirements: Path, venv: Path) -> str:
 
 def _run_uv(command: list[str], requirements: Path) -> None:
     """Run one ``uv`` command; a failure or a hang names the recipe (its fixture directory) and its requirements."""
-    recipe = requirements.parent.name
+    recipe_name = requirements.parent.name
     try:
         subprocess.run(command, capture_output=True, text=True, check=True, timeout=COMMAND_TIMEOUT_SECONDS)
     except subprocess.CalledProcessError as error:
         msg = (
-            f'recipe {recipe!r}: {shlex.join(command)!r} exited with {error.returncode} while setting up the '
+            f'recipe {recipe_name!r}: {shlex.join(command)!r} exited with {error.returncode} while setting up the '
             f'environment for {requirements}. Output:\n{_decoded(error.stdout)}{_decoded(error.stderr)}'
         )
         raise RecipeError(msg) from error
     except subprocess.TimeoutExpired as error:
         msg = (
-            f'recipe {recipe!r}: {shlex.join(command)!r} timed out after {error.timeout:g}s while setting up the '
+            f'recipe {recipe_name!r}: {shlex.join(command)!r} timed out after {error.timeout:g}s while setting up the '
             f'environment for {requirements}. Output so far:\n{_decoded(error.stdout)}{_decoded(error.stderr)}'
         )
         raise RecipeError(msg) from error
 
 
-def run_recipe(recipe: Recipe, fixture: Path, project: Path, python: str) -> None:
+def run_recipe(recipe: Recipe, fixture: Path, project_path: Path, python: str) -> None:
     """Copy ``fixture`` to ``project`` and run the recipe's steps there with the ``python`` interpreter.
 
     Raises:
         RecipeError: A command exited with another code than its marker expects, or shown output was not printed.
     """
-    shutil.copytree(fixture, project, ignore=shutil.ignore_patterns(REQUIREMENTS_FILE))
-    run = _RecipeRun(recipe=recipe, project=project, python=python)
+    shutil.copytree(fixture, project_path, ignore=shutil.ignore_patterns(REQUIREMENTS_FILE_NAME))
+    run = _RecipeRun(recipe=recipe, project_path=project_path, python=python)
     for step, following in zip(recipe.steps, (*recipe.steps[1:], None), strict=True):
         run.apply(step, following)
 
 
 class _RecipeRun:
-    def __init__(self, recipe: Recipe, project: Path, python: str) -> None:
+    def __init__(self, recipe: Recipe, project_path: Path, python: str) -> None:
         self._recipe = recipe
-        self._project = project
+        self._project_path = project_path
         self._python = python
         self._last_run: RunCommands | None = None
         self._last_output = ''
@@ -146,7 +146,7 @@ class _RecipeRun:
                 assert_never(step)
 
     def _write(self, step: WriteFile) -> None:
-        target = self._project / step.path
+        target = self._project_path / step.path
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open('a' if step.append else 'w', encoding='utf-8') as file:
             file.write(step.text)
@@ -179,9 +179,9 @@ class _RecipeRun:
     def _run_command(self, command: tuple[str, ...], step: RunCommands) -> str:
         argv = self._argv(command, step.location)
         try:
-            result = subprocess.run(
+            completed = subprocess.run(
                 argv,
-                cwd=self._project,
+                cwd=self._project_path,
                 env=_child_environment(),
                 capture_output=True,
                 text=True,
@@ -189,16 +189,16 @@ class _RecipeRun:
                 check=False,
             )
         except subprocess.TimeoutExpired as error:
-            partial = _decoded(error.stdout) + _decoded(error.stderr)
+            partial_output = _decoded(error.stdout) + _decoded(error.stderr)
             msg = (
                 f'{self._where(step.location)}: {shlex.join(command)!r} timed out after {error.timeout:g}s. '
-                f'Output so far:\n{partial}'
+                f'Output so far:\n{partial_output}'
             )
             raise RecipeError(msg) from error
-        output = result.stdout + result.stderr
-        if result.returncode != step.exit_code:
+        output = completed.stdout + completed.stderr
+        if completed.returncode != step.exit_code:
             msg = (
-                f'{self._where(step.location)}: {shlex.join(command)!r} exited with {result.returncode}, '
+                f'{self._where(step.location)}: {shlex.join(command)!r} exited with {completed.returncode}, '
                 f'expected {step.exit_code}. Output:\n{output}'
             )
             raise RecipeError(msg)
@@ -222,7 +222,7 @@ class _RecipeRun:
             raise RecipeError(msg)
         if step.rerun:
             self._run(self._last_run, step)
-        missing = first_missing_line(step.lines, self._last_output, str(self._project.resolve()))
+        missing = first_missing_line(step.lines, self._last_output, str(self._project_path.resolve()))
         if missing is not None:
             commands = ', '.join(repr(shlex.join(command)) for command in self._last_run.commands)
             msg = (

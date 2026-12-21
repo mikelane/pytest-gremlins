@@ -235,3 +235,17 @@ class DescribeAMisspelledRecipeMarker:
 
         with pytest.raises(DocsFormatError):
             parse_recipes(page, 'page.md')
+
+
+@pytest.mark.medium
+class DescribeCookbookRecipes:
+    """Recipes are collected from every page by name, and a name belongs to one page only."""
+
+    def it_refuses_a_recipe_name_marked_on_two_pages(self, tmp_path: Path) -> None:
+        marked = '<!-- recipe: demo run -->\n```bash\npytest\n```\n'
+        first, second = tmp_path / 'one.md', tmp_path / 'two.md'
+        first.write_text(marked, encoding='utf-8')
+        second.write_text(marked, encoding='utf-8')
+
+        with pytest.raises(DocsFormatError, match=r"two\.md: recipe 'demo' is also marked on another page"):
+            cookbook_recipes([first, second])
