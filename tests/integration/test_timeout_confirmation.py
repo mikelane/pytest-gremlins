@@ -136,10 +136,12 @@ class DescribeSlowTestsReportedWithASuggestedTimeout:
             *_COMMON_ARGS, '--gremlin-operators=comparison', '--gremlin-mutant-timeout=1'
         )
 
+        # The wildcard after the node id allows the size suffix (` [MEDIUM]`) that pytest-test-categories
+        # adds to report node ids under some pytest versions (8.4 and 9.0 in CI).
         result.stderr.fnmatch_lines(
             [
                 'pytest-gremlins: warning: 1 baseline test took more than half the 1s mutant timeout, *'
-                'The slowest is test_sample.py::test_is_larger at 2.*s; try --gremlin-mutant-timeout *'
+                'The slowest is test_sample.py::test_is_larger* at 2.*s; try --gremlin-mutant-timeout *'
             ]
         )
         result.stdout.fnmatch_lines(['Warning: * The slowest unmutated run took *s; try --gremlin-mutant-timeout *'])
