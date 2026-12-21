@@ -1000,8 +1000,9 @@ gremlin is reported as an error, not a kill, with the measured unmutated time an
 summary and JSON report say how many were downgraded. A limit that is too short can only lower the
 score. Downgraded results are not written to the incremental cache.
 
-If you see downgrades, raise the limit (or speed up the slow tests): a real hang outlasts any limit,
-so a longer one costs you no kills. The trade-off is time, since in parallel and batch mode each
+If you see downgrades, raise the limit (the baseline warning and the end-of-run line suggest a value; see
+[slow tests](troubleshooting.md#error-test-timeout-exceeded)), or speed up the slow tests: a real hang outlasts
+any limit, so a longer one costs you no kills. The trade-off is time, since in parallel and batch mode each
 genuine hang costs one extra solo run, up to the limit. A limit already at the 86400-second maximum
 cannot be raised, so the message says to lower any reruns or rerun delays, or to speed up the tests.
 
