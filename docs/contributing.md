@@ -30,6 +30,48 @@ uv run pytest              # All tests
 What each release type may change, and which gate enforces it, is in the
 [Compatibility Policy](guide/compatibility.md).
 
+## Runnable Cookbook Recipes
+
+The recipes on the TDD cookbook page are run by the test suite
+(`tests/docs/test_cookbook_recipes.py`), so a recipe that stops working fails a PR. A code block takes part when the
+line just above its opening fence is a recipe marker. The marker is an HTML comment, so the page does not show it:
+
+````markdown
+<!-- recipe: tdd file tests/test_calculator.py -->
+```python
+from myproject.calculator import add
+```
+````
+
+The marker names the recipe (`tdd`) and an action:
+
+| Action | What the test does with the block |
+| --- | --- |
+| `file <path>` | Writes the block to `<path>` in the recipe project, replacing the file. |
+| `append <path>` | Adds the block to the end of `<path>`. |
+| `run` | Runs each line as a command in the project and fails unless every one exits 0. |
+| `run exit=<code>` | The same, but every command must exit with `<code>`, for a step that shows a failing run. |
+| `output` | Fails unless the last `run` printed each non-blank line of the block, in order. |
+| `output rerun` | Repeats the last `run` first, for output such as a second run's cache hits. |
+
+Rules for the blocks:
+
+- A `run` block holds `pytest` or `python` commands, one per line, without `&&`, pipes or redirection. `#` comments
+  are skipped. The commands run with the interpreter of the test suite and `COLUMNS=80`.
+- An `output` block may leave lines out, and a shown line may be part of a longer printed line, so
+  `1 passed in 0.00s` matches the pytest summary bar. Write the project directory as `/path/to/<name>` and any
+  duration as you like: both are normalized before the comparison.
+- A block nested in a list item keeps the list's indentation, and the marker takes the same indentation.
+- Steps run in page order, so a later `file` step can rewrite a file to show the next stage of a tutorial.
+
+Each recipe runs in a copy of its fixture project, `tests/fixtures/recipes/<name>/`. The fixture holds only the
+files the page does not show, such as an empty `__init__.py`. Everything the page shows comes from the page, so the
+page cannot drift from what runs. A recipe without a fixture project, or a fixture project without a recipe, fails
+the suite.
+
+Leave illustration blocks unmarked: abridged snippets, commands for other tools (`pip install`, `open`) and
+output that is not captured from a real run.
+
 ## Verdict Change Check
 
 The incremental cache keeps each gremlin's verdict until `CACHE_VERSION`

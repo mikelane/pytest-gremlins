@@ -19,11 +19,21 @@ import subprocess
 import textwrap
 from typing import TYPE_CHECKING
 
-from .docs_facts import DocsFormatError
+from .docs_facts import (
+    DOCS_ROOT,
+    REPO_ROOT,
+    DocsFormatError,
+)
 from .regex_groups import group_text
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from pathlib import Path
+
+COOKBOOK_RECIPE_PAGES = tuple(DOCS_ROOT / 'cookbook' / f'{page}.md' for page in ('tdd-workflow',))
+RECIPE_FIXTURES = REPO_ROOT / 'tests' / 'fixtures' / 'recipes'
+# Lists the packages a recipe needs beyond pytest-gremlins; the file stays out of the recipe project.
+REQUIREMENTS_FILE = 'recipe-requires.txt'
 
 _MARKER = re.compile(r'^\s*<!--\s*recipe:\s*(?P<name>\S+)\s+(?P<action>\S+)(?P<arguments>(?:\s+\S+)*)\s*-->\s*$')
 _FENCE = re.compile(r'^\s*(?P<marker>`{3,}|~{3,})(?P<info>.*)$')
@@ -92,6 +102,18 @@ class _Marker:
     location: str
     action: str
     arguments: tuple[str, ...]
+
+
+def cookbook_recipes(pages: Iterable[Path] = COOKBOOK_RECIPE_PAGES) -> dict[str, Recipe]:
+    """Return the recipes marked on ``pages``, keyed by name; a name used on two pages is an error."""
+    recipes: dict[str, Recipe] = {}
+    for page in pages:
+        for name, recipe in parse_recipes(page.read_text(encoding='utf-8'), page.name).items():
+            if name in recipes:
+                msg = f'{page.name}: recipe {name!r} is also marked on another page; give each recipe its own name'
+                raise DocsFormatError(msg)
+            recipes[name] = recipe
+    return recipes
 
 
 def parse_recipes(text: str, source: str) -> dict[str, Recipe]:
@@ -201,7 +223,7 @@ def run_recipe(recipe: Recipe, fixture: Path, project: Path, python: str) -> Non
     Raises:
         RecipeError: A command exited with another code than its marker expects, or shown output was not printed.
     """
-    shutil.copytree(fixture, project)
+    shutil.copytree(fixture, project, ignore=shutil.ignore_patterns(REQUIREMENTS_FILE))
     run = _RecipeRun(recipe=recipe, project=project, python=python)
     for step in recipe.steps:
         run.apply(step)
