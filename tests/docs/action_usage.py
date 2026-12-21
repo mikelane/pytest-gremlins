@@ -21,7 +21,7 @@ ACTION_REF_PREFIX = 'mikelane/pytest-gremlins-action@'
 FENCE_OPENER = re.compile(r'(?P<indent>[ \t]*)(?P<fence>`{3,}|~{3,})[ \t]*(?P<language>[^\s`{]*)')
 YAML_LANGUAGES = frozenset({'yaml', 'yml'})
 ACTION_USES_LINE = re.compile(
-    r'^\s*(?:-\s+)?uses:\s*[\'"]?' + re.escape(ACTION_REF_PREFIX), re.MULTILINE | re.IGNORECASE
+    r'(?:^\s*(?:-\s+)?|[{,]\s*)uses:\s*[\'"]?' + re.escape(ACTION_REF_PREFIX), re.MULTILINE | re.IGNORECASE
 )
 
 
@@ -70,6 +70,7 @@ class _UniqueKeyLoader(yaml.SafeLoader):
 
     @override
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Hashable, object]:
+        self.flatten_mapping(node)
         keys = [self.construct_object(key_node, deep=True) for key_node, _ in node.value]
         duplicates = sorted({str(key) for key in keys if keys.count(key) > 1})
         if duplicates:
