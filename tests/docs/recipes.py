@@ -54,10 +54,12 @@ COMMAND_TIMEOUT_SECONDS = 600
 TERMINAL_COLUMNS = '80'
 # The repository's own test-size plugin would add a warning to every run a page shows.
 CHILD_PYTEST_OPTIONS = '-p no:test_categories'
-# A recipe runs as a user's own shell would: nothing from an outer pytest-gremlins or pytest run, nor this checkout's
-# import path, may reach it.
+# A recipe runs as a user's own shell would: nothing from an outer pytest-gremlins, pytest or coverage run, nor this
+# checkout's import path, may reach it.
+_INHERITED_VARIABLE_PREFIXES_TO_DROP = ('COV_CORE_',)
 _INHERITED_VARIABLES_TO_DROP = (
     'ACTIVE_GREMLIN',
+    'COVERAGE_PROCESS_START',
     'GREMLIN_ROOTDIR',
     'PYTEST_GREMLINS_SOURCES_FILE',
     'PYTEST_PLUGINS',
@@ -350,8 +352,12 @@ class _RecipeRun:
             raise RecipeError(msg)
 
 
+def _belongs_to_the_outer_run(name: str) -> bool:
+    return name in _INHERITED_VARIABLES_TO_DROP or name.startswith(_INHERITED_VARIABLE_PREFIXES_TO_DROP)
+
+
 def _child_environment() -> dict[str, str]:
-    environment = {name: value for name, value in os.environ.items() if name not in _INHERITED_VARIABLES_TO_DROP}
+    environment = {name: value for name, value in os.environ.items() if not _belongs_to_the_outer_run(name)}
     environment.update(
         COLUMNS=TERMINAL_COLUMNS,
         NO_COLOR='1',

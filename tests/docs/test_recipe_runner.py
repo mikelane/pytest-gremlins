@@ -101,7 +101,15 @@ class DescribeRunRecipe:
 
     @pytest.mark.parametrize(
         'variable',
-        ['ACTIVE_GREMLIN', 'GREMLIN_ROOTDIR', 'PYTEST_GREMLINS_SOURCES_FILE', 'PYTEST_PLUGINS', 'PYTHONPATH'],
+        [
+            'ACTIVE_GREMLIN',
+            'COVERAGE_PROCESS_START',
+            'COV_CORE_SOURCE',
+            'GREMLIN_ROOTDIR',
+            'PYTEST_GREMLINS_SOURCES_FILE',
+            'PYTEST_PLUGINS',
+            'PYTHONPATH',
+        ],
     )
     def it_keeps_the_outer_run_variables_out_of_the_recipe_commands(
         self, variable: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

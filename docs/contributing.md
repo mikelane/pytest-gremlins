@@ -58,8 +58,8 @@ Rules for the blocks:
 
 - A `run` block holds `pytest` or `python` commands, one per line, without `&&`, pipes or redirection. `#` comments
   are skipped. The commands run with `COLUMNS=80`, under the interpreter of the test suite or, for a recipe with
-  `recipe-requires.txt` (below), of its own virtual environment. Variables an outer pytest-gremlins run sets, such
-  as `ACTIVE_GREMLIN`, and `PYTHONPATH` do not reach them.
+  `recipe-requires.txt` (below), of its own virtual environment. Variables an outer pytest-gremlins or coverage run
+  sets, such as `ACTIVE_GREMLIN` and `COVERAGE_PROCESS_START`, and `PYTHONPATH` do not reach them.
 - An `output` block may leave lines out, and a shown line may be part of a longer printed line, so
   `1 passed in 0.00s` matches the pytest summary bar. It must not be part of a longer word or number:
   `1 passed` does not match `11 passed`. Write the project directory as `/path/to/<name>` and any duration as you
