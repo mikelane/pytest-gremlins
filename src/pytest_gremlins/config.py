@@ -227,6 +227,12 @@ def _read_string_list(settings: dict[str, object], key: str, example: str) -> li
     return list(raw)
 
 
+CUSTOM_OPERATOR_REGISTRATION_HINT = (
+    'A custom operator must be registered before pytest configures: in the root conftest.py, in a conftest.py in a '
+    'directory named on the command line or in testpaths, or through an entry point.'
+)
+
+
 def _check_operator_names(names: list[str], source: str = '[tool.pytest-gremlins].operators') -> None:
     """Raise ValueError naming the first operator that is not registered, listing the valid ones.
 
@@ -241,7 +247,10 @@ def _check_operator_names(names: list[str], source: str = '[tool.pytest-gremlins
     valid = sorted(get_default_registry().available())
     for name in names:
         if name not in valid:
-            raise ValueError(f'{source} has unknown operator {name!r}. Valid operators: {", ".join(valid)}')
+            raise ValueError(
+                f'{source} has unknown operator {name!r}. Valid operators: {", ".join(valid)}. '
+                f'{CUSTOM_OPERATOR_REGISTRATION_HINT}'
+            )
 
 
 def _split_cli_list(raw: str) -> list[str]:
