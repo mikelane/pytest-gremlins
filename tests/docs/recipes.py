@@ -16,6 +16,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import textwrap
 from typing import TYPE_CHECKING
 
@@ -215,6 +216,15 @@ def first_missing_line(shown: tuple[str, ...], printed: str, project: str) -> st
 def _normalized_printed(line: str, project: str) -> str:
     with_forward_slashes = line.replace('\\', '/')
     return _DURATION.sub('in <t>', with_forward_slashes.replace(project.replace('\\', '/'), _PROJECT_PLACEHOLDER))
+
+
+def recipe_environment(requirements: Path, venv: Path) -> str:
+    """Create a virtual environment with this checkout of pytest-gremlins and ``requirements``; return its python."""
+    subprocess.run(['uv', 'venv', str(venv), '--quiet', '--python', sys.executable], check=True)  # noqa: S607
+    python = venv / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+    install = ['uv', 'pip', 'install', '--quiet', '--python', str(python), '-e', str(REPO_ROOT)]
+    subprocess.run([*install, '-r', str(requirements)], check=True, timeout=COMMAND_TIMEOUT_SECONDS)
+    return str(python)
 
 
 def run_recipe(recipe: Recipe, fixture: Path, project: Path, python: str) -> None:

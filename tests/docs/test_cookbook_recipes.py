@@ -20,6 +20,7 @@ from .recipes import (
     RECIPE_FIXTURES,
     REQUIREMENTS_FILE,
     cookbook_recipes,
+    recipe_environment,
     run_recipe,
 )
 
@@ -70,6 +71,18 @@ class DescribeCookbookRecipesWithoutExtraPackages:
     @pytest.mark.parametrize('name', _recipe_names(needs_packages=False))
     def it_runs_the_recipe_as_its_page_shows(self, name: str, tmp_path: Path) -> None:
         run_recipe(RECIPES[name], RECIPE_FIXTURES / name, tmp_path / 'project', sys.executable)
+
+
+@pytest.mark.large
+class DescribeCookbookRecipesWithExtraPackages:
+    """Recipes for frameworks and plugins this repository does not install. They run nightly in the large tier."""
+
+    @pytest.mark.parametrize('name', _recipe_names(needs_packages=True))
+    def it_runs_the_recipe_as_its_page_shows(self, name: str, tmp_path: Path) -> None:
+        fixture = RECIPE_FIXTURES / name
+        python = recipe_environment(fixture / REQUIREMENTS_FILE, tmp_path / 'venv')
+
+        run_recipe(RECIPES[name], fixture, tmp_path / 'project', python)
 
 
 @pytest.mark.small

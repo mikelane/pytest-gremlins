@@ -291,6 +291,7 @@ Run mutation testing alongside BDD-style tests written with pytest-bdd.
 
 ### Configuration
 
+<!-- recipe: pytest-bdd file pyproject.toml -->
 ```toml
 [project.optional-dependencies]
 dev = [
@@ -329,6 +330,7 @@ myproject/
 
 Create `tests/features/calculator.feature`:
 
+<!-- recipe: pytest-bdd file tests/features/calculator.feature -->
 ```gherkin
 Feature: Calculator
     As a user
@@ -355,6 +357,7 @@ Feature: Calculator
 
 Create `tests/steps/test_calculator_steps.py`:
 
+<!-- recipe: pytest-bdd file tests/steps/test_calculator_steps.py -->
 ```python
 """Step definitions for calculator feature."""
 
@@ -423,12 +426,14 @@ def check_division_error(result):
 
 1. Run BDD tests:
 
+   <!-- recipe: pytest-bdd run -->
    ```bash
    pytest tests/ -v
    ```
 
 2. Run mutation testing:
 
+   <!-- recipe: pytest-bdd run -->
    ```bash
    pytest --gremlins
    ```
@@ -463,6 +468,7 @@ Use pytest-mock alongside pytest-gremlins for mocking external dependencies.
 
 ### Configuration
 
+<!-- recipe: pytest-mock file pyproject.toml -->
 ```toml
 [project.optional-dependencies]
 dev = [
@@ -477,6 +483,9 @@ paths = ["src"]
 
 ### Example Tests with Mocking
 
+Create `tests/test_email.py`:
+
+<!-- recipe: pytest-mock file tests/test_email.py -->
 ```python
 """Tests using pytest-mock alongside mutation testing."""
 
@@ -526,12 +535,14 @@ class TestEmailService:
 
 1. Tests with mocks pass:
 
+   <!-- recipe: pytest-mock run -->
    ```bash
    pytest tests/ -v
    ```
 
 2. Mutation testing runs correctly:
 
+   <!-- recipe: pytest-mock run -->
    ```bash
    pytest --gremlins
    ```
@@ -566,6 +577,7 @@ Run mutation testing on async code with pytest-asyncio.
 
 ### Configuration
 
+<!-- recipe: pytest-asyncio file pyproject.toml -->
 ```toml
 [project.optional-dependencies]
 dev = [
@@ -583,6 +595,9 @@ paths = ["src"]
 
 ### Example Async Tests
 
+Create `tests/test_async_service.py`:
+
+<!-- recipe: pytest-asyncio file tests/test_async_service.py -->
 ```python
 """Tests for async code with mutation testing."""
 
@@ -621,12 +636,14 @@ class TestAsyncService:
 
 1. Async tests pass:
 
+   <!-- recipe: pytest-asyncio run -->
    ```bash
    pytest tests/ -v
    ```
 
 2. Mutation testing works with async code:
 
+   <!-- recipe: pytest-asyncio run -->
    ```bash
    pytest --gremlins
    ```

@@ -69,6 +69,14 @@ files the page does not show, such as an empty `__init__.py`. Everything the pag
 page cannot drift from what runs. A recipe without a fixture project, or a fixture project without a recipe, fails
 the suite.
 
+A recipe that needs packages this repository does not install, such as Django or pytest-bdd, lists them in
+`recipe-requires.txt` in its fixture project, one requirement per line. That file is not copied into the project. The
+recipe then runs in the `large` tier, in a fresh virtual environment with those packages and the checkout of
+pytest-gremlins under test. The large tier runs nightly (`.github/workflows/large-tier.yml`), not on every PR, so a
+broken framework recipe fails within a day. Recipes without the file run in the `medium` tier on every PR.
+
+YAML blocks on the recipe pages are not run, but each must parse as a YAML mapping.
+
 Leave illustration blocks unmarked: abridged snippets, commands for other tools (`pip install`, `open`) and
 output that is not captured from a real run.
 
