@@ -1,0 +1,284 @@
+"""Read the runnable recipes marked on the cookbook pages.
+
+A recipe step is a fenced block with a marker comment on the line just above its opening fence:
+
+    <!-- recipe: <name> <action> [arguments] -->
+
+The actions are ``file <path>``, ``append <path>``, ``run [exit=<code>]`` and ``output [rerun]``.
+docs/contributing.md explains them for docs authors.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import textwrap
+from typing import TYPE_CHECKING
+
+from .docs_facts import DocsFormatError
+from .regex_groups import group_text
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+_MARKER = re.compile(r'^\s*<!--\s*recipe:\s*(?P<name>\S+)\s+(?P<action>\S+)(?P<arguments>(?:\s+\S+)*)\s*-->\s*$')
+_FENCE = re.compile(r'^\s*(?P<marker>`{3,}|~{3,})(?P<info>.*)$')
+_EXIT_CODE = re.compile(r'^exit=(?P<code>\d+)$')
+_SHELL_OPERATORS = frozenset({'&&', '||', '|', ';', '>', '>>', '<'})
+_PLACEHOLDER_PROJECT = re.compile(r'/path/to/[^/\s]+')
+_DURATION = re.compile(r'\bin \d+(?:\.\d+)?s\b')
+_PROJECT_PLACEHOLDER = '<project>'
+
+# A hang guard for one command, far above any recipe's real run time.
+COMMAND_TIMEOUT_SECONDS = 600
+TERMINAL_COLUMNS = '80'
+# The repository's own test-size plugin would add a warning to every run a page shows.
+CHILD_PYTEST_OPTIONS = '-p no:test_categories'
+_INHERITED_VARIABLES_TO_DROP = (
+    'FORCE_COLOR',
+    'PYTEST_ADDOPTS',
+    'PYTEST_XDIST_WORKER',
+    'PYTEST_XDIST_WORKER_COUNT',
+    'PYTEST_XDIST_TESTRUNUID',
+)
+
+
+@dataclass(frozen=True)
+class WriteFile:
+    """Write the block to ``path`` in the recipe project, or add it to the end of the file."""
+
+    path: str
+    text: str
+    append: bool
+
+
+@dataclass(frozen=True)
+class RunCommands:
+    """Run each command in the recipe project; every one must exit with ``exit_code``."""
+
+    commands: tuple[tuple[str, ...], ...]
+    exit_code: int
+
+
+@dataclass(frozen=True)
+class ExpectOutput:
+    """The last run printed these lines, in this order; with ``rerun`` the last run is repeated first."""
+
+    lines: tuple[str, ...]
+    rerun: bool
+
+
+Step = WriteFile | RunCommands | ExpectOutput
+
+
+@dataclass(frozen=True)
+class Recipe:
+    """The steps of one recipe, in page order."""
+
+    name: str
+    steps: tuple[Step, ...]
+
+
+class RecipeError(AssertionError):
+    """A recipe step did not do what its page says."""
+
+
+@dataclass(frozen=True)
+class _Marker:
+    location: str
+    action: str
+    arguments: tuple[str, ...]
+
+
+def parse_recipes(text: str, source: str) -> dict[str, Recipe]:
+    """Return the recipes marked in ``text``, keyed by name; ``source`` names the page in error messages."""
+    steps: dict[str, list[Step]] = {}
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        match = _MARKER.match(line)
+        if match is None:
+            continue
+        marker = _Marker(
+            location=f'{source}:{index + 1}',
+            action=group_text(match, 'action'),
+            arguments=tuple(group_text(match, 'arguments').split()),
+        )
+        block = _block_after(lines, index, marker.location)
+        steps.setdefault(group_text(match, 'name'), []).append(_step(marker, block))
+    return {name: Recipe(name=name, steps=tuple(recipe_steps)) for name, recipe_steps in steps.items()}
+
+
+def _block_after(lines: list[str], marker_index: int, location: str) -> str:
+    """Return the body of the fenced block on the line after the marker, with its list indentation removed."""
+    fence_index = marker_index + 1
+    fence = _FENCE.match(lines[fence_index]) if fence_index < len(lines) else None
+    if fence is None:
+        msg = f'{location}: the recipe marker is not followed by a fenced block on the next line'
+        raise DocsFormatError(msg)
+    closer = group_text(fence, 'marker')
+    for end in range(fence_index + 1, len(lines)):
+        if lines[end].strip() == closer:
+            return textwrap.dedent(''.join(f'{line}\n' for line in lines[fence_index + 1 : end]))
+    msg = f'{location}: the fenced block after the recipe marker is not closed'
+    raise DocsFormatError(msg)
+
+
+def _step(marker: _Marker, block: str) -> Step:
+    if marker.action in {'file', 'append'}:
+        return _write_file(marker, block)
+    if marker.action == 'run':
+        return _run_commands(marker, block)
+    if marker.action == 'output':
+        return _expect_output(marker, block)
+    msg = f'{marker.location}: unknown action {marker.action!r}; use file, append, run or output'
+    raise DocsFormatError(msg)
+
+
+def _write_file(marker: _Marker, block: str) -> WriteFile:
+    if len(marker.arguments) != 1:
+        msg = f'{marker.location}: a {marker.action} marker takes one path, got {list(marker.arguments)}'
+        raise DocsFormatError(msg)
+    return WriteFile(path=marker.arguments[0], text=block, append=marker.action == 'append')
+
+
+def _run_commands(marker: _Marker, block: str) -> RunCommands:
+    commands = tuple(_command(marker, line) for line in block.splitlines() if shlex.split(line, comments=True))
+    return RunCommands(commands=commands, exit_code=_exit_code(marker))
+
+
+def _command(marker: _Marker, line: str) -> tuple[str, ...]:
+    words = tuple(shlex.split(line, comments=True))
+    if _SHELL_OPERATORS.intersection(words):
+        msg = f'{marker.location}: each line of a run block must be one command without shell operators: {line!r}'
+        raise DocsFormatError(msg)
+    return words
+
+
+def _exit_code(marker: _Marker) -> int:
+    if not marker.arguments:
+        return 0
+    match = _EXIT_CODE.match(marker.arguments[0]) if len(marker.arguments) == 1 else None
+    if match is None:
+        msg = f'{marker.location}: a run marker takes only exit=<code>, got {list(marker.arguments)}'
+        raise DocsFormatError(msg)
+    return int(group_text(match, 'code'))
+
+
+def _expect_output(marker: _Marker, block: str) -> ExpectOutput:
+    if marker.arguments not in {(), ('rerun',)}:
+        msg = f'{marker.location}: an output marker takes only the word rerun, got {list(marker.arguments)}'
+        raise DocsFormatError(msg)
+    lines = tuple(line.strip() for line in block.splitlines() if line.strip())
+    return ExpectOutput(lines=lines, rerun=marker.arguments == ('rerun',))
+
+
+def first_missing_line(shown: tuple[str, ...], printed: str, project: str) -> str | None:
+    """Return the first ``shown`` line not found, in order, in the ``printed`` output, or None when all are there.
+
+    A shown line matches a printed line that contains it. The page writes the project directory as
+    ``/path/to/<name>`` and a run's duration as any number of seconds, so both are normalized first.
+    """
+    printed_lines = iter(_normalized_printed(line, project) for line in printed.splitlines())
+    for line in shown:
+        wanted = _DURATION.sub('in <t>', _PLACEHOLDER_PROJECT.sub(_PROJECT_PLACEHOLDER, line))
+        if not any(wanted in candidate for candidate in printed_lines):
+            return line
+    return None
+
+
+def _normalized_printed(line: str, project: str) -> str:
+    with_forward_slashes = line.replace('\\', '/')
+    return _DURATION.sub('in <t>', with_forward_slashes.replace(project.replace('\\', '/'), _PROJECT_PLACEHOLDER))
+
+
+def run_recipe(recipe: Recipe, fixture: Path, project: Path, python: str) -> None:
+    """Copy ``fixture`` to ``project`` and run the recipe's steps there with the ``python`` interpreter.
+
+    Raises:
+        RecipeError: A command exited with another code than its marker expects, or shown output was not printed.
+    """
+    shutil.copytree(fixture, project)
+    run = _RecipeRun(recipe=recipe, project=project, python=python)
+    for step in recipe.steps:
+        run.apply(step)
+
+
+class _RecipeRun:
+    def __init__(self, recipe: Recipe, project: Path, python: str) -> None:
+        self._recipe = recipe
+        self._project = project
+        self._python = python
+        self._last_run: RunCommands | None = None
+        self._last_output = ''
+
+    def apply(self, step: Step) -> None:
+        if isinstance(step, WriteFile):
+            self._write(step)
+        elif isinstance(step, RunCommands):
+            self._run(step)
+        else:
+            self._expect(step)
+
+    def _write(self, step: WriteFile) -> None:
+        target = self._project / step.path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open('a' if step.append else 'w', encoding='utf-8') as file:
+            file.write(step.text)
+
+    def _run(self, step: RunCommands) -> None:
+        self._last_run = step
+        self._last_output = ''.join(self._run_command(command, step.exit_code) for command in step.commands)
+
+    def _run_command(self, command: tuple[str, ...], exit_code: int) -> str:
+        result = subprocess.run(
+            self._argv(command),
+            cwd=self._project,
+            env=_child_environment(),
+            capture_output=True,
+            text=True,
+            timeout=COMMAND_TIMEOUT_SECONDS,
+            check=False,
+        )
+        output = result.stdout + result.stderr
+        if result.returncode != exit_code:
+            msg = (
+                f'recipe {self._recipe.name!r}: {shlex.join(command)!r} exited with {result.returncode}, '
+                f'expected {exit_code}. Output:\n{output}'
+            )
+            raise RecipeError(msg)
+        return output
+
+    def _argv(self, command: tuple[str, ...]) -> list[str]:
+        program, *arguments = command
+        if program == 'pytest':
+            return [self._python, '-m', 'pytest', *arguments]
+        if program == 'python':
+            return [self._python, *arguments]
+        msg = f'recipe {self._recipe.name!r} runs only pytest and python, not {program!r}'
+        raise RecipeError(msg)
+
+    def _expect(self, step: ExpectOutput) -> None:
+        if self._last_run is None:
+            msg = f'recipe {self._recipe.name!r} shows output before any run marker'
+            raise RecipeError(msg)
+        if step.rerun:
+            self._run(self._last_run)
+        missing = first_missing_line(step.lines, self._last_output, str(self._project.resolve()))
+        if missing is not None:
+            msg = f'recipe {self._recipe.name!r}: {missing!r} was not printed. Output:\n{self._last_output}'
+            raise RecipeError(msg)
+
+
+def _child_environment() -> dict[str, str]:
+    environment = {name: value for name, value in os.environ.items() if name not in _INHERITED_VARIABLES_TO_DROP}
+    environment.update(
+        COLUMNS=TERMINAL_COLUMNS,
+        NO_COLOR='1',
+        PY_COLORS='0',
+        PYTEST_ADDOPTS=CHILD_PYTEST_OPTIONS,
+    )
+    return environment
