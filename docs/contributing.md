@@ -85,7 +85,9 @@ A recipe that needs packages this repository does not install, such as Django or
 `recipe-requires.txt` in its fixture project, one requirement per line. That file is not copied into the project. The
 recipe then runs in the `large` tier, in a fresh virtual environment with those packages and the checkout of
 pytest-gremlins under test. The large tier runs nightly (`.github/workflows/large-tier.yml`), not on every PR, so a
-broken framework recipe fails within a day. Recipes without the file run in the `medium` tier on every PR.
+broken framework recipe fails within a day. These recipes carry the `framework_recipe` marker, and `release.yml`
+deselects them (`-m "large and not framework_recipe"`). They are not a release gate: an upstream framework release or a
+PyPI outage must not block a release. Recipes without the file run in the `medium` tier on every PR.
 
 YAML blocks on the recipe pages are not run, but each must parse as a YAML mapping.
 
@@ -242,7 +244,8 @@ The expected job names live in `scripts/check_ci_passed.py` and are pinned to th
 When you change a matrix in `ci.yml`, update `EXPECTED_TEST_JOBS` in the same PR.
 
 The large tier does not run in `ci.yml`, so the release still runs it (`large-tests`), along with `benchmark` and
-`attrs-compat`.
+`attrs-compat`. The framework recipe tests (`framework_recipe` marker) are the exception: they run nightly in
+`large-tier.yml` and are not a release gate, so an upstream framework release or a PyPI outage cannot block a release.
 
 **A release fails if any `wip` test exists.** Pull requests may carry `wip` tests: they mark BDD scenarios for a
 feature that is not finished, and CI deselects them. A release must not ship an unfinished feature. The first checks

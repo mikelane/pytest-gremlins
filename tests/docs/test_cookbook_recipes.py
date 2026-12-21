@@ -73,6 +73,7 @@ class DescribeCookbookRecipesWithoutExtraPackages:
 
 
 @pytest.mark.large
+@pytest.mark.framework_recipe
 class DescribeCookbookRecipesWithExtraPackages:
     """Recipes for frameworks and plugins this repository does not install. They run nightly in the large tier."""
 

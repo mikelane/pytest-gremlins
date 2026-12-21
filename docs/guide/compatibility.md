@@ -145,6 +145,13 @@ What each gate checks:
   warm and old caches, or disagrees with the previous release without a `(verdicts changed: <reason>)` line. See
   [Release Verdict Parity](../contributing.md#release-verdict-parity).
 
+### Framework recipes are not a release gate
+
+The cookbook recipes that need a framework from PyPI (Django, FastAPI, pytest-bdd and similar) run nightly in
+`large-tier.yml`, so a break shows up within a day. `release.yml` deselects them from its `large-tests` job
+(`-m "large and not framework_recipe"`). An upstream framework release or a PyPI outage must not block a
+pytest-gremlins release, and the cookbook pages are served from the latest docs, not tied to a release.
+
 ### Rules no gate enforces
 
 These rules are enforced by review only. A reviewer reads the diff and the changelog, and no script fails when the rule
