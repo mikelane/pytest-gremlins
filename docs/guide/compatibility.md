@@ -148,9 +148,10 @@ What each gate checks:
 ### Framework recipes are not a release gate
 
 The cookbook recipes that need a framework from PyPI (Django, FastAPI, pytest-bdd and similar) run nightly in
-`large-tier.yml`, so a break shows up within a day. `release.yml` deselects them from its `large-tests` job
-(`-m "large and not framework_recipe"`). An upstream framework release or a PyPI outage must not block a
-pytest-gremlins release, and the cookbook pages are served from the latest docs, not tied to a release.
+`large-tier.yml`, so a break fails that night's run (an issue is not opened automatically yet; see #1263).
+`release.yml` deselects them from its `large-tests` job (`-m "large and not framework_recipe"`). An upstream framework
+release or a PyPI outage must not block a pytest-gremlins release, and the cookbook pages are served from the latest
+docs, not tied to a release.
 
 ### Rules no gate enforces
 

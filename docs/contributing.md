@@ -85,9 +85,10 @@ A recipe that needs packages this repository does not install, such as Django or
 `recipe-requires.txt` in its fixture project, one requirement per line. That file is not copied into the project. The
 recipe then runs in the `large` tier, in a fresh virtual environment with those packages and the checkout of
 pytest-gremlins under test. The large tier runs nightly (`.github/workflows/large-tier.yml`), not on every PR, so a
-broken framework recipe fails within a day. These recipes carry the `framework_recipe` marker, and `release.yml`
-deselects them (`-m "large and not framework_recipe"`). They are not a release gate: an upstream framework release or a
-PyPI outage must not block a release. Recipes without the file run in the `medium` tier on every PR.
+broken framework recipe fails that night's run (an issue is not opened automatically yet; see #1263). These recipes
+carry the `framework_recipe` marker, and `release.yml` deselects them (`-m "large and not framework_recipe"`). They are
+not a release gate: an upstream framework release or a PyPI outage must not block a release.
+Recipes without the file run in the `medium` tier on every PR.
 
 YAML blocks on the recipe pages are not run, but each must parse as a YAML mapping.
 
