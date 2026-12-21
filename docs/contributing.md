@@ -32,7 +32,7 @@ What each release type may change, and which gate enforces it, is in the
 
 ## Runnable Cookbook Recipes
 
-The recipes on the TDD, FastAPI and pytest-plugins cookbook pages are run by the test suite
+The recipes on the TDD, Django, FastAPI and pytest-plugins cookbook pages are run by the test suite
 (`tests/docs/test_cookbook_recipes.py`), so a recipe that stops working fails a PR. A code block takes part when the
 line just above its opening fence is a recipe marker. The marker is an HTML comment, so the page does not show it:
 
