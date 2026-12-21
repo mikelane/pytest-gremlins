@@ -98,6 +98,22 @@ class DescribeRunRecipe:
 
         run_recipe(recipe, _empty_fixture(tmp_path), tmp_path / 'project', sys.executable)
 
+    @pytest.mark.parametrize(
+        'variable',
+        ['ACTIVE_GREMLIN', 'GREMLIN_ROOTDIR', 'PYTEST_GREMLINS_SOURCES_FILE', 'PYTEST_PLUGINS', 'PYTHONPATH'],
+    )
+    def it_keeps_the_outer_run_variables_out_of_the_recipe_commands(
+        self, variable: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv(variable, 'leaked')
+        recipe = _recipe(
+            WriteFile(path='app.py', text=f'import os\nprint(os.environ.get("{variable}", "unset"))\n', append=False),
+            RunCommands(commands=(PRINT_APP,), exit_code=0),
+            ExpectOutput(lines=('unset',), rerun=False),
+        )
+
+        run_recipe(recipe, _empty_fixture(tmp_path), tmp_path / 'project', sys.executable)
+
     def it_refuses_a_command_that_is_not_pytest_or_python(self, tmp_path: Path) -> None:
         recipe = _recipe(RunCommands(commands=(('open', 'htmlcov/index.html'),), exit_code=0))
 

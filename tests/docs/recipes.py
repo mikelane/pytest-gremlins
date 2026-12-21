@@ -49,7 +49,14 @@ COMMAND_TIMEOUT_SECONDS = 600
 TERMINAL_COLUMNS = '80'
 # The repository's own test-size plugin would add a warning to every run a page shows.
 CHILD_PYTEST_OPTIONS = '-p no:test_categories'
+# A recipe runs as a user's own shell would: nothing from an outer pytest-gremlins or pytest run, nor this checkout's
+# import path, may reach it.
 _INHERITED_VARIABLES_TO_DROP = (
+    'ACTIVE_GREMLIN',
+    'GREMLIN_ROOTDIR',
+    'PYTEST_GREMLINS_SOURCES_FILE',
+    'PYTEST_PLUGINS',
+    'PYTHONPATH',
     'FORCE_COLOR',
     'PYTEST_ADDOPTS',
     'PYTEST_XDIST_WORKER',
