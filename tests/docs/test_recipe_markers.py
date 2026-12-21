@@ -33,6 +33,22 @@ class DescribeRecipeMarkers:
 
         assert recipes['demo'].steps == (WriteFile(path='app.py', text='def f():\n    return 1\n', append=False),)
 
+    def it_keeps_indentation_the_code_has_beyond_its_fence(self) -> None:
+        page = (
+            '1. Add:\n\n'
+            '   <!-- recipe: demo append t.py -->\n'
+            '   ```python\n'
+            '       def test_a(self):\n'
+            '           pass\n'
+            '   ```\n'
+        )
+
+        recipes = parse_recipes(page, 'page.md')
+
+        assert recipes['demo'].steps == (
+            WriteFile(path='t.py', text='    def test_a(self):\n        pass\n', append=True),
+        )
+
     def it_turns_an_append_marker_into_a_step_that_adds_the_block_to_the_file(self) -> None:
         page = '<!-- recipe: demo append tests/test_app.py -->\n```python\nX = 2\n```\n'
 

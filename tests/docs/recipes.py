@@ -17,7 +17,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-import textwrap
 from typing import TYPE_CHECKING
 
 from .docs_facts import (
@@ -38,7 +37,7 @@ RECIPE_FIXTURES = REPO_ROOT / 'tests' / 'fixtures' / 'recipes'
 REQUIREMENTS_FILE = 'recipe-requires.txt'
 
 _MARKER = re.compile(r'^\s*<!--\s*recipe:\s*(?P<name>\S+)\s+(?P<action>\S+)(?P<arguments>(?:\s+\S+)*)\s*-->\s*$')
-_FENCE = re.compile(r'^\s*(?P<marker>`{3,}|~{3,})(?P<info>.*)$')
+_FENCE = re.compile(r'^(?P<indent>\s*)(?P<marker>`{3,}|~{3,})(?P<info>.*)$')
 _EXIT_CODE = re.compile(r'^exit=(?P<code>\d+)$')
 _SHELL_OPERATORS = frozenset({'&&', '||', '|', ';', '>', '>>', '<'})
 _PLACEHOLDER_PROJECT = re.compile(r'/path/to/[^/\s]+')
@@ -137,7 +136,7 @@ def parse_recipes(text: str, source: str) -> dict[str, Recipe]:
 
 
 def _block_after(lines: list[str], marker_index: int, location: str) -> str:
-    """Return the body of the fenced block on the line after the marker, with its list indentation removed."""
+    """Return the body of the fenced block on the line after the marker, without the fence's own indentation."""
     fence_index = marker_index + 1
     fence = _FENCE.match(lines[fence_index]) if fence_index < len(lines) else None
     if fence is None:
@@ -146,7 +145,8 @@ def _block_after(lines: list[str], marker_index: int, location: str) -> str:
     closer = group_text(fence, 'marker')
     for end in range(fence_index + 1, len(lines)):
         if lines[end].strip() == closer:
-            return textwrap.dedent(''.join(f'{line}\n' for line in lines[fence_index + 1 : end]))
+            indent = group_text(fence, 'indent')
+            return ''.join(f'{line.removeprefix(indent)}\n' for line in lines[fence_index + 1 : end])
     msg = f'{location}: the fenced block after the recipe marker is not closed'
     raise DocsFormatError(msg)
 
