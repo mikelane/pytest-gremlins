@@ -7,7 +7,6 @@ installed (docs/contributing.md: a shim must not hide a gap in the page's own co
 from __future__ import annotations
 
 import tomllib
-from typing import Any
 
 import pytest
 
@@ -17,8 +16,8 @@ from .recipes import (
 )
 
 
-def _recipe_projects() -> dict[str, dict[str, Any]]:
-    projects: dict[str, dict[str, Any]] = {}
+def _recipe_projects() -> dict[str, dict[str, object]]:
+    projects: dict[str, dict[str, object]] = {}
     for name, recipe in cookbook_recipes().items():
         for step in recipe.steps:
             if isinstance(step, WriteFile) and step.path == 'pyproject.toml':
