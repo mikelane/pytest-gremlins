@@ -7,10 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pytest_gremlins.config import (
-    _check_operator_names,
-    load_config,
-)
+from pytest_gremlins.config import load_config
 from pytest_gremlins.instrumentation import transformer
 from pytest_gremlins.operators.comparison import ComparisonOperator
 from pytest_gremlins.operators.registry import OperatorRegistry
@@ -252,17 +249,21 @@ class DescribeEmptyOperatorsList:
         assert warned == []
 
 
-@pytest.mark.small
+@pytest.mark.medium
 class DescribeUnknownOperatorMessage:
-    def it_names_every_place_a_custom_operator_can_be_registered(self) -> None:
+    def it_names_every_place_a_custom_operator_can_be_registered(self, tmp_path: Path) -> None:
+        _write(tmp_path, "operators = ['nope']")
+
         with pytest.raises(ValueError, match=r"unknown operator 'nope'") as raised:
-            _check_operator_names(['nope'], '--gremlin-operators')
+            load_config(tmp_path)
 
         message = str(raised.value)
         assert 'root conftest.py' in message
         assert 'directory named on the command line or in testpaths' in message
         assert 'entry point' in message
 
-    def it_still_lists_the_valid_operators_before_the_hint(self) -> None:
+    def it_still_lists_the_valid_operators_before_the_hint(self, tmp_path: Path) -> None:
+        _write(tmp_path, "operators = ['nope']")
+
         with pytest.raises(ValueError, match=r'Valid operators: .*comparison.*\. A custom operator'):
-            _check_operator_names(['nope'])
+            load_config(tmp_path)
