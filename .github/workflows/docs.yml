@@ -30,6 +30,7 @@ concurrency:
 env:
   FORCE_COLOR: "1"
   UV_SYSTEM_PYTHON: "1"
+  ACTION_REPO: mikelane/pytest-gremlins-action
 
 jobs:
   build:
@@ -152,18 +153,22 @@ jobs:
           fi
           echo "All documentation checks passed!"
 
+  # Two jobs, so the token that can write issues never reaches code resolved from PyPI (`uv run --with pyyaml`):
+  # `check-action-cookbook` runs the script with a read-only token, and `report-action-cookbook` runs only `gh`
+  # with the drift it is handed.
   check-action-cookbook:
     name: Check Action Cookbook
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      issues: write
-    env:
-      ACTION_REPO: mikelane/pytest-gremlins-action
-      ISSUE_TITLE: 'Docs drift: GitHub Action cookbook does not match pytest-gremlins-action'
+    outputs:
+      drift: ${{ steps.compare.outputs.drift }}
+      drift_report: ${{ steps.compare.outputs.drift_report }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -185,41 +190,84 @@ jobs:
         id: compare
         run: |
           set +e
-          uv run --no-project --with pyyaml python scripts/check_action_cookbook.py \
+          # Nothing uv, PyPI code or action.yml text prints may run as a workflow command (::add-mask:: could
+          # hide the drift output), so commands stay off until the comparison has finished printing.
+          stop_token="$(openssl rand -hex 16)"
+          echo "::stop-commands::${stop_token}"
+          uv run --no-project --with 'pyyaml==6.0.4' python scripts/check_action_cookbook.py \
             "${RUNNER_TEMP}/action.yml" docs/cookbook/github-action.md | tee "${RUNNER_TEMP}/drift.txt"
           status="${PIPESTATUS[0]}"
-          echo "status=${status}" >> "$GITHUB_OUTPUT"
+          echo "::${stop_token}::"
           # Only the script's DRIFT: lines count as drift; an exit 1 from uv or PyPI never prints one.
-          if grep -q '^DRIFT: ' "${RUNNER_TEMP}/drift.txt"; then
+          if [[ "$status" == "1" ]] && grep -q '^DRIFT: ' "${RUNNER_TEMP}/drift.txt"; then
             echo "drift=true" >> "$GITHUB_OUTPUT"
+            delimiter="drift-$(openssl rand -hex 16)"
+            {
+              echo "drift_report<<${delimiter}"
+              cat "${RUNNER_TEMP}/drift.txt"
+              echo "${delimiter}"
+            } >> "$GITHUB_OUTPUT"
+            echo "::warning::The cookbook drifts from action.yml; the report job files the issue and fails the run."
+            {
+              echo '### Action cookbook drift'
+              echo '```text'
+              cat "${RUNNER_TEMP}/drift.txt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            # The report job files the issue and fails the run; ending green here means it never has to read the
+            # outputs of a failed job.
+            status=0
           fi
           if [[ "$status" == "2" ]]; then
-            echo "::error::Could not parse action.yml or the cookbook. This is a parse failure, not docs drift."
+            message="Could not parse action.yml or the cookbook. This is a parse failure, not docs drift."
+            echo "::error::${message}"
+            echo "${message}" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$status" != "0" ]]; then
+            message="The comparison exited ${status} without reporting drift (uv or the pyyaml install likely failed; see the log). This is not docs drift."
+            echo "::error::${message}"
+            echo "${message}" >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$status"
 
+  report-action-cookbook:
+    name: Open or Update the Action Cookbook Issue
+    needs: check-action-cookbook
+    if: needs.check-action-cookbook.outputs.drift == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      ISSUE_TITLE: 'Docs drift: GitHub Action cookbook does not match pytest-gremlins-action'
+    steps:
       - name: Open or update the drift issue
-        if: failure() && steps.compare.outputs.status == '1' && steps.compare.outputs.drift == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          DRIFT_REPORT: ${{ needs.check-action-cookbook.outputs.drift_report }}
         run: |
           {
             echo "The inputs or outputs in \`docs/cookbook/github-action.md\` no longer match \`action.yml\` on the default branch of ${ACTION_REPO}."
             echo
             echo '```text'
-            cat "${RUNNER_TEMP}/drift.txt"
+            printf '%s\n' "$DRIFT_REPORT"
             echo '```'
             echo
             echo "Found by ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           } > "${RUNNER_TEMP}/issue-body.md"
+          cat "${RUNNER_TEMP}/issue-body.md" >> "$GITHUB_STEP_SUMMARY"
+
+          # Without this, a gh failure ends the step with only gh's own message and no sign the drift went unfiled.
+          trap 'echo "::error::The cookbook drifts from the action, and filing the issue failed; the drift is in this job summary."' ERR
 
           existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --label documentation --state open \
             --search "\"${ISSUE_TITLE}\" in:title" --json number,title \
             --jq "map(select(.title == \"${ISSUE_TITLE}\"))[0].number // empty")"
 
           if [[ -n "$existing" ]]; then
-            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file "${RUNNER_TEMP}/issue-body.md"
+            issue_url="$(gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file "${RUNNER_TEMP}/issue-body.md")"
           else
-            gh issue create --repo "$GITHUB_REPOSITORY" --label documentation \
-              --title "$ISSUE_TITLE" --body-file "${RUNNER_TEMP}/issue-body.md"
+            issue_url="$(gh issue create --repo "$GITHUB_REPOSITORY" --label documentation \
+              --title "$ISSUE_TITLE" --body-file "${RUNNER_TEMP}/issue-body.md")"
           fi
+
+          echo "::error::The cookbook drifts from the action; filed at ${issue_url}"
+          exit 1
