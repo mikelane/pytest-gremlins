@@ -498,7 +498,7 @@ the plugin resolved, not paths relative to the project root, so match on a suffi
   },
   "results": [
     {
-      "gremlin_id": "pricing_685a_g001",
+      "gremlin_id": "pricing_cc90_g001",
       "file_path": "/home/dev/shop/src/shop/pricing.py",
       "line_number": 2,
       "status": "survived",
@@ -511,7 +511,7 @@ the plugin resolved, not paths relative to the project root, so match on a suffi
       ]
     },
     {
-      "gremlin_id": "pricing_685a_g002",
+      "gremlin_id": "pricing_cc90_g002",
       "file_path": "/home/dev/shop/src/shop/pricing.py",
       "line_number": 2,
       "status": "zapped",
@@ -525,7 +525,7 @@ the plugin resolved, not paths relative to the project root, so match on a suffi
       ]
     },
     {
-      "gremlin_id": "pricing_685a_g007",
+      "gremlin_id": "pricing_cc90_g007",
       "file_path": "/home/dev/shop/src/shop/pricing.py",
       "line_number": 3,
       "status": "zapped",
