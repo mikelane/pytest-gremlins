@@ -758,7 +758,8 @@ the run's registry doesn't have your operator:
 2. Register at import time in the `conftest.py` at your project root, not inside a function that
    might run after pytest-gremlins has read the registry. pytest-gremlins checks operator names in
    `pytest_configure`, before collection, and by then pytest has loaded only the root `conftest.py` and the
-   `conftest.py` files of the directories named on the command line or in `testpaths`. An operator registered in a
+   `conftest.py` files of the directories named on the command line or in `testpaths` (and of their parent
+   directories). An operator registered in a
    `conftest.py` in a deeper directory is not registered yet, so naming it exits with code 4. Move the registration
    to the root `conftest.py`, to a `conftest.py` in one of those directories, or to an
    [entry point](#registration).

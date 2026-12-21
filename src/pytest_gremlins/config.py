@@ -26,6 +26,11 @@ logger = logging.getLogger(__name__)
 
 VALID_REPORT_FORMATS: frozenset[str] = frozenset({'console', 'html', 'json'})
 
+_CUSTOM_OPERATOR_REGISTRATION_HINT = (
+    'A custom operator must be registered before pytest configures: in the root conftest.py, in a conftest.py in a '
+    'directory named on the command line or in testpaths, or through an entry point.'
+)
+
 # Every key load_config reads from [tool.pytest-gremlins]. The docs drift tests compare this set with
 # docs/guide/configuration.md, so adding a key to the loader means adding it here and documenting it.
 CONFIG_KEYS: frozenset[str] = frozenset(
@@ -227,12 +232,6 @@ def _read_string_list(settings: dict[str, object], key: str, example: str) -> li
     return list(raw)
 
 
-CUSTOM_OPERATOR_REGISTRATION_HINT = (
-    'A custom operator must be registered before pytest configures: in the root conftest.py, in a conftest.py in a '
-    'directory named on the command line or in testpaths, or through an entry point.'
-)
-
-
 def _check_operator_names(names: list[str], source: str = '[tool.pytest-gremlins].operators') -> None:
     """Raise ValueError naming the first operator that is not registered, listing the valid ones.
 
@@ -249,7 +248,7 @@ def _check_operator_names(names: list[str], source: str = '[tool.pytest-gremlins
         if name not in valid:
             raise ValueError(
                 f'{source} has unknown operator {name!r}. Valid operators: {", ".join(valid)}. '
-                f'{CUSTOM_OPERATOR_REGISTRATION_HINT}'
+                f'{_CUSTOM_OPERATOR_REGISTRATION_HINT}'
             )
 
 

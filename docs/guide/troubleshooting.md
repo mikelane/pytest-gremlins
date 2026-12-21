@@ -139,9 +139,10 @@ default registry when the check runs, so a registered custom operator appears in
   entry point failed to load (see [Registration](extensibility.md#registration))
 - A custom operator registered in a `conftest.py` that pytest loads too late. The name check runs in
   `pytest_configure`, before collection. pytest has loaded the root `conftest.py` and the `conftest.py` files of the
-  directories named on the command line or in `testpaths` by then; a conftest in a deeper directory loads only at
-  collection, so its operator is unknown to the check. Register the operator in the root `conftest.py`, in a conftest
-  in a directory you pass on the command line or list in `testpaths`, or through an entry point
+  directories named on the command line or in `testpaths`, and of their parent directories, by then; a conftest in a
+  deeper directory loads only at collection, so its operator is unknown to the check. Register the operator in the
+  root `conftest.py`, in a conftest in a directory you pass on the command line or list in `testpaths`, or through an
+  entry point
 
 **Solution:**
 
