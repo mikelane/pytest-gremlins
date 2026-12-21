@@ -349,8 +349,8 @@ def build_switching_expression(original: ast.expr, gremlins: list[Gremlin]) -> a
     and returns the appropriate expression based on which gremlin is active.
 
     The generated code is equivalent to:
-        mutated1 if __gremlin_active__ == 'g001' else (
-            mutated2 if __gremlin_active__ == 'g002' else (
+        mutated1 if __gremlin_active__ == 'example_3b5e_g001' else (
+            mutated2 if __gremlin_active__ == 'example_3b5e_g002' else (
                 original
             )
         )
