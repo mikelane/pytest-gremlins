@@ -212,6 +212,13 @@ class DescribeACookbookPageNobodyListed:
 
         assert unlisted_recipe_pages(tmp_path, []) == [page]
 
+    @pytest.mark.parametrize('marker', ['- <!-- recipe: two run -->', '<!--- recipe: two run -->'])
+    def it_names_a_page_whose_only_marker_the_parser_would_refuse(self, tmp_path: Path, marker: str) -> None:
+        page = tmp_path / 'unlisted.md'
+        page.write_text(f'{marker}\n```bash\npytest\n```\n', encoding='utf-8')
+
+        assert unlisted_recipe_pages(tmp_path, []) == [page]
+
     def it_leaves_out_a_page_without_a_marker(self, tmp_path: Path) -> None:
         (tmp_path / 'plain.md').write_text('# Plain\n\n```bash\npytest\n```\n', encoding='utf-8')
 
@@ -228,12 +235,15 @@ class DescribeAMisspelledRecipeMarker:
             '<!-- Recipe: demo run -->',
             '<!-- RECIPE: demo run -->',
             '<!-- recipes: demo run -->',
+            '- <!-- recipe: demo run -->',
+            '1. <!-- recipe: demo run -->',
+            '<!--- recipe: demo run -->',
         ],
     )
     def it_refuses_a_marker_that_looks_like_a_recipe_marker(self, marker: str) -> None:
         page = f'{marker}\n```bash\npytest\n```\n'
 
-        with pytest.raises(DocsFormatError):
+        with pytest.raises(DocsFormatError, match=r'page\.md:1: .*name and an action'):
             parse_recipes(page, 'page.md')
 
 

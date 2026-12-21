@@ -37,7 +37,7 @@ COOKBOOK_ROOT = DOCS_ROOT / 'cookbook'
 COOKBOOK_RECIPE_PAGES = tuple(COOKBOOK_ROOT / f'{page}.md' for page in _COOKBOOK_RECIPE_PAGE_NAMES)
 
 _MARKER = re.compile(r'^\s*<!--\s*recipe:\s*(?P<name>\S+)\s+(?P<action>\S+)(?P<arguments>(?:\s+\S+)*)\s*-->\s*$')
-_MARKER_START = re.compile(r'^\s*<!--\s*recipes?\b', re.IGNORECASE)
+_MARKER_START = re.compile(r'^\s*(?:(?:[-*+]|\d+[.)])\s+)?<!-{2,}\s*recipes?\b', re.IGNORECASE)
 _FENCE = re.compile(r'^(?P<indent>\s*)(?P<marker>`{3,}|~{3,})(?P<info>.*)$')
 _EXIT_CODE = re.compile(r'^exit=(?P<code>\d+)$')
 _SHELL_OPERATORS = frozenset({'&&', '||', '|', ';', '>', '>>', '<'})
@@ -146,8 +146,8 @@ def parse_recipes(text: str, page_name: str) -> dict[str, Recipe]:
 def _refuse_malformed_marker(line: str, location: str) -> None:
     if _MARKER_START.match(line):
         msg = (
-            f'{location}: a recipe marker needs a lowercase "recipe:", a name and an action on one line: '
-            '<!-- recipe: <name> <action> -->'
+            f'{location}: a recipe marker needs a lowercase "recipe:", a name and an action on one line, and the '
+            'line starts with the comment (no list marker, exactly two dashes): <!-- recipe: <name> <action> -->'
         )
         raise DocsFormatError(msg)
 
