@@ -702,6 +702,11 @@ options or defaults, verdicts, exit codes, console, report or warning output, or
 template asks the author to state which case applies in its required Docs section. Reviewers, including
 pr-reviewer agents, check that section against the diff.
 
+When a PR changes an option, a default, a verdict, an exit code, or console, report or warning output, the reviewer
+also searches `docs/` and `README.md` for the option name, the old default value and the old message text. Every
+hit the PR leaves unchanged is a **MEDIUM** finding, unless the PR description explains why that page is still
+accurate. The PR template asks the author to list the pages that mention the changed behavior, or to say there are none.
+
 ---
 
 ## CI/CD Pipeline
