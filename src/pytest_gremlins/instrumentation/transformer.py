@@ -264,13 +264,13 @@ def _get_custom_operator_description(
 ) -> str:
     """Describe a mutation by ``get_description()``, else the operator's ``description``, else its name."""
     return (
-        _describe_with_get_description(original, mutated, operator)
+        _get_description_text(original, mutated, operator)
         or _read_operator_description(operator)
         or f'{operator.name} mutation'
     )
 
 
-def _describe_with_get_description(
+def _get_description_text(
     original: ast.expr | ast.stmt,
     mutated: ast.expr | ast.stmt,
     operator: GremlinOperator,
@@ -280,7 +280,7 @@ def _describe_with_get_description(
         describe = getattr(operator, 'get_description', None)
         if not callable(describe):
             return None
-        return _usable_text(describe(original, mutated))
+        return _non_blank_text_or_none(describe(original, mutated))
     except Exception:
         return None
 
@@ -288,17 +288,17 @@ def _describe_with_get_description(
 def _read_operator_description(operator: GremlinOperator) -> str | None:
     """Return the operator's ``description`` when reading it works and it is non-blank text."""
     try:
-        return _usable_string(operator.description)
+        return _non_blank_str_or_none(operator.description)
     except Exception:
         return None
 
 
-def _usable_string(candidate: object) -> str | None:
+def _non_blank_str_or_none(candidate: object) -> str | None:
     """Return ``candidate`` when it is a string with visible text, else None."""
-    return _usable_text(candidate) if isinstance(candidate, str) else None
+    return _non_blank_text_or_none(candidate) if isinstance(candidate, str) else None
 
 
-def _usable_text(candidate: object) -> str | None:
+def _non_blank_text_or_none(candidate: object) -> str | None:
     """Return ``candidate`` as text, or None when it is falsy or only whitespace."""
     if not candidate:
         return None

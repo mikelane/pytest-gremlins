@@ -284,7 +284,7 @@ class _NegateReturnOperator:
         return f'{ast.unparse(original)} -> {ast.unparse(mutated)}'
 
 
-class _RaisingDescriptionPropertyOperator(_FilterMutationOperator):
+class _RaisingGetDescriptionPropertyOperator(_FilterMutationOperator):
     name = 'raising_property'
 
     @property
@@ -315,7 +315,7 @@ class DescribeCustomReturnDescriptionsRun2:
 @pytest.mark.small
 class DescribeGetDescriptionFallbackRun2:
     def it_falls_back_when_reading_get_description_raises(self) -> None:
-        gremlins, _tree = transform_source(_FILTER_SOURCE, 'm.py', operators=[_RaisingDescriptionPropertyOperator()])
+        gremlins, _tree = transform_source(_FILTER_SOURCE, 'm.py', operators=[_RaisingGetDescriptionPropertyOperator()])
 
         assert [g.description for g in gremlins] == ['raising_property mutation']
 
@@ -330,28 +330,28 @@ class _DescribedFilterOperator(_FilterMutationOperator):
     description = 'Swap .filter() for .exclude()'
 
 
-class _DescribedAndWordedOperator(_DescribedFilterOperator):
+class _GetDescriptionOverridesDescriptionOperator(_DescribedFilterOperator):
     def get_description(self, original: ast.AST, mutated: ast.AST) -> str:  # noqa: ARG002
         return 'filter -> exclude'
 
 
-class _RaisingGetDescriptionKeepsDescriptionOperator(_DescribedFilterOperator):
+class _RaisingGetDescriptionOperator(_DescribedFilterOperator):
     def get_description(self, original: ast.AST, mutated: ast.AST) -> str:  # noqa: ARG002
         msg = 'boom'
         raise RuntimeError(msg)
 
 
-class _NoneGetDescriptionKeepsDescriptionOperator(_DescribedFilterOperator):
+class _NoneGetDescriptionOperator(_DescribedFilterOperator):
     def get_description(self, original: ast.AST, mutated: ast.AST) -> None:  # noqa: ARG002
         return None
 
 
-class _BlankGetDescriptionKeepsDescriptionOperator(_DescribedFilterOperator):
+class _BlankGetDescriptionOperator(_DescribedFilterOperator):
     def get_description(self, original: ast.AST, mutated: ast.AST) -> str:  # noqa: ARG002
         return '  '
 
 
-class _RaisingDescriptionPropertyKeepsNameOperator(_FilterMutationOperator):
+class _RaisingDescriptionPropertyOperator(_FilterMutationOperator):
     name = 'raising_description'
 
     @property
@@ -361,7 +361,7 @@ class _RaisingDescriptionPropertyKeepsNameOperator(_FilterMutationOperator):
         raise RuntimeError(msg)
 
 
-class _OddDescriptionOperator(_FilterMutationOperator):
+class _ArbitraryDescriptionOperator(_FilterMutationOperator):
     """Carries a ``description`` of any type, which the protocol types as ``str`` but plugins can get wrong."""
 
     def __init__(self, name: str, description: object) -> None:
@@ -374,6 +374,17 @@ class _BlankDescriptionAttributeOperator(_FilterMutationOperator):
     description = '   '
 
 
+class _NoDescriptionAttributeOperator(_FilterMutationOperator):
+    """Has no ``description`` attribute: reading it raises AttributeError, as for a plugin that skips the field."""
+
+    name = 'no_description'
+
+    @property
+    @override
+    def description(self) -> str:
+        raise AttributeError(self.name)
+
+
 @pytest.mark.small
 class DescribeOperatorDescriptionFallback:
     def it_uses_the_operator_description_when_get_description_is_missing(self) -> None:
@@ -382,16 +393,18 @@ class DescribeOperatorDescriptionFallback:
         assert [g.description for g in gremlins] == ['Swap .filter() for .exclude()']
 
     def it_prefers_get_description_over_the_operator_description(self) -> None:
-        gremlins, _tree = transform_source(_FILTER_SOURCE, 'm.py', operators=[_DescribedAndWordedOperator()])
+        gremlins, _tree = transform_source(
+            _FILTER_SOURCE, 'm.py', operators=[_GetDescriptionOverridesDescriptionOperator()]
+        )
 
         assert [g.description for g in gremlins] == ['filter -> exclude']
 
     @pytest.mark.parametrize(
         'operator',
         [
-            pytest.param(_RaisingGetDescriptionKeepsDescriptionOperator(), id='get-description-raises'),
-            pytest.param(_NoneGetDescriptionKeepsDescriptionOperator(), id='get-description-none'),
-            pytest.param(_BlankGetDescriptionKeepsDescriptionOperator(), id='get-description-blank'),
+            pytest.param(_RaisingGetDescriptionOperator(), id='get-description-raises'),
+            pytest.param(_NoneGetDescriptionOperator(), id='get-description-none'),
+            pytest.param(_BlankGetDescriptionOperator(), id='get-description-blank'),
         ],
     )
     def it_uses_the_operator_description_when_get_description_yields_nothing(
@@ -404,9 +417,9 @@ class DescribeOperatorDescriptionFallback:
     @pytest.mark.parametrize(
         'operator',
         [
-            pytest.param(_RaisingDescriptionPropertyKeepsNameOperator(), id='reading-raises'),
-            pytest.param(_OddDescriptionOperator('non_str_description', 42), id='non-str'),
-            pytest.param(_OddDescriptionOperator('none_description', None), id='none'),
+            pytest.param(_RaisingDescriptionPropertyOperator(), id='description-raises'),
+            pytest.param(_ArbitraryDescriptionOperator('non_str_description', 42), id='non-str'),
+            pytest.param(_ArbitraryDescriptionOperator('none_description', None), id='description-none'),
             pytest.param(_BlankDescriptionAttributeOperator(), id='whitespace'),
             pytest.param(_FilterMutationOperator(), id='empty'),
         ],
@@ -417,3 +430,10 @@ class DescribeOperatorDescriptionFallback:
         gremlins, _tree = transform_source(_FILTER_SOURCE, 'm.py', operators=[operator])
 
         assert [g.description for g in gremlins] == [f'{operator.name} mutation']
+
+    def it_falls_back_to_the_operator_name_when_the_operator_has_no_description_attribute(self) -> None:
+        operator = _NoDescriptionAttributeOperator()
+
+        gremlins, _tree = transform_source(_FILTER_SOURCE, 'm.py', operators=[operator])
+
+        assert [g.description for g in gremlins] == ['no_description mutation']
