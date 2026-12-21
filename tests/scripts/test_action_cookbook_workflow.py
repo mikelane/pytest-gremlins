@@ -109,6 +109,17 @@ class DescribeActionCookbookWorkflow:
 
         assert 'delimiter="drift-$(openssl rand -hex 16)"' in compare_run
 
+    def it_stops_workflow_commands_with_a_random_token_while_the_script_prints(self) -> None:
+        compare_run = json_text(_step_named(_job_whose_steps_run(COOKBOOK_RUN), COMPARE_STEP)['run'])
+
+        assert 'stop_token="$(openssl rand -hex 16)"' in compare_run
+        assert (
+            compare_run.index('echo "::stop-commands::${stop_token}"')
+            < compare_run.index(COOKBOOK_RUN)
+            < compare_run.index('echo "::${stop_token}::"')
+            < compare_run.index('::warning::')
+        )
+
     def it_fails_the_run_after_filing_the_issue(self) -> None:
         report_run = json_text(_step_named(_job_whose_steps_run('gh issue create'), REPORT_STEP)['run'])
 

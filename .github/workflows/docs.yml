@@ -190,9 +190,14 @@ jobs:
         id: compare
         run: |
           set +e
+          # Nothing uv, PyPI code or action.yml text prints may run as a workflow command (::add-mask:: could
+          # hide the drift output), so commands stay off until the comparison has finished printing.
+          stop_token="$(openssl rand -hex 16)"
+          echo "::stop-commands::${stop_token}"
           uv run --no-project --with 'pyyaml==6.0.4' python scripts/check_action_cookbook.py \
             "${RUNNER_TEMP}/action.yml" docs/cookbook/github-action.md | tee "${RUNNER_TEMP}/drift.txt"
           status="${PIPESTATUS[0]}"
+          echo "::${stop_token}::"
           # Only the script's DRIFT: lines count as drift; an exit 1 from uv or PyPI never prints one.
           if [[ "$status" == "1" ]] && grep -q '^DRIFT: ' "${RUNNER_TEMP}/drift.txt"; then
             echo "drift=true" >> "$GITHUB_OUTPUT"
