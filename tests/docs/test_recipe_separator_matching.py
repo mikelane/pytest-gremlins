@@ -31,6 +31,16 @@ class DescribeABareSeparatorShownOnThePage:
 
         assert missing == shown
 
+    def it_reads_three_fill_characters_as_a_separator(self) -> None:
+        missing = first_missing_line(('===',), 'a === b\n', PROJECT)
+
+        assert missing == '==='
+
+    def it_reads_two_fill_characters_as_ordinary_text(self) -> None:
+        missing = first_missing_line(('==',), 'a == b\n', PROJECT)
+
+        assert missing is None
+
 
 @pytest.mark.small
 class DescribeATitledSeparatorShownOnThePage:

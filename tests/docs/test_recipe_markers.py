@@ -141,6 +141,12 @@ class DescribeRecipeMarkers:
             pytest.param('<!-- recipe: demo build -->\n```bash\npytest\n```\n', 'unknown action', id='action'),
             pytest.param('<!-- recipe: demo file -->\n```python\nA = 1\n```\n', 'one path', id='no-path'),
             pytest.param('<!-- recipe: demo run exit=x -->\n```bash\npytest\n```\n', 'exit=', id='exit-code'),
+            pytest.param('<!-- recipe: demo run exit=1x -->\n```bash\npytest\n```\n', 'exit=', id='exit-code-suffix'),
+            pytest.param('<!-- recipe: demo run exit=1 extra -->\n```bash\npytest\n```\n', 'exit=', id='extra-word'),
+            pytest.param('<!-- recipe: demo run -->\n```bash\npytest\n````\n', 'not closed', id='longer-closing-fence'),
+            pytest.param(
+                '<!-- recipe: demo run -->\n````bash\npytest\n```\n', 'not closed', id='shorter-closing-fence'
+            ),
             pytest.param('<!-- recipe: demo output again -->\n```text\nA\n```\n', 'rerun', id='output-flag'),
             pytest.param('<!-- recipe: demo run -->\n```bash\npytest\n', 'not closed', id='unclosed'),
             pytest.param('<!-- recipe: demo run -->\n```bash\npytest -x && pytest\n```\n', 'one command', id='and'),
@@ -170,6 +176,13 @@ class DescribeARecipeThatRunsNothing:
         page.write_text('<!-- recipe: demo file app.py -->\n```python\nraise SystemExit(1)\n```\n', encoding='utf-8')
 
         with pytest.raises(DocsFormatError, match=r'demo.*run'):
+            cookbook_recipes([page])
+
+    def it_names_a_recipe_with_only_output_steps_as_having_no_run_marker(self, tmp_path: Path) -> None:
+        page = tmp_path / 'page.md'
+        page.write_text('<!-- recipe: demo output -->\n```text\nok\n```\n', encoding='utf-8')
+
+        with pytest.raises(DocsFormatError, match=r"recipe 'demo' has no run marker"):
             cookbook_recipes([page])
 
     @pytest.mark.parametrize('action', ['file app.py', 'append app.py'])
