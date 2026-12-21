@@ -1,4 +1,4 @@
-"""Adversarial QA (run 4): separator canonicalization must not let a doc line match text it does not show."""
+"""A separator line shown on a page matches only a printed line of the same kind, never text that merely contains it."""
 
 from __future__ import annotations
 
@@ -71,3 +71,28 @@ class DescribeAnRstTableRow:
         missing = first_missing_line((shown,), '===  =====  ===\n', PROJECT)
 
         assert missing == shown
+
+
+@pytest.mark.small
+class DescribeAOneCharacterFillTitleShownOnThePage:
+    """A title with a single fill character each side is ordinary text, not a pytest separator."""
+
+    def it_does_not_match_a_wider_separator_with_the_same_title(self) -> None:
+        shown = '- item -'
+
+        missing = first_missing_line((shown,), '--- item ---\n', PROJECT)
+
+        assert missing == shown
+
+    def it_matches_the_same_line_printed_as_it_is_shown(self) -> None:
+        assert first_missing_line(('- item -',), '- item -\n', PROJECT) is None
+
+    def it_does_not_read_a_printed_one_character_fill_title_as_a_separator(self) -> None:
+        shown = '--- item ---'
+
+        missing = first_missing_line((shown,), '- item -\n', PROJECT)
+
+        assert missing == shown
+
+    def it_reads_a_short_title_with_two_fill_characters_on_one_side_as_a_separator(self) -> None:
+        assert first_missing_line(('=== item ==',), '===== item =====\n', PROJECT) is None

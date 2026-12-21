@@ -51,10 +51,12 @@ _SHELL_OPERATORS = frozenset({'&&', '||', '|', ';', '>', '>>', '<'})
 _PAGE_PROJECT_PATH = re.compile(r'/path/to/[^/\s]+')
 _DURATION = re.compile(r'\bin \d+(?:\.\d+)?s\b')
 _DURATION_PLACEHOLDER = 'in <t>'
-# A bare separator needs three fill characters; a titled one only one on each side, because pytest shrinks the fill
-# of a title that nearly fills the line.
+# A bare separator needs three fill characters. A titled one has fill on both sides: two characters on at least one
+# side, or one on each side when the title is so long that pytest shrinks the fill to the least that fits.
 _BARE_SEPARATOR = re.compile(r'(?P<char>[=_!-])(?P=char){2,}')
-_TITLED_SEPARATOR = re.compile(r'(?P<char>[=_!-])(?P=char)* (?P<title>\S(?:.*\S)?) (?P=char)+')
+_TITLED_SEPARATOR = re.compile(r'(?P<left>(?P<char>[=_!-])(?P=char)*) (?P<title>\S(?:.*\S)?) (?P<right>(?P=char)+)')
+_LONGEST_TITLE_WITH_THE_FULL_FILL = 71
+_MINIMUM_FILL_ON_ONE_SIDE = 2
 _CANONICAL_FILL_WIDTH = 3
 _PROJECT_PLACEHOLDER = '<project>'
 # pytest-gremlins exits 0 with this line when its configuration finds no source code to mutate.
@@ -289,6 +291,8 @@ def _line_matches(wanted: str, candidate: str) -> bool:
     wanted_separator = _canonical_separator(wanted)
     if wanted_separator is not None:
         return wanted_separator == _canonical_separator(candidate)
+    if _TITLED_SEPARATOR.fullmatch(wanted.strip()):
+        return wanted.strip() == candidate.strip()
     return _whole_word_pattern(wanted).search(candidate) is not None
 
 
@@ -314,10 +318,15 @@ def _canonical_separator(line: str) -> str | None:
         return None
     fill_character = group_text(match, 'char')
     title = group_text(match, 'title')
-    if not title.strip(f'{fill_character} '):
+    if not title.strip(f'{fill_character} ') or not _has_separator_fill(match, title):
         return None
     fill = fill_character * _CANONICAL_FILL_WIDTH
     return f'{fill} {title} {fill}'
+
+
+def _has_separator_fill(match: re.Match[str], title: str) -> bool:
+    widest_side = max(len(group_text(match, 'left')), len(group_text(match, 'right')))
+    return widest_side >= _MINIMUM_FILL_ON_ONE_SIDE or len(title) > _LONGEST_TITLE_WITH_THE_FULL_FILL
 
 
 def create_recipe_venv(requirements: Path, venv: Path) -> str:
