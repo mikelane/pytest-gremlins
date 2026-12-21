@@ -63,13 +63,13 @@ __gremlin_active__ = _gremlin_os.environ.get('ACTIVE_GREMLIN')
 del _gremlin_os
 
 def is_adult(age):
-    if __gremlin_active__ == 'calculator_48f7_g005':
+    if __gremlin_active__ == 'calculator_93c8_g005':
         return                                     # Mutation: return value to None
     else:
-        return (age > 18 if __gremlin_active__ == 'calculator_48f7_g001'    # >= to >
-            else age < 18 if __gremlin_active__ == 'calculator_48f7_g002'   # >= to <
-            else age >= 17 if __gremlin_active__ == 'calculator_48f7_g003'  # boundary shift -1
-            else age >= 19 if __gremlin_active__ == 'calculator_48f7_g004'  # boundary shift +1
+        return (age > 18 if __gremlin_active__ == 'calculator_93c8_g001'    # >= to >
+            else age < 18 if __gremlin_active__ == 'calculator_93c8_g002'   # >= to <
+            else age >= 17 if __gremlin_active__ == 'calculator_93c8_g003'  # boundary shift -1
+            else age >= 19 if __gremlin_active__ == 'calculator_93c8_g004'  # boundary shift +1
             else age >= 18)                                                 # Original behavior
 ```
 
@@ -246,7 +246,7 @@ Each gremlin gets a unique identifier:
 ```text
 <file stem>_<4 hex digits of the path hash>_g<NNN>
 
-Example: calculator_48f7_g001
+Example: calculator_93c8_g001
 ```
 
 This identifier:
@@ -297,10 +297,10 @@ Decorated functions work correctly because the switch is inside the function bod
 ```python
 @cache
 def expensive_calculation(x):
-    if __gremlin_active__ == 'calculator_48f7_g002':
+    if __gremlin_active__ == 'calculator_93c8_g002':
         return  # Mutated: return value to None
     else:
-        return x - 1 if __gremlin_active__ == 'calculator_48f7_g001' else x + 1
+        return x - 1 if __gremlin_active__ == 'calculator_93c8_g001' else x + 1
 ```
 
 The decorator wraps the instrumented function, not the original.
@@ -309,7 +309,7 @@ The decorator wraps the instrumented function, not the original.
 
 ### Investigating a Specific Mutation
 
-There is no command that runs one gremlin by hand; `ACTIVE_GREMLIN=calculator_48f7_g001 pytest ...` without
+There is no command that runs one gremlin by hand; `ACTIVE_GREMLIN=calculator_93c8_g001 pytest ...` without
 `--gremlins` runs the original code. To see which tests a gremlin ran and why, pass its full id
 (from the progress lines or the JSON report's `gremlin_id`) to `--gremlin-explain`:
 
