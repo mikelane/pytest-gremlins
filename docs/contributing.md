@@ -79,7 +79,12 @@ Rules for the blocks:
 Each recipe runs in a copy of its fixture project, `tests/fixtures/recipes/<name>/`. The fixture holds only the
 files the page does not show, such as an empty `__init__.py`. Everything the page shows comes from the page, so the
 page cannot drift from what runs. A recipe without a fixture project, or a fixture project without a recipe, fails
-the suite.
+the suite. Fixture projects are not shared between recipes, because the harness maps a recipe name to the directory of
+the same name; the `pytest-cov` and `pytest-xdist` fixtures are identical for that reason.
+
+A fixture's `conftest.py` may hold a `sys.path` shim. A shim stands in for an install step that the page shows or
+implies, such as `pip install -e .`, and its docstring says which one. It must not hide a gap in the page's own
+configuration: if the recipe only passes because of the shim, fix the page.
 
 A recipe that needs packages this repository does not install, such as Django or pytest-bdd, lists them in
 `recipe-requires.txt` in its fixture project, one requirement per line. That file is not copied into the project. The
