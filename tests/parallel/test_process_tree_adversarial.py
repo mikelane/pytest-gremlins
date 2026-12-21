@@ -29,10 +29,8 @@ if TYPE_CHECKING:
 
 LONG_SLEEP_SECONDS = 3600
 SHORT_TIMEOUT_SECONDS = 1.0
-GRACE_PROBE_TIMEOUT_SECONDS = 2.0
-"""Long enough for the command to write its pid file before the timeout fires, under CI load."""
-MID_GRACE_SECONDS = GRACE_PROBE_TIMEOUT_SECONDS + process_tree.TERMINATE_GRACE_SECONDS / 2
-"""Half-way through the SIGTERM grace period that follows the timeout."""
+HALF_THE_GRACE_PERIOD_SECONDS = process_tree.TERMINATE_GRACE_SECONDS / 2
+"""How long after the SIGTERM the interrupt lands: half-way through the grace period before the SIGKILL."""
 ONE_MEBIBYTE = 1024 * 1024
 REPEATED_RUNS = 20
 TINY_TIMEOUT_SECONDS = 0.05
@@ -130,20 +128,33 @@ class DescribeRunBoundedUnderSignalsAimedAtTheCaller:
 
         assert is_command_gone
 
-    def it_kills_a_sigterm_ignoring_command_when_interrupted_during_the_grace_period(self, tmp_path: Path) -> None:
+    def it_kills_a_sigterm_ignoring_command_when_interrupted_during_the_grace_period(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The interrupt is timed from the SIGTERM, not from before the command starts: a SIGALRM armed before
+        # run_bounded can land while a loaded machine is still spawning the command, which nothing defers for
+        # SIGALRM, so the command escaped unregistered and unkilled (#1262).
         pid_file = tmp_path / 'command.pid'
         _start_the_watchdog(tmp_path)
         fds_before = _open_fd_count()
+        signal_group = process_tree._signal_group
+
+        def interrupt_half_way_through_the_grace_period(process: subprocess.Popen[bytes], signal_number: int) -> None:
+            if signal_number == signal.SIGTERM:
+                wait_for_file(pid_file)  # the command ignores SIGTERM once it has written its pid
+            signal_group(process, signal_number)
+            if signal_number == signal.SIGTERM:
+                signal.setitimer(signal.ITIMER_REAL, HALF_THE_GRACE_PERIOD_SECONDS)
 
         def interrupt(_signum: int, _frame: FrameType | None) -> None:
             raise KeyboardInterrupt
 
+        monkeypatch.setattr(process_tree, '_signal_group', interrupt_half_way_through_the_grace_period)
         previous = signal.signal(signal.SIGALRM, interrupt)
-        signal.setitimer(signal.ITIMER_REAL, MID_GRACE_SECONDS)
         command_pid = 0
         try:
             with pytest.raises(KeyboardInterrupt):
-                _run(python(_sleeper_writing_pid(pid_file, ignore_sigterm=True)), tmp_path, GRACE_PROBE_TIMEOUT_SECONDS)
+                _run(python(_sleeper_writing_pid(pid_file, ignore_sigterm=True)), tmp_path, SHORT_TIMEOUT_SECONDS)
             command_pid = int(wait_for_file(pid_file))
             is_command_gone = is_gone(command_pid)
         finally:
