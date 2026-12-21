@@ -153,15 +153,23 @@ jobs:
 
 1. Run coverage and verify report:
 
+   <!-- recipe: pytest-cov run -->
    ```bash
    pytest tests/ --cov=src --cov-report=html
+   ```
+
+   ```bash
    open htmlcov/index.html
    ```
 
 2. Run mutation testing:
 
+   <!-- recipe: pytest-cov run -->
    ```bash
    pytest --gremlins --gremlin-report=html
+   ```
+
+   ```bash
    open coverage/gremlins/index.html
    ```
 
@@ -676,6 +684,8 @@ async def async_client():
 
 ### Complete Configuration
 
+<!-- Not a recipe: no fixture project installs all four plugins at once. The per-plugin recipes above run each
+     plugin's own configuration. -->
 ```toml
 [project]
 name = "myproject"
