@@ -58,10 +58,14 @@ Rules for the blocks:
 
 - A `run` block holds `pytest` or `python` commands, one per line, without `&&`, pipes or redirection. `#` comments
   are skipped. The commands run with `COLUMNS=80`, under the interpreter of the test suite or, for a recipe with
-  `recipe-requires.txt` (below), of its own virtual environment.
+  `recipe-requires.txt` (below), of its own virtual environment. Variables an outer pytest-gremlins run sets, such
+  as `ACTIVE_GREMLIN`, and `PYTHONPATH` do not reach them.
 - An `output` block may leave lines out, and a shown line may be part of a longer printed line, so
-  `1 passed in 0.00s` matches the pytest summary bar. Write the project directory as `/path/to/<name>` and any
-  duration as you like: both are normalized before the comparison.
+  `1 passed in 0.00s` matches the pytest summary bar. It must not be part of a longer word or number:
+  `1 passed` does not match `11 passed`. Write the project directory as `/path/to/<name>` and any duration as you
+  like: both are normalized before the comparison.
+- A `run` block without a command, an `output` block without a line, and a comment that starts with `<!-- recipe`
+  but is not a whole marker on one line fail the suite, so a step cannot drop out of a recipe unnoticed.
 - A block nested in a list item keeps the list's indentation, and the marker takes the same indentation.
 - Steps run in page order, so a later `file` step can rewrite a file to show the next stage of a tutorial.
 

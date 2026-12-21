@@ -119,6 +119,11 @@ class DescribeRecipeMarkers:
             pytest.param('<!-- recipe: demo output again -->\n```text\nA\n```\n', 'rerun', id='output-flag'),
             pytest.param('<!-- recipe: demo run -->\n```bash\npytest\n', 'not closed', id='unclosed'),
             pytest.param('<!-- recipe: demo run -->\n```bash\npytest -x && pytest\n```\n', 'one command', id='and'),
+            pytest.param('<!-- recipe: demo -->\n```bash\npytest\n```\n', 'name and an action', id='no-action'),
+            pytest.param('<!-- recipe demo run -->\n```bash\npytest\n```\n', 'name and an action', id='no-colon'),
+            pytest.param('<!-- recipe: demo run\n```bash\npytest\n```\n', 'name and an action', id='unclosed-comment'),
+            pytest.param('<!-- recipe: demo run -->\n```bash\n# only a comment\n```\n', 'no command', id='empty-run'),
+            pytest.param('<!-- recipe: demo output -->\n```text\n\n```\n', 'no output', id='empty-output'),
         ],
     )
     def it_names_the_page_line_and_problem_of_a_malformed_marker(self, page: str, problem: str) -> None:

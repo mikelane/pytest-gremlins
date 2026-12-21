@@ -37,6 +37,7 @@ RECIPE_FIXTURES = REPO_ROOT / 'tests' / 'fixtures' / 'recipes'
 REQUIREMENTS_FILE = 'recipe-requires.txt'
 
 _MARKER = re.compile(r'^\s*<!--\s*recipe:\s*(?P<name>\S+)\s+(?P<action>\S+)(?P<arguments>(?:\s+\S+)*)\s*-->\s*$')
+_MARKER_START = re.compile(r'^\s*<!--\s*recipe\b')
 _FENCE = re.compile(r'^(?P<indent>\s*)(?P<marker>`{3,}|~{3,})(?P<info>.*)$')
 _EXIT_CODE = re.compile(r'^exit=(?P<code>\d+)$')
 _SHELL_OPERATORS = frozenset({'&&', '||', '|', ';', '>', '>>', '<'})
@@ -131,6 +132,7 @@ def parse_recipes(text: str, source: str) -> dict[str, Recipe]:
     for index, line in enumerate(lines):
         match = _MARKER.match(line)
         if match is None:
+            _refuse_malformed_marker(line, f'{source}:{index + 1}')
             continue
         marker = _Marker(
             location=f'{source}:{index + 1}',
@@ -140,6 +142,12 @@ def parse_recipes(text: str, source: str) -> dict[str, Recipe]:
         block = _block_after(lines, index, marker.location)
         steps.setdefault(group_text(match, 'name'), []).append(_step(marker, block))
     return {name: Recipe(name=name, steps=tuple(recipe_steps)) for name, recipe_steps in steps.items()}
+
+
+def _refuse_malformed_marker(line: str, location: str) -> None:
+    if _MARKER_START.match(line):
+        msg = f'{location}: a recipe marker needs a name and an action on one line: <!-- recipe: <name> <action> -->'
+        raise DocsFormatError(msg)
 
 
 def _block_after(lines: list[str], marker_index: int, location: str) -> str:
@@ -178,6 +186,9 @@ def _write_file(marker: _Marker, block: str) -> WriteFile:
 
 def _run_commands(marker: _Marker, block: str) -> RunCommands:
     commands = tuple(_command(marker, line) for line in block.splitlines() if shlex.split(line, comments=True))
+    if not commands:
+        msg = f'{marker.location}: the run block has no command'
+        raise DocsFormatError(msg)
     return RunCommands(commands=commands, exit_code=_exit_code(marker))
 
 
@@ -204,6 +215,9 @@ def _expect_output(marker: _Marker, block: str) -> ExpectOutput:
         msg = f'{marker.location}: an output marker takes only the word rerun, got {list(marker.arguments)}'
         raise DocsFormatError(msg)
     lines = tuple(line.strip() for line in block.splitlines() if line.strip())
+    if not lines:
+        msg = f'{marker.location}: the output block shows no output'
+        raise DocsFormatError(msg)
     return ExpectOutput(lines=lines, rerun=marker.arguments == ('rerun',))
 
 
