@@ -11,6 +11,7 @@ from . import recipes
 from .docs_facts import DocsFormatError
 from .recipes import (
     CHILD_PYTEST_OPTIONS,
+    RECIPE_FIXTURES,
     REQUIREMENTS_FILE,
     ExpectOutput,
     Recipe,
@@ -233,3 +234,43 @@ def _empty_fixture(tmp_path: Path) -> Path:
     fixture = tmp_path / 'fixture'
     fixture.mkdir()
     return fixture
+
+
+# The pytest-cov page's pyproject.toml, as a docs author might leave it after renaming the source directory.
+_PAGE_PYPROJECT = next(
+    step
+    for step in cookbook_recipes()['pytest-cov'].steps
+    if isinstance(step, WriteFile) and step.path == 'pyproject.toml'
+).text
+_STALE_PYPROJECT = _PAGE_PYPROJECT.replace(
+    '[tool.pytest-gremlins]\npaths = ["src"]', '[tool.pytest-gremlins]\npaths = ["source"]'
+)
+
+
+@pytest.mark.medium
+class DescribeAGremlinsRunThatMutatesNothing:
+    """A page whose gremlins configuration finds no source code shows a broken example."""
+
+    def it_uses_a_pyproject_whose_gremlins_paths_point_nowhere(self) -> None:
+        assert _STALE_PYPROJECT != _PAGE_PYPROJECT
+
+    def it_fails_the_recipe_when_pytest_gremlins_finds_no_gremlins(self, tmp_path: Path) -> None:
+        recipe = Recipe(
+            name='pytest-cov',
+            steps=(
+                WriteFile(path='pyproject.toml', text=_STALE_PYPROJECT, append=False),
+                RunCommands(commands=(('pytest', '--gremlins'),), exit_code=0),
+            ),
+        )
+
+        with pytest.raises(RecipeError, match='No gremlins found'):
+            run_recipe(recipe, RECIPE_FIXTURES / 'pytest-cov', tmp_path / 'project', sys.executable)
+
+    def it_accepts_the_line_when_the_next_output_block_shows_it(self, tmp_path: Path) -> None:
+        recipe = _recipe(
+            WriteFile(path='app.py', text="print('No gremlins found')\n", append=False),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
+            ExpectOutput(lines=('No gremlins found',), rerun=False),
+        )
+
+        run_recipe(recipe, _empty_fixture(tmp_path), tmp_path / 'project', sys.executable)

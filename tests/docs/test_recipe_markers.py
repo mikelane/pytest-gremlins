@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 
 from .docs_facts import DocsFormatError
@@ -9,8 +11,12 @@ from .recipes import (
     ExpectOutput,
     RunCommands,
     WriteFile,
+    cookbook_recipes,
     parse_recipes,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.mark.small
@@ -151,4 +157,35 @@ class DescribeRecipeMarkers:
     )
     def it_names_the_page_line_and_problem_of_a_malformed_marker(self, page: str, problem: str) -> None:
         with pytest.raises(DocsFormatError, match=rf'page\.md:1: .*{problem}'):
+            parse_recipes(page, 'page.md')
+
+
+@pytest.mark.medium
+class DescribeARecipeThatRunsNothing:
+    """A recipe whose run markers were all removed or never added checks nothing."""
+
+    def it_refuses_a_recipe_with_no_run_marker(self, tmp_path: Path) -> None:
+        page = tmp_path / 'page.md'
+        page.write_text('<!-- recipe: demo file app.py -->\n```python\nraise SystemExit(1)\n```\n', encoding='utf-8')
+
+        with pytest.raises(DocsFormatError, match=r'demo.*run'):
+            cookbook_recipes([page])
+
+
+@pytest.mark.small
+class DescribeAMisspelledRecipeMarker:
+    """A marker the parser does not read is a step that silently never runs."""
+
+    @pytest.mark.parametrize(
+        'marker',
+        [
+            '<!-- Recipe: demo run -->',
+            '<!-- RECIPE: demo run -->',
+            '<!-- recipes: demo run -->',
+        ],
+    )
+    def it_refuses_a_marker_that_looks_like_a_recipe_marker(self, marker: str) -> None:
+        page = f'{marker}\n```bash\npytest\n```\n'
+
+        with pytest.raises(DocsFormatError):
             parse_recipes(page, 'page.md')

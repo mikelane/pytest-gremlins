@@ -44,7 +44,7 @@ RECIPE_FIXTURES = REPO_ROOT / 'tests' / 'fixtures' / 'recipes'
 REQUIREMENTS_FILE = 'recipe-requires.txt'
 
 _MARKER = re.compile(r'^\s*<!--\s*recipe:\s*(?P<name>\S+)\s+(?P<action>\S+)(?P<arguments>(?:\s+\S+)*)\s*-->\s*$')
-_MARKER_START = re.compile(r'^\s*<!--\s*recipe\b')
+_MARKER_START = re.compile(r'^\s*<!--\s*recipes?\b', re.IGNORECASE)
 _FENCE = re.compile(r'^(?P<indent>\s*)(?P<marker>`{3,}|~{3,})(?P<info>.*)$')
 _EXIT_CODE = re.compile(r'^exit=(?P<code>\d+)$')
 _SHELL_OPERATORS = frozenset({'&&', '||', '|', ';', '>', '>>', '<'})
@@ -52,6 +52,8 @@ _PAGE_PROJECT_PATH = re.compile(r'/path/to/[^/\s]+')
 _DURATION = re.compile(r'\bin \d+(?:\.\d+)?s\b')
 _DURATION_PLACEHOLDER = 'in <t>'
 _PROJECT_PLACEHOLDER = '<project>'
+# pytest-gremlins exits 0 with this line when its configuration finds no source code to mutate.
+_NO_GREMLINS = 'No gremlins found'
 
 # A hang guard for one command, far above any recipe's real run time.
 COMMAND_TIMEOUT_SECONDS = 600
@@ -139,6 +141,9 @@ def cookbook_recipes(pages: Iterable[Path] = COOKBOOK_RECIPE_PAGES) -> dict[str,
             if name in recipes:
                 msg = f'{page.name}: recipe {name!r} is also marked on another page; give each recipe its own name'
                 raise DocsFormatError(msg)
+            if not any(isinstance(step, RunCommands) for step in recipe.steps):
+                msg = f'{page.name}: recipe {name!r} has no run marker, so it checks nothing; add one or remove it'
+                raise DocsFormatError(msg)
             recipes[name] = recipe
     return recipes
 
@@ -164,7 +169,10 @@ def parse_recipes(text: str, source: str) -> dict[str, Recipe]:
 
 def _refuse_malformed_marker(line: str, location: str) -> None:
     if _MARKER_START.match(line):
-        msg = f'{location}: a recipe marker needs a name and an action on one line: <!-- recipe: <name> <action> -->'
+        msg = (
+            f'{location}: a recipe marker needs a lowercase "recipe:", a name and an action on one line: '
+            '<!-- recipe: <name> <action> -->'
+        )
         raise DocsFormatError(msg)
 
 
@@ -295,8 +303,8 @@ def run_recipe(recipe: Recipe, fixture: Path, project: Path, python: str) -> Non
     """
     shutil.copytree(fixture, project, ignore=shutil.ignore_patterns(REQUIREMENTS_FILE))
     run = _RecipeRun(recipe=recipe, project=project, python=python)
-    for step in recipe.steps:
-        run.apply(step)
+    for step, following in zip(recipe.steps, (*recipe.steps[1:], None), strict=True):
+        run.apply(step, following)
 
 
 class _RecipeRun:
@@ -307,11 +315,11 @@ class _RecipeRun:
         self._last_run: RunCommands | None = None
         self._last_output = ''
 
-    def apply(self, step: Step) -> None:
+    def apply(self, step: Step, following: Step | None) -> None:
         if isinstance(step, WriteFile):
             self._write(step)
         elif isinstance(step, RunCommands):
-            self._run(step)
+            self._run(step, following if isinstance(following, ExpectOutput) else None)
         else:
             self._expect(step)
 
@@ -321,9 +329,15 @@ class _RecipeRun:
         with target.open('a' if step.append else 'w', encoding='utf-8') as file:
             file.write(step.text)
 
-    def _run(self, step: RunCommands) -> None:
+    def _run(self, step: RunCommands, shown_by: ExpectOutput | None) -> None:
         self._last_run = step
         self._last_output = ''.join(self._run_command(command, step) for command in step.commands)
+        if _NO_GREMLINS in self._last_output and not _shows_no_gremlins(shown_by):
+            msg = (
+                f'{self._where(step.location)}: the run printed {_NO_GREMLINS!r}, so the example mutates nothing; '
+                f'fix its configuration, or show that line in an output block. Output:\n{self._last_output}'
+            )
+            raise RecipeError(msg)
 
     def _where(self, location: str) -> str:
         """Name the page line of the step and the recipe, so a failure points at what to fix."""
@@ -374,7 +388,7 @@ class _RecipeRun:
             )
             raise RecipeError(msg)
         if step.rerun:
-            self._run(self._last_run)
+            self._run(self._last_run, step)
         missing = first_missing_line(step.lines, self._last_output, str(self._project.resolve()))
         if missing is not None:
             commands = ', '.join(repr(shlex.join(command)) for command in self._last_run.commands)
@@ -384,6 +398,10 @@ class _RecipeRun:
                 f'Output:\n{self._last_output}'
             )
             raise RecipeError(msg)
+
+
+def _shows_no_gremlins(step: ExpectOutput | None) -> bool:
+    return step is not None and any(_NO_GREMLINS in line for line in step.lines)
 
 
 def _decoded(stream: str | bytes | None) -> str:

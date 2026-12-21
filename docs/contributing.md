@@ -66,6 +66,11 @@ Rules for the blocks:
   like: both are normalized before the comparison.
 - A `run` block without a command, an `output` block without a line, and a comment that starts with `<!-- recipe`
   but is not a whole marker on one line fail the suite, so a step cannot drop out of a recipe unnoticed.
+- A recipe with no `run` block on its pages fails the suite, because it would check nothing. A comment that starts
+  with `<!-- recipe` in any letter case, or `<!-- recipes`, but is not a lowercase
+  `<!-- recipe: <name> <action> -->` marker fails too.
+- A `run` that prints `No gremlins found` fails the suite, because the example mutates nothing. Show that line in the
+  `output` block right after the `run` if the page means to demonstrate it.
 - A `file` or `append` path is relative to the recipe project and stays inside it: an absolute path or a `..`
   part fails the suite.
 - A block nested in a list item keeps the list's indentation, and the marker takes the same indentation.
