@@ -22,6 +22,7 @@ Run coverage collection and mutation testing together, or separately, without co
 
 Create `pyproject.toml`:
 
+<!-- recipe: pytest-cov file pyproject.toml -->
 ```toml
 [project]
 name = "myproject"
@@ -63,6 +64,7 @@ pytest-cov and `--gremlins` work in the same run. You do not need `--no-cov`.
 
 #### Option 1: Run separately
 
+<!-- recipe: pytest-cov run -->
 ```bash
 # Run coverage first
 pytest tests/ --cov=src --cov-report=html --cov-report=term
@@ -76,6 +78,7 @@ the two jobs in parallel, as the workflow below does.
 
 #### Option 2: Run together
 
+<!-- recipe: pytest-cov run -->
 ```bash
 pytest --gremlins --cov=src --cov-report=term
 ```
@@ -173,6 +176,7 @@ such as the `source` path below. If the numbers look wrong only in runs with `--
 [Using pytest-cov with gremlins](../guide/troubleshooting.md#using-pytest-cov-with-gremlins) and open an issue.
 To rule gremlins out, run the two separately:
 
+<!-- recipe: pytest-cov run -->
 ```bash
 # Coverage only
 pytest tests/ --cov=src
@@ -209,6 +213,7 @@ an explicit count.
 
 ### Configuration
 
+<!-- recipe: pytest-xdist file pyproject.toml -->
 ```toml
 [project.optional-dependencies]
 dev = [
@@ -229,12 +234,14 @@ paths = ["src"]
 
 **Mutation testing with automatic worker count:**
 
+<!-- recipe: pytest-xdist run -->
 ```bash
 pytest --gremlins -n auto
 ```
 
 **Mutation testing with explicit worker count:**
 
+<!-- recipe: pytest-xdist run -->
 ```bash
 pytest --gremlins -n 4
 ```
@@ -251,11 +258,17 @@ jobs:
 
 ### Verification
 
+<!-- recipe: pytest-xdist run -->
 ```bash
 pytest --gremlins -n 4 -v
 ```
 
-The output will show `Starting parallel execution with 4 workers`.
+The output includes this line:
+
+<!-- recipe: pytest-xdist output -->
+```text
+Starting parallel execution with 4 workers
+```
 
 ### Troubleshooting
 
@@ -263,6 +276,7 @@ The output will show `Starting parallel execution with 4 workers`.
 
 Reduce the worker count:
 
+<!-- recipe: pytest-xdist run -->
 ```bash
 pytest --gremlins -n 2
 ```

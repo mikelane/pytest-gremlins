@@ -12,7 +12,9 @@ import sys
 from typing import TYPE_CHECKING
 
 import pytest
+import yaml
 
+from .docs_facts import fenced_blocks
 from .recipes import (
     COOKBOOK_RECIPE_PAGES,
     RECIPE_FIXTURES,
@@ -29,6 +31,15 @@ RECIPES = cookbook_recipes()
 
 def _recipe_names(*, needs_packages: bool) -> list[str]:
     return sorted(name for name in RECIPES if (RECIPE_FIXTURES / name / REQUIREMENTS_FILE).is_file() is needs_packages)
+
+
+def _yaml_blocks() -> list[object]:
+    return [
+        pytest.param('\n'.join(text for _, text in lines), id=f'{page.name}:{lines[0][0]}')
+        for page in COOKBOOK_RECIPE_PAGES
+        for language, lines in fenced_blocks(page)
+        if language in {'yaml', 'yml'}
+    ]
 
 
 @pytest.mark.medium
@@ -59,3 +70,12 @@ class DescribeCookbookRecipesWithoutExtraPackages:
     @pytest.mark.parametrize('name', _recipe_names(needs_packages=False))
     def it_runs_the_recipe_as_its_page_shows(self, name: str, tmp_path: Path) -> None:
         run_recipe(RECIPES[name], RECIPE_FIXTURES / name, tmp_path / 'project', sys.executable)
+
+
+@pytest.mark.small
+class DescribeCookbookYamlBlocks:
+    """CI workflows on the recipe pages are not run, but each must parse. Action inputs are checked by #1255."""
+
+    @pytest.mark.parametrize('block', _yaml_blocks())
+    def it_parses_as_a_yaml_mapping(self, block: str) -> None:
+        assert isinstance(yaml.safe_load(block), dict)
