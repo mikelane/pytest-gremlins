@@ -153,7 +153,7 @@ class _RecipeRun:
 
     def _run(self, step: RunCommands, shown_by: ExpectOutput | None) -> None:
         self._last_run = step
-        outputs = []
+        outputs: list[str] = []
         for command in step.commands:
             output = self._run_command(command, step)
             self._refuse_nothing_mutated(output, command, step, shown_by)

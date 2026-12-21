@@ -53,6 +53,12 @@ class DescribeActionWithKeys:
 
         assert action_with_keys(admonition) == [('pr-comment',)]
 
+    @pytest.mark.parametrize('language', ['yml', 'YAML'])
+    def it_reads_a_block_tagged_with_another_spelling_of_yaml(self, language: str) -> None:
+        page = f"```{language}\n- uses: mikelane/pytest-gremlins-action@v1\n  with:\n    workers: '2'\n```\n"
+
+        assert action_with_keys(page) == [('workers',)]
+
     def it_reads_a_tilde_fence(self) -> None:
         tilde = "~~~yaml\n- uses: mikelane/pytest-gremlins-action@v1\n  with:\n    workers: '2'\n~~~\n"
 

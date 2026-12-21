@@ -60,6 +60,19 @@ class DescribeALongTitleWhoseWindowsFillDropsBelowThree:
     def it_matches_the_windows_rendering(self, shown: str, printed: str) -> None:
         assert first_missing_line((shown,), f'{printed}\n', PROJECT) is None
 
+    def it_reads_a_72_character_title_with_one_fill_character_each_side_as_a_separator(self) -> None:
+        title = 'x' * 72
+
+        assert first_missing_line((f'= {title} =',), f'=== {title} ===\n', PROJECT) is None
+
+    def it_reads_a_71_character_title_with_one_fill_character_each_side_as_ordinary_text(self) -> None:
+        title = 'x' * 71
+        shown = f'= {title} ='
+
+        missing = first_missing_line((shown,), f'=== {title} ===\n', PROJECT)
+
+        assert missing == shown
+
 
 @pytest.mark.small
 class DescribeAnRstTableRow:
@@ -69,6 +82,13 @@ class DescribeAnRstTableRow:
         shown = '=====  =====  ====='
 
         missing = first_missing_line((shown,), '===  =====  ===\n', PROJECT)
+
+        assert missing == shown
+
+    def it_does_not_match_a_single_spaced_row_with_other_outer_widths(self) -> None:
+        shown = '===== ===== ====='
+
+        missing = first_missing_line((shown,), '=== ===== ===\n', PROJECT)
 
         assert missing == shown
 
@@ -96,3 +116,6 @@ class DescribeAOneCharacterFillTitleShownOnThePage:
 
     def it_reads_a_short_title_with_two_fill_characters_on_one_side_as_a_separator(self) -> None:
         assert first_missing_line(('=== item ==',), '===== item =====\n', PROJECT) is None
+
+    def it_reads_a_short_title_with_two_fill_characters_each_side_as_a_separator(self) -> None:
+        assert first_missing_line(('== item ==',), '===== item =====\n', PROJECT) is None

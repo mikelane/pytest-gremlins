@@ -14,6 +14,12 @@ if TYPE_CHECKING:
 def load_script(path: Path) -> ModuleType:
     """Import the Python file at ``path`` under its file name and register it in ``sys.modules``.
 
+    Args:
+        path: The script to import, such as ``scripts/check_action_cookbook.py``.
+
+    Returns:
+        The executed module, registered in ``sys.modules`` under ``path.stem``.
+
     Raises:
         ImportError: ``path`` is not a Python file that can be imported.
     """

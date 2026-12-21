@@ -235,8 +235,14 @@ class DescribeCreateRecipeVenv:
     def it_names_the_recipe_and_the_requirements_file_when_uv_fails(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        def fail(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
-            raise subprocess.CalledProcessError(2, ['uv'], output='', stderr='no matching distribution')
+        # The fake runs a real failing command with the caller's own options, so a lost check=True lets it pass.
+        failing_uv = [sys.executable, '-c', 'import sys; sys.exit("no matching distribution")']
+        real_run = subprocess.run
+
+        def fail(
+            _command: list[str], *, check: bool, timeout: float, **_options: object
+        ) -> subprocess.CompletedProcess[str]:
+            return real_run(failing_uv, capture_output=True, text=True, check=check, timeout=timeout)
 
         monkeypatch.setattr(recipe_runner.subprocess, 'run', fail)
         requirements = tmp_path / 'django' / REQUIREMENTS_FILE
@@ -245,9 +251,16 @@ class DescribeCreateRecipeVenv:
             create_recipe_venv(requirements, tmp_path / 'venv')
 
     def it_names_the_recipe_when_uv_times_out(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        def hang(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
-            raise subprocess.TimeoutExpired(['uv'], 600, output='resolving', stderr='')
+        # The fake runs a real hanging command with the caller's own options, so a lost timeout hangs the test.
+        hanging_uv = [sys.executable, '-c', 'import time; print("resolving", flush=True); time.sleep(30)']
+        real_run = subprocess.run
 
+        def hang(
+            _command: list[str], *, check: bool, timeout: float, **_options: object
+        ) -> subprocess.CompletedProcess[str]:
+            return real_run(hanging_uv, capture_output=True, text=True, check=check, timeout=timeout)
+
+        monkeypatch.setattr(recipe_runner, 'COMMAND_TIMEOUT_SECONDS', 1)
         monkeypatch.setattr(recipe_runner.subprocess, 'run', hang)
         requirements = tmp_path / 'fastapi' / REQUIREMENTS_FILE
 
@@ -340,6 +353,15 @@ class DescribeAGremlinsRunThatMutatesNothing:
             WriteFile(path='app.py', text="print('No gremlins tested.')\n", append=False),
             RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
             ExpectOutput(lines=('No gremlins tested.',), rerun=False),
+        )
+
+        run_recipe(recipe, _empty_fixture(tmp_path), tmp_path / 'project', sys.executable)
+
+    def it_accepts_a_nothing_mutated_line_a_rerun_output_block_shows(self, tmp_path: Path) -> None:
+        recipe = _recipe(
+            WriteFile(path='app.py', text="print('No gremlins tested.')\n", append=False),
+            RunCommands(commands=(RUN_APP_COMMAND,), exit_code=0),
+            ExpectOutput(lines=('No gremlins tested.',), rerun=True),
         )
 
         run_recipe(recipe, _empty_fixture(tmp_path), tmp_path / 'project', sys.executable)
