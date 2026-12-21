@@ -223,6 +223,10 @@ an explicit count.
 
 <!-- recipe: pytest-xdist file pyproject.toml -->
 ```toml
+[project]
+name = "myproject"
+version = "1.0.0"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=7.0.0",
@@ -301,6 +305,10 @@ Run mutation testing alongside BDD-style tests written with pytest-bdd.
 
 <!-- recipe: pytest-bdd file pyproject.toml -->
 ```toml
+[project]
+name = "myproject"
+version = "1.0.0"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=7.0.0",
@@ -478,6 +486,10 @@ Use pytest-mock alongside pytest-gremlins for mocking external dependencies.
 
 <!-- recipe: pytest-mock file pyproject.toml -->
 ```toml
+[project]
+name = "myproject"
+version = "1.0.0"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=7.0.0",
@@ -587,6 +599,10 @@ Run mutation testing on async code with pytest-asyncio.
 
 <!-- recipe: pytest-asyncio file pyproject.toml -->
 ```toml
+[project]
+name = "myproject"
+version = "1.0.0"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=7.0.0",

@@ -1,7 +1,7 @@
-"""Stands in for installing the project (``pip install -e .``), which the page assumes: makes ``src`` importable.
+"""Stands in for installing the project (``pip install -e .``): makes ``src`` importable.
 
-The page's ``pyproject.toml`` sets no ``pythonpath``, and the page shows no install step, so a user's project is
-installed in editable mode before these tests run.
+The page's ``pyproject.toml`` sets no ``pythonpath``, and the page installs the project in its CI examples
+(``pip install -e ".[dev]"``). The recipe harness does not run that step, so this shim stands in for it.
 """
 
 from pathlib import Path
