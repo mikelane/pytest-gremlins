@@ -15,7 +15,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from tests.json_documents import (
+    JsonObject,
+    json_object,
+    json_text,
+)
+
 from .action_usage import (
+    ACTION_REF_PREFIX,
     action_uses_line_count,
     action_with_keys,
 )
@@ -131,8 +138,12 @@ def _read(page: Path) -> str:
     return page.read_text(encoding='utf-8')
 
 
+def _snapshot() -> JsonObject:
+    return json_object(json.loads(_read(SNAPSHOT)))
+
+
 def _snapshot_inputs() -> dict[str, str]:
-    return dict(json.loads(_read(SNAPSHOT))['inputs'])
+    return {name: json_text(default) for name, default in json_object(_snapshot()['inputs']).items()}
 
 
 PAGES_USING_THE_ACTION = _pages_using_the_action()
@@ -140,6 +151,9 @@ PAGES_USING_THE_ACTION = _pages_using_the_action()
 
 @pytest.mark.medium
 class DescribeDocsAgainstTheSnapshot:
+    def it_looks_for_the_action_the_snapshot_records(self) -> None:
+        assert f'{_snapshot()["action"]}@' == ACTION_REF_PREFIX
+
     def it_finds_the_pages_that_use_the_action(self) -> None:
         assert {DOCS_ROOT / 'cookbook' / 'github-action.md', DOCS_ROOT / 'guide' / 'configuration.md'} <= set(
             PAGES_USING_THE_ACTION
