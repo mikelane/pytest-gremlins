@@ -10,10 +10,10 @@ Configuration values are resolved in this order (highest priority first):
 1. **Command-line options** -- Flags passed to pytest (e.g., `--gremlin-targets`)
 2. **pyproject.toml** -- `[tool.pytest-gremlins]` section
 
-When the same option is specified at both levels, the CLI value wins. This applies to all twelve
+When the same option is specified at both levels, the CLI value wins. This applies to all thirteen
 `[tool.pytest-gremlins]` keys: `operators`, `paths`, `exclude`, `workers`, `cache`, `report`,
-`batch_size`, `max_pardons`, `max-pardons-pct`, `min-completeness-pct`, `coverage_timeout` and
-`mutant_timeout`. All other options are CLI-only.
+`batch_size`, `max_pardons`, `max-pardons-pct`, `min-completeness-pct`, `coverage_timeout`,
+`prescan_workers` and `mutant_timeout`. All other options are CLI-only.
 
 **Source path auto-discovery** is a separate mechanism that kicks in only when neither
 `--gremlin-targets` nor `[tool.pytest-gremlins] paths` is set. It tries seven strategies in
@@ -32,7 +32,7 @@ Every command-line option starts with `--gremlin-*` or `--gremlins*`, except `--
 | `--gremlin-operators` | string | all | Comma-separated list of operators to use |
 | `--gremlin-targets` | string | auto-discovered | Comma-separated list of files/directories to mutate (see [precedence](#configuration-precedence)) |
 | `--gremlin-exclude` | string | none | Glob pattern to exclude from mutation (repeatable, overrides pyproject.toml) |
-| `--gremlin-report` | string | `console` | Report format: `console`, `html`, or `json` (repeatable: pass multiple times to combine formats) |
+| `--gremlin-report` | string | `console` | Report format: `console`, `html`, or `json` (repeatable, or comma-separated: `--gremlin-report=html,json` combines formats) |
 
 ### Performance Options
 
@@ -539,8 +539,8 @@ A project-wide find-and-replace handles this:
 # Preview changes
 grep -rn 'gremlin: survivor\[' src/
 
-# Apply
-sed -i 's/gremlin: survivor\[/gremlin: pardon\[/g' src/**/*.py
+# Apply (GNU sed; on macOS use `sed -i ''` instead of `sed -i`)
+find src -name '*.py' -exec sed -i 's/gremlin: survivor\[/gremlin: pardon\[/g' {} +
 ```
 
 ## Completeness Gate
@@ -1121,7 +1121,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -1197,6 +1197,11 @@ pytest-gremlins looks for source code in this order:
 If your source code is elsewhere, use: pytest --gremlins --gremlin-targets=your_package
 ```
 
+That message applies when no source path is found at all. When strategies 1 to 6 find nothing and there is no `src/`
+directory, pytest-gremlins instead logs a warning ("No source paths discovered; scanning the entire project root")
+and scans the whole project root, which is slower and can include files you did not mean to mutate. Set
+`--gremlin-targets` or `paths` to avoid it.
+
 The plugin auto-discovers source paths using seven strategies, tried in order:
 
 1. `--gremlin-targets` CLI option
@@ -1232,18 +1237,13 @@ If parallel mode hangs or is very slow:
 
 ### Debug Mode
 
-Enable verbose output to debug configuration issues:
+pytest-gremlins adds no output of its own under `-v`; the flag only makes pytest itself more verbose. To debug
+configuration issues, read what the run already reports:
 
-```bash
-pytest --gremlins -v
-```
-
-This shows:
-
-- Which files are being scanned
-- Number of gremlins found per file
-- Which operators are active
-- Cache hit/miss statistics
+- The console report shows the gremlin counts and a `Cache: N hits, M misses` line.
+- `--gremlin-report=json` lists every gremlin with its file, status and selected tests (see
+  [JSON Report](reports.md#json-report)).
+- `--gremlin-report=html` shows the same data per file (see [HTML Report](reports.md#html-report)).
 
 ## Configuration Validation
 

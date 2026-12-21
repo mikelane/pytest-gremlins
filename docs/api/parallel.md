@@ -62,6 +62,8 @@ Basic worker pool using `ProcessPoolExecutor`.
 |-----------|------|---------|-------------|
 | `max_workers` | `int \| None` | CPU count | Number of worker processes |
 | `timeout` | `int` | `30` | Timeout per gremlin (seconds) |
+| `grace_seconds` | `float` | `10.0` | Time past `timeout` before the gremlin's worker is killed |
+| `worker_target` | `Callable \| None` | `None` | Function a worker runs for one gremlin; tests replace it |
 
 ### Usage Example
 
@@ -72,7 +74,7 @@ from pytest_gremlins.parallel.pool import WorkerPool
 with WorkerPool(max_workers=4, timeout=30) as pool:
     futures = {}
 
-    for gremlin_id in ['g001', 'g002', 'g003']:
+    for gremlin_id in ['pricing_685a_g001', 'pricing_685a_g002', 'pricing_685a_g003']:
         future = pool.submit(
             gremlin_id=gremlin_id,
             test_command=['pytest', '-x', 'tests/'],
@@ -106,6 +108,7 @@ Result from a worker process (serializable for multiprocessing).
 | `status` | `GremlinResultStatus` | ZAPPED, SURVIVED, TIMEOUT, or ERROR |
 | `killing_test` | `str \| None` | Test that killed the gremlin |
 | `execution_time_ms` | `float \| None` | Execution time in milliseconds |
+| `error_output` | `str` | Captured stderr or exception message when the status is ERROR (default `''`) |
 
 ---
 
@@ -127,6 +130,7 @@ Configuration for optimized worker pool settings.
 | `start_method` | `StartMethod` | `'auto'` | Process start method |
 | `warmup` | `bool` | `True` | Pre-warm workers on startup |
 | `batch_size` | `int` | `10` | Gremlins per batch |
+| `executor` | `str` | `'subprocess'` | Execution strategy, `'auto'` or `'subprocess'` |
 
 ### Start Methods
 
@@ -206,7 +210,7 @@ with pool:
 
     # Submit individual gremlins
     future = pool.submit(
-        gremlin_id='g001',
+        gremlin_id='pricing_685a_g001',
         test_command=['pytest', '-x'],
         rootdir='/project',
         instrumented_dir='/tmp/inst',
@@ -216,7 +220,7 @@ with pool:
 
     # Or submit a batch (one worker task; still one subprocess per gremlin)
     batch_future = pool.submit_batch(
-        gremlin_ids=['g002', 'g003', 'g004'],
+        gremlin_ids=['pricing_685a_g002', 'pricing_685a_g003', 'pricing_685a_g004'],
         test_command=['pytest', '-x'],
         rootdir='/project',
         instrumented_dir='/tmp/inst',
@@ -244,12 +248,13 @@ each handed to a worker as one task.
         - config
         - partition
         - execute
+        - execute_batches
 
 ### Why Batch Execution?
 
 Batching groups gremlins into worker tasks. It does not reduce subprocesses: the plugin's batch path
-still starts one bootstrap subprocess per gremlin. Making a batch share one subprocess is tracked in
-[#538](https://github.com/mikelane/pytest-gremlins/issues/538).
+still starts one bootstrap subprocess per gremlin. Making a batch share one subprocess was the subject of
+[#538](https://github.com/mikelane/pytest-gremlins/issues/538) (closed; its follow-ups are tracked separately).
 
 ```text
 100 gremlins, batch_size=10 = 10 worker tasks
@@ -266,7 +271,7 @@ config = PoolConfig(max_workers=4, batch_size=20, warmup=True)
 executor = BatchExecutor.from_config(config)
 
 # Partition gremlins into batches
-gremlin_ids = [f'g{i:03d}' for i in range(100)]
+gremlin_ids = [f'pricing_685a_g{i:03d}' for i in range(1, 101)]
 batches = executor.partition(gremlin_ids)
 print(f'{len(batches)} batches of {executor.batch_size}')
 
@@ -289,8 +294,8 @@ for result in results:
 
 The lightweight runner is disabled in v1.10.1: the runner script is no longer written, so
 `build_lightweight_command` always returns `None` and every gremlin runs through the pytest
-bootstrap. The pieces below remain, unused, as groundwork for the redesign tracked in
-[#538](https://github.com/mikelane/pytest-gremlins/issues/538). See
+bootstrap. The pieces below remain, unused, as groundwork for the redesign spiked in
+[#538](https://github.com/mikelane/pytest-gremlins/issues/538) (closed). See
 [Parallel Execution](../architecture/parallelization.md#the-lightweight-runner-is-disabled).
 
 - `pytest_gremlins.parallel.runner_eligibility.is_lightweight_safe(item)` decides whether a
@@ -339,7 +344,7 @@ aggregator = ResultAggregator(total_gremlins=100)
 
 # Add results as they arrive
 aggregator.add_result(WorkerResult(
-    gremlin_id='g001',
+    gremlin_id='pricing_685a_g001',
     status=GremlinResultStatus.ZAPPED,
     killing_test='test_boundary',
 ))
@@ -360,6 +365,11 @@ print(f'Survived: {aggregator.survived_count}')
 
 Strategies for distributing gremlins across workers.
 
+!!! note "The plugin does not use these strategies"
+    Nothing in the plugin calls `RoundRobinDistribution` or `WeightedDistribution`. `WorkerPool` submits each
+    gremlin to a shared process pool, and idle workers pull the next one. The classes are a library API you can
+    call yourself.
+
 ### DistributionStrategy Protocol
 
 ::: pytest_gremlins.parallel.distribution.DistributionStrategy
@@ -377,46 +387,61 @@ Simple round-robin assignment.
       show_source: true
 
 ```python
-from pytest_gremlins.parallel.distribution import RoundRobinDistribution
+from pytest_gremlins.instrumentation import transform_source
+from pytest_gremlins.parallel.distribution import RoundRobinDistribution, WeightedDistribution
 
-strategy = RoundRobinDistribution()
-gremlins = [g0, g1, g2, g3, g4]  # 5 gremlins
-buckets = strategy.distribute(gremlins, num_workers=3)
+# Five comparison gremlins to distribute
+source = 'a = x > 1\nb = x < 2\nc = x == 3\nd = x != 4\ne = x >= 5\n'
+gremlins, _ = transform_source(source, 'm.py')
+g0, g1, g2, g3, g4 = gremlins[:5]
 
-# buckets[0] = [g0, g3]  # Worker 0
-# buckets[1] = [g1, g4]  # Worker 1
-# buckets[2] = [g2]      # Worker 2
+
+def short_ids(buckets):
+    return [[g.gremlin_id.rsplit('_', 1)[-1] for g in bucket] for bucket in buckets]
+
+
+buckets = RoundRobinDistribution().distribute([g0, g1, g2, g3, g4], num_workers=3)
+print(short_ids(buckets))
 ```
+
+Output:
+
+```text
+[['g001', 'g004'], ['g002', 'g005'], ['g003']]
+```
+
+Worker 0 gets the first and fourth gremlins, worker 1 the second and fifth, worker 2 the third.
 
 ### WeightedDistribution
 
-Balances by test count (expensive gremlins distributed evenly).
+Assigns each gremlin to the worker with the lowest running total of test counts.
 
 ::: pytest_gremlins.parallel.distribution.WeightedDistribution
     options:
       show_root_heading: true
       show_source: true
 
+`test_counts` maps a gremlin id to the number of tests that cover it. Continue the example above:
+
 ```python
-from pytest_gremlins.parallel.distribution import WeightedDistribution
-
-strategy = WeightedDistribution()
-
-# Heavy gremlins (100 tests each) get distributed to different workers
 test_counts = {
-    'g0': 100,  # Heavy
-    'g1': 100,  # Heavy
-    'g2': 10,   # Light
-    'g3': 10,   # Light
+    g0.gremlin_id: 100,  # Heavy
+    g1.gremlin_id: 100,  # Heavy
+    g2.gremlin_id: 10,   # Light
+    g3.gremlin_id: 10,   # Light
 }
 
-gremlins = [g0, g1, g2, g3]
-buckets = strategy.distribute(gremlins, num_workers=2, test_counts=test_counts)
-
-# buckets[0] = [g0, g2, g3]  # 100 + 10 + 10 = 120
-# buckets[1] = [g1]          # 100
-# Balanced workload!
+buckets = WeightedDistribution().distribute([g0, g1, g2, g3], num_workers=2, test_counts=test_counts)
+print(short_ids(buckets))
 ```
+
+Output:
+
+```text
+[['g001', 'g003'], ['g002', 'g004']]
+```
+
+Each worker gets one heavy and one light gremlin, so both carry 110 tests.
 
 ---
 

@@ -12,6 +12,9 @@ class-based views, and settings configuration.
 - Django project with pytest-django configured
 - Existing test suite using pytest
 - pytest-gremlins installed
+- A `manage.py` next to `pyproject.toml`. pytest-django uses it to find your project, and the gremlin runs rely on that
+  to import `myproject.settings_test`
+- `djangorestframework`, only for the [Django REST Framework](#django-rest-framework) section
 
 ## Project Structure
 
@@ -137,9 +140,6 @@ PASSWORD_HASHERS = [
     'django.contrib.auth.hashers.MD5PasswordHasher',
 ]
 
-# Disable logging during tests
-LOGGING = {}
-
 # Use fast email backend
 EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
 
@@ -158,25 +158,20 @@ DEBUG_TOOLBAR_CONFIG = {
 
 ### pytest conftest.py
 
-Create `tests/conftest.py`:
+Create `tests/conftest.py`. Do not override pytest-django's `django_db_setup` fixture. It creates the test database
+and runs your migrations, so an override with an empty body leaves every `django_db` test with "no such table".
+The settings above already select in-memory SQLite, which is what pytest-django uses by default.
 
 ```python
 """Pytest configuration for Django mutation testing."""
 
+import logging
+
 import pytest
 
-
-@pytest.fixture(scope='session')
-def django_db_setup():
-    """Configure database for test session."""
-    pass  # Use default setup with in-memory SQLite
-
-
-@pytest.fixture
-def api_client():
-    """Create a Django REST framework API client."""
-    from rest_framework.test import APIClient
-    return APIClient()
+# Silence logging during tests. Django's own LOGGING setting cannot do this: an empty
+# dict leaves its default handlers in place.
+logging.disable(logging.CRITICAL)
 
 
 @pytest.fixture
@@ -189,6 +184,63 @@ def authenticated_client(django_user_model, client):
     )
     client.force_login(user)
     return client
+```
+
+### Example: Models
+
+The model tests below run against these models. `Product.save` rejects negative prices, which is what
+`test_negative_price_is_rejected` checks. This is `myapp/models.py`:
+
+```python
+"""Models for the cookbook example."""
+
+from decimal import Decimal
+
+from django.db import models
+
+
+class Product(models.Model):
+    """A product with a price."""
+
+    name = models.CharField(max_length=100)
+    price = models.DecimalField(max_digits=8, decimal_places=2)
+
+    def save(self, *args, **kwargs):
+        """Reject negative prices before saving."""
+        if Decimal(self.price) < 0:
+            raise ValueError('Price must not be negative')
+        super().save(*args, **kwargs)
+
+    def discounted_price(self, discount_percent):
+        """Return the price after a percentage discount."""
+        return self.price * (100 - discount_percent) / 100
+
+
+class Order(models.Model):
+    """An order made of line items."""
+
+    def add_item(self, product_name, price, quantity):
+        """Add a line item to the order."""
+        return self.items.create(product_name=product_name, price=price, quantity=quantity)
+
+    @property
+    def total(self):
+        """Return the sum of all line items."""
+        return sum((item.price * item.quantity for item in self.items.all()), Decimal('0.00'))
+
+    @property
+    def is_empty(self):
+        """Return True when the order has no items."""
+        return not self.items.exists()
+
+
+class OrderItem(models.Model):
+    """One line of an order."""
+
+    order = models.ForeignKey(Order, related_name='items', on_delete=models.CASCADE)
+    product_name = models.CharField(max_length=100)
+    price = models.DecimalField(max_digits=8, decimal_places=2)
+    quantity = models.PositiveIntegerField()
 ```
 
 ### Example: Model Tests
@@ -207,9 +259,9 @@ from myapp.models import Product, Order
 class TestProductModel:
     """Tests for Product model."""
 
-    def test_price_must_be_positive(self):
+    def test_negative_price_is_rejected(self):
         """Product rejects negative prices."""
-        with pytest.raises(ValueError, match='Price must be positive'):
+        with pytest.raises(ValueError, match='Price must not be negative'):
             Product.objects.create(name='Test', price=Decimal('-10.00'))
 
     def test_discounted_price_applies_percentage(self):
@@ -373,13 +425,46 @@ class TestCheckoutView:
    pytest --gremlins
    ```
 
+   On the models and tests above (the project also has the views and API from this page), the run ends like this:
+
+   ```text
+   Zapped: 13 gremlins (81%)
+   Survived: 3 gremlins (19%)
+
+   Mutation score: 81.2%
+
+   Top surviving gremlins:
+     /path/to/myproject/myapp/models.py:16 < to <=              (comparison)
+     /path/to/myproject/myapp/models.py:16 boundary shift +/-1  (boundary)
+     /path/to/myproject/myapp/models.py:16 boundary shift +/-1  (boundary)
+   ```
+
+   Line 16 is `if Decimal(self.price) < 0` in `Product.save`. The only negative price tested is `-10.00`, and zero
+   is never tested, so shifting the boundary goes unnoticed. Add two tests to `TestProductModel`:
+
+   ```python
+       def test_zero_price_is_allowed(self):
+           """A price of zero saves."""
+           product = Product.objects.create(name='Free', price=Decimal('0.00'))
+
+           assert Product.objects.get(pk=product.pk).price == Decimal('0.00')
+
+       def test_smallest_negative_price_is_rejected(self):
+           """A price just below zero is rejected."""
+           with pytest.raises(ValueError, match='Price must not be negative'):
+               Product.objects.create(name='Test', price=Decimal('-0.01'))
+   ```
+
+   With them the same run reports `Zapped: 16 gremlins (100%)`.
+
 3. Generate HTML report:
 
    ```bash
    pytest --gremlins --gremlin-report=html
    ```
 
-4. Check surviving gremlins for test gaps
+4. Check surviving gremlins for test gaps. The console report lists the top survivors, and the HTML report
+   lands in `coverage/gremlins/`. See [Reports](../guide/reports.md) for how to read both.
 
 ## Troubleshooting
 
@@ -401,19 +486,10 @@ python -c "import myproject.settings_test"
 
 ### Database errors during mutation testing
 
-Mutation testing runs tests many times. Ensure database is reset properly:
-
-```python
-# tests/conftest.py
-@pytest.fixture(autouse=True)
-def reset_sequences(db):
-    """Reset database sequences after each test."""
-    from django.core.management import call_command
-    yield
-    call_command('flush', '--no-input', verbosity=0)
-```
-
-Or use transactional tests:
+Mutation testing runs your tests many times. pytest-django rolls back each test's changes, so tests that use
+`@pytest.mark.django_db` start from a clean database every time. If a test fails only under `--gremlins`, check
+whether it commits outside the test transaction (for example with `transaction.on_commit` hooks or code that
+opens its own connection). Mark such a test as transactional, and pytest-django flushes the tables afterwards:
 
 ```python
 @pytest.mark.django_db(transaction=True)
@@ -439,14 +515,10 @@ Django tests with database access are slow. Speed up with:
 
 1. Use in-memory SQLite (shown in settings_test.py above)
 
-2. Reduce test database setup:
+2. Skip migrations when creating the test database. pytest-django builds the tables straight from your models:
 
-   ```python
-   @pytest.fixture(scope='module')
-   def django_db_setup(django_db_blocker):
-       with django_db_blocker.unblock():
-           # Setup runs once per module
-           pass
+   ```bash
+   pytest --gremlins --nomigrations
    ```
 
 3. Run subset of operators first:
@@ -457,7 +529,30 @@ Django tests with database access are slow. Speed up with:
 
 ## Django REST Framework
 
-For DRF projects, add API-specific test patterns:
+For DRF projects, install `djangorestframework` and add two fixtures to `tests/conftest.py`:
+
+```python
+# tests/conftest.py (additions)
+@pytest.fixture
+def api_client():
+    """Create a Django REST framework API client."""
+    from rest_framework.test import APIClient
+
+    return APIClient()
+
+
+@pytest.fixture
+def authenticated_api_client(api_client, django_user_model):
+    """Create an API client signed in as a test user."""
+    user = django_user_model.objects.create_user(username='apiuser', password='testpass123')
+    api_client.force_authenticate(user=user)
+    return api_client
+```
+
+The 401 in the second test needs `BasicAuthentication` or `TokenAuthentication` first in
+`DEFAULT_AUTHENTICATION_CLASSES`. With only `SessionAuthentication`, DRF answers 403 instead. The tests below use them
+against a `ModelViewSet` for `Product` that allows reads for everyone and writes only for
+signed-in users (`IsAuthenticatedOrReadOnly`), mounted at `/api/products/`:
 
 ```python
 # tests/test_api.py
@@ -498,3 +593,5 @@ class TestProductAPI:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'price' in response.data
 ```
+
+<!-- cspell:ignore nomigrations apiuser -->

@@ -45,6 +45,8 @@ Represents the outcome of testing a single gremlin (mutation).
 | `status` | `GremlinResultStatus` | Test outcome |
 | `killing_test` | `str \| None` | Test that caught the mutation |
 | `execution_time_ms` | `float \| None` | Execution time |
+| `error_output` | `str` | Captured stderr or exception message when the status is `ERROR` (default `''`) |
+| `selected_tests` | `list[str]` | Test ids the run selected for this gremlin (default empty) |
 
 ### GremlinResult Properties
 
@@ -56,12 +58,15 @@ Represents the outcome of testing a single gremlin (mutation).
 ### Usage Example
 
 ```python
+from pytest_gremlins.instrumentation import transform_source
 from pytest_gremlins.reporting import GremlinResult, GremlinResultStatus
-from pytest_gremlins.instrumentation import Gremlin
+
+# Get a gremlin to report on
+gremlins, _ = transform_source('ok = age >= 18\n', 'age.py')
 
 # Create a result
 result = GremlinResult(
-    gremlin=gremlin,
+    gremlin=gremlins[0],
     status=GremlinResultStatus.ZAPPED,
     killing_test='test_boundary_check',
     execution_time_ms=45.2,
@@ -134,9 +139,13 @@ Aggregated mutation testing statistics.
 | `completeness` | `float \| None` | Percentage of eligible gremlins that reached a verdict, or `None` when none were eligible |
 | `evaluated_score` | `float \| None` | Score among gremlins that reached a verdict, or `None` when none did; shown next to `percentage`, never in its place |
 | `evaluation_status` | `EvaluationStatus` | Classification of the run (see below) |
+| `reported_score` | `float \| None` | The score the reports show: `percentage`, or `None` when no gremlin was eligible or none reached a verdict |
+| `mutant_timeout` | `int \| None` | Per-gremlin timeout in seconds the run used, named in the timeout warning (default `None`) |
+| `mutant_attempt_timeout` | `int \| None` | The configured limit before rerun scaling (default `None`) |
 
-`eligible`, `evaluated`, `completeness`, `evaluated_score` and `evaluation_status` are properties computed from the
-counts above. See [Evaluation completeness](../guide/reports.md#evaluation-completeness) for how to read them.
+`eligible`, `evaluated`, `completeness`, `evaluated_score`, `evaluation_status` and `reported_score` are properties
+computed from the counts above. See [Evaluation completeness](../guide/reports.md#evaluation-completeness) for how to
+read them.
 
 ### EvaluationStatus
 
@@ -154,9 +163,12 @@ counts above. See [Evaluation completeness](../guide/reports.md#evaluation-compl
 | Method | Returns | Description |
 |--------|---------|-------------|
 | `from_results(results)` | `MutationScore` | Create from result list |
-| `percentage` | `float` | Score as percentage (0-100) |
 | `by_file()` | `dict[str, MutationScore]` | Breakdown by file |
-| `top_survivors(limit)` | `list[GremlinResult]` | Top N survivors |
+| `top_survivors(limit)` | `list[GremlinResult]` | Top N survivors (default `limit=10`) |
+| `top_errors(limit)` | `list[GremlinResult]` | Top N errored gremlins (default `limit=5`) |
+| `meets_completeness(minimum)` | `bool \| None` | Whether `completeness` reaches `minimum`, or `None` when nothing was eligible |
+
+`percentage` is a property, not a method: read `score.percentage`.
 
 ### Score Calculation
 
@@ -225,20 +237,22 @@ Writes human-readable output to the terminal.
 
 ### Console Output Format
 
+This is the section from a real run with `--gremlin-report=json`. Paths are absolute, and the sample shortens the
+project path to `/home/you/proj`:
+
 ```text
-================== pytest-gremlins mutation report ==================
-
-Zapped: 142 gremlins (89%)
-Survived: 18 gremlins (11%)
-
+======================= pytest-gremlins mutation report ========================
+Zapped: 5 gremlins (62%)
+Survived: 3 gremlins (38%)
+Mutation score: 62.5%
 Top surviving gremlins:
-  src/auth.py:42          >= to >          (comparison)
-  src/utils.py:17         + to -           (arithmetic)
-  src/validate.py:23      True to False    (boolean)
-
+  /home/you/proj/src/shop/pricing.py:2 >= to >              (comparison)
+  /home/you/proj/src/shop/pricing.py:2 boundary shift +/-1  (boundary)
+  /home/you/proj/src/shop/pricing.py:2 boundary shift +/-1  (boundary)
 Run with --gremlin-report=html for detailed report.
-=====================================================================
 ```
+
+The last line appears only when HTML is not already one of the selected formats.
 
 ### Usage Example
 
@@ -332,73 +346,90 @@ Produces machine-readable JSON for CI integration.
 
 ### JSON Schema
 
+This is a real report from `pytest --gremlins --gremlin-report=json`, trimmed to two results and with the
+project path shortened to `/home/you/proj`:
+
 ```json
 {
+    "schema_version": 1,
     "summary": {
-        "total": 160,
-        "zapped": 142,
-        "survived": 18,
+        "total": 8,
+        "zapped": 5,
+        "survived": 3,
         "timeout": 0,
         "error": 0,
         "pardoned": 0,
-        "percentage": 88.75,
-        "eligible": 160,
-        "evaluated": 160,
+        "percentage": 62.5,
+        "eligible": 8,
+        "evaluated": 8,
         "completeness": 100.0,
-        "evaluated_score": 88.75,
+        "evaluated_score": 62.5,
         "evaluation_status": "complete"
     },
     "files": {
-        "src/auth.py": {
-            "total": 50,
-            "zapped": 45,
-            "survived": 5,
+        "/home/you/proj/src/shop/pricing.py": {
+            "total": 8,
+            "zapped": 5,
+            "survived": 3,
             "timeout": 0,
             "error": 0,
             "pardoned": 0,
-            "percentage": 90.0,
-            "eligible": 50,
-            "evaluated": 50,
+            "percentage": 62.5,
+            "eligible": 8,
+            "evaluated": 8,
             "completeness": 100.0,
-            "evaluated_score": 90.0,
-            "evaluation_status": "complete"
-        },
-        "src/utils.py": {
-            "total": 30,
-            "zapped": 25,
-            "survived": 5,
-            "timeout": 0,
-            "error": 0,
-            "pardoned": 0,
-            "percentage": 83.3,
-            "eligible": 30,
-            "evaluated": 30,
-            "completeness": 100.0,
-            "evaluated_score": 83.3,
+            "evaluated_score": 62.5,
             "evaluation_status": "complete"
         }
     },
     "results": [
         {
-            "gremlin_id": "g001",
-            "file_path": "src/auth.py",
-            "line_number": 42,
-            "status": "zapped",
-            "operator": "comparison",
-            "description": ">= to >",
-            "killing_test": "test_age_boundary"
-        },
-        {
-            "gremlin_id": "g002",
-            "file_path": "src/auth.py",
-            "line_number": 42,
+            "gremlin_id": "pricing_685a_g001",
+            "file_path": "/home/you/proj/src/shop/pricing.py",
+            "line_number": 2,
             "status": "survived",
             "operator": "comparison",
-            "description": ">= to <"
+            "description": ">= to >",
+            "execution_time_ms": 607.2432920336723,
+            "selected_tests": [
+                "tests/test_pricing.py::test_member_discount",
+                "tests/test_pricing.py::test_non_member"
+            ]
+        },
+        {
+            "gremlin_id": "pricing_685a_g002",
+            "file_path": "/home/you/proj/src/shop/pricing.py",
+            "line_number": 2,
+            "status": "zapped",
+            "operator": "comparison",
+            "description": ">= to <",
+            "killing_test": "unknown",
+            "execution_time_ms": 634.5092079136521,
+            "selected_tests": [
+                "tests/test_pricing.py::test_member_discount",
+                "tests/test_pricing.py::test_non_member"
+            ]
         }
     ]
 }
 ```
+
+Top-level keys:
+
+| Key | Description |
+|-----|-------------|
+| `schema_version` | Integer version of this layout (currently `1`) |
+| `summary` | Totals and score for the whole run |
+| `files` | The same counts per file, keyed by the absolute path of the file |
+| `results` | One entry per gremlin |
+| `timeout_warning` | Optional. Present only when a timeout was downgraded to an error: `downgraded` (count), `mutant_timeout` (seconds, may be `null`) and `message` |
+| `skipped_files` | Optional. Present only when a file could not be instrumented: a map of file path to the reason it was skipped |
+
+Each entry in `results` has `gremlin_id` (`<file stem>_<4 hex chars>_g<NNN>`), an absolute `file_path`,
+`line_number`, `status`, `operator` and `description`. It adds `killing_test` for a zapped gremlin (`"unknown"` when
+the plugin cannot name the test), `execution_time_ms` when the run measured it, and `selected_tests`, the tests the
+run chose for that gremlin. A `JsonReporter` you build from your own results has no `selected_tests` or
+`execution_time_ms` unless the results carry them.
 
 When errors leave gremlins without a verdict, `completeness` drops below 100 and `evaluation_status` becomes
 `partial` or `failed`; `completeness` and `evaluated_score` are `null` when nothing was eligible or evaluated. See
@@ -407,24 +438,74 @@ When errors leave gremlins without a verdict, `completeness` drops below 100 and
 ### JsonReporter Example
 
 ```python
+import json
+import sys
 from pathlib import Path
-from pytest_gremlins.reporting import JsonReporter, MutationScore
+
+from pytest_gremlins.instrumentation import transform_source
+from pytest_gremlins.reporting import GremlinResult, GremlinResultStatus, JsonReporter, MutationScore
+
+# Build two results by hand; a real run gets them from the plugin
+source = 'def discount(total, is_member):\n    return total >= 100\n'
+gremlins, _ = transform_source(source, 'pricing.py')
+results = [
+    GremlinResult(gremlin=gremlins[0], status=GremlinResultStatus.SURVIVED),
+    GremlinResult(gremlin=gremlins[1], status=GremlinResultStatus.ZAPPED, killing_test='test_member_discount'),
+]
+score = MutationScore.from_results(results)
 
 reporter = JsonReporter()
-score = MutationScore.from_results(results)
 
 # Write to file
 reporter.write_report(score, Path('mutation_report.json'))
 
-# Or get JSON string
-json_str = reporter.to_json(score)
-data = json.loads(json_str)
+# Or get a JSON string
+data = json.loads(reporter.to_json(score))
+print(data['summary']['percentage'])
 
 # CI integration example
 if data['summary']['percentage'] < 80:
     print('FAIL: Mutation score below 80%')
-    exit(1)
+    sys.exit(1)
 ```
+
+Output (the script exits with status 1):
+
+```text
+50.0
+FAIL: Mutation score below 80%
+```
+
+The four hex characters in each gremlin id depend on the file path you pass to `transform_source`.
+
+### SonarQubeExporter
+
+Converts a `MutationScore` to SonarQube generic issue JSON. Surviving gremlins become issues, and so do errored
+gremlins that captured output.
+
+::: pytest_gremlins.reporting.sonarqube_export.SonarQubeExporter
+    options:
+      show_root_heading: true
+      show_source: true
+      members:
+        - "__init__"
+        - to_json
+
+### StrykerExporter
+
+Converts a `MutationScore` to the Stryker mutation-testing report schema, which Stryker Dashboard accepts.
+
+::: pytest_gremlins.reporting.stryker_export.StrykerExporter
+    options:
+      show_root_heading: true
+      show_source: true
+      members:
+        - "__init__"
+        - to_json
+
+Both exporters are library classes: you call `to_json(score)` yourself. See
+[Stryker Dashboard Export](../guide/reports.md#stryker-dashboard-export) and
+[SonarQube Export](../guide/reports.md#sonarqube-export) for how to produce and use the files.
 
 ---
 

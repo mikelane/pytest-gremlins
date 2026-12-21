@@ -5,7 +5,11 @@
 **Supersedes:** [`0.1.1/profiling-report.md`](0.1.1/profiling-report.md) (archived)
 
 !!! warning "Historical report"
-    This report describes v1.9.0. Since v1.10.1, `--gremlin-executor=fork` and
+    This report describes v1.9.0 and is not rewritten, so its present tense is the tense of July 2026.
+    Status at v1.17.0: the replacement executor it asks for is not built, and #532 and #538 are closed. The open
+    follow-ups are #802, #803 and #804 (see the [runner redesign spike](runner-redesign-spike.md), which measured
+    415-500 ms of pytest bootstrap per gremlin on a plain suite). `--gremlin-prescan-workers` shipped (#527).
+    Since v1.10.1, `--gremlin-executor=fork` and
     `--gremlin-executor=inprocess` exit with a usage error; they were removed in
     [#532](https://github.com/mikelane/pytest-gremlins/issues/532) because they did not run the mutated
     code, so their results were wrong. The only working executor is `subprocess` (what `auto`
@@ -169,8 +173,10 @@ This is now the largest remaining lever, at 91% of total runtime:
 ### Priority 2: A faster executor that runs the mutated code
 
 The `inprocess` and `fork` executors were meant to remove the per-gremlin subprocess cost, but
-they did not run the mutated code and are disabled. A replacement is tracked in
-[#532](https://github.com/mikelane/pytest-gremlins/issues/532).
+they did not run the mutated code and are disabled. #532 is closed. The faster per-gremlin path is now tracked in
+[#803](https://github.com/mikelane/pytest-gremlins/issues/803) and
+[#804](https://github.com/mikelane/pytest-gremlins/issues/804), both open (see the
+[runner redesign spike](runner-redesign-spike.md)).
 
 ### Priority 3: Re-profile the current release
 

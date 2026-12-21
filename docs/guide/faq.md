@@ -1,4 +1,4 @@
-# Common Beginner Questions
+# Frequently Asked Questions
 
 ## How long does mutation testing take?
 
@@ -45,7 +45,7 @@ Skip:
 
 The plugin auto-discovers source paths from your project metadata. It checks (in order):
 `--gremlin-targets` CLI option, `[tool.pytest-gremlins] paths` in pyproject.toml,
-`[tool.setuptools]` package config, `[project].name` heuristic, `setup.cfg` packages config,
+`[tool.setuptools]` package config, the `[project].name` heuristic, `setup.cfg` packages config,
 installed package metadata via `importlib.metadata`, and finally `src/` as a fallback. If none
 of these match your project layout, pass the path explicitly:
 
@@ -69,6 +69,10 @@ Add a step to your CI pipeline:
 ```
 
 This runs mutation testing, outputs a JSON report, then checks if the mutation score meets your threshold.
+A plain `pytest --gremlins` exits 0 even when gremlins survive, so the shell check is what fails the step. The
+example needs `jq` and `bc`. To gate on completeness (how many gremlins produced a real verdict) without a script,
+use `--gremlin-min-completeness-pct`. See [Exit Codes](exit-codes.md). The
+[GitHub Action](../cookbook/github-action.md) is an easier path for GitHub workflows.
 
 ## What if mutation testing is too slow?
 
@@ -76,6 +80,7 @@ Try these strategies:
 
 1. **Start small**: Target specific files with `--gremlin-targets`
 2. **Use incremental mode**: `--gremlin-cache` skips unchanged code
-3. **Enable parallel execution**: `--gremlin-parallel`
+3. **Enable parallel execution**: `--gremlin-parallel`, and `--gremlin-prescan-workers` to shard the coverage
+   pre-scan
 4. **Focus operators**: `--gremlin-operators=comparison,boolean`
 5. **Run in CI only**: Skip mutation testing in local development

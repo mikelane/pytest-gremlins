@@ -1,6 +1,13 @@
 # pytest-gremlins: North Star Design Document
 
 > "Let the gremlins loose. See which ones survive."
+>
+> **Status note (2026-12-20, v1.17.0).** This is the founding vision, kept as a design record. What shipped: all four
+> pillars exist. What differs from the text below: since v1.10.1 every gremlin runs its tests in a fresh pytest
+> subprocess, so the claims of "no module reloads" and a "hot" test process no longer hold (see
+> [The Gremlin Execution Loop](../architecture/gremlin-execution-loop.md)). Parallel workers pull gremlins from a
+> shared queue instead of taking fixed lists. The combined speedup tables are projections that predate that change.
+> For current behavior, read the [architecture pages](../architecture/index.md).
 
 ## Vision
 
@@ -18,6 +25,10 @@ The Python mutation testing landscape is broken:
 | **Cosmic Ray** | Complex setup with session management, multiple distributor options           |
 | **MutPy**      | Dead (last update 2019), Python 3.4-3.7 only                                  |
 | **mutatest**   | Dead (last update 2022), Python ≤3.8 only, random behavior                    |
+
+*Written at the project's start. The table is a snapshot of that time. For a current comparison, including where
+mutmut's fork model can be faster than pytest-gremlins' fresh subprocess per gremlin, see the
+[comparison guide](../guide/comparison.md).*
 
 Meanwhile, the JVM (PIT) and JavaScript (Stryker) worlds have solved these problems. We're bringing those lessons to Python.
 
@@ -95,8 +106,9 @@ def is_adult(age):
     return age >= 18
 
 # Instrumented (all gremlins baked in) — conceptual illustration.
-# Actual mutations depend on which operators are enabled; the comparison
-# operator produces >= → > and >= → <.
+# The generated code is a ternary chain on a module-level `__gremlin_active__`,
+# shown in the Mutation Switching architecture page. Actual mutations depend on
+# which operators are enabled; the comparison operator produces >= → > and >= → <.
 def is_adult(age):
     _g = __gremlin_active__
     if _g == "g001": return age > 18    # >= → >
@@ -108,11 +120,12 @@ def is_adult(age):
 
 **Benefits:**
 
-- Zero file I/O during test runs
-- Zero module reloads
-- Single AST parse
-- Test process stays hot (no reimporting numpy 1000x)
+- No source-file rewrites on disk
+- Single AST parse per file
 - Safe parallelization (workers just set different env vars)
+
+*Original vision, superseded in v1.10.1:* "zero module reloads" and a test process that stays hot. Each gremlin now
+starts a fresh pytest subprocess that imports your code again.
 
 **Inspiration:** Stryker 4.0's mutation switching delivers 20-70% speedup. For Python with slow
 imports, gains are even larger.
@@ -135,7 +148,7 @@ coverage_map = {
 
 **Benefits:**
 
-- 10-1000x reduction in test executions
+- 10-100x reduction in test executions (a design target)
 - Scales better as project grows (more modular = more savings)
 - Identifies "incidentally tested" code (touched by many tests but not directly targeted)
 
@@ -183,13 +196,15 @@ else:
 **The Solution:** Distribute gremlins across worker processes:
 
 ```text
-Main Process
+Main Process (shared gremlin queue)
     │
-    ├── Worker 1: ACTIVE_GREMLIN=1,5,9...
-    ├── Worker 2: ACTIVE_GREMLIN=2,6,10...
-    ├── Worker 3: ACTIVE_GREMLIN=3,7,11...
-    └── Worker 4: ACTIVE_GREMLIN=4,8,12...
+    ├── Worker 1: takes the next gremlin when free
+    ├── Worker 2: takes the next gremlin when free
+    ├── Worker 3: takes the next gremlin when free
+    └── Worker 4: takes the next gremlin when free
 ```
+
+*Original vision:* fixed per-worker lists (`1,5,9...`). The shipped pool uses one shared queue.
 
 **Why Mutation Switching Enables This:**
 
@@ -199,7 +214,7 @@ Main Process
 
 **Benefits:**
 
-- Linear speedup with core count
+- Speedup that grows with core count, below linear because each gremlin pays for its own pytest start-up
 - Safe by design (no shared mutable state)
 - Simple implementation (ProcessPoolExecutor)
 
@@ -289,8 +304,12 @@ We use Gremlins movie references as our ubiquitous language:
 
 ## Open Questions
 
-1. **AST vs. Bytecode mutation?** - AST is more readable/debuggable, bytecode might be faster
-2. **How to handle module-level code?** - Code that runs at import time before gremlin switch
-3. **What mutation operators for v1?** - Need to define the initial gremlin types
-4. **Integration with pytest-test-categories?** - Run gremlins only on "small" tests for speed?
-5. **Report format?** - HTML? JSON? GitHub annotations? All of the above?
+*Status as of v1.17.0: these were open when the document was written.*
+
+1. **AST vs. Bytecode mutation?** - Resolved: AST. The transformer is in `instrumentation/transformer.py`.
+2. **How to handle module-level code?** - Resolved: it is instrumented like any other code, and a gremlin there runs
+   against the whole suite. See [Mutation Switching](../architecture/mutation-switching.md#module-level-code).
+3. **What mutation operators for v1?** - Resolved: five operators ship (comparison, arithmetic, boolean, boundary,
+   return). See [Operators](OPERATORS.md).
+4. **Integration with pytest-test-categories?** - Not resolved by this document.
+5. **Report format?** - Resolved: console, HTML and JSON reports, plus SonarQube and Stryker exports (`reporting/`).

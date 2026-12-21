@@ -18,15 +18,21 @@ CI jobs.
 
 Four pillars drive our speed strategy:
 
-1. **Mutation Switching** - Instrument code once with all mutations embedded, toggle via environment
-   variable. No file I/O, no module reloads during test runs.
+1. **Mutation Switching** - Instrument each source file once with all mutations embedded, toggle via the
+   `ACTIVE_GREMLIN` environment variable (read into `__gremlin_active__`). No source files are rewritten. Each gremlin's
+   tests still run in a fresh subprocess that imports the project again (since v1.10.1).
 
-2. **Coverage-Guided Test Selection** - Only run tests that actually cover the mutated code. 10-100x reduction in test executions.
+2. **Coverage-Guided Test Selection** - A coverage pre-scan runs the suite once under coverage.py with a per-test
+   context and builds a map from lines to tests. Each gremlin runs only the tests that executed its line
+   (`coverage/`; `--gremlin-prescan-workers` shards the pre-scan).
 
-3. **Incremental Analysis** - Cache results keyed by content hashes. Skip unchanged code/tests on subsequent runs.
+3. **Incremental Analysis** - With `--gremlin-cache`, per-gremlin results are cached by content hash and unchanged
+   code and tests are skipped on later runs (`cache/`).
 
-4. **Parallel Execution** - Distribute gremlins across worker processes. Mutation switching makes
-   this safe (no shared mutable state).
+4. **Parallel Execution** - With `--gremlin-parallel` or `--gremlin-workers`, a `WorkerPool` runs gremlins
+   concurrently; `--gremlin-batch` groups them into tasks on a `PersistentWorkerPool` (both in `parallel/`). Mutation
+   switching makes this safe: each gremlin selects its mutation from its own environment, so no mutable state is
+   shared.
 
 ## Domain Language
 
@@ -40,30 +46,44 @@ Four pillars drive our speed strategy:
 
 ## Project Structure
 
+Abridged: small helper modules are grouped on one line.
+
 ```text
 pytest-gremlins/
 ├── src/pytest_gremlins/      # Source code
 │   ├── __init__.py           # Package init with version
 │   ├── config.py             # Configuration loading from pyproject.toml
-│   ├── plugin.py             # pytest plugin hooks
+│   ├── plugin.py             # pytest plugin hooks and the run orchestration
+│   ├── gremlins_options.py   # --gremlin-* option parsing helpers
+│   ├── control_run.py        # Unmutated control run that vouches for the suite
+│   ├── verdicts.py           # Verdict rules for killed, survived and errored gremlins
+│   ├── rerun_options.py      # pytest-rerunfailures settings for subprocesses
+│   ├── xdist_options.py      # Strips pytest-xdist options from subprocesses
+│   ├── process_tree.py       # Ends the whole process tree on a timeout
+│   ├── notices.py            # Warnings that must reach the terminal
+│   ├── (other small helpers) # addopts, argument and node-id files, AST copy, rootdir checks
 │   ├── py.typed              # PEP 561 marker
 │   ├── cache/                # Incremental analysis cache
-│   ├── coverage/             # Coverage-guided test selection
+│   ├── coverage/             # Coverage pre-scan and test selection
 │   ├── instrumentation/      # AST transformation and mutation switching
 │   ├── operators/            # Mutation operator definitions
-│   ├── parallel/             # Parallel execution support
-│   └── reporting/            # Result reporting (console, HTML, JSON)
+│   ├── parallel/             # Worker pools and result aggregation
+│   └── reporting/            # Result reporting (console, HTML, JSON, Stryker, SonarQube) and its schema/
 ├── tests/
 │   ├── conftest.py           # Shared fixtures
 │   ├── benchmark/            # Benchmark tests
 │   ├── cache/                # Cache domain tests
 │   ├── config/               # Config domain tests
 │   ├── coverage_module/      # Coverage domain tests
+│   ├── docs/                 # Docs build and docs example tests
+│   ├── fixtures/             # Sample projects for tests
 │   ├── instrumentation/      # Instrumentation domain tests
+│   ├── integration/          # End-to-end runs of the plugin
 │   ├── operators/            # Operator domain tests
 │   ├── parallel/             # Parallel domain tests
 │   ├── plugin/               # Plugin integration tests
-│   └── reporting/            # Reporting domain tests
+│   ├── reporting/            # Reporting domain tests
+│   └── scripts/              # Tests for scripts/ (release gates)
 ├── features/                 # Gherkin scenarios
 ├── docs/
 │   └── design/               # Design documents

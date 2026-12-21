@@ -181,7 +181,7 @@ Other Python mutation testing tools exist. Here is why we built another one:
 
 | Tool | The Problem |
 |------|-------------|
-| **mutmut** | Unix/WSL only (requires `fork()`); limited incremental analysis (being upstreamed) |
+| **mutmut** | Unix/WSL only (requires `fork()`); not a pytest plugin. Its fork model can be faster than a fresh subprocess per gremlin on projects with heavy imports |
 | **Cosmic Ray** | Requires Celery + RabbitMQ for parallelization - complex setup |
 | **MutPy** | Dead since 2019, only supports Python 3.4-3.7 |
 | **mutatest** | Dead since 2022, Python 3.8 only, random sampling behavior |
@@ -189,7 +189,7 @@ Other Python mutation testing tools exist. Here is why we built another one:
 pytest-gremlins brings the architectural lessons from PIT (Java) and Stryker (JavaScript) to Python:
 
 - **From PIT:** Incremental analysis that reduced 31-hour runs to under 3 minutes
-- **From Stryker:** Mutation switching (Stryker reported up to 20-70% for JavaScript)
+- **From Stryker:** Mutation switching (Stryker reported a speedup of up to 20-70% for JavaScript)
 
 ## Success Metrics
 

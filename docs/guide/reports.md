@@ -193,6 +193,15 @@ The location is shown in the console output:
 HTML report written to: /path/to/project/coverage/gremlins/index.html
 ```
 
+To write the report somewhere else, pass `--gremlins-html-dir`. The report becomes `<dir>/index.html`, and a relative
+directory is anchored at the pytest root directory:
+
+```bash
+pytest --gremlins --gremlin-report=html --gremlins-html-dir=build/mutation
+```
+
+The option applies to the HTML report only. The JSON report is always written to `coverage/gremlins/gremlins.json`.
+
 ### Report Contents
 
 The HTML report includes:
@@ -202,11 +211,15 @@ The HTML report includes:
 - Total gremlins tested
 - Zapped count (with percentage)
 - Survived count (with percentage)
-- Timeout count (with percentage)
-- Error count (with percentage)
+- Timeout count (with percentage), shown only when a gremlin timed out
+- Error count (with percentage), shown only when a gremlin errored
+- Pardoned count, shown only when a gremlin is pardoned
 - Overall mutation score
 
 **Results Table:**
+
+Each row has a collapsible diff panel. The "Expand all diffs" and "Collapse all diffs" buttons above the table open and
+close every panel at once.
 
 | Column | Description |
 |--------|-------------|
@@ -248,6 +261,8 @@ A stale report from an earlier run is replaced, never left behind to look curren
 | error | Purple | Mutation caused an error |
 
 ### Example HTML Report Structure
+
+A simplified outline. The real report has more cards, a table caption and per-gremlin diff panels.
 
 ```html
 <!DOCTYPE html>
@@ -344,7 +359,9 @@ includes a line chart showing your mutation score over time. The chart renders a
 more runs.
 
 Behind the scenes, `append_history_entry` writes a timestamped score record to a history
-file alongside the HTML report each time you generate one. On the next run, `load_history`
+file each time you generate one. The file is `history.json` in the same directory as the HTML report
+(`coverage/gremlins/history.json` by default). It keeps the newest 30 entries and drops the oldest, so the trend
+chart covers at most your last 30 runs. On the next run, `load_history`
 reads previous entries and passes them to the chart renderer. If the history file is missing
 or corrupted, the report still generates -- you just won't see the chart until the next run
 rebuilds the file.
@@ -440,78 +457,89 @@ The directory is created automatically if it does not exist.
 ### JSON Schema
 
 The report follows a published, versioned JSON Schema; see [JSON Report Schema](report-schema.md) for where it
-lives and what it guarantees. An example report:
+lives and what it guarantees.
+
+An example report, trimmed to three of its eight results. `file_path` and the keys of `files` are the absolute paths
+the plugin resolved, not paths relative to the project root, so match on a suffix when you filter by file. The
+`skipped_files` key appears only when a file could not be instrumented; the example adds one:
 
 ```json
 {
   "schema_version": 1,
   "summary": {
-    "total": 160,
-    "zapped": 142,
-    "survived": 18,
+    "total": 8,
+    "zapped": 5,
+    "survived": 3,
     "timeout": 0,
     "error": 0,
     "pardoned": 0,
-    "percentage": 88.75,
-    "eligible": 160,
-    "evaluated": 160,
+    "percentage": 62.5,
+    "eligible": 8,
+    "evaluated": 8,
     "completeness": 100.0,
-    "evaluated_score": 88.75,
+    "evaluated_score": 62.5,
     "evaluation_status": "complete"
   },
   "files": {
-    "src/auth.py": {
-      "total": 80,
-      "zapped": 72,
-      "survived": 8,
+    "/home/dev/shop/src/shop/pricing.py": {
+      "total": 8,
+      "zapped": 5,
+      "survived": 3,
       "timeout": 0,
       "error": 0,
       "pardoned": 0,
-      "percentage": 90.0,
-      "eligible": 80,
-      "evaluated": 80,
+      "percentage": 62.5,
+      "eligible": 8,
+      "evaluated": 8,
       "completeness": 100.0,
-      "evaluated_score": 90.0,
-      "evaluation_status": "complete"
-    },
-    "src/utils.py": {
-      "total": 80,
-      "zapped": 70,
-      "survived": 10,
-      "timeout": 0,
-      "error": 0,
-      "pardoned": 0,
-      "percentage": 87.5,
-      "eligible": 80,
-      "evaluated": 80,
-      "completeness": 100.0,
-      "evaluated_score": 87.5,
+      "evaluated_score": 62.5,
       "evaluation_status": "complete"
     }
   },
   "results": [
     {
-      "gremlin_id": "auth_1a2b_g001",
-      "file_path": "src/auth.py",
-      "line_number": 42,
+      "gremlin_id": "pricing_685a_g001",
+      "file_path": "/home/dev/shop/src/shop/pricing.py",
+      "line_number": 2,
       "status": "survived",
       "operator": "comparison",
       "description": ">= to >",
-      "selected_tests": ["tests/test_auth.py::test_login_validates_age"]
+      "execution_time_ms": 607.2,
+      "selected_tests": [
+        "tests/test_pricing.py::test_member_discount",
+        "tests/test_pricing.py::test_non_member"
+      ]
     },
     {
-      "gremlin_id": "utils_3c4d_g002",
-      "file_path": "src/utils.py",
-      "line_number": 17,
+      "gremlin_id": "pricing_685a_g002",
+      "file_path": "/home/dev/shop/src/shop/pricing.py",
+      "line_number": 2,
       "status": "zapped",
-      "operator": "arithmetic",
-      "description": "+ to -",
+      "operator": "comparison",
+      "description": ">= to <",
       "killing_test": "unknown",
-      "selected_tests": ["tests/test_utils.py::test_calculate"]
+      "execution_time_ms": 634.5,
+      "selected_tests": [
+        "tests/test_pricing.py::test_member_discount",
+        "tests/test_pricing.py::test_non_member"
+      ]
+    },
+    {
+      "gremlin_id": "pricing_685a_g007",
+      "file_path": "/home/dev/shop/src/shop/pricing.py",
+      "line_number": 3,
+      "status": "zapped",
+      "operator": "return",
+      "description": "return value to None",
+      "killing_test": "unknown",
+      "execution_time_ms": 574.6,
+      "selected_tests": [
+        "tests/test_pricing.py::test_member_discount"
+      ]
     }
   ],
   "skipped_files": {
-    "src/broken.py": "RecursionError: maximum recursion depth exceeded"
+    "/home/dev/shop/src/shop/broken.py": "RecursionError: maximum recursion depth exceeded"
   }
 }
 ```
@@ -747,12 +775,19 @@ Action: Tests are not asserting on return values.
 **Pattern: Boolean logic survivors**
 
 ```text
-src/auth.py:30   and -> or   (boolean)
+/home/dev/app/src/auth.py:30 and to or   (boolean)
 ```
 
 Action: Test all condition combinations in authorization.
 
 ## CI Integration Examples
+
+The score threshold in these examples checks the mutation score. It does not check that the run finished: a run where
+many gremlins errored (a `partial` run) can still show a score above the threshold, because errored gremlins stay
+in the denominator but the score only counts what it can see. Pair the score check with
+`--gremlin-min-completeness-pct`, which exits 1 when fewer than the given share of eligible gremlins reached a
+verdict (see [Completeness gate](configuration.md#completeness-gate) and [Exit Codes](exit-codes.md)). A plain
+`pytest --gremlins` run exits 0 whatever the score, so the `jq` check is what fails the build on a low score.
 
 ### GitHub Actions with Score Threshold
 
@@ -768,7 +803,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -780,7 +815,7 @@ jobs:
 
       - name: Run mutation testing
         run: |
-          uv run pytest --gremlins --gremlin-report=json
+          uv run pytest --gremlins --gremlin-report=json --gremlin-min-completeness-pct=95
 
       - name: Check mutation score
         run: |
@@ -806,7 +841,7 @@ mutation_testing:
   stage: test
   script:
     - pip install uv && uv sync
-    - uv run pytest --gremlins --gremlin-report=console,html,json
+    - uv run pytest --gremlins --gremlin-report=console,html,json --gremlin-min-completeness-pct=95
     - |
       SCORE=$(jq '.summary.percentage' coverage/gremlins/gremlins.json)
       echo "Mutation score: $SCORE%"
@@ -832,7 +867,7 @@ pipeline {
         stage('Mutation Testing') {
             steps {
                 sh 'pip install uv && uv sync'
-                sh 'uv run pytest --gremlins --gremlin-report=json,html'
+                sh 'uv run pytest --gremlins --gremlin-report=json,html --gremlin-min-completeness-pct=95'
 
                 script {
                     def report = readJSON file: 'coverage/gremlins/gremlins.json'
@@ -910,12 +945,19 @@ format.
 
 #### Using StrykerExporter
 
+`StrykerExporter` is a library class, and a normal run does not call it: `--gremlin-report` writes console, HTML and
+JSON only, and no pytest hook hands you the run's `MutationScore`. You must build a `MutationScore` yourself from
+`GremlinResult` objects with `MutationScore.from_results(results)`. The Stryker format needs the AST node of each
+mutated expression (for the `location` of every mutant), and the JSON report does not carry it, so you cannot rebuild a
+Stryker report from `gremlins.json`. The [SonarQube export](#sonarqube-export) below needs only the file, line,
+operator and description, so it has a working recipe built on the JSON report.
+
 ```python
 from pytest_gremlins.reporting import MutationScore, StrykerExporter
 from pathlib import Path
 
-# After running mutation testing, get your score
-score: MutationScore = ...  # from test execution
+# score is a MutationScore you built with MutationScore.from_results(results)
+score: MutationScore = ...
 
 # Create exporter
 exporter = StrykerExporter()
@@ -997,7 +1039,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -1010,9 +1052,9 @@ jobs:
       - name: Run mutation testing
         run: uv run pytest --gremlins --gremlin-report=json
 
-      # pytest-gremlins has no flag or command that writes the Stryker format. Call
-      # StrykerExporter.write_report(score, Path('mutation.json')) from your own code
-      # (see "Using StrykerExporter" above) and make sure mutation.json exists before the upload.
+      # pytest-gremlins has no flag or command that writes the Stryker format. Build a MutationScore
+      # in your own code, call StrykerExporter.write_report(score, Path('mutation.json')) (see
+      # "Using StrykerExporter" above) and make sure mutation.json exists before the upload.
 
       - name: Upload to Stryker Dashboard
         if: github.ref == 'refs/heads/main'
@@ -1038,23 +1080,80 @@ SonarQube can import surviving mutants and errored gremlins as [external issues]
 
 #### Using SonarQubeExporter
 
+A normal run does not write the SonarQube format, and no pytest hook exposes the run's `MutationScore`. The exporter
+reads only each gremlin's file, line, operator and description (and the error output of errored gremlins), so you can
+rebuild a `MutationScore` from the JSON report. Run `pytest --gremlins --gremlin-report=json` first, then this script
+from the project root:
+
 ```python
-from pytest_gremlins.reporting import MutationScore, SonarQubeExporter
+import ast
+import json
 from pathlib import Path
 
-# After running mutation testing
-score: MutationScore = ...
+from pytest_gremlins.instrumentation.gremlin import Gremlin
+from pytest_gremlins.reporting import (
+    GremlinResult,
+    GremlinResultStatus,
+    MutationScore,
+    SonarQubeExporter,
+)
 
-# Create exporter (optionally specify project root for path normalization)
+report = json.loads(Path('coverage/gremlins/gremlins.json').read_text())
+
+results = []
+for entry in report['results']:
+    stub = ast.Pass()  # the JSON report carries no AST; SonarQubeExporter never reads it
+    gremlin = Gremlin(
+        gremlin_id=entry['gremlin_id'],
+        file_path=entry['file_path'],
+        line_number=entry['line_number'],
+        original_node=stub,
+        mutated_node=stub,
+        operator_name=entry['operator'],
+        description=entry['description'],
+    )
+    results.append(
+        GremlinResult(
+            gremlin=gremlin,
+            status=GremlinResultStatus(entry['status']),
+            error_output=entry.get('error_output', ''),
+        )
+    )
+
+score = MutationScore.from_results(results)
 exporter = SonarQubeExporter(
-    project_root='/path/to/project',  # paths will be relative to this
+    project_root=str(Path.cwd()),  # strips the absolute prefix; Sonar wants paths relative to the project
     severity='MAJOR',  # BLOCKER, CRITICAL, MAJOR, MINOR, INFO
     effort_minutes=10,  # estimated time to fix each issue
 )
-
-# Write report
 exporter.write_report(score, Path('mutation-sonar.json'))
 ```
+
+Run on a report with three survivors, it writes entries like this (trimmed):
+
+```json
+{
+  "issues": [
+    {
+      "engineId": "pytest-gremlins",
+      "ruleId": "mutant-survived-comparison",
+      "severity": "MAJOR",
+      "type": "CODE_SMELL",
+      "effortMinutes": 10,
+      "primaryLocation": {
+        "filePath": "src/shop/pricing.py",
+        "textRange": {
+          "startLine": 2
+        },
+        "message": "Mutant survived: >= to >"
+      }
+    }
+  ]
+}
+```
+
+The JSON report holds absolute paths, so set `project_root` to the directory the scan runs from, or SonarQube will not
+match the issues to files.
 
 #### SonarQube Import
 
@@ -1097,7 +1196,7 @@ jobs:
           fetch-depth: 0  # SonarQube needs full history
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -1110,9 +1209,11 @@ jobs:
       - name: Run mutation testing
         run: uv run pytest --gremlins --gremlin-report=json
 
-      # pytest-gremlins has no flag or command that writes the SonarQube format. Call
-      # SonarQubeExporter.write_report(score, Path('mutation-sonar.json')) from your own code
-      # (see "Using SonarQubeExporter" above) and make sure mutation-sonar.json exists before the scan.
+      # pytest-gremlins has no flag or command that writes the SonarQube format. Save the script from
+      # "Using SonarQubeExporter" above as sonar_export.py and run it after the tests.
+
+      - name: Export SonarQube issues
+        run: uv run python sonar_export.py
 
       - name: SonarQube Scan
         uses: sonarsource/sonarqube-scan-action@master

@@ -22,7 +22,7 @@ Mutation switching instruments once:
 ```text
 1. Transform source with ALL mutations embedded
 2. For each mutation:
-    - Set ACTIVE_GREMLIN=gXXX
+    - Set ACTIVE_GREMLIN=<gremlin id>
     - Run tests (mutation auto-activates)
 
 # With 100 mutations = 1 transformation, 100 test runs
@@ -54,7 +54,7 @@ A `Gremlin` represents a single mutation injected into source code.
 
 | Attribute | Type | Description |
 |-----------|------|-------------|
-| `gremlin_id` | `str` | Unique identifier (e.g., 'g001', 'g002') |
+| `gremlin_id` | `str` | Unique identifier, `<file stem>_<4 hex chars of the path hash>_g<NNN>` (e.g., `example_3b5e_g001`) |
 | `file_path` | `str` | Path to source file containing the mutation |
 | `line_number` | `int` | Line number where mutation occurs |
 | `original_node` | `ast.expr \| ast.stmt` | Original AST node before mutation |
@@ -62,6 +62,7 @@ A `Gremlin` represents a single mutation injected into source code.
 | `operator_name` | `str` | Name of operator that created this mutation |
 | `description` | `str` | Human-readable description (e.g., '>= to >') |
 | `pardoned` | `bool` | True when an inline pardon pragma covers this mutation (default False) |
+| `pardon_reason` | `str \| None` | Reason code and justification from the pragma, or `None` when not pardoned (default `None`) |
 
 ### Example
 
@@ -79,12 +80,15 @@ for g in gremlins:
     print(f'{g.gremlin_id}: {g.description} at line {g.line_number}')
 
 # Output:
-# g001: >= to > at line 3
-# g002: >= to < at line 3
-# g003: boundary shift +/-1 at line 3
-# g004: boundary shift +/-1 at line 3
-# g005: return value to None at line 3
+# example_3b5e_g001: >= to > at line 3
+# example_3b5e_g002: >= to < at line 3
+# example_3b5e_g003: boundary shift +/-1 at line 3
+# example_3b5e_g004: boundary shift +/-1 at line 3
+# example_3b5e_g005: return value to None at line 3
 ```
+
+The id starts with the file stem and four hex characters of a hash of the file path, so two files with the same
+name get different ids. The hash depends on the path you pass, so your ids differ from these.
 
 ---
 
@@ -149,39 +153,44 @@ Internal AST transformer that replaces mutation points with switching expression
         - visit_BinOp
         - visit_BoolOp
         - visit_UnaryOp
+        - visit_Call
         - visit_Constant
         - visit_Return
 
 ### How Switching Works
 
-The transformer replaces mutation points with conditional expressions:
+The transformer replaces each mutation point with a conditional expression that reads the module-level
+`__gremlin_active__` variable. A statement mutation, such as a `return`, becomes an `if`/`else` statement.
 
 **Original code:**
 
 ```python
-if age >= 18:
-    return "adult"
+def is_adult(age):
+    return age >= 18
 ```
 
-**Transformed code (conceptual):**
+**Transformed code** (captured with `ast.unparse` on the tree `transform_source` returns, and wrapped here for
+reading):
 
 ```python
-if (
-    'g002' if __gremlin_active__ == 'g001' else
-    'g003' if __gremlin_active__ == 'g002' else
-    age >= 18
-):
-    return (
-        None if __gremlin_active__ == 'g003' else
-        "adult"
-    )
+def is_adult(age):
+    if __gremlin_active__ == 'example_3b5e_g005':
+        return
+    else:
+        return (
+            age > 18 if __gremlin_active__ == 'example_3b5e_g001' else
+            age < 18 if __gremlin_active__ == 'example_3b5e_g002' else
+            age >= 17 if __gremlin_active__ == 'example_3b5e_g003' else
+            age >= 19 if __gremlin_active__ == 'example_3b5e_g004' else
+            age >= 18
+        )
 ```
 
 When `__gremlin_active__` is:
 
 - `None` - Original code executes
-- `'g001'` - First mutation activates (>= to >)
-- `'g002'` - Second mutation activates (>= to <)
+- `'example_3b5e_g001'` - First mutation activates (>= to >)
+- `'example_3b5e_g002'` - Second mutation activates (>= to <)
 - etc.
 
 ---
@@ -258,8 +267,8 @@ from pytest_gremlins.instrumentation import get_active_gremlin
 print(get_active_gremlin())  # None
 
 # Activate a gremlin
-os.environ['ACTIVE_GREMLIN'] = 'g001'
-print(get_active_gremlin())  # 'g001'
+os.environ['ACTIVE_GREMLIN'] = 'example_3b5e_g001'
+print(get_active_gremlin())  # 'example_3b5e_g001'
 ```
 
 ---
