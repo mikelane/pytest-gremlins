@@ -31,7 +31,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
 
-COOKBOOK_RECIPE_PAGES = tuple(DOCS_ROOT / 'cookbook' / f'{page}.md' for page in ('tdd-workflow', 'pytest-plugins'))
+_COOKBOOK_RECIPE_PAGE_NAMES = ('tdd-workflow', 'fastapi', 'pytest-plugins')
+COOKBOOK_RECIPE_PAGES = tuple(DOCS_ROOT / 'cookbook' / f'{page}.md' for page in _COOKBOOK_RECIPE_PAGE_NAMES)
 RECIPE_FIXTURES = REPO_ROOT / 'tests' / 'fixtures' / 'recipes'
 # Lists the packages a recipe needs beyond pytest-gremlins; the file stays out of the recipe project.
 REQUIREMENTS_FILE = 'recipe-requires.txt'

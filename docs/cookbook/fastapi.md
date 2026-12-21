@@ -73,6 +73,7 @@ uv add pytest-gremlins pytest-asyncio httpx pytest-mock
 
 Create or update `pyproject.toml`:
 
+<!-- recipe: fastapi file pyproject.toml -->
 ```toml
 [project]
 name = "myapi"
@@ -118,6 +119,7 @@ exclude = [
 
 Create `tests/conftest.py`:
 
+<!-- recipe: fastapi file tests/conftest.py -->
 ```python
 """Pytest configuration for FastAPI mutation testing."""
 
@@ -240,6 +242,7 @@ own project or treat those examples as illustrations of the test style.
 
 Create `tests/test_services/test_user_service.py`:
 
+<!-- recipe: fastapi file tests/test_services/test_user_service.py -->
 ```python
 """Tests for UserService - designed for mutation testing."""
 
@@ -256,6 +259,7 @@ class TestUserServiceCreate:
     async def test_create_user_hashes_password(self):
         """Password is hashed before storage."""
         mock_repo = Mock()
+        mock_repo.get_by_email = AsyncMock(return_value=None)  # No existing user
         mock_repo.create = AsyncMock(return_value={'id': 1, 'email': 'test@example.com'})
         mock_hasher = Mock()
         mock_hasher.hash = Mock(return_value='hashed_password')
@@ -270,6 +274,7 @@ class TestUserServiceCreate:
     async def test_create_user_returns_user_without_password(self):
         """Created user response excludes password."""
         mock_repo = Mock()
+        mock_repo.get_by_email = AsyncMock(return_value=None)
         mock_repo.create = AsyncMock(return_value={
             'id': 1,
             'email': 'test@example.com',
@@ -374,6 +379,7 @@ class TestUserServiceAuthenticate:
 
 Create `tests/test_routers/test_users.py`:
 
+<!-- recipe: fastapi file tests/test_routers/test_users.py -->
 ```python
 """Tests for user API endpoints - designed for mutation testing."""
 
@@ -521,8 +527,9 @@ class TestListUsersAsync:
 
 ### Example: Async Tests
 
-For testing async code directly:
+For testing async code directly, create `tests/test_services/test_async_operations.py`:
 
+<!-- recipe: fastapi file tests/test_services/test_async_operations.py -->
 ```python
 """Tests for async functions."""
 
@@ -571,18 +578,21 @@ class TestAsyncOperations:
 
 1. Verify pytest-asyncio works:
 
+   <!-- recipe: fastapi run -->
    ```bash
    pytest tests/ -v
    ```
 
 2. Run mutation testing:
 
+   <!-- recipe: fastapi run -->
    ```bash
    pytest --gremlins
    ```
 
 3. Generate HTML report:
 
+   <!-- recipe: fastapi run -->
    ```bash
    pytest --gremlins --gremlin-report=html
    ```
@@ -661,14 +671,16 @@ Async tests can be slow. Optimize with:
 
 3. Run subset of operators:
 
+   <!-- recipe: fastapi run -->
    ```bash
    pytest --gremlins --gremlin-operators=comparison
    ```
 
 ## Pydantic Model Testing
 
-While we exclude schemas from mutation, you can still test validation:
+While we exclude schemas from mutation, you can still test validation. Create `tests/test_schemas.py`:
 
+<!-- recipe: fastapi file tests/test_schemas.py -->
 ```python
 """Tests for Pydantic schemas."""
 
@@ -699,6 +711,13 @@ class TestUserCreateSchema:
             UserCreate(email='test@example.com', password='123')
 
         assert 'password' in str(exc_info.value)
+```
+
+Run them with the rest of the suite, or on their own:
+
+<!-- recipe: fastapi run -->
+```bash
+pytest tests/test_schemas.py
 ```
 
 <!-- cspell:ignore poolclass -->
