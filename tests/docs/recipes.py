@@ -203,15 +203,20 @@ def _expect_output(marker: _Marker, block: str) -> ExpectOutput:
 def first_missing_line(shown: tuple[str, ...], printed: str, project: str) -> str | None:
     """Return the first ``shown`` line not found, in order, in the ``printed`` output, or None when all are there.
 
-    A shown line matches a printed line that contains it. The page writes the project directory as
-    ``/path/to/<name>`` and a run's duration as any number of seconds, so both are normalized first.
+    A shown line matches a printed line that contains it, but not inside a longer word or number: ``1 passed``
+    does not match ``11 passed``. The page writes the project directory as ``/path/to/<name>`` and a run's
+    duration as any number of seconds, so both are normalized first.
     """
     printed_lines = iter(_normalized_printed(line, project) for line in printed.splitlines())
     for line in shown:
-        wanted = _DURATION.sub('in <t>', _PLACEHOLDER_PROJECT.sub(_PROJECT_PLACEHOLDER, line))
-        if not any(wanted in candidate for candidate in printed_lines):
+        wanted = _whole_words(_DURATION.sub('in <t>', _PLACEHOLDER_PROJECT.sub(_PROJECT_PLACEHOLDER, line)))
+        if not any(wanted.search(candidate) for candidate in printed_lines):
             return line
     return None
+
+
+def _whole_words(text: str) -> re.Pattern[str]:
+    return re.compile(rf'(?<!\w){re.escape(text)}(?!\w)')
 
 
 def _normalized_printed(line: str, project: str) -> str:

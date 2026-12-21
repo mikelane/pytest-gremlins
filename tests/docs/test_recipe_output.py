@@ -42,6 +42,18 @@ class DescribeFirstMissingLine:
         assert missing is None
 
     @pytest.mark.parametrize(
+        ('shown', 'printed'),
+        [
+            pytest.param('1 passed in 0.00s', '11 passed in 0.01s', id='leading-digit'),
+            pytest.param('Mutation score: 5', 'Mutation score: 50.0%', id='trailing-digit'),
+        ],
+    )
+    def it_does_not_match_a_shown_line_that_is_part_of_a_longer_word(self, shown: str, printed: str) -> None:
+        missing = first_missing_line((shown,), f'{printed}\n', PROJECT)
+
+        assert missing == shown
+
+    @pytest.mark.parametrize(
         'printed_path',
         [
             pytest.param('/home/runner/project/src/app.py', id='posix'),
