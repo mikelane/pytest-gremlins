@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from .action_usage import (
-    action_uses_line_count,
+    action_step_count,
     action_with_keys,
 )
 
@@ -77,20 +77,109 @@ class DescribeActionWithKeys:
 
 
 @pytest.mark.small
-class DescribeActionUsesLineCount:
-    def it_counts_list_and_mapping_uses_lines_but_not_prose(self) -> None:
+class DescribeActionStepCount:
+    def it_counts_the_steps_of_a_yaml_block_but_not_prose(self) -> None:
         page = (
-            'Use `mikelane/pytest-gremlins-action@v1`.\n\n'
-            '```yaml\n- uses: mikelane/pytest-gremlins-action@v1\n  uses: mikelane/pytest-gremlins-action@v1\n```\n'
+            'Use `mikelane/pytest-gremlins-action@v1`.\n\nuses: mikelane/pytest-gremlins-action@v1\n\n'
+            '```yaml\n- uses: mikelane/pytest-gremlins-action@v1\n- uses: mikelane/pytest-gremlins-action@v1\n```\n'
         )
 
-        assert action_uses_line_count(page) == 2
+        assert action_step_count(page) == 2
 
     @pytest.mark.parametrize('quote', ["'", '"'])
     def it_counts_a_quoted_uses_value_as_the_parser_reads_it(self, quote: str) -> None:
         page = f'```yaml\n- uses: {quote}mikelane/pytest-gremlins-action@v1{quote}\n```\n'
 
-        assert action_uses_line_count(page) == len(action_with_keys(page)) == 1
+        assert action_step_count(page) == len(action_with_keys(page)) == 1
+
+    @pytest.mark.parametrize(
+        'step',
+        [
+            pytest.param('- "uses": mikelane/pytest-gremlins-action@v1', id='quoted-key'),
+            pytest.param('- uses : mikelane/pytest-gremlins-action@v1', id='space-before-colon'),
+            pytest.param('- !!str uses: mikelane/pytest-gremlins-action@v1', id='tagged-key'),
+            pytest.param('- uses: !!str mikelane/pytest-gremlins-action@v1', id='tagged-value'),
+            pytest.param('- {uses: mikelane/pytest-gremlins-action@v1}', id='flow-mapping'),
+            pytest.param('- ? uses\n  : mikelane/pytest-gremlins-action@v1', id='explicit-key'),
+            pytest.param('- uses: >-\n    mikelane/pytest-gremlins-action@v1', id='folded-value'),
+        ],
+    )
+    def it_counts_a_step_however_the_yaml_spells_it(self, step: str) -> None:
+        page = f'```yaml\n{step}\n```\n'
+
+        assert action_step_count(page) == len(action_with_keys(page)) == 1
+
+    def it_does_not_count_a_step_written_in_a_yaml_comment(self) -> None:
+        page = '```yaml\n# - uses: mikelane/pytest-gremlins-action@v1\n- uses: actions/checkout@v4\n```\n'
+
+        assert action_step_count(page) == 0
+
+    def it_counts_a_step_made_by_merging_an_anchored_step(self) -> None:
+        page = (
+            '```yaml\nx-step: &step\n  uses: mikelane/pytest-gremlins-action@v1\nsteps:\n'
+            '  - <<: *step\n    with:\n      bogus: x\n```\n'
+        )
+
+        assert action_step_count(page) == 2
+
+    def it_counts_a_flow_style_step_next_to_a_block_style_step(self) -> None:
+        page = (
+            '```yaml\n- uses: mikelane/pytest-gremlins-action@v1\n'
+            "- {uses: mikelane/pytest-gremlins-action@v1, with: {workers: '2'}}\n```\n"
+        )
+
+        assert action_step_count(page) == 2
+
+
+@pytest.mark.small
+class DescribeABlockThatIsNotTaggedYaml:
+    """A step in a block the check does not read as YAML would pass unchecked, so the page is refused."""
+
+    @pytest.mark.parametrize('language', ['', 'text', 'bash', 'json'])
+    def it_refuses_a_block_that_holds_an_action_step(self, language: str) -> None:
+        page = f"```{language}\n- uses: mikelane/pytest-gremlins-action@v1\n  with:\n    bogus: 'x'\n```\n"
+
+        with pytest.raises(ValueError, match=r'(?s)not tagged yaml.*tag it yaml'):
+            action_with_keys(page)
+
+    def it_counts_the_step_of_a_block_it_refuses_to_read(self) -> None:
+        page = '```\n- uses: mikelane/pytest-gremlins-action@v1\n```\n'
+
+        assert action_step_count(page) == 1
+
+    def it_skips_a_block_that_only_mentions_the_action(self) -> None:
+        page = '```\npip list | grep mikelane/pytest-gremlins-action@v1\n```\n'
+
+        assert action_with_keys(page) == []
+
+
+@pytest.mark.small
+class DescribeAMappingKeyRepeatedOrMerged:
+    def it_lets_an_explicit_key_override_a_merged_one(self) -> None:
+        page = (
+            "```yaml\ndefaults: &defaults\n  workers: '2'\nsteps:\n"
+            "  - uses: mikelane/pytest-gremlins-action@v1\n    with:\n      <<: *defaults\n      workers: '4'\n```\n"
+        )
+
+        assert action_with_keys(page) == [('workers',)]
+
+    def it_lets_two_merged_mappings_share_a_key(self) -> None:
+        page = (
+            "```yaml\na: &a\n  workers: '2'\n  cache: 'true'\nb: &b\n  workers: '3'\nsteps:\n"
+            '  - uses: mikelane/pytest-gremlins-action@v1\n    with:\n      <<: [*a, *b]\n```\n'
+        )
+
+        assert sorted(action_with_keys(page)[0]) == ['cache', 'workers']
+
+    def it_still_refuses_an_explicit_key_written_twice_beside_a_merge(self) -> None:
+        page = (
+            "```yaml\ndefaults: &defaults\n  cache: 'true'\nsteps:\n"
+            "  - uses: mikelane/pytest-gremlins-action@v1\n    with:\n      <<: *defaults\n      workers: '2'\n"
+            "      workers: '4'\n```\n"
+        )
+
+        with pytest.raises(ValueError, match='duplicate mapping keys: workers'):
+            action_with_keys(page)
 
 
 @pytest.mark.small
@@ -104,7 +193,7 @@ class DescribeActionStepsAsGitHubResolvesThem:
     def it_counts_a_step_whose_owner_differs_in_letter_case(self) -> None:
         page = "```yaml\n- uses: MikeLane/pytest-gremlins-action@v1\n  with:\n    bogus: 'x'\n```\n"
 
-        assert action_uses_line_count(page) == 1
+        assert action_step_count(page) == 1
 
     def it_refuses_a_step_with_two_with_keys(self) -> None:
         # PyYAML would keep only the last of two `with:` keys, so the page is refused rather than half read.
@@ -132,12 +221,3 @@ class DescribeAnchoredAndFlowStyleActionSteps:
         )
 
         assert action_with_keys(page) == [('workers', 'bogus')]
-
-    def it_counts_a_flow_style_step_so_it_cannot_offset_a_skipped_untagged_step(self) -> None:
-        # The count includes a flow-style step, so it cannot offset a step in an untagged block that is not read.
-        page = (
-            "```\n- uses: mikelane/pytest-gremlins-action@v1\n  with:\n    bogus: 'x'\n```\n\n"
-            "```yaml\n- {uses: mikelane/pytest-gremlins-action@v1, with: {workers: '2'}}\n```\n"
-        )
-
-        assert action_uses_line_count(page) == 2

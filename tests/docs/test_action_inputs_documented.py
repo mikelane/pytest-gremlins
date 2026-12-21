@@ -21,7 +21,7 @@ from tests.script_module import load_script
 
 from .action_usage import (
     ACTION_REF_PREFIX,
-    action_uses_line_count,
+    action_step_count,
     action_with_keys,
 )
 
@@ -33,7 +33,7 @@ COOKBOOK_CHECKER = REPO_ROOT / 'scripts' / 'check_action_cookbook.py'
 
 def _pages_using_the_action() -> list[Path]:
     candidates = [*sorted(DOCS_ROOT.rglob('*.md')), REPO_ROOT / 'README.md']
-    return [page for page in candidates if page.is_file() and action_uses_line_count(_read(page)) > 0]
+    return [page for page in candidates if page.is_file() and ACTION_REF_PREFIX in _read(page).lower()]
 
 
 def _read(page: Path) -> str:
@@ -65,7 +65,7 @@ class DescribeDocsAgainstTheSnapshot:
     def it_parses_every_action_step_on_the_page(self, page: Path) -> None:
         text = _read(page)
 
-        assert len(action_with_keys(text)) == action_uses_line_count(text)
+        assert len(action_with_keys(text)) == action_step_count(text)
 
     @pytest.mark.parametrize('page', PAGES_USING_THE_ACTION, ids=lambda page: page.name)
     def it_uses_only_inputs_the_action_has(self, page: Path) -> None:
