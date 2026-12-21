@@ -33,7 +33,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _COOKBOOK_RECIPE_PAGE_NAMES = ('tdd-workflow', 'django', 'fastapi', 'pytest-plugins')
-COOKBOOK_RECIPE_PAGES = tuple(DOCS_ROOT / 'cookbook' / f'{page}.md' for page in _COOKBOOK_RECIPE_PAGE_NAMES)
+COOKBOOK_ROOT = DOCS_ROOT / 'cookbook'
+COOKBOOK_RECIPE_PAGES = tuple(COOKBOOK_ROOT / f'{page}.md' for page in _COOKBOOK_RECIPE_PAGE_NAMES)
 
 _MARKER = re.compile(r'^\s*<!--\s*recipe:\s*(?P<name>\S+)\s+(?P<action>\S+)(?P<arguments>(?:\s+\S+)*)\s*-->\s*$')
 _MARKER_START = re.compile(r'^\s*<!--\s*recipes?\b', re.IGNORECASE)
@@ -99,8 +100,27 @@ def cookbook_recipes(pages: Iterable[Path] = COOKBOOK_RECIPE_PAGES) -> dict[str,
             if not any(isinstance(step, RunCommands) for step in recipe.steps):
                 msg = f'{page.name}: recipe {name!r} has no run marker, so it checks nothing; add one or remove it'
                 raise DocsFormatError(msg)
+            if isinstance(recipe.steps[-1], WriteFile):
+                msg = (
+                    f'{page.name}: the last step of recipe {name!r} only writes a file, so nothing checks it; '
+                    'end the recipe with a run or output marker'
+                )
+                raise DocsFormatError(msg)
             recipes[name] = recipe
     return recipes
+
+
+def unlisted_recipe_pages(cookbook_root: Path, listed: Iterable[Path]) -> list[Path]:
+    """Return the pages under ``cookbook_root`` that have a recipe marker but are not in ``listed``.
+
+    A marker on an unlisted page is never read, so its recipe would never run.
+    """
+    listed_pages = set(listed)
+    return [
+        page
+        for page in sorted(cookbook_root.glob('*.md'))
+        if page not in listed_pages and any(_MARKER_START.match(line) for line in page.read_text('utf-8').splitlines())
+    ]
 
 
 def parse_recipes(text: str, source: str) -> dict[str, Recipe]:

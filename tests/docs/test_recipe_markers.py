@@ -13,6 +13,7 @@ from .recipe_markers import (
     WriteFile,
     cookbook_recipes,
     parse_recipes,
+    unlisted_recipe_pages,
 )
 
 if TYPE_CHECKING:
@@ -170,6 +171,51 @@ class DescribeARecipeThatRunsNothing:
 
         with pytest.raises(DocsFormatError, match=r'demo.*run'):
             cookbook_recipes([page])
+
+    @pytest.mark.parametrize('action', ['file app.py', 'append app.py'])
+    def it_refuses_a_recipe_whose_last_step_only_writes_a_file(self, tmp_path: Path, action: str) -> None:
+        page = tmp_path / 'page.md'
+        page.write_text(
+            '<!-- recipe: demo run -->\n```bash\npytest\n```\n\n'
+            f'<!-- recipe: demo {action} -->\n```python\nVALUE = 1\n```\n',
+            encoding='utf-8',
+        )
+
+        with pytest.raises(DocsFormatError, match=r"last step of recipe 'demo'.*run or output"):
+            cookbook_recipes([page])
+
+    def it_accepts_a_recipe_that_ends_with_shown_output(self, tmp_path: Path) -> None:
+        page = tmp_path / 'page.md'
+        page.write_text(
+            '<!-- recipe: demo run -->\n```bash\npytest\n```\n\n<!-- recipe: demo output -->\n```text\nok\n```\n',
+            encoding='utf-8',
+        )
+
+        assert list(cookbook_recipes([page])) == ['demo']
+
+
+@pytest.mark.medium
+class DescribeACookbookPageNobodyListed:
+    """A marker on a page outside the list of recipe pages would never run, so it is found and refused."""
+
+    def it_names_a_page_that_has_a_marker_but_is_not_listed(self, tmp_path: Path) -> None:
+        listed = tmp_path / 'listed.md'
+        unlisted = tmp_path / 'unlisted.md'
+        listed.write_text('<!-- recipe: one run -->\n```bash\npytest\n```\n', encoding='utf-8')
+        unlisted.write_text('<!-- recipe: two run -->\n```bash\npytest\n```\n', encoding='utf-8')
+
+        assert unlisted_recipe_pages(tmp_path, [listed]) == [unlisted]
+
+    def it_names_a_page_whose_marker_is_misspelled(self, tmp_path: Path) -> None:
+        page = tmp_path / 'unlisted.md'
+        page.write_text('<!-- Recipe: two run -->\n```bash\npytest\n```\n', encoding='utf-8')
+
+        assert unlisted_recipe_pages(tmp_path, []) == [page]
+
+    def it_leaves_out_a_page_without_a_marker(self, tmp_path: Path) -> None:
+        (tmp_path / 'plain.md').write_text('# Plain\n\n```bash\npytest\n```\n', encoding='utf-8')
+
+        assert unlisted_recipe_pages(tmp_path, []) == []
 
 
 @pytest.mark.small

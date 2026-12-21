@@ -17,7 +17,9 @@ import yaml
 from .docs_facts import fenced_blocks
 from .recipe_markers import (
     COOKBOOK_RECIPE_PAGES,
+    COOKBOOK_ROOT,
     cookbook_recipes,
+    unlisted_recipe_pages,
 )
 from .recipe_runner import (
     RECIPE_FIXTURES,
@@ -53,6 +55,11 @@ class DescribeCookbookRecipeMarkers:
     @pytest.mark.parametrize('page', COOKBOOK_RECIPE_PAGES, ids=lambda page: page.stem)
     def it_marks_at_least_one_recipe_on_each_page(self, page: Path) -> None:
         assert cookbook_recipes([page]), f'{page.name} marks no recipe'
+
+    def it_lists_every_cookbook_page_that_has_a_recipe_marker(self) -> None:
+        unlisted = unlisted_recipe_pages(COOKBOOK_ROOT, COOKBOOK_RECIPE_PAGES)
+
+        assert not unlisted, f'cookbook pages with a recipe marker that no test runs; list them: {unlisted}'
 
     def it_has_a_fixture_project_for_every_recipe(self) -> None:
         missing = sorted(name for name in RECIPES if not (RECIPE_FIXTURES / name).is_dir())

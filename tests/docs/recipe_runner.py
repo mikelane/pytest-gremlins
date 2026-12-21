@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import shutil
 import subprocess
 import sys
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+    assert_never,
+)
 
 from .docs_facts import REPO_ROOT
 from .recipe_markers import (
@@ -30,8 +34,13 @@ RECIPE_FIXTURES = REPO_ROOT / 'tests' / 'fixtures' / 'recipes'
 # Lists the packages a recipe needs beyond pytest-gremlins; the file stays out of the recipe project.
 REQUIREMENTS_FILE = 'recipe-requires.txt'
 
-# pytest-gremlins exits 0 with this line when its configuration finds no source code to mutate.
-_NO_GREMLINS = 'No gremlins found'
+# pytest-gremlins exits 0 with one of these lines when it mutates nothing: no source code found, every file skipped, or
+# no gremlin tested.
+_NOTHING_MUTATED_LINES = (
+    re.compile(r'No gremlins found'),
+    re.compile(r'\d+ file\(s\) skipped and not mutation tested'),
+    re.compile(r'No gremlins tested\.'),
+)
 
 # A hang guard for one command, far above any recipe's real run time.
 COMMAND_TIMEOUT_SECONDS = 600
@@ -67,12 +76,42 @@ def fixture_project_names(root: Path = RECIPE_FIXTURES) -> set[str]:
 
 def create_recipe_venv(requirements: Path, venv: Path) -> str:
     """Create a virtual environment with this checkout of pytest-gremlins and ``requirements``; return its python."""
-    create = ['uv', 'venv', str(venv), '--quiet', '--python', sys.executable]
-    subprocess.run(create, check=True, timeout=COMMAND_TIMEOUT_SECONDS)
     python = venv / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
-    install = ['uv', 'pip', 'install', '--quiet', '--python', str(python), '-e', str(REPO_ROOT)]
-    subprocess.run([*install, '-r', str(requirements)], check=True, timeout=COMMAND_TIMEOUT_SECONDS)
+    create = ['uv', 'venv', str(venv), '--quiet', '--python', sys.executable]
+    install = [
+        'uv',
+        'pip',
+        'install',
+        '--quiet',
+        '--python',
+        str(python),
+        '-e',
+        str(REPO_ROOT),
+        '-r',
+        str(requirements),
+    ]
+    for command in (create, install):
+        _run_uv(command, requirements)
     return str(python)
+
+
+def _run_uv(command: list[str], requirements: Path) -> None:
+    """Run one ``uv`` command; a failure or a hang names the recipe (its fixture directory) and its requirements."""
+    recipe = requirements.parent.name
+    try:
+        subprocess.run(command, capture_output=True, text=True, check=True, timeout=COMMAND_TIMEOUT_SECONDS)
+    except subprocess.CalledProcessError as error:
+        msg = (
+            f'recipe {recipe!r}: {shlex.join(command)!r} exited with {error.returncode} while setting up the '
+            f'environment for {requirements}. Output:\n{_decoded(error.stdout)}{_decoded(error.stderr)}'
+        )
+        raise RecipeError(msg) from error
+    except subprocess.TimeoutExpired as error:
+        msg = (
+            f'recipe {recipe!r}: {shlex.join(command)!r} timed out after {error.timeout:g}s while setting up the '
+            f'environment for {requirements}. Output so far:\n{_decoded(error.stdout)}{_decoded(error.stderr)}'
+        )
+        raise RecipeError(msg) from error
 
 
 def run_recipe(recipe: Recipe, fixture: Path, project: Path, python: str) -> None:
@@ -96,12 +135,15 @@ class _RecipeRun:
         self._last_output = ''
 
     def apply(self, step: Step, following: Step | None) -> None:
-        if isinstance(step, WriteFile):
-            self._write(step)
-        elif isinstance(step, RunCommands):
-            self._run(step, following if isinstance(following, ExpectOutput) else None)
-        else:
-            self._expect(step)
+        match step:
+            case WriteFile():
+                self._write(step)
+            case RunCommands():
+                self._run(step, following if isinstance(following, ExpectOutput) else None)
+            case ExpectOutput():
+                self._expect(step)
+            case _:
+                assert_never(step)
 
     def _write(self, step: WriteFile) -> None:
         target = self._project / step.path
@@ -111,13 +153,24 @@ class _RecipeRun:
 
     def _run(self, step: RunCommands, shown_by: ExpectOutput | None) -> None:
         self._last_run = step
-        self._last_output = ''.join(self._run_command(command, step) for command in step.commands)
-        if _NO_GREMLINS in self._last_output and not _shows_no_gremlins(shown_by):
-            msg = (
-                f'{self._where(step.location)}: the run printed {_NO_GREMLINS!r}, so the example mutates nothing; '
-                f'fix its configuration, or show that line in an output block. Output:\n{self._last_output}'
-            )
-            raise RecipeError(msg)
+        outputs = []
+        for command in step.commands:
+            output = self._run_command(command, step)
+            self._refuse_nothing_mutated(output, command, step, shown_by)
+            outputs.append(output)
+        self._last_output = ''.join(outputs)
+
+    def _refuse_nothing_mutated(
+        self, output: str, command: tuple[str, ...], step: RunCommands, shown_by: ExpectOutput | None
+    ) -> None:
+        for pattern in _NOTHING_MUTATED_LINES:
+            found = pattern.search(output)
+            if found is not None and not _shows(shown_by, pattern):
+                msg = (
+                    f'{self._where(step.location)}: {shlex.join(command)!r} printed {found.group()!r}, so the example '
+                    f'mutates nothing; fix its configuration, or show that line in an output block. Output:\n{output}'
+                )
+                raise RecipeError(msg)
 
     def _where(self, location: str) -> str:
         """Name the page line of the step and the recipe, so a failure points at what to fix."""
@@ -180,8 +233,8 @@ class _RecipeRun:
             raise RecipeError(msg)
 
 
-def _shows_no_gremlins(step: ExpectOutput | None) -> bool:
-    return step is not None and any(_NO_GREMLINS in line for line in step.lines)
+def _shows(step: ExpectOutput | None, pattern: re.Pattern[str]) -> bool:
+    return step is not None and any(pattern.search(line) for line in step.lines)
 
 
 def _decoded(stream: str | bytes | None) -> str:
