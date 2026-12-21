@@ -83,7 +83,6 @@ pytest_gremlins/
 │   ├── pool_config.py    # Pool configuration
 │   ├── persistent_pool.py # Persistent workers
 │   ├── batch_executor.py # Batch execution
-│   ├── distribution.py   # Work distribution
 │   ├── exit_codes.py     # Bootstrap subprocess exit codes
 │   ├── worker_kill.py    # Kills a hung worker and its children
 │   ├── lightweight.py    # Lightweight runner command builder

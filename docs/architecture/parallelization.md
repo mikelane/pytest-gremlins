@@ -134,9 +134,6 @@ Assignment is dynamic. All gremlins go onto the executor's shared queue, and eac
 finishes its current gremlin. A worker that draws a slow gremlin falls behind while the others keep pulling work, so
 no worker sits idle while another holds a long list. There are no precomputed per-worker lists.
 
-`pytest_gremlins.parallel.distribution` contains `RoundRobinDistribution` and `WeightedDistribution`, but the plugin
-does not call them.
-
 ### Communication
 
 Each job returns a `WorkerResult` (`pytest_gremlins.parallel.pool`) through the executor's result future. The pool
