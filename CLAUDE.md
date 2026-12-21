@@ -617,7 +617,8 @@ PyPI steps skipped:
   from the first upload; the rebuilt files are not re-uploaded there.
 - The dispatched run re-runs the release-only gates (large tier, benchmarks, attrs compatibility) on the
   tagged commit and re-checks that main CI passed for it. It does not rerun the OS x Python matrix, so it
-  takes about as long as the large tier and the benchmarks.
+  takes about as long as the large tier and the benchmarks. The large tier leaves out the framework recipe
+  tests (the `framework_recipe` marker); `large-tier.yml` runs those nightly instead.
 - With `skip_test_pypi=true`, `publish-test-pypi` and `verify-test-pypi` are skipped. The
   `verify-wheel` job runs in every release and replaces the install check by installing the
   built wheel into a fresh venv and comparing its `__version__` to the tag.
