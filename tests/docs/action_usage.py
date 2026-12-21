@@ -14,7 +14,7 @@ import yaml
 
 ACTION_REF_PREFIX = 'mikelane/pytest-gremlins-action@'
 FENCE_OPENER = re.compile(r'(?P<indent>[ \t]*)(?P<fence>`{3,}|~{3,})')
-ACTION_USES_LINE = re.compile(r'^\s*(?:-\s+)?uses:\s*' + re.escape(ACTION_REF_PREFIX), re.MULTILINE)
+ACTION_USES_LINE = re.compile(r'^\s*(?:-\s+)?uses:\s*[\'"]?' + re.escape(ACTION_REF_PREFIX), re.MULTILINE)
 
 
 def _closes(line: str, fence: str) -> bool:

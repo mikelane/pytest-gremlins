@@ -105,6 +105,12 @@ class DescribeActionUsesLineCount:
 
         assert action_uses_line_count(page) == 2
 
+    @pytest.mark.parametrize('quote', ["'", '"'])
+    def it_counts_a_quoted_uses_value_as_the_parser_reads_it(self, quote: str) -> None:
+        page = f'```yaml\n- uses: {quote}mikelane/pytest-gremlins-action@v1{quote}\n```\n'
+
+        assert action_uses_line_count(page) == len(action_with_keys(page)) == 1
+
 
 def _load_cookbook_checker() -> ModuleType:
     spec = importlib.util.spec_from_file_location('check_action_cookbook', COOKBOOK_CHECKER)
