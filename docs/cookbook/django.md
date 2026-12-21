@@ -71,6 +71,7 @@ uv add pytest-gremlins pytest-django
 
 Create or update `pyproject.toml`:
 
+<!-- recipe: django file pyproject.toml -->
 ```toml
 [project]
 name = "myproject"
@@ -122,6 +123,7 @@ exclude = [
 
 Create `myproject/settings_test.py`:
 
+<!-- recipe: django file myproject/settings_test.py -->
 ```python
 """Django settings for testing with pytest-gremlins."""
 
@@ -162,6 +164,7 @@ Create `tests/conftest.py`. Do not override pytest-django's `django_db_setup` fi
 and runs your migrations, so an override with an empty body leaves every `django_db` test with "no such table".
 The settings above already select in-memory SQLite, which is what pytest-django uses by default.
 
+<!-- recipe: django file tests/conftest.py -->
 ```python
 """Pytest configuration for Django mutation testing."""
 
@@ -191,6 +194,7 @@ def authenticated_client(django_user_model, client):
 The model tests below run against these models. `Product.save` rejects negative prices, which is what
 `test_negative_price_is_rejected` checks. This is `myapp/models.py`:
 
+<!-- recipe: django file myapp/models.py -->
 ```python
 """Models for the cookbook example."""
 
@@ -247,6 +251,7 @@ class OrderItem(models.Model):
 
 Create `tests/test_models.py`:
 
+<!-- recipe: django file tests/test_models.py -->
 ```python
 """Tests for Django models - designed for mutation testing."""
 
@@ -325,6 +330,7 @@ class TestOrderModel:
 
 Create `tests/test_views.py`:
 
+<!-- recipe: django file tests/test_views.py -->
 ```python
 """Tests for Django views - designed for mutation testing."""
 
@@ -415,18 +421,21 @@ class TestCheckoutView:
 
 1. Verify pytest-django works:
 
+   <!-- recipe: django run -->
    ```bash
    pytest tests/ -v
    ```
 
 2. Run mutation testing:
 
+   <!-- recipe: django run -->
    ```bash
    pytest --gremlins
    ```
 
    On the models and tests above (the project also has the views and API from this page), the run ends like this:
 
+   <!-- recipe: django output -->
    ```text
    Zapped: 13 gremlins (81%)
    Survived: 3 gremlins (19%)
@@ -442,6 +451,7 @@ class TestCheckoutView:
    Line 16 is `if Decimal(self.price) < 0` in `Product.save`. The only negative price tested is `-10.00`, and zero
    is never tested, so shifting the boundary goes unnoticed. Add two tests to `TestProductModel`:
 
+   <!-- recipe: django append tests/test_models.py -->
    ```python
        def test_zero_price_is_allowed(self):
            """A price of zero saves."""
@@ -455,10 +465,16 @@ class TestCheckoutView:
                Product.objects.create(name='Test', price=Decimal('-0.01'))
    ```
 
-   With them the same run reports `Zapped: 16 gremlins (100%)`.
+   With them, the same run reports:
+
+   <!-- recipe: django output rerun -->
+   ```text
+   Zapped: 16 gremlins (100%)
+   ```
 
 3. Generate HTML report:
 
+   <!-- recipe: django run -->
    ```bash
    pytest --gremlins --gremlin-report=html
    ```
@@ -480,6 +496,7 @@ DJANGO_SETTINGS_MODULE = "myproject.settings_test"
 
 And verify the settings file exists and is importable:
 
+<!-- recipe: django run -->
 ```bash
 python -c "import myproject.settings_test"
 ```
@@ -517,12 +534,14 @@ Django tests with database access are slow. Speed up with:
 
 2. Skip migrations when creating the test database. pytest-django builds the tables straight from your models:
 
+   <!-- recipe: django run -->
    ```bash
    pytest --gremlins --nomigrations
    ```
 
 3. Run subset of operators first:
 
+   <!-- recipe: django run -->
    ```bash
    pytest --gremlins --gremlin-operators=comparison,boolean
    ```
@@ -531,6 +550,7 @@ Django tests with database access are slow. Speed up with:
 
 For DRF projects, install `djangorestframework` and add two fixtures to `tests/conftest.py`:
 
+<!-- recipe: django append tests/conftest.py -->
 ```python
 # tests/conftest.py (additions)
 @pytest.fixture
@@ -554,6 +574,7 @@ The 401 in the second test needs `BasicAuthentication` or `TokenAuthentication` 
 against a `ModelViewSet` for `Product` that allows reads for everyone and writes only for
 signed-in users (`IsAuthenticatedOrReadOnly`), mounted at `/api/products/`:
 
+<!-- recipe: django file tests/test_api.py -->
 ```python
 # tests/test_api.py
 """Tests for DRF API endpoints."""
@@ -592,6 +613,13 @@ class TestProductAPI:
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'price' in response.data
+```
+
+Run them:
+
+<!-- recipe: django run -->
+```bash
+pytest tests/test_api.py
 ```
 
 <!-- cspell:ignore nomigrations apiuser -->

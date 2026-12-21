@@ -22,6 +22,7 @@ Run coverage collection and mutation testing together, or separately, without co
 
 Create `pyproject.toml`:
 
+<!-- recipe: pytest-cov file pyproject.toml -->
 ```toml
 [project]
 name = "myproject"
@@ -63,6 +64,7 @@ pytest-cov and `--gremlins` work in the same run. You do not need `--no-cov`.
 
 #### Option 1: Run separately
 
+<!-- recipe: pytest-cov run -->
 ```bash
 # Run coverage first
 pytest tests/ --cov=src --cov-report=html --cov-report=term
@@ -76,6 +78,7 @@ the two jobs in parallel, as the workflow below does.
 
 #### Option 2: Run together
 
+<!-- recipe: pytest-cov run -->
 ```bash
 pytest --gremlins --cov=src --cov-report=term
 ```
@@ -173,6 +176,7 @@ such as the `source` path below. If the numbers look wrong only in runs with `--
 [Using pytest-cov with gremlins](../guide/troubleshooting.md#using-pytest-cov-with-gremlins) and open an issue.
 To rule gremlins out, run the two separately:
 
+<!-- recipe: pytest-cov run -->
 ```bash
 # Coverage only
 pytest tests/ --cov=src
@@ -209,6 +213,7 @@ an explicit count.
 
 ### Configuration
 
+<!-- recipe: pytest-xdist file pyproject.toml -->
 ```toml
 [project.optional-dependencies]
 dev = [
@@ -229,12 +234,14 @@ paths = ["src"]
 
 **Mutation testing with automatic worker count:**
 
+<!-- recipe: pytest-xdist run -->
 ```bash
 pytest --gremlins -n auto
 ```
 
 **Mutation testing with explicit worker count:**
 
+<!-- recipe: pytest-xdist run -->
 ```bash
 pytest --gremlins -n 4
 ```
@@ -251,11 +258,17 @@ jobs:
 
 ### Verification
 
+<!-- recipe: pytest-xdist run -->
 ```bash
 pytest --gremlins -n 4 -v
 ```
 
-The output will show `Starting parallel execution with 4 workers`.
+The output includes this line:
+
+<!-- recipe: pytest-xdist output -->
+```text
+Starting parallel execution with 4 workers
+```
 
 ### Troubleshooting
 
@@ -263,6 +276,7 @@ The output will show `Starting parallel execution with 4 workers`.
 
 Reduce the worker count:
 
+<!-- recipe: pytest-xdist run -->
 ```bash
 pytest --gremlins -n 2
 ```
@@ -277,6 +291,7 @@ Run mutation testing alongside BDD-style tests written with pytest-bdd.
 
 ### Configuration
 
+<!-- recipe: pytest-bdd file pyproject.toml -->
 ```toml
 [project.optional-dependencies]
 dev = [
@@ -315,6 +330,7 @@ myproject/
 
 Create `tests/features/calculator.feature`:
 
+<!-- recipe: pytest-bdd file tests/features/calculator.feature -->
 ```gherkin
 Feature: Calculator
     As a user
@@ -341,6 +357,7 @@ Feature: Calculator
 
 Create `tests/steps/test_calculator_steps.py`:
 
+<!-- recipe: pytest-bdd file tests/steps/test_calculator_steps.py -->
 ```python
 """Step definitions for calculator feature."""
 
@@ -409,12 +426,14 @@ def check_division_error(result):
 
 1. Run BDD tests:
 
+   <!-- recipe: pytest-bdd run -->
    ```bash
    pytest tests/ -v
    ```
 
 2. Run mutation testing:
 
+   <!-- recipe: pytest-bdd run -->
    ```bash
    pytest --gremlins
    ```
@@ -449,6 +468,7 @@ Use pytest-mock alongside pytest-gremlins for mocking external dependencies.
 
 ### Configuration
 
+<!-- recipe: pytest-mock file pyproject.toml -->
 ```toml
 [project.optional-dependencies]
 dev = [
@@ -463,6 +483,9 @@ paths = ["src"]
 
 ### Example Tests with Mocking
 
+Create `tests/test_email.py`:
+
+<!-- recipe: pytest-mock file tests/test_email.py -->
 ```python
 """Tests using pytest-mock alongside mutation testing."""
 
@@ -512,12 +535,14 @@ class TestEmailService:
 
 1. Tests with mocks pass:
 
+   <!-- recipe: pytest-mock run -->
    ```bash
    pytest tests/ -v
    ```
 
 2. Mutation testing runs correctly:
 
+   <!-- recipe: pytest-mock run -->
    ```bash
    pytest --gremlins
    ```
@@ -552,6 +577,7 @@ Run mutation testing on async code with pytest-asyncio.
 
 ### Configuration
 
+<!-- recipe: pytest-asyncio file pyproject.toml -->
 ```toml
 [project.optional-dependencies]
 dev = [
@@ -569,6 +595,9 @@ paths = ["src"]
 
 ### Example Async Tests
 
+Create `tests/test_async_service.py`:
+
+<!-- recipe: pytest-asyncio file tests/test_async_service.py -->
 ```python
 """Tests for async code with mutation testing."""
 
@@ -607,12 +636,14 @@ class TestAsyncService:
 
 1. Async tests pass:
 
+   <!-- recipe: pytest-asyncio run -->
    ```bash
    pytest tests/ -v
    ```
 
 2. Mutation testing works with async code:
 
+   <!-- recipe: pytest-asyncio run -->
    ```bash
    pytest --gremlins
    ```

@@ -42,6 +42,7 @@ The **MUTATE** phase uses pytest-gremlins to verify your tests would catch bugs 
 
 Create `pyproject.toml` optimized for TDD:
 
+<!-- recipe: tdd file pyproject.toml -->
 ```toml
 [project]
 name = "myproject"
@@ -110,10 +111,11 @@ The `pyproject.toml` needs `pythonpath = ["src"]` under `[tool.pytest.ini_option
 
 ### Phase 1: RED - Write a Failing Test
 
-Write a test for the behavior you want. This first test checks only that adding zero returns the other number:
+Write a test for the behavior you want, in `tests/test_calculator.py`. This first test checks only that adding zero
+returns the other number:
 
+<!-- recipe: tdd file tests/test_calculator.py -->
 ```python
-# tests/test_calculator.py
 """Tests for calculator module."""
 
 from myproject.calculator import add
@@ -126,10 +128,12 @@ def test_add_zero_returns_other_number() -> None:
 
 Run the test. It fails because `calculator.py` does not exist yet:
 
+<!-- recipe: tdd run exit=2 -->
 ```bash
 pytest -x --tb=short
 ```
 
+<!-- recipe: tdd output -->
 ```text
 tests/test_calculator.py:3: in <module>
     from myproject.calculator import add
@@ -143,6 +147,7 @@ ERROR tests/test_calculator.py
 
 Write the minimum code to pass, in `src/myproject/calculator.py`:
 
+<!-- recipe: tdd file src/myproject/calculator.py -->
 ```python
 """Calculator module."""
 
@@ -154,10 +159,12 @@ def add(a: int | float, b: int | float) -> int | float:
 
 Run the test again:
 
+<!-- recipe: tdd run -->
 ```bash
 pytest -x --tb=short
 ```
 
+<!-- recipe: tdd output -->
 ```text
 1 passed in 0.00s
 ```
@@ -171,12 +178,14 @@ so run the tests once more and move on.
 
 Now run mutation testing to see whether your test would catch a bug in `add`:
 
+<!-- recipe: tdd run -->
 ```bash
 pytest --gremlins --gremlin-cache -x
 ```
 
 One gremlin survives:
 
+<!-- recipe: tdd output -->
 ```text
 ======================= pytest-gremlins mutation report ========================
 
@@ -196,10 +205,10 @@ The survivor shows that if someone changed `a + b` to `a - b`, your test would s
 
 ### Back to RED - Strengthen Tests
 
-Add a test with two non-zero numbers:
+Add a test with two non-zero numbers to `tests/test_calculator.py`:
 
+<!-- recipe: tdd file tests/test_calculator.py -->
 ```python
-# tests/test_calculator.py
 """Tests for calculator module."""
 
 from myproject.calculator import add
@@ -217,10 +226,12 @@ def test_add_two_positive_numbers() -> None:
 
 `2 - 3` is `-1`, not `5`, so the mutated code fails this test. Run mutation testing again:
 
+<!-- recipe: tdd run -->
 ```bash
 pytest --gremlins --gremlin-cache -x
 ```
 
+<!-- recipe: tdd output -->
 ```text
 ======================= pytest-gremlins mutation report ========================
 
@@ -240,8 +251,10 @@ A comparison like `age >= 18` has a different kind of weak spot: the boundary.
 
 ### RED - Write the Test
 
+In `tests/test_validator.py`:
+
+<!-- recipe: tdd file tests/test_validator.py -->
 ```python
-# tests/test_validator.py
 """Tests for age validator."""
 
 from myproject.validator import is_adult
@@ -256,6 +269,7 @@ def test_eighteen_is_adult() -> None:
 
 In `src/myproject/validator.py`:
 
+<!-- recipe: tdd file src/myproject/validator.py -->
 ```python
 """Age validation module."""
 
@@ -267,6 +281,7 @@ def is_adult(age: int) -> bool:
 
 ### MUTATE - Find Gaps
 
+<!-- recipe: tdd run -->
 ```bash
 pytest --gremlins --gremlin-cache -x
 ```
@@ -274,6 +289,7 @@ pytest --gremlins --gremlin-cache -x
 The report now covers both modules, 7 gremlins in all. `add` is fully covered, and one gremlin survives in
 `is_adult`:
 
+<!-- recipe: tdd output -->
 ```text
 ======================= pytest-gremlins mutation report ========================
 
@@ -298,10 +314,10 @@ still passes. The `>=` to `>` gremlin is zapped already: `18 > 18` is false, so 
 
 ### RED Again - Test the Boundary
 
-Add the test for the value just below the boundary:
+Add the test for the value just below the boundary to `tests/test_validator.py`:
 
+<!-- recipe: tdd file tests/test_validator.py -->
 ```python
-# tests/test_validator.py
 """Tests for age validator."""
 
 from myproject.validator import is_adult
@@ -319,10 +335,12 @@ def test_seventeen_is_not_adult() -> None:
 
 ### MUTATE - Verify
 
+<!-- recipe: tdd run -->
 ```bash
 pytest --gremlins --gremlin-cache -x
 ```
 
+<!-- recipe: tdd output -->
 ```text
 ======================= pytest-gremlins mutation report ========================
 
@@ -336,6 +354,7 @@ Run with --gremlin-report=html for detailed report.
 
 The boundary is now tested from both sides. Run the same command a second time and the cache answers every gremlin:
 
+<!-- recipe: tdd output rerun -->
 ```text
 Cache: 7 hits, 0 misses (100% hit rate)
 ```
@@ -429,6 +448,7 @@ Create run configurations:
 
 2. Check that mutation scores stay high:
 
+   <!-- recipe: tdd run -->
    ```bash
    pytest --gremlins --gremlin-report=console
    ```
@@ -441,6 +461,7 @@ Create run configurations:
 
 Use caching and operator subsets:
 
+<!-- recipe: tdd run -->
 ```bash
 # Fast check during development
 pytest --gremlins --gremlin-cache --gremlin-operators=comparison -x

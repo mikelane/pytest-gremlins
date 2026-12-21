@@ -30,6 +30,68 @@ uv run pytest              # All tests
 What each release type may change, and which gate enforces it, is in the
 [Compatibility Policy](guide/compatibility.md).
 
+## Runnable Cookbook Recipes
+
+The recipes on the TDD, Django, FastAPI and pytest-plugins cookbook pages are run by the test suite
+(`tests/docs/test_cookbook_recipes.py`), so a recipe that stops working fails the suite. A code block takes part when the
+line just above its opening fence is a recipe marker. The marker is an HTML comment, so the page does not show it:
+
+````markdown
+<!-- recipe: tdd file tests/test_calculator.py -->
+```python
+from myproject.calculator import add
+```
+````
+
+The marker names the recipe (`tdd`) and an action:
+
+| Action | What the test does with the block |
+| --- | --- |
+| `file <path>` | Writes the block to `<path>` in the recipe project, replacing the file. |
+| `append <path>` | Adds the block to the end of `<path>`. |
+| `run` | Runs each line as a command in the project and fails unless every one exits 0. |
+| `run exit=<code>` | The same, but every command must exit with `<code>`, for a step that shows a failing run. |
+| `output` | Fails unless the last `run` printed each non-blank line of the block, in order. |
+| `output rerun` | Repeats the last `run` first, for output such as a second run's cache hits. |
+
+Rules for the blocks:
+
+- A `run` block holds `pytest` or `python` commands, one per line, without `&&`, pipes or redirection. `#` comments
+  are skipped. The commands run with `COLUMNS=80`, under the interpreter of the test suite or, for a recipe with
+  `recipe-requires.txt` (below), of its own virtual environment. Variables an outer pytest-gremlins or coverage run
+  sets, such as `ACTIVE_GREMLIN` and `COVERAGE_PROCESS_START`, and `PYTHONPATH` do not reach them.
+- An `output` block may leave lines out, and a shown line may be part of a longer printed line, so
+  `1 passed in 0.00s` matches the pytest summary bar. It must not be part of a longer word or number:
+  `1 passed` does not match `11 passed`. Write the project directory as `/path/to/<name>` and any duration as you
+  like: both are normalized before the comparison.
+- A `run` block without a command, an `output` block without a line, and a comment that starts with `<!-- recipe`
+  but is not a whole marker on one line fail the suite, so a step cannot drop out of a recipe unnoticed.
+- A recipe with no `run` block on its pages fails the suite, because it would check nothing. A comment that starts
+  with `<!-- recipe` in any letter case, or `<!-- recipes`, but is not a lowercase
+  `<!-- recipe: <name> <action> -->` marker fails too.
+- A `run` that prints `No gremlins found` fails the suite, because the example mutates nothing. Show that line in the
+  `output` block right after the `run` if the page means to demonstrate it.
+- A `file` or `append` path is relative to the recipe project and stays inside it: an absolute path or a `..`
+  part fails the suite.
+- A block nested in a list item keeps the list's indentation, and the marker takes the same indentation.
+- Steps run in page order, so a later `file` step can rewrite a file to show the next stage of a tutorial.
+
+Each recipe runs in a copy of its fixture project, `tests/fixtures/recipes/<name>/`. The fixture holds only the
+files the page does not show, such as an empty `__init__.py`. Everything the page shows comes from the page, so the
+page cannot drift from what runs. A recipe without a fixture project, or a fixture project without a recipe, fails
+the suite.
+
+A recipe that needs packages this repository does not install, such as Django or pytest-bdd, lists them in
+`recipe-requires.txt` in its fixture project, one requirement per line. That file is not copied into the project. The
+recipe then runs in the `large` tier, in a fresh virtual environment with those packages and the checkout of
+pytest-gremlins under test. The large tier runs nightly (`.github/workflows/large-tier.yml`), not on every PR, so a
+broken framework recipe fails within a day. Recipes without the file run in the `medium` tier on every PR.
+
+YAML blocks on the recipe pages are not run, but each must parse as a YAML mapping.
+
+Leave illustration blocks unmarked: abridged snippets, commands for other tools (`pip install`, `open`) and
+output that is not captured from a real run.
+
 ## Verdict Change Check
 
 The incremental cache keeps each gremlin's verdict until `CACHE_VERSION`
