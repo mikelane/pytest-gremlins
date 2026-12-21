@@ -7,18 +7,20 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from . import recipes
+from . import recipe_runner
 from .docs_facts import DocsFormatError
-from .recipes import (
-    CHILD_PYTEST_OPTIONS,
-    RECIPE_FIXTURES,
-    REQUIREMENTS_FILE,
+from .recipe_markers import (
     ExpectOutput,
     Recipe,
-    RecipeError,
     RunCommands,
     WriteFile,
     cookbook_recipes,
+)
+from .recipe_runner import (
+    CHILD_PYTEST_OPTIONS,
+    RECIPE_FIXTURES,
+    REQUIREMENTS_FILE,
+    RecipeError,
     fixture_project_names,
     run_recipe,
 )
@@ -122,7 +124,7 @@ class DescribeRunRecipe:
     def it_names_the_command_and_shows_its_output_so_far_when_it_times_out(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(recipes, 'COMMAND_TIMEOUT_SECONDS', 1)
+        monkeypatch.setattr(recipe_runner, 'COMMAND_TIMEOUT_SECONDS', 1)
         script = 'import time\nprint("started", flush=True)\ntime.sleep(30)\n'
         recipe = _recipe(
             WriteFile(path='app.py', text=script, append=False),

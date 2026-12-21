@@ -15,11 +15,13 @@ import pytest
 import yaml
 
 from .docs_facts import fenced_blocks
-from .recipes import (
+from .recipe_markers import (
     COOKBOOK_RECIPE_PAGES,
+    cookbook_recipes,
+)
+from .recipe_runner import (
     RECIPE_FIXTURES,
     REQUIREMENTS_FILE,
-    cookbook_recipes,
     create_recipe_venv,
     fixture_project_names,
     run_recipe,

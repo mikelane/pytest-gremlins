@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from .docs_facts import DocsFormatError
-from .recipes import (
+from .recipe_markers import (
     ExpectOutput,
     RunCommands,
     WriteFile,
