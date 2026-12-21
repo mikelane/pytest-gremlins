@@ -75,7 +75,10 @@ class DescribeCookbookRecipesWithoutExtraPackages:
 @pytest.mark.large
 @pytest.mark.framework_recipe
 class DescribeCookbookRecipesWithExtraPackages:
-    """Recipes for frameworks and plugins this repository does not install. They run nightly in the large tier."""
+    """Recipes for frameworks and plugins this repository does not install. They run nightly in the large tier.
+
+    The class carries the ``framework_recipe`` marker, which keeps these recipes out of the release gate.
+    """
 
     @pytest.mark.parametrize('name', _recipe_names(needs_packages=True))
     def it_runs_the_recipe_as_its_page_shows(self, name: str, tmp_path: Path) -> None:
