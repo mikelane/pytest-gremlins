@@ -1,0 +1,16 @@
+{
+  "action": "mikelane/pytest-gremlins-action",
+  "tag": "v1.3.0",
+  "inputs": {
+    "python-version": "",
+    "parallel": "true",
+    "workers": "",
+    "cache": "true",
+    "targets": "",
+    "extra-args": "",
+    "ratchet-file": ".gremlins-score",
+    "command-prefix": "",
+    "skip-install": "false",
+    "pr-comment": "true"
+  }
+}
