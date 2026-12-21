@@ -49,6 +49,13 @@ class DescribeRecipeMarkers:
             WriteFile(path='t.py', text='    def test_a(self):\n        pass\n', append=True),
         )
 
+    def it_reads_a_block_fenced_with_tildes(self) -> None:
+        page = '<!-- recipe: demo file app.py -->\n~~~python\nVALUE = 1\n~~~\n'
+
+        recipes = parse_recipes(page, 'page.md')
+
+        assert recipes['demo'].steps == (WriteFile(path='app.py', text='VALUE = 1\n', append=False),)
+
     def it_turns_an_append_marker_into_a_step_that_adds_the_block_to_the_file(self) -> None:
         page = '<!-- recipe: demo append tests/test_app.py -->\n```python\nX = 2\n```\n'
 
@@ -87,6 +94,17 @@ class DescribeRecipeMarkers:
         recipes = parse_recipes(page, 'page.md')
 
         assert recipes['demo'].steps == (ExpectOutput(lines=('Cache: 7 hits',), rerun=True),)
+
+    def it_records_the_page_and_marker_line_of_each_step(self) -> None:
+        page = (
+            '# Title\n\n'
+            '<!-- recipe: demo file a.py -->\n```python\nA = 1\n```\n\n'
+            '<!-- recipe: demo run -->\n```bash\npytest\n```\n'
+        )
+
+        recipes = parse_recipes(page, 'page.md')
+
+        assert [step.location for step in recipes['demo'].steps] == ['page.md:3', 'page.md:8']
 
     def it_keeps_the_steps_of_each_recipe_apart_and_in_page_order(self) -> None:
         page = (
@@ -127,6 +145,8 @@ class DescribeRecipeMarkers:
             pytest.param('<!-- recipe: demo file ../x.py -->\n```python\nA = 1\n```\n', 'inside', id='parent-dir'),
             pytest.param('<!-- recipe: demo append /tmp/x.py -->\n```python\nA = 1\n```\n', 'inside', id='absolute'),
             pytest.param('<!-- recipe: demo file a/../../x.py -->\n```python\nA = 1\n```\n', 'inside', id='nested-up'),
+            pytest.param('<!-- recipe: demo file C:\\x.py -->\n```python\nA = 1\n```\n', 'inside', id='drive'),
+            pytest.param('<!-- recipe: demo file ..\\x.py -->\n```python\nA = 1\n```\n', 'inside', id='windows-up'),
         ],
     )
     def it_names_the_page_line_and_problem_of_a_malformed_marker(self, page: str, problem: str) -> None:
