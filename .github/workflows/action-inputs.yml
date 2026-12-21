@@ -47,7 +47,8 @@ jobs:
           set +e
           uv run --no-project --with pyyaml python scripts/check_action_snapshot.py tests/docs/action_inputs_snapshot.json \
             | tee "${RUNNER_TEMP}/differences.txt"
-          status="${PIPESTATUS[0]}"
+          script_status="${PIPESTATUS[0]}"
+          status="$script_status"
           # Only the script's DIFF: lines count as a difference; an exit 1 from uv or PyPI never prints one.
           if [[ "$status" == "1" ]] && grep -q '^DIFF: ' "${RUNNER_TEMP}/differences.txt"; then
             echo "differs=true" >> "$GITHUB_OUTPUT"
@@ -62,8 +63,19 @@ jobs:
             status=0
           fi
           if [[ "$status" == "2" ]]; then
-            echo "::error::Could not compare the snapshot with the latest action release. This is not a difference."
+            echo "::error::Could not compare the snapshot with the latest action release (the reason is in the log above). This is not a difference."
+          elif [[ "$status" != "0" ]]; then
+            echo "::error::The comparison exited ${status} without reporting a difference (uv or the pyyaml install likely failed; see the log above). This is not a difference."
           fi
+          {
+            echo "### Action inputs snapshot"
+            echo
+            echo "Comparison exit code: \`${script_status}\` (0 match, 1 difference, 2 could not check)."
+            echo
+            echo '```text'
+            cat "${RUNNER_TEMP}/differences.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
   report:
@@ -97,11 +109,12 @@ jobs:
             --jq "map(select(.title == \"${ISSUE_TITLE}\"))[0].number // empty")"
 
           if [[ -n "$existing" ]]; then
-            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file "${RUNNER_TEMP}/issue-body.md"
+            filed="$(gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file "${RUNNER_TEMP}/issue-body.md")"
           else
-            gh issue create --repo "$GITHUB_REPOSITORY" --label 'area: docs' \
-              --title "$ISSUE_TITLE" --body-file "${RUNNER_TEMP}/issue-body.md"
+            filed="$(gh issue create --repo "$GITHUB_REPOSITORY" --label 'area: docs' \
+              --title "$ISSUE_TITLE" --body-file "${RUNNER_TEMP}/issue-body.md")"
           fi
 
-          echo "::error::The inputs of the latest action release differ from the snapshot; see the issue above."
+          echo "The action inputs differ from the snapshot; filed at ${filed}" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::The inputs of the latest action release differ from the snapshot; filed at ${filed}"
           exit 1
