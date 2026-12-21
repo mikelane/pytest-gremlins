@@ -48,11 +48,11 @@ __gremlin_active__ = _gremlin_os.environ.get('ACTIVE_GREMLIN')
 del _gremlin_os
 
 def is_adult(age):
-    if __gremlin_active__ == 'calculator_48f7_g005':
+    if __gremlin_active__ == 'calculator_93c8_g005':
         return                                      # return value to None
     else:
-        return (age > 18 if __gremlin_active__ == 'calculator_48f7_g001'   # >= to >
-            else age < 18 if __gremlin_active__ == 'calculator_48f7_g002'  # >= to <
+        return (age > 18 if __gremlin_active__ == 'calculator_93c8_g001'   # >= to >
+            else age < 18 if __gremlin_active__ == 'calculator_93c8_g002'  # >= to <
             else age >= 18)                                                # original
 ```
 

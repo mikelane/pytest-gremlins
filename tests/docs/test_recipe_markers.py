@@ -7,12 +7,13 @@ from typing import TYPE_CHECKING
 import pytest
 
 from .docs_facts import DocsFormatError
-from .recipes import (
+from .recipe_markers import (
     ExpectOutput,
     RunCommands,
     WriteFile,
     cookbook_recipes,
     parse_recipes,
+    unlisted_recipe_pages,
 )
 
 if TYPE_CHECKING:
@@ -140,6 +141,12 @@ class DescribeRecipeMarkers:
             pytest.param('<!-- recipe: demo build -->\n```bash\npytest\n```\n', 'unknown action', id='action'),
             pytest.param('<!-- recipe: demo file -->\n```python\nA = 1\n```\n', 'one path', id='no-path'),
             pytest.param('<!-- recipe: demo run exit=x -->\n```bash\npytest\n```\n', 'exit=', id='exit-code'),
+            pytest.param('<!-- recipe: demo run exit=1x -->\n```bash\npytest\n```\n', 'exit=', id='exit-code-suffix'),
+            pytest.param('<!-- recipe: demo run exit=1 extra -->\n```bash\npytest\n```\n', 'exit=', id='extra-word'),
+            pytest.param('<!-- recipe: demo run -->\n```bash\npytest\n````\n', 'not closed', id='longer-closing-fence'),
+            pytest.param(
+                '<!-- recipe: demo run -->\n````bash\npytest\n```\n', 'not closed', id='shorter-closing-fence'
+            ),
             pytest.param('<!-- recipe: demo output again -->\n```text\nA\n```\n', 'rerun', id='output-flag'),
             pytest.param('<!-- recipe: demo run -->\n```bash\npytest\n', 'not closed', id='unclosed'),
             pytest.param('<!-- recipe: demo run -->\n```bash\npytest -x && pytest\n```\n', 'one command', id='and'),
@@ -171,6 +178,65 @@ class DescribeARecipeThatRunsNothing:
         with pytest.raises(DocsFormatError, match=r'demo.*run'):
             cookbook_recipes([page])
 
+    def it_names_a_recipe_with_only_output_steps_as_having_no_run_marker(self, tmp_path: Path) -> None:
+        page = tmp_path / 'page.md'
+        page.write_text('<!-- recipe: demo output -->\n```text\nok\n```\n', encoding='utf-8')
+
+        with pytest.raises(DocsFormatError, match=r"recipe 'demo' has no run marker"):
+            cookbook_recipes([page])
+
+    @pytest.mark.parametrize('action', ['file app.py', 'append app.py'])
+    def it_refuses_a_recipe_whose_last_step_only_writes_a_file(self, tmp_path: Path, action: str) -> None:
+        page = tmp_path / 'page.md'
+        page.write_text(
+            '<!-- recipe: demo run -->\n```bash\npytest\n```\n\n'
+            f'<!-- recipe: demo {action} -->\n```python\nVALUE = 1\n```\n',
+            encoding='utf-8',
+        )
+
+        with pytest.raises(DocsFormatError, match=r"last step of recipe 'demo'.*run or output"):
+            cookbook_recipes([page])
+
+    def it_accepts_a_recipe_that_ends_with_shown_output(self, tmp_path: Path) -> None:
+        page = tmp_path / 'page.md'
+        page.write_text(
+            '<!-- recipe: demo run -->\n```bash\npytest\n```\n\n<!-- recipe: demo output -->\n```text\nok\n```\n',
+            encoding='utf-8',
+        )
+
+        assert list(cookbook_recipes([page])) == ['demo']
+
+
+@pytest.mark.medium
+class DescribeACookbookPageNobodyListed:
+    """A marker on a page outside the list of recipe pages would never run, so it is found and refused."""
+
+    def it_names_a_page_that_has_a_marker_but_is_not_listed(self, tmp_path: Path) -> None:
+        listed = tmp_path / 'listed.md'
+        unlisted = tmp_path / 'unlisted.md'
+        listed.write_text('<!-- recipe: one run -->\n```bash\npytest\n```\n', encoding='utf-8')
+        unlisted.write_text('<!-- recipe: two run -->\n```bash\npytest\n```\n', encoding='utf-8')
+
+        assert unlisted_recipe_pages(tmp_path, [listed]) == [unlisted]
+
+    def it_names_a_page_whose_marker_is_misspelled(self, tmp_path: Path) -> None:
+        page = tmp_path / 'unlisted.md'
+        page.write_text('<!-- Recipe: two run -->\n```bash\npytest\n```\n', encoding='utf-8')
+
+        assert unlisted_recipe_pages(tmp_path, []) == [page]
+
+    @pytest.mark.parametrize('marker', ['- <!-- recipe: two run -->', '<!--- recipe: two run -->'])
+    def it_names_a_page_whose_only_marker_the_parser_would_refuse(self, tmp_path: Path, marker: str) -> None:
+        page = tmp_path / 'unlisted.md'
+        page.write_text(f'{marker}\n```bash\npytest\n```\n', encoding='utf-8')
+
+        assert unlisted_recipe_pages(tmp_path, []) == [page]
+
+    def it_leaves_out_a_page_without_a_marker(self, tmp_path: Path) -> None:
+        (tmp_path / 'plain.md').write_text('# Plain\n\n```bash\npytest\n```\n', encoding='utf-8')
+
+        assert unlisted_recipe_pages(tmp_path, []) == []
+
 
 @pytest.mark.small
 class DescribeAMisspelledRecipeMarker:
@@ -182,10 +248,27 @@ class DescribeAMisspelledRecipeMarker:
             '<!-- Recipe: demo run -->',
             '<!-- RECIPE: demo run -->',
             '<!-- recipes: demo run -->',
+            '- <!-- recipe: demo run -->',
+            '1. <!-- recipe: demo run -->',
+            '<!--- recipe: demo run -->',
         ],
     )
     def it_refuses_a_marker_that_looks_like_a_recipe_marker(self, marker: str) -> None:
         page = f'{marker}\n```bash\npytest\n```\n'
 
-        with pytest.raises(DocsFormatError):
+        with pytest.raises(DocsFormatError, match=r'page\.md:1: .*name and an action'):
             parse_recipes(page, 'page.md')
+
+
+@pytest.mark.medium
+class DescribeCookbookRecipes:
+    """Recipes are collected from every page by name, and a name belongs to one page only."""
+
+    def it_refuses_a_recipe_name_marked_on_two_pages(self, tmp_path: Path) -> None:
+        marked = '<!-- recipe: demo run -->\n```bash\npytest\n```\n'
+        first, second = tmp_path / 'one.md', tmp_path / 'two.md'
+        first.write_text(marked, encoding='utf-8')
+        second.write_text(marked, encoding='utf-8')
+
+        with pytest.raises(DocsFormatError, match=r"two\.md: recipe 'demo' is also marked on another page"):
+            cookbook_recipes([first, second])

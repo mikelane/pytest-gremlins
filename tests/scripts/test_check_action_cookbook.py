@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-import importlib.util
 from pathlib import Path
 import subprocess
 import sys
 from typing import TYPE_CHECKING
 
 import pytest
+
+from tests.script_module import load_script
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -59,19 +60,9 @@ COOKBOOK_MD = """\
 """
 
 
-def _load_checker() -> ModuleType:
-    spec = importlib.util.spec_from_file_location('check_action_cookbook', SCRIPT)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 @pytest.fixture(scope='module')
 def checker() -> ModuleType:
-    return _load_checker()
+    return load_script(SCRIPT)
 
 
 @pytest.mark.small
