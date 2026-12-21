@@ -170,7 +170,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/persistent_pool.py': '84a946b42d99839a32b4a4e83e7a9f156be4f8e9662ed0129a55074b3f31f3c8',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/pool.py': 'ccb0f42ce0282eca29d57d15007f61ce2cc30218cd60974ddb398d5e50fb72de',  # pragma: allowlist secret
+    'parallel/pool.py': 'f025af6dad7ecfb28f16063936f1e4851fb0cff1f95806de4d04985ee0624401',  # pragma: allowlist secret
     # --
     'parallel/pool_config.py': '92d388fc68203d1e6a15ef69ab96ade058d9c3c9f3fb8a86f444f57c8e0fd74a',  # pragma: allowlist secret  # noqa: E501
     # --
