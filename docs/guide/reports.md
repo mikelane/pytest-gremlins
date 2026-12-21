@@ -1249,7 +1249,7 @@ jobs:
       "source": "if age >= 18:\n    grant()\n",
       "mutants": [
         {
-          "id": "g001",
+          "id": "auth_3b5e_g001",
           "mutatorName": "comparison",
           "location": {
             "start": {"line": 1, "column": 4},

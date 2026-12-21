@@ -24,7 +24,7 @@ class ResultAggregator:
 
     Example:
         >>> aggregator = ResultAggregator(total_gremlins=100)
-        >>> aggregator.add_result(WorkerResult('g001', GremlinResultStatus.ZAPPED))
+        >>> aggregator.add_result(WorkerResult('example_3b5e_g001', GremlinResultStatus.ZAPPED))
         >>> progress = aggregator.get_progress()  # (1, 100)
     """
 

@@ -309,7 +309,7 @@ The decorator wraps the instrumented function, not the original.
 
 ### Investigating a Specific Mutation
 
-There is no command that runs one gremlin by hand; `ACTIVE_GREMLIN=g001 pytest ...` without
+There is no command that runs one gremlin by hand; `ACTIVE_GREMLIN=calculator_48f7_g001 pytest ...` without
 `--gremlins` runs the original code. To see which tests a gremlin ran and why, pass its full id
 (from the progress lines or the JSON report's `gremlin_id`) to `--gremlin-explain`:
 

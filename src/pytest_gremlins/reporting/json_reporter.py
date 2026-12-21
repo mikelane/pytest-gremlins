@@ -57,7 +57,7 @@ class JsonReporter:
             },
             "results": [
                 {
-                    "gremlin_id": "g001",
+                    "gremlin_id": "auth_3b5e_g001",
                     "file_path": "auth.py",
                     "line_number": 42,
                     "status": "zapped",
