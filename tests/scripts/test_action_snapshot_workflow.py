@@ -90,7 +90,29 @@ class DescribeActionInputsWorkflow:
     def it_opens_an_issue_only_for_a_difference_the_script_reported(self) -> None:
         reporter = _job_running('gh issue create')
 
-        assert json_text(reporter['if']) == "failure() && needs.compare.outputs.differs == 'true'"
+        assert json_text(reporter['if']) == "needs.compare.outputs.differs == 'true'"
+
+    def it_hands_the_reported_differences_from_the_compare_step_to_the_issue_job(self) -> None:
+        comparer = _job_running(SNAPSHOT_RUN)
+        compare_run = json_text(_step_named('Compare the snapshot with the latest action release')['run'])
+
+        assert json_object(comparer['outputs']) == {
+            'differs': '${{ steps.compare.outputs.differs }}',
+            'differences': '${{ steps.compare.outputs.differences }}',
+        }
+        assert 'echo "differences<<${delimiter}"' in compare_run
+
+    def it_ends_the_compare_job_green_only_after_recording_a_difference(self) -> None:
+        compare_run = json_text(_step_named('Compare the snapshot with the latest action release')['run'])
+
+        assert 'echo "differs=true" >> "$GITHUB_OUTPUT"' in compare_run
+        assert compare_run.rstrip().endswith('exit "$status"')
+        assert 'status=0' in compare_run
+
+    def it_fails_the_run_after_filing_the_issue(self) -> None:
+        report_run = json_text(_step_named('Open or update the action inputs issue')['run'])
+
+        assert report_run.rstrip().endswith('exit 1')
 
     def it_labels_the_issue_area_docs(self) -> None:
         run = json_text(_step_named('Open or update the action inputs issue')['run'])

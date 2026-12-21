@@ -57,6 +57,9 @@ jobs:
               cat "${RUNNER_TEMP}/differences.txt"
               echo "${delimiter}"
             } >> "$GITHUB_OUTPUT"
+            # The report job files the issue and fails the run; ending green here means it never has to read the
+            # outputs of a failed job.
+            status=0
           fi
           if [[ "$status" == "2" ]]; then
             echo "::error::Could not compare the snapshot with the latest action release. This is not a difference."
@@ -66,7 +69,7 @@ jobs:
   report:
     name: Open or Update the Action Inputs Issue
     needs: compare
-    if: failure() && needs.compare.outputs.differs == 'true'
+    if: needs.compare.outputs.differs == 'true'
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -99,3 +102,6 @@ jobs:
             gh issue create --repo "$GITHUB_REPOSITORY" --label 'area: docs' \
               --title "$ISSUE_TITLE" --body-file "${RUNNER_TEMP}/issue-body.md"
           fi
+
+          echo "::error::The inputs of the latest action release differ from the snapshot; see the issue above."
+          exit 1
