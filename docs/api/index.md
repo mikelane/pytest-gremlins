@@ -140,7 +140,7 @@ pytest_gremlins/
 
 ### Parallel Execution
 
-- [Parallel Module](parallel.md) - Worker pools and distribution
+- [Parallel Module](parallel.md) - Worker pools and batch execution
   - [WorkerPool](parallel.md#workerpool)
   - [PersistentWorkerPool](parallel.md#persistentworkerpool)
   - [BatchExecutor](parallel.md#batchexecutor)
