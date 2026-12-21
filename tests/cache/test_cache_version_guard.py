@@ -156,13 +156,11 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'operators/return_value.py': '6404bf9df02862e912ccd08f6b1253b1d3c46984c061660ab81e97b6667d5b50',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/__init__.py': 'e8924a340f82b43586372f919c082e74931c371cc38298db53113ae38093a69b',  # pragma: allowlist secret  # noqa: E501
+    'parallel/__init__.py': '0bd8134105aa04d035e29bafbd644dabeb87219268759b3b1ae27e66f164b288',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/aggregator.py': '487cc50007e711715c8656f430b7ff39f286a2201b189db35ec5f87164fe7207',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/batch_executor.py': 'fc2560f431e09c89921d883f1accd3e6ef62c8ac96a641e3d135c010a4ff08c0',  # pragma: allowlist secret  # noqa: E501
-    # --
-    'parallel/distribution.py': '547985ecbe111d9640a41ccbc477e1a275053b864ccf988a9402f47fc57498be',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/exit_codes.py': '4b0c1b2aa2d80c2483e7b2294960f2dc59e13438a1837b48056888ad6527da14',  # pragma: allowlist secret  # noqa: E501
     # --

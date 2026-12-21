@@ -83,7 +83,6 @@ pytest_gremlins/
 │   ├── pool_config.py    # Pool configuration
 │   ├── persistent_pool.py # Persistent workers
 │   ├── batch_executor.py # Batch execution
-│   ├── distribution.py   # Work distribution
 │   ├── exit_codes.py     # Bootstrap subprocess exit codes
 │   ├── worker_kill.py    # Kills a hung worker and its children
 │   ├── lightweight.py    # Lightweight runner command builder
@@ -141,7 +140,7 @@ pytest_gremlins/
 
 ### Parallel Execution
 
-- [Parallel Module](parallel.md) - Worker pools and distribution
+- [Parallel Module](parallel.md) - Worker pools and batch execution
   - [WorkerPool](parallel.md#workerpool)
   - [PersistentWorkerPool](parallel.md#persistentworkerpool)
   - [BatchExecutor](parallel.md#batchexecutor)
