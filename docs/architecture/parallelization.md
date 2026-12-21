@@ -91,10 +91,10 @@ sequenceDiagram
     participant CODE as Instrumented Code
     participant W2 as Worker 2
 
-    W1->>W1: Set GREMLIN=g001
-    W2->>W2: Set GREMLIN=g002
-    W1->>CODE: Execute (reads g001 path)
-    W2->>CODE: Execute (reads g002 path)
+    W1->>W1: Set ACTIVE_GREMLIN=calculator_93c8_g001
+    W2->>W2: Set ACTIVE_GREMLIN=calculator_93c8_g002
+    W1->>CODE: Execute (reads calculator_93c8_g001 path)
+    W2->>CODE: Execute (reads calculator_93c8_g002 path)
     Note over CODE: No conflict! Each sees its own mutation
 ```
 

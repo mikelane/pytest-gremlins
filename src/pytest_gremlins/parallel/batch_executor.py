@@ -56,7 +56,8 @@ class BatchExecutor:
     Example:
         >>> config = PoolConfig(max_workers=4, batch_size=20, warmup=True)  # doctest: +SKIP
         >>> executor = BatchExecutor.from_config(config)  # doctest: +SKIP
-        >>> results = executor.execute(['g001', 'g002'], ['pytest'], '.', None, {})  # doctest: +SKIP
+        >>> gremlin_ids = ['example_3b5e_g001', 'example_3b5e_g002']
+        >>> results = executor.execute(gremlin_ids, ['pytest'], '.', None, {})  # doctest: +SKIP
     """
 
     def __init__(
