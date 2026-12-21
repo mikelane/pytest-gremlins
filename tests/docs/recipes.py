@@ -12,6 +12,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import os
+from pathlib import (
+    PurePosixPath,
+    PureWindowsPath,
+)
 import re
 import shlex
 import shutil
@@ -181,7 +185,16 @@ def _write_file(marker: _Marker, block: str) -> WriteFile:
     if len(marker.arguments) != 1:
         msg = f'{marker.location}: a {marker.action} marker takes one path, got {list(marker.arguments)}'
         raise DocsFormatError(msg)
-    return WriteFile(path=marker.arguments[0], text=block, append=marker.action == 'append')
+    path = marker.arguments[0]
+    if _leaves_the_project(path):
+        msg = f'{marker.location}: a {marker.action} path must stay inside the recipe project, got {path!r}'
+        raise DocsFormatError(msg)
+    return WriteFile(path=path, text=block, append=marker.action == 'append')
+
+
+def _leaves_the_project(path: str) -> bool:
+    windows_path = PureWindowsPath(path)
+    return PurePosixPath(path).is_absolute() or bool(windows_path.anchor) or '..' in windows_path.parts
 
 
 def _run_commands(marker: _Marker, block: str) -> RunCommands:
