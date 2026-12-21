@@ -3,8 +3,8 @@
 import hashlib
 import hmac
 from typing import (
-    Any,
     Protocol,
+    TypedDict,
 )
 
 from myapi.schemas.user import UserCreate
@@ -22,13 +22,22 @@ class PasswordHasher:
         return hmac.compare_digest(self.hash(password), hashed_password)
 
 
+class UserRecord(TypedDict, total=False):
+    """A stored user as the repository returns it."""
+
+    id: int
+    email: str
+    hashed_password: str
+    is_active: bool
+
+
 class UserRepository(Protocol):
     """Where users are stored."""
 
-    async def get_by_email(self, email: str) -> dict[str, Any] | None:
+    async def get_by_email(self, email: str) -> UserRecord | None:
         """Return the user with this email, or None."""
 
-    async def create(self, *, email: str, hashed_password: str) -> dict[str, Any]:
+    async def create(self, *, email: str, hashed_password: str) -> UserRecord:
         """Store a user and return it."""
 
 
@@ -39,7 +48,7 @@ class UserService:
         self.repository = repository
         self.password_hasher = password_hasher
 
-    async def create_user(self, user_data: UserCreate) -> dict[str, Any]:
+    async def create_user(self, user_data: UserCreate) -> dict[str, object]:
         """Store a new user and return it without its password hash."""
         if await self.repository.get_by_email(user_data.email) is not None:
             msg = 'Email already registered'
@@ -50,7 +59,7 @@ class UserService:
         )
         return {key: value for key, value in user.items() if key != 'hashed_password'}
 
-    async def authenticate(self, email: str, password: str) -> dict[str, Any] | None:
+    async def authenticate(self, email: str, password: str) -> UserRecord | None:
         """Return the user for valid credentials of an active account, else None."""
         user = await self.repository.get_by_email(email)
         if user is None or not user['is_active']:
