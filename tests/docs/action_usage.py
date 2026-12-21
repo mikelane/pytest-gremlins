@@ -66,6 +66,12 @@ def _parsed(block: str) -> object:
 def action_with_keys(markdown: str) -> list[tuple[str, ...]]:
     """Return the ``with:`` keys of each action step, in page order.
 
+    Args:
+        markdown: The page's markdown source.
+
+    Returns:
+        One tuple of ``with:`` keys per action step; a step without ``with:`` gives an empty tuple.
+
     Raises:
         ValueError: If a code block that mentions the action is not valid YAML.
         TypeError: If an action step's ``with:`` is not a mapping.

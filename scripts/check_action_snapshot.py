@@ -57,7 +57,17 @@ class Snapshot:
 
 
 def parse_snapshot(text: str) -> Snapshot:
-    """Read the snapshot JSON, refusing anything but an action, a tag and a non-empty map of string defaults."""
+    """Read the snapshot JSON, refusing anything but an action, a tag and a non-empty map of string defaults.
+
+    Args:
+        text: The snapshot file's contents.
+
+    Returns:
+        The parsed snapshot.
+
+    Raises:
+        CannotCheckError: If the text is not JSON, or lacks the action, the tag or a non-empty map of string defaults.
+    """
     try:
         document = json.loads(text)
     except json.JSONDecodeError as error:
@@ -85,7 +95,19 @@ class ReleaseInputs:
 
 
 def latest_release_inputs(fetch: Fetch, repo: str) -> ReleaseInputs:
-    """Return the inputs of ``action.yml`` at the tag of the repository's latest release."""
+    """Return the inputs of ``action.yml`` at the tag of the repository's latest release.
+
+    Args:
+        fetch: Calls the GitHub REST API with a path and returns the decoded JSON answer.
+        repo: The action's repository as ``owner/name``.
+
+    Returns:
+        The latest release tag and the inputs (name to default) of its ``action.yml``.
+
+    Raises:
+        CannotCheckError: If the release has no version tag or the ``action.yml`` contents cannot be decoded.
+        ParseError: If the release's ``action.yml`` is not a valid action definition.
+    """
     tag = _latest_release_tag(fetch, repo)
     action_yml = _decoded_contents(fetch(f'/repos/{repo}/contents/action.yml?ref={tag}'))
     return ReleaseInputs(tag=tag, inputs=parse_action(action_yml).inputs)
@@ -113,15 +135,27 @@ def _decoded_contents(contents: object) -> str:
         raise CannotCheckError(f'the action.yml contents cannot be decoded: {error}') from error
 
 
-def compare_inputs(snapshot: dict[str, str], release: dict[str, str]) -> list[str]:
-    """Return one readable line per input difference; empty when they match."""
+def compare_inputs(snapshot_inputs: dict[str, str], release_inputs: dict[str, str]) -> list[str]:
+    """Return one readable line per input difference; empty when they match.
+
+    Args:
+        snapshot_inputs: The snapshot's inputs, name to default.
+        release_inputs: The latest release's inputs, name to default.
+
+    Returns:
+        Added inputs, then removed inputs, then changed defaults, each group sorted by name.
+    """
+    added = release_inputs.keys() - snapshot_inputs
+    removed = snapshot_inputs.keys() - release_inputs
+    changed = snapshot_inputs.keys() & release_inputs.keys()
     return [
-        *(f'input `{name}` is in the release but not in the snapshot' for name in sorted(release.keys() - snapshot)),
-        *(f'input `{name}` is in the snapshot but not in the release' for name in sorted(snapshot.keys() - release)),
+        *(f'input `{name}` is in the release but not in the snapshot' for name in sorted(added)),
+        *(f'input `{name}` is in the snapshot but not in the release' for name in sorted(removed)),
         *(
-            f'input `{name}` default: the snapshot has {snapshot[name]!r}, the release has {release[name]!r}'
-            for name in sorted(snapshot.keys() & release.keys())
-            if snapshot[name] != release[name]
+            f'input `{name}` default: the snapshot has {snapshot_inputs[name]!r}, '
+            f'the release has {release_inputs[name]!r}'
+            for name in sorted(changed)
+            if snapshot_inputs[name] != release_inputs[name]
         ),
     ]
 
@@ -150,7 +184,14 @@ def _report_differences(snapshot: Snapshot, release: ReleaseInputs, differences:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entry point; returns the process exit code."""
+    """CLI entry point; returns the process exit code.
+
+    Args:
+        argv: The command-line arguments; ``None`` reads ``sys.argv``.
+
+    Returns:
+        0 when the inputs match, 1 when they differ, 2 when the check could not run.
+    """
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('snapshot', type=Path, help='path to the committed snapshot JSON')
     args = parser.parse_args(argv)

@@ -16,12 +16,12 @@ from tests.json_documents import (
     yaml_mapping,
 )
 
-WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'action-inputs.yml'
+WORKFLOW_PATH = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'action-inputs.yml'
 SNAPSHOT_RUN = 'scripts/check_action_snapshot.py tests/docs/action_inputs_snapshot.json'
 
 
 def _workflow() -> dict[object, object]:
-    return yaml_mapping(yaml.safe_load(WORKFLOW.read_text(encoding='utf-8')))
+    return yaml_mapping(yaml.safe_load(WORKFLOW_PATH.read_text(encoding='utf-8')))
 
 
 def _triggers() -> JsonObject:

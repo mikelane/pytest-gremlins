@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCS_ROOT = REPO_ROOT / 'docs'
-SNAPSHOT = Path(__file__).resolve().parent / 'action_inputs_snapshot.json'
+SNAPSHOT_PATH = Path(__file__).resolve().parent / 'action_inputs_snapshot.json'
 COOKBOOK_CHECKER = REPO_ROOT / 'scripts' / 'check_action_cookbook.py'
 
 ONE_STEP = """\
@@ -139,7 +139,7 @@ def _read(page: Path) -> str:
 
 
 def _snapshot() -> JsonObject:
-    return json_object(json.loads(_read(SNAPSHOT)))
+    return json_object(json.loads(_read(SNAPSHOT_PATH)))
 
 
 def _snapshot_inputs() -> dict[str, str]:
