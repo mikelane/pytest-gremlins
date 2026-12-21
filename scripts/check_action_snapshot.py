@@ -1,23 +1,50 @@
 #!/usr/bin/env python3
-"""Action snapshot check: compare the committed snapshot of the action's inputs with its latest release."""
+"""Action snapshot check: compare the committed snapshot of the action's inputs with its latest release.
+
+``tests/docs/action_inputs_snapshot.json`` records the input names and defaults of ``pytest-gremlins-action`` and
+the release tag they came from. ``tests/docs/test_action_inputs_documented.py`` checks the docs against it. This
+script asks GitHub for the action's latest release, reads ``action.yml`` at that tag, and compares its inputs with
+the snapshot, so a new action release whose inputs changed prompts a docs update here. A newer tag with the same
+inputs is a match.
+
+Usage: ``check_action_snapshot.py SNAPSHOT``. Reads ``GITHUB_TOKEN`` (a read-only token is enough).
+
+Exit codes: 0 when the inputs match, 1 when they differ (each difference is printed on stdout with a ``DIFF:``
+prefix), 2 when the check could not run (no token, API errors, malformed answers, an unreadable snapshot; the reason
+is printed on stderr). Exit 2 is never a difference.
+"""
 
 from __future__ import annotations
 
+import argparse
 import base64
 import binascii
 from dataclasses import dataclass
 import json
+import os
+from pathlib import Path
 import re
-from typing import TYPE_CHECKING, TypeGuard
+import sys
+from typing import (
+    TYPE_CHECKING,
+    TypeGuard,
+)
 
-from check_action_cookbook import parse_action
-from check_ci_passed import CannotCheckError
+from check_action_cookbook import (
+    ParseError,
+    parse_action,
+)
+from check_ci_passed import (
+    CannotCheckError,
+    github_fetcher,
+)
 
 if TYPE_CHECKING:
     from check_ci_passed import Fetch
 
 VERSION_TAG = re.compile(r'v\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.]+)?')
 WHITESPACE = re.compile(r'\s+')
+DIFF_PREFIX = 'DIFF: '
 
 
 @dataclass(frozen=True)
@@ -97,3 +124,52 @@ def compare_inputs(snapshot: dict[str, str], release: dict[str, str]) -> list[st
             if snapshot[name] != release[name]
         ),
     ]
+
+
+def _github_token() -> str:
+    token = os.environ.get('GITHUB_TOKEN', '')
+    if not token:
+        raise CannotCheckError('GITHUB_TOKEN is not set')
+    return token
+
+
+def _read_snapshot(path: Path) -> Snapshot:
+    try:
+        return parse_snapshot(path.read_text(encoding='utf-8'))
+    except (OSError, UnicodeDecodeError) as error:
+        raise CannotCheckError(f'cannot read the snapshot {path}: {error}') from error
+
+
+def _report_differences(snapshot: Snapshot, release: ReleaseInputs, differences: list[str]) -> None:
+    print(
+        f'The inputs of {snapshot.action} at its latest release ({release.tag}) differ from the snapshot '
+        f'({snapshot.tag}). Update the docs that use the action, then the snapshot:'
+    )
+    for line in differences:
+        print(f'{DIFF_PREFIX}{line}')
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point; returns the process exit code."""
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('snapshot', type=Path, help='path to the committed snapshot JSON')
+    args = parser.parse_args(argv)
+    try:
+        snapshot = _read_snapshot(args.snapshot)
+        release = latest_release_inputs(github_fetcher(_github_token()), snapshot.action)
+    except (CannotCheckError, ParseError) as error:
+        print(f'could not check the action snapshot: {error}', file=sys.stderr)
+        return 2
+    except Exception as error:  # exit 2 must never be confused with a difference (exit 1)
+        print(f'could not check the action snapshot: unexpected {type(error).__name__}: {error}', file=sys.stderr)
+        return 2
+    differences = compare_inputs(snapshot.inputs, release.inputs)
+    if differences:
+        _report_differences(snapshot, release, differences)
+        return 1
+    print(f'The snapshot ({snapshot.tag}) matches the inputs of the latest release ({release.tag}).')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
