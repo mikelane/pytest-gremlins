@@ -429,7 +429,10 @@ class WorkerPool:
             caller_future=Future(),
         )
         self._jobs[gremlin_id] = job
-        job.caller_future.add_done_callback(lambda _settled_future: self._settled_ids.append(gremlin_id))
+        # The callback must not refer to the pool: the pool holds the job, so that would be a reference cycle, and the
+        # semaphores of the start-report queue would wait for the cyclic garbage collector (#1262).
+        settled_ids = self._settled_ids
+        job.caller_future.add_done_callback(lambda _settled_future: settled_ids.append(gremlin_id))
         self._dispatch(job)
         return job.caller_future
 
