@@ -45,8 +45,9 @@ _MARKER_START = re.compile(r'^\s*<!--\s*recipe\b')
 _FENCE = re.compile(r'^(?P<indent>\s*)(?P<marker>`{3,}|~{3,})(?P<info>.*)$')
 _EXIT_CODE = re.compile(r'^exit=(?P<code>\d+)$')
 _SHELL_OPERATORS = frozenset({'&&', '||', '|', ';', '>', '>>', '<'})
-_PLACEHOLDER_PROJECT = re.compile(r'/path/to/[^/\s]+')
+_PAGE_PROJECT_PATH = re.compile(r'/path/to/[^/\s]+')
 _DURATION = re.compile(r'\bin \d+(?:\.\d+)?s\b')
+_DURATION_PLACEHOLDER = 'in <t>'
 _PROJECT_PLACEHOLDER = '<project>'
 
 # A hang guard for one command, far above any recipe's real run time.
@@ -250,7 +251,7 @@ def first_missing_line(shown: tuple[str, ...], printed: str, project: str) -> st
     """
     printed_lines = iter(_normalized_printed(line, project) for line in printed.splitlines())
     for line in shown:
-        wanted = _whole_words(_DURATION.sub('in <t>', _PLACEHOLDER_PROJECT.sub(_PROJECT_PLACEHOLDER, line)))
+        wanted = _whole_words(_DURATION.sub(_DURATION_PLACEHOLDER, _PAGE_PROJECT_PATH.sub(_PROJECT_PLACEHOLDER, line)))
         if not any(wanted.search(candidate) for candidate in printed_lines):
             return line
     return None
@@ -261,13 +262,14 @@ def _whole_words(text: str) -> re.Pattern[str]:
 
 
 def _normalized_printed(line: str, project: str) -> str:
-    with_forward_slashes = line.replace('\\', '/')
-    return _DURATION.sub('in <t>', with_forward_slashes.replace(project.replace('\\', '/'), _PROJECT_PLACEHOLDER))
+    with_placeholder = line.replace('\\', '/').replace(project.replace('\\', '/'), _PROJECT_PLACEHOLDER)
+    return _DURATION.sub(_DURATION_PLACEHOLDER, with_placeholder)
 
 
 def recipe_environment(requirements: Path, venv: Path) -> str:
     """Create a virtual environment with this checkout of pytest-gremlins and ``requirements``; return its python."""
-    subprocess.run(['uv', 'venv', str(venv), '--quiet', '--python', sys.executable], check=True)  # noqa: S607
+    create = ['uv', 'venv', str(venv), '--quiet', '--python', sys.executable]
+    subprocess.run(create, check=True, timeout=COMMAND_TIMEOUT_SECONDS)
     python = venv / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
     install = ['uv', 'pip', 'install', '--quiet', '--python', str(python), '-e', str(REPO_ROOT)]
     subprocess.run([*install, '-r', str(requirements)], check=True, timeout=COMMAND_TIMEOUT_SECONDS)
