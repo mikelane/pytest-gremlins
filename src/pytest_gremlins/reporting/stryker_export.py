@@ -257,11 +257,12 @@ class StrykerExporter:
         for file_path, results in results_by_file.items():
             source = self._source_reader(file_path)
             source_lines = LINE_BREAK.split(source) if source else []
-            files[relative_to_project_root(file_path, self._project_root)] = {
-                'language': 'python',
-                'source': source,
-                'mutants': [self._build_mutant(r, source_lines) for r in results],
-            }
+            mutants = [self._build_mutant(r, source_lines) for r in results]
+            key = relative_to_project_root(file_path, self._project_root)
+            if key in files:
+                files[key]['mutants'].extend(mutants)
+            else:
+                files[key] = {'language': 'python', 'source': source, 'mutants': mutants}
         return files
 
     def _build_mutant(self, result: GremlinResult, source_lines: list[str]) -> StrykerMutant:
