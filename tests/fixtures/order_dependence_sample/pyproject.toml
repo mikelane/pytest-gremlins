@@ -1,0 +1,13 @@
+# A fixed project with one gremlin a test really kills and one whose selected test fails only because of shared
+# state another test sets up (#1288). Its own config makes it the rootdir, so the repository's pytest settings and
+# conftest files never reach it. Test files are named check_*.py so the repository's own run does not collect them.
+[tool.pytest.ini_options]
+python_files = ["check_*.py"]
+test_categories_enforcement = "disabled"
+addopts = ["-p", "no:cacheprovider"]
+
+[tool.pytest-gremlins]
+paths = ["sample.py"]
+operators = ["arithmetic", "comparison"]
+report = "json"
+mutant_timeout = 8

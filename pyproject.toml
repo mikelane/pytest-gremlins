@@ -249,7 +249,11 @@ extra-paths = ["src", ".", "tests", "scripts"]
 # at runtime. The recipe fixtures are users' projects for the cookbook recipe tests: their imports resolve only in the
 # copy each test runs.
 [tool.ty.src]
-exclude = ["tests/fixtures/verdict_sample", "tests/fixtures/recipes"]
+exclude = [
+    "tests/fixtures/verdict_sample",
+    "tests/fixtures/order_dependence_sample",
+    "tests/fixtures/recipes",
+]
 
 [tool.ty.rules]
 all = "error"
