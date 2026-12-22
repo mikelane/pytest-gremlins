@@ -12,7 +12,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pytest_gremlins import api
-from pytest_gremlins.parallel.exit_codes import UNKNOWN_KILLING_TEST
+from pytest_gremlins.parallel.exit_codes import (
+    COLLECTION_KILLING_TEST,
+    UNKNOWN_KILLING_TEST,
+)
 from pytest_gremlins.plugin import (
     GremlinSession,
     _session_for,
@@ -73,9 +76,13 @@ def _validate_plan_entries(entries: Sequence[api.GremlinPlan], gremlin_session: 
                 )
 
 
+# Internal labels that stand in for a killing test; neither is a test node id.
+_INTERNAL_KILLING_TEST_LABELS = frozenset({UNKNOWN_KILLING_TEST, COLLECTION_KILLING_TEST})
+
+
 def _outcome_of(result: GremlinResult) -> api.GremlinOutcome:
-    """Map one internal result to its public outcome; the internal unknown-killer label becomes ``None``."""
-    killing_test = None if result.killing_test == UNKNOWN_KILLING_TEST else result.killing_test
+    """Map one internal result to its public outcome; the internal killer labels become ``None``."""
+    killing_test = None if result.killing_test in _INTERNAL_KILLING_TEST_LABELS else result.killing_test
     return api.GremlinOutcome(
         gremlin_id=result.gremlin.gremlin_id,
         verdict=result.status.value,

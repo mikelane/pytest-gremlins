@@ -13,7 +13,10 @@ from pytest_gremlins._api_plugin import (
     _outcome_of,
 )
 from pytest_gremlins.instrumentation.gremlin import Gremlin
-from pytest_gremlins.parallel.exit_codes import UNKNOWN_KILLING_TEST
+from pytest_gremlins.parallel.exit_codes import (
+    COLLECTION_KILLING_TEST,
+    UNKNOWN_KILLING_TEST,
+)
 from pytest_gremlins.plugin import GremlinSession
 from pytest_gremlins.reporting.results import (
     GremlinResult,
@@ -47,6 +50,7 @@ class DescribeOutcomeOf:
         ('internal_killing_test', 'expected'),
         [
             pytest.param(UNKNOWN_KILLING_TEST, None, id='unknown-label-becomes-none'),
+            pytest.param(COLLECTION_KILLING_TEST, None, id='collection-label-becomes-none'),
             pytest.param('calc_test.py::test_add', 'calc_test.py::test_add', id='named-test-passes-through'),
             pytest.param(None, None, id='none-stays-none'),
         ],
