@@ -1,6 +1,10 @@
 # API Reference
 
-This section documents the complete public API of pytest-gremlins, a fast-first mutation testing plugin for pytest.
+This section describes how pytest-gremlins is built, module by module. Only `pytest_gremlins.api` is a supported
+public API; see [Python API](../guide/api.md) and the [Compatibility Policy](../guide/compatibility.md). Every other
+module here is internal and can change in any release.
+
+pytest-gremlins is a fast-first mutation testing plugin for pytest.
 
 ## Architecture Overview
 
@@ -22,6 +26,8 @@ pytest_gremlins/
 ├── __init__.py           # Package info, version
 ├── config.py             # Configuration loading
 ├── plugin.py             # pytest plugin hooks
+├── api.py                # The supported Python API (see the Python API guide)
+├── _api_plugin.py        # Private plumbing behind api.run
 ├── addopts.py            # Splits PYTEST_ADDOPTS and addopts strings
 ├── argument_files.py     # Expands @file command-line arguments
 ├── ast_copy.py           # Iterative AST copy of any depth
