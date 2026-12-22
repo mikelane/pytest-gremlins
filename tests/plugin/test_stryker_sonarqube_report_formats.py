@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -49,10 +48,6 @@ def _run_gremlins_with_report_format(
 
 def _report_path(pytester: pytest.Pytester, report_filename: str) -> Path:
     return pytester.path / 'coverage' / 'gremlins' / report_filename
-
-
-def _read_report(pytester: pytest.Pytester, report_filename: str) -> dict[str, Any]:
-    return json.loads(_report_path(pytester, report_filename).read_text())
 
 
 @pytest.mark.small
@@ -118,8 +113,8 @@ class DescribeReportFormatsInPyproject:
 
         result.stdout.fnmatch_lines([f'Stryker report written to: *{_STRYKER_FILENAME}'])
         result.stdout.fnmatch_lines([f'SonarQube report written to: *{_SONARQUBE_FILENAME}'])
-        assert 'files' in _read_report(pytester_with_markers, _STRYKER_FILENAME)
-        assert 'issues' in _read_report(pytester_with_markers, _SONARQUBE_FILENAME)
+        assert 'files' in json.loads(_report_path(pytester_with_markers, _STRYKER_FILENAME).read_text())
+        assert 'issues' in json.loads(_report_path(pytester_with_markers, _SONARQUBE_FILENAME).read_text())
 
     def it_lets_the_command_line_override_pyproject(self, pytester_with_markers: pytest.Pytester) -> None:
         pytester_with_markers.makepyprojecttoml('[tool.pytest-gremlins]\nreport = ["stryker"]\n')
@@ -137,7 +132,7 @@ class DescribeStrykerReport:
     ) -> None:
         result = _run_gremlins_with_report_format(pytester_with_markers, 'stryker')
 
-        report = _read_report(pytester_with_markers, _STRYKER_FILENAME)
+        report = json.loads(_report_path(pytester_with_markers, _STRYKER_FILENAME).read_text())
         assert list(report['files']) == ['sample.py']
         mutants = report['files']['sample.py']['mutants']
         assert len(mutants) == 2
@@ -156,7 +151,7 @@ class DescribeSonarQubeReport:
     ) -> None:
         result = _run_gremlins_with_report_format(pytester_with_markers, 'sonarqube')
 
-        issues = _read_report(pytester_with_markers, _SONARQUBE_FILENAME)['issues']
+        issues = json.loads(_report_path(pytester_with_markers, _SONARQUBE_FILENAME).read_text())['issues']
         assert issues
         assert {issue['primaryLocation']['filePath'] for issue in issues} == {'sample.py'}
         assert len(issues) == 1
@@ -171,9 +166,9 @@ class DescribeCombinedReports:
     def it_writes_all_three_files_and_announces_them_in_order(self, pytester_with_markers: pytest.Pytester) -> None:
         result = _run_gremlins_with_report_format(pytester_with_markers, 'json,stryker,sonarqube')
 
-        assert 'results' in _read_report(pytester_with_markers, _JSON_FILENAME)
-        assert 'files' in _read_report(pytester_with_markers, _STRYKER_FILENAME)
-        assert 'issues' in _read_report(pytester_with_markers, _SONARQUBE_FILENAME)
+        assert 'results' in json.loads(_report_path(pytester_with_markers, _JSON_FILENAME).read_text())
+        assert 'files' in json.loads(_report_path(pytester_with_markers, _STRYKER_FILENAME).read_text())
+        assert 'issues' in json.loads(_report_path(pytester_with_markers, _SONARQUBE_FILENAME).read_text())
         result.stdout.fnmatch_lines(
             [
                 f'JSON report written to: *{_JSON_FILENAME}',
