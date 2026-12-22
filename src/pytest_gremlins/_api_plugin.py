@@ -50,6 +50,8 @@ def _validated_entries(entries: Sequence[api.GremlinPlan], gremlin_session: Grem
     known_gremlins = {gremlin.gremlin_id for gremlin in gremlin_session.gremlins}
     seen: set[str] = set()
     for entry in entries:
+        if not isinstance(entry, api.GremlinPlan):
+            raise api.PlanError(f'the plan returned {entry!r}, which is not a GremlinPlan')
         if entry.gremlin_id not in known_gremlins:
             raise api.PlanError(f'the plan names gremlin {entry.gremlin_id!r}, which is not in the inventory')
         if entry.gremlin_id in seen:

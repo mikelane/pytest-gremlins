@@ -27,6 +27,11 @@ def plan(inventory):
     return [api.GremlinPlan(inventory.gremlins[0].gremlin_id, tests=('test_calc.py::test_missing',))]
 """
 
+BARE_ID = """
+def plan(inventory):
+    return [inventory.gremlins[0].gremlin_id]
+"""
+
 EMPTY_PLAN = """
 def plan(inventory):
     return []
@@ -41,6 +46,7 @@ class DescribePlanError:
             pytest.param(UNKNOWN_GREMLIN, "'no_such_gremlin', which is not in the inventory", id='unknown-gremlin'),
             pytest.param(DUPLICATE_GREMLIN, 'more than once', id='duplicate-gremlin'),
             pytest.param(EMPTY_TESTS, 'an empty test list', id='empty-tests'),
+            pytest.param(BARE_ID, 'which is not a GremlinPlan', id='not-a-gremlin-plan'),
             pytest.param(UNKNOWN_TEST, "'test_calc.py::test_missing', which was not collected", id='unknown-test'),
         ],
     )
