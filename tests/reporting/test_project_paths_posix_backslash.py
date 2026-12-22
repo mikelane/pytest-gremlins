@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -33,5 +34,5 @@ class DescribeRelativeToProjectRootWithAnEmptyPath:
     def it_returns_an_empty_path_unchanged_without_a_root(self, root: str | None) -> None:
         assert relative_to_project_root('', root) == ''
 
-    def it_returns_an_empty_path_unchanged_against_an_absolute_root(self) -> None:
-        assert relative_to_project_root('', '/p') == ''
+    def it_returns_an_empty_path_unchanged_against_an_absolute_root(self, tmp_path: Path) -> None:
+        assert relative_to_project_root('', str(tmp_path)) == ''
