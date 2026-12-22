@@ -5,7 +5,8 @@ def test_add_sums_its_arguments() -> None:
     assert sample.add(2, 3) == 5
 
 
-def test_a_limit_can_be_set() -> None:
+# Asserts nothing: it exists only to create the state the next test reads.
+def test_it_sets_the_limit_for_the_next_test() -> None:
     sample.set_limit(10)
 
 

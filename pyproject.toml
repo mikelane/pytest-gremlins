@@ -244,8 +244,8 @@ skips = [
 python-version = "3.11"
 extra-paths = ["src", ".", "tests", "scripts"]
 
-# verdict_sample is its own project (its pyproject.toml makes it the rootdir), so its `sample` module stays off the
-# repository's import roots; putting it there would let any `import sample` in src or tests resolve, which it does not
+# verdict_sample and order_dependence_sample are each their own project (their pyproject.toml makes them the rootdir),
+# so their `sample` modules stay off the repository's import roots; putting it there would let any `import sample` in src or tests resolve, which it does not
 # at runtime. The recipe fixtures are users' projects for the cookbook recipe tests: their imports resolve only in the
 # copy each test runs.
 [tool.ty.src]
