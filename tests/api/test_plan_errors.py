@@ -60,4 +60,7 @@ class DescribePlanError:
     def it_accepts_a_plan_that_runs_nothing(self, pytester_with_markers: pytest.Pytester) -> None:
         reply = run_api(pytester_with_markers, EMPTY_PLAN)
 
-        assert (reply.error, reply.gremlin_ids != (), reply.outcomes) == ('', True, ())
+        assert reply.error == ''
+        assert reply.exit_code == 0
+        assert len(reply.gremlin_ids) == 3
+        assert reply.outcomes == ()

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import (
     dataclass,
-    field,
 )
 import json
 import sys
@@ -96,10 +95,10 @@ class Reply:
     error: str = ''
     message: str = ''
     output: str = ''
-    outcome_ids: tuple[str, ...] = field(init=False, default=())
 
-    def __post_init__(self) -> None:
-        object.__setattr__(self, 'outcome_ids', tuple(outcome.gremlin_id for outcome in self.outcomes))
+    @property
+    def outcome_ids(self) -> tuple[str, ...]:
+        return tuple(outcome.gremlin_id for outcome in self.outcomes)
 
     def verdicts(self) -> dict[str, str]:
         return {outcome.gremlin_id: outcome.verdict for outcome in self.outcomes}

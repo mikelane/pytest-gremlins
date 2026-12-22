@@ -69,7 +69,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'addopts.py': '05843979478c59fc70ab4ed4fbbe14567a8220feab7748d528d9ac2b623b1525',  # pragma: allowlist secret
     # --
-    'api.py': '502d4b5f12d3754dc5c32f2c37df2c190fdd5c5381c0237a66fae0b38450c545',  # pragma: allowlist secret
+    'api.py': '4dde1faa119b2924a81efffc2ac5b64844761bab7a7638f3ffc0967fdf50047e',  # pragma: allowlist secret
     # --
     'argument_files.py': '1bd1374b822df8936a6967d37d38c95b04ba7b325d0cbceb677c4e32f6ecf2a6',  # pragma: allowlist secret
     # --

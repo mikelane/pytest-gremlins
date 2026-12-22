@@ -84,8 +84,17 @@ class DescribeApiKeySuffix:
     def it_is_empty_for_a_command_line_run(self) -> None:
         assert _api_key_suffix(self.GREMLIN, ['calc.py::test_a'], GremlinSession()) == ''
 
-    def it_is_empty_when_the_api_names_neither_tests_nor_a_namespace(self) -> None:
-        assert _api_key_suffix(self.GREMLIN, ['calc.py::test_a'], GremlinSession(explicit_selections={})) == ''
+    def it_is_empty_when_the_plan_named_tests_only_for_another_gremlin(self) -> None:
+        session = GremlinSession(explicit_selections={'calc_1a2b_g002': ('calc.py::test_a',)})
+
+        assert _api_key_suffix(self.GREMLIN, ['calc.py::test_a'], session) == ''
+
+    def it_holds_only_the_namespace_digest_when_the_plan_left_the_tests_open(self) -> None:
+        session = GremlinSession(cache_key_namespace='review-a')
+
+        suffix = _api_key_suffix(self.GREMLIN, ['calc.py::test_a'], session)
+
+        assert re.fullmatch(r'ns=[0-9a-f]+', suffix)
 
     def it_digests_the_ordered_selection_when_the_plan_named_the_tests(self) -> None:
         session = GremlinSession(explicit_selections={'calc_1a2b_g001': ('calc.py::test_a', 'calc.py::test_b')})

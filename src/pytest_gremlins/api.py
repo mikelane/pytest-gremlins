@@ -20,8 +20,6 @@ from typing import (
 
 import pytest
 
-from pytest_gremlins import _api_plugin
-
 if TYPE_CHECKING:
     from collections.abc import (
         Callable,
@@ -65,7 +63,12 @@ class GremlinInfo:
 
 @dataclass(frozen=True)
 class SkippedFile:
-    """A target file the run could not instrument, and why."""
+    """A target file the run could not instrument, and why.
+
+    Attributes:
+        path: The target file that was left out.
+        reason: Why instrumenting it failed.
+    """
 
     path: str
     reason: str
@@ -156,7 +159,12 @@ def run(
 
     Raises:
         PlanError: ``plan`` returned an unknown or repeated gremlin id, an unknown test, or an empty test list.
+        Exception: Whatever ``plan`` itself raised, re-raised unchanged once the pytest run it cut short has ended.
     """
+    # Imported here, not at the top: _api_plugin imports this module for its types, and this module stays the leaf
+    # of that pair, so importing the public types never loads the mutation plugin.
+    from pytest_gremlins import _api_plugin  # noqa: PLC0415
+
     api_plugin = _api_plugin.ApiPlugin(plan, cache_namespace)
     exit_code = pytest.main([*pytest_args, '--gremlins'], plugins=[api_plugin, *plugins])
     api_plugin.raise_plan_failure()

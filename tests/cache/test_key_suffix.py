@@ -49,6 +49,8 @@ class DescribeCacheKeySuffix:
 
         assert cache.get_cached_result('g001', 'src_hash', TEST_HASHES, key_suffix='sel=xyz') is None
         assert cache.get_cached_result('g001', 'src_hash', TEST_HASHES) is None
+        # The entry was written: the suffix it was cached under still finds it.
+        assert cache.get_cached_result('g001', 'src_hash', TEST_HASHES, key_suffix='sel=abc') is not None
 
     def it_hits_a_verdict_cached_under_the_same_suffix(self, cache: IncrementalCache) -> None:
         cache.cache_result_deferred(
