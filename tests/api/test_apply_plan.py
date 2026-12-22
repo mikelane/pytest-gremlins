@@ -8,9 +8,17 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pytest_gremlins import api
-from pytest_gremlins._api_plugin import ApiPlugin
+from pytest_gremlins._api_plugin import (
+    ApiPlugin,
+    _outcome_of,
+)
 from pytest_gremlins.instrumentation.gremlin import Gremlin
+from pytest_gremlins.parallel.exit_codes import UNKNOWN_KILLING_TEST
 from pytest_gremlins.plugin import GremlinSession
+from pytest_gremlins.reporting.results import (
+    GremlinResult,
+    GremlinResultStatus,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -31,6 +39,29 @@ def _gremlin(gremlin_id: str, *, pardoned: bool = False, pardon_reason: str | No
         pardoned=pardoned,
         pardon_reason=pardon_reason,
     )
+
+
+@pytest.mark.small
+class DescribeOutcomeOf:
+    @pytest.mark.parametrize(
+        ('internal_killing_test', 'expected'),
+        [
+            pytest.param(UNKNOWN_KILLING_TEST, None, id='unknown-label-becomes-none'),
+            pytest.param('calc_test.py::test_add', 'calc_test.py::test_add', id='named-test-passes-through'),
+            pytest.param(None, None, id='none-stays-none'),
+        ],
+    )
+    def it_reports_a_killing_test_only_when_the_run_knows_one(
+        self, internal_killing_test: str | None, expected: str | None
+    ) -> None:
+        result = GremlinResult(
+            gremlin=_gremlin('g001'),
+            status=GremlinResultStatus.ZAPPED,
+            killing_test=internal_killing_test,
+            selected_tests=[ADD_TEST],
+        )
+
+        assert _outcome_of(result) == api.GremlinOutcome('g001', 'zapped', expected, (ADD_TEST,))
 
 
 def _session() -> GremlinSession:

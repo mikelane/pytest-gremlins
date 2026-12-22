@@ -90,7 +90,7 @@ class Reply:
     exit_code: int = 0
     gremlin_ids: tuple[str, ...] = ()
     skipped_files: tuple[tuple[str, str], ...] = ()
-    test_ids: tuple[str, ...] = ()
+    tests: tuple[str, ...] = ()
     outcomes: tuple[Outcome, ...] = ()
     error: str = ''
     message: str = ''
@@ -140,7 +140,7 @@ def run_api(
         output=output,
         gremlin_ids=tuple(inventory['gremlin_ids']) if inventory else (),
         skipped_files=tuple((path, reason) for path, reason in inventory['skipped_files']) if inventory else (),
-        test_ids=tuple(inventory['tests']) if inventory else (),
+        tests=tuple(inventory['tests']) if inventory else (),
         outcomes=tuple(
             Outcome(item['gremlin_id'], item['verdict'], item['killing_test'], tuple(item['tests']))
             for item in parsed['outcomes']

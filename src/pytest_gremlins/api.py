@@ -158,7 +158,8 @@ def run(
         The exit code, the inventory and the outcomes.
 
     Raises:
-        PlanError: ``plan`` returned an unknown or repeated gremlin id, an unknown test, or an empty test list.
+        PlanError: ``plan`` returned an entry that is not a ``GremlinPlan``, an unknown or repeated gremlin id, an
+            unknown test, or an empty test list.
         Exception: Whatever ``plan`` itself raised, re-raised unchanged once the pytest run it cut short has ended.
     """
     # Imported here, not at the top: _api_plugin imports this module for its types, and this module stays the leaf

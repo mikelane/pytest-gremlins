@@ -33,7 +33,7 @@ class DescribeRunWithoutAPlan:
         reply = run_api(pytester_with_markers)
 
         assert reply.exit_code == 0
-        assert reply.test_ids == ('test_calc.py::test_add', 'test_calc.py::test_is_adult')
+        assert reply.tests == ('test_calc.py::test_add', 'test_calc.py::test_is_adult')
 
     def it_zaps_the_mutated_operators_and_lets_the_untested_age_boundary_survive(
         self, pytester_with_markers: pytest.Pytester

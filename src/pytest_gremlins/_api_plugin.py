@@ -25,6 +25,8 @@ if TYPE_CHECKING:
         Sequence,
     )
 
+    from pytest_gremlins.reporting.results import GremlinResult
+
 
 def _inventory_of(gremlin_session: GremlinSession) -> api.Inventory:
     return api.Inventory(
@@ -69,6 +71,17 @@ def _validate_plan_entries(entries: Sequence[api.GremlinPlan], gremlin_session: 
                 raise api.PlanError(
                     f'the plan runs gremlin {entry.gremlin_id!r} against {test_id!r}, which was not collected'
                 )
+
+
+def _outcome_of(result: GremlinResult) -> api.GremlinOutcome:
+    """Map one internal result to its public outcome; the internal unknown-killer label becomes ``None``."""
+    killing_test = None if result.killing_test == UNKNOWN_KILLING_TEST else result.killing_test
+    return api.GremlinOutcome(
+        gremlin_id=result.gremlin.gremlin_id,
+        verdict=result.status.value,
+        killing_test=killing_test,
+        tests=tuple(result.selected_tests),
+    )
 
 
 class ApiPlugin:
@@ -120,12 +133,4 @@ class ApiPlugin:
         gremlin_session = _session_for(session.config)
         if gremlin_session is None:
             return
-        self.outcomes = tuple(
-            api.GremlinOutcome(
-                gremlin_id=result.gremlin.gremlin_id,
-                verdict=result.status.value,
-                killing_test=None if result.killing_test == UNKNOWN_KILLING_TEST else result.killing_test,
-                tests=tuple(result.selected_tests),
-            )
-            for result in gremlin_session.results
-        )
+        self.outcomes = tuple(_outcome_of(result) for result in gremlin_session.results)

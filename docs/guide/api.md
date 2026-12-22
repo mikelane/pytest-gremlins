@@ -72,6 +72,7 @@ def plan(inventory: api.Inventory) -> list[api.GremlinPlan]:
 `run` raises `PlanError`, before any gremlin runs, when the plan:
 
 - names a gremlin id that is not in the inventory,
+- returns an entry that is not a `GremlinPlan`, such as a bare gremlin id string,
 - names the same gremlin twice,
 - gives an entry an empty `tests` tuple, since a gremlin with no tests cannot be judged, or
 - names a test that was not collected.
