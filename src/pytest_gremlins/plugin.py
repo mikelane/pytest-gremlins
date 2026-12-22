@@ -390,6 +390,8 @@ class GremlinSession:
             run strip them (see :func:`pytest_gremlins.xdist_options.addopts_without_xdist`).
         doctest_ini_overrides: The session's resolved doctest ini values as ``-o key=value`` argument pairs,
             passed as top-level arguments because pytest before 9.1 ignores a ``-o`` nested in ``addopts`` (#719).
+        selection_hook: Called once the baseline is green and the gremlins are known, before the pre-scan, so
+            :mod:`pytest_gremlins.api` can narrow and order what runs. ``None`` for a command-line run.
         config_file_options: ``-c`` with the session's config file, and its rootdir and ``confcutdir``, so gremlin
             runs and the coverage pre-scan read the config the session read (#951, #1023).
     """
@@ -465,13 +467,13 @@ class GremlinSession:
     collection_errors: int = 0
     baseline_aborted: bool = False
     baseline_failed_test_ids: set[str] = field(default_factory=set)
+    selection_hook: collections.abc.Callable[[GremlinSession], None] | None = None
 
 
 _gremlin_session: GremlinSession | None = None
 _displaced_session_key = pytest.StashKey[GremlinSession | None]()
 _own_session_key = pytest.StashKey[GremlinSession]()
 _notice_handler_key = pytest.StashKey[TerminalNoticeHandler]()
-_selection_hook_key = pytest.StashKey[collections.abc.Callable[[GremlinSession], None]]()
 _configured_configs: list[pytest.Config] = []
 
 
@@ -2793,9 +2795,8 @@ def _run_gremlins_after_baseline(session: pytest.Session, exitstatus: int) -> No
     if gremlin_session.xdist_active:
         _rebuild_state_from_xdist_workers(session, gremlin_session, rootdir)
 
-    selection_hook = config.stash.get(_selection_hook_key, None)
-    if selection_hook is not None:
-        selection_hook(gremlin_session)
+    if gremlin_session.selection_hook is not None:
+        gremlin_session.selection_hook(gremlin_session)
 
     if not gremlin_session.gremlins:
         if gremlin_session.explain_gremlin_id is not None:

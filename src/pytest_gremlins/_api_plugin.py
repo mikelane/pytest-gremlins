@@ -1,7 +1,7 @@
 """Private plumbing behind :func:`pytest_gremlins.api.run`.
 
 ``api.run`` registers an :class:`ApiPlugin` with the pytest run it starts. The plugin hands the mutation plugin one
-callback through ``config.stash``; the mutation plugin calls it once the baseline is green and the gremlins are known.
+callback on the gremlin session; the mutation plugin calls it once the baseline is green and the gremlins are known.
 Nothing here is public API.
 """
 
@@ -14,7 +14,6 @@ import pytest
 from pytest_gremlins import api
 from pytest_gremlins.plugin import (
     GremlinSession,
-    _selection_hook_key,
     _session_for,
 )
 
@@ -58,8 +57,10 @@ class ApiPlugin:
         self.inventory: api.Inventory | None = None
         self.outcomes: tuple[api.GremlinOutcome, ...] = ()
 
-    def pytest_configure(self, config: pytest.Config) -> None:
-        config.stash[_selection_hook_key] = self._record_inventory
+    def pytest_sessionstart(self, session: pytest.Session) -> None:
+        gremlin_session = _session_for(session.config)
+        if gremlin_session is not None:
+            gremlin_session.selection_hook = self._record_inventory
 
     def _record_inventory(self, gremlin_session: GremlinSession) -> None:
         self.inventory = _inventory_of(gremlin_session)
