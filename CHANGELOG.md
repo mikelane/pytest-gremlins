@@ -5,6 +5,58 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.18.0 (2026-12-22)
+
+**`--gremlin-report` can now write a Stryker mutation-testing report and a SonarQube generic issue file directly, so
+neither needs a hand-written conversion step.**
+
+(cache kept: the guarded files changed only in report paths, error and report wording, docstrings, the removal of
+unused classes and when pool semaphores are freed; no verdict or cache key changes)
+
+### Upgrade notes
+
+### Feature
+
+- **Stryker and SonarQube reports from a run.** `--gremlin-report` and the `report` key in `pyproject.toml` accept
+  `stryker` and `sonarqube`. They write `coverage/gremlins/stryker-mutation-report.json` and
+  `coverage/gremlins/sonarqube-issues.json` next to the other reports, with file paths relative to the project
+  root. If either file cannot be written, the run says so and still writes the other reports. (#1245, #1290)
+  [docs](guide/reports.md#writing-the-report-from-a-run)
+  [docs](guide/reports.md#sonarqube-export)
+  [docs](guide/configuration.md)
+- **A custom operator's `description` now shows in reports.** When its `get_description()` is missing or gives no
+  usable text, a custom gremlin's report text now reads the operator's `description` before falling back to
+  `<name> mutation`. (#1246, #1273)
+  [docs](guide/extensibility.md#method-details)
+
+### Fix
+
+- **`SonarQubeExporter` garbled paths in a sibling directory.** A file in a directory that shares the project root's
+  prefix (`/a/proj2` under `/a/proj`) lost part of its path, and symlinked paths were not made relative. Both now use
+  the same whole-component rule as the new Stryker report. (#1290)
+  [docs](guide/reports.md#using-sonarqubeexporter)
+- **An unknown `--gremlin-operators` name now says where a custom operator must be registered.** A custom operator
+  registered in a `conftest.py` that pytest loads only during collection is not known yet when operator names are
+  checked, so the run exits with code 4. The error now names the places where registration works. (#1247, #1274)
+  [docs](guide/extensibility.md#registration)
+- **Fewer `resource_tracker` errors on macOS with parallel runs.** The worker pool no longer leaves its semaphores to
+  the cyclic garbage collector, which could finalize them at an awkward moment. (#1262, #1266)
+  (no docs: frees resources sooner and changes no documented behavior)
+
+### Internal
+
+- Removed the unused `DistributionStrategy`, `RoundRobinDistribution` and `WeightedDistribution` classes from
+  `pytest_gremlins.parallel.distribution`. The plugin never used them, and no Python API is public. (#1272)
+- CI runs the cookbook recipes (#1260, #1265, #1270), flags drift between the documented action inputs and the
+  action's latest release (#1259), and keeps the framework recipe tests out of the release gate (#1269).
+- pip-audit ignores Pillow CVE-2026-137940, which affects only the docs toolchain, until a fix ships (#1291, #1292).
+- The docs-freshness review now searches every page that mentions a changed behavior (#1256).
+
+### Documentation
+
+- Gremlin id examples use real hashes and full ids (#1268).
+- Fixed the cookbook recipe YAML, the API key header and the pytest-cov check (#1264).
+
 ## v1.17.1 (2026-12-20)
 
 **When a baseline test is too slow for its gremlins' timeouts to be confirmed, pytest-gremlins now says so before any
