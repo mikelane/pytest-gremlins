@@ -32,11 +32,6 @@ from pytest_gremlins.parallel.pool_config import PoolConfig
 from pytest_gremlins.parallel.persistent_pool import PersistentWorkerPool
 from pytest_gremlins.parallel.batch_executor import BatchExecutor
 from pytest_gremlins.parallel.aggregator import ResultAggregator
-from pytest_gremlins.parallel.distribution import (
-    DistributionStrategy,
-    RoundRobinDistribution,
-    WeightedDistribution,
-)
 ```
 
 ---
@@ -358,90 +353,6 @@ results = aggregator.get_results()
 print(f'Zapped: {aggregator.zapped_count}')
 print(f'Survived: {aggregator.survived_count}')
 ```
-
----
-
-## Distribution Strategies
-
-Strategies for distributing gremlins across workers.
-
-!!! note "The plugin does not use these strategies"
-    Nothing in the plugin calls `RoundRobinDistribution` or `WeightedDistribution`. `WorkerPool` submits each
-    gremlin to a shared process pool, and idle workers pull the next one. The classes are a library API you can
-    call yourself.
-
-### DistributionStrategy Protocol
-
-::: pytest_gremlins.parallel.distribution.DistributionStrategy
-    options:
-      show_root_heading: true
-      show_source: true
-
-### RoundRobinDistribution
-
-Simple round-robin assignment.
-
-::: pytest_gremlins.parallel.distribution.RoundRobinDistribution
-    options:
-      show_root_heading: true
-      show_source: true
-
-```python
-from pytest_gremlins.instrumentation import transform_source
-from pytest_gremlins.parallel.distribution import RoundRobinDistribution, WeightedDistribution
-
-# Five comparison gremlins to distribute
-source = 'a = x > 1\nb = x < 2\nc = x == 3\nd = x != 4\ne = x >= 5\n'
-gremlins, _ = transform_source(source, 'm.py')
-g0, g1, g2, g3, g4 = gremlins[:5]
-
-
-def short_ids(buckets):
-    return [[g.gremlin_id.rsplit('_', 1)[-1] for g in bucket] for bucket in buckets]
-
-
-buckets = RoundRobinDistribution().distribute([g0, g1, g2, g3, g4], num_workers=3)
-print(short_ids(buckets))
-```
-
-Output:
-
-```text
-[['g001', 'g004'], ['g002', 'g005'], ['g003']]
-```
-
-Worker 0 gets the first and fourth gremlins, worker 1 the second and fifth, worker 2 the third.
-
-### WeightedDistribution
-
-Assigns each gremlin to the worker with the lowest running total of test counts.
-
-::: pytest_gremlins.parallel.distribution.WeightedDistribution
-    options:
-      show_root_heading: true
-      show_source: true
-
-`test_counts` maps a gremlin id to the number of tests that cover it. Continue the example above:
-
-```python
-test_counts = {
-    g0.gremlin_id: 100,  # Heavy
-    g1.gremlin_id: 100,  # Heavy
-    g2.gremlin_id: 10,   # Light
-    g3.gremlin_id: 10,   # Light
-}
-
-buckets = WeightedDistribution().distribute([g0, g1, g2, g3], num_workers=2, test_counts=test_counts)
-print(short_ids(buckets))
-```
-
-Output:
-
-```text
-[['g001', 'g003'], ['g002', 'g004']]
-```
-
-Each worker gets one heavy and one light gremlin, so both carry 110 tests.
 
 ---
 

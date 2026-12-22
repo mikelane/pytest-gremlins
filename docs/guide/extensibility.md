@@ -61,10 +61,10 @@ class GremlinOperator(Protocol):
 | Method         | Purpose                                                                         |
 | -------------- | ------------------------------------------------------------------------------- |
 | `name`         | Unique string identifier used in configuration and reports                      |
-| `description`  | Informational only. No report or `--help` output reads it; `get_description()` sets the report text |
+| `description`  | Report text for each gremlin when `get_description()` gives none (see the `get_description` row). Not read by `--help` |
 | `can_mutate()` | Fast check - called for every node of an offered type (see below), return `True` only for nodes you handle |
 | `mutate()`     | Generate mutation variants - called only when `can_mutate()` returns `True`     |
-| `get_description(original, mutated)` | Optional - returns the text shown for each gremlin in reports. Without it, or if it raises, or if reading it raises, or returns `None` or an empty or whitespace-only string, a custom gremlin reads `<name> mutation` |
+| `get_description(original, mutated)` | Optional - returns the text shown for each gremlin in reports. Without it, or if it raises, or if reading it raises, or returns `None` or an empty or whitespace-only string, a custom gremlin reads the operator's `description` instead. If `description` is also missing, not a string, empty or whitespace-only, or reading it raises, the gremlin reads `<name> mutation` |
 
 ### Which Nodes an Operator Is Offered
 

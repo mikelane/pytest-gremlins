@@ -378,7 +378,7 @@ class PersistentWorkerPool:
         >>> config = PoolConfig(max_workers=4, warmup=True)  # doctest: +SKIP
         >>> pool = PersistentWorkerPool.from_config(config)  # doctest: +SKIP
         >>> with pool:  # doctest: +SKIP
-        ...     future = pool.submit('g001', ['pytest'], '.', None, {})  # doctest: +SKIP
+        ...     future = pool.submit('example_3b5e_g001', ['pytest'], '.', None, {})  # doctest: +SKIP
         ...     result = future.result()  # doctest: +SKIP
     """
 
