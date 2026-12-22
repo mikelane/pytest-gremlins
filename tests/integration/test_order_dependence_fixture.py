@@ -13,7 +13,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import shutil
-from typing import cast
 
 import pytest
 
@@ -34,7 +33,7 @@ needs_confirm_kill_hook = pytest.mark.xfail(
 
 def _results(project: Path) -> list[dict[str, str]]:
     report = json.loads(Path(project, 'coverage', 'gremlins', 'gremlins.json').read_text(encoding='utf-8'))
-    return cast('list[dict[str, str]]', report['results'])
+    return [{key: str(value) for key, value in entry.items()} for entry in report['results']]
 
 
 def _statuses_by_operator(project: Path) -> dict[str, str]:
