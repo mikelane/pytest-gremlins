@@ -22,8 +22,6 @@ ORDER_DEPENDENT_OPERATOR = 'comparison'
 # The sample has exactly two gremlins, so a warm run reads both from the cache.
 CACHE_HIT_LINE = 'Cache: 2 hits, 0 misses'
 
-pytestmark = pytest.mark.usefixtures('utf8_child_output')
-
 needs_confirm_kill_hook = pytest.mark.xfail(
     raises=AssertionError,
     strict=True,
@@ -41,6 +39,7 @@ def _statuses_by_operator(project: Path) -> dict[str, str]:
 
 
 def _run_gremlins(pytester: pytest.Pytester) -> pytest.RunResult:
+    # The child inherits PYTHONIOENCODING from the autouse project fixture, which runs before cold_run and warm_run.
     # pytest.fail raises Failed, not AssertionError, so a crashed run is never mistaken for the expected xfail.
     run = pytester.runpytest_subprocess('--gremlins', '--gremlin-cache', '-p', 'no:cacheprovider')
     if run.ret != 0:
@@ -49,7 +48,8 @@ def _run_gremlins(pytester: pytest.Pytester) -> pytest.RunResult:
 
 
 @pytest.fixture(autouse=True)
-def project(pytester: pytest.Pytester) -> Path:
+def project(pytester: pytest.Pytester, utf8_child_output: None) -> Path:
+    del utf8_child_output  # requested only so the child encoding is set before any run starts
     shutil.copytree(FIXTURE_DIRECTORY, pytester.path, dirs_exist_ok=True)
     return pytester.path
 
