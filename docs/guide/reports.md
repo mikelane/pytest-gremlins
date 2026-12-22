@@ -10,7 +10,7 @@ results and take action on surviving gremlins.
 | `console` | Quick feedback, local development | Terminal output |
 | `html` | Detailed analysis, code review | `coverage/gremlins/index.html` |
 | `json` | CI integration, custom tooling | `coverage/gremlins/gremlins.json` |
-| `stryker` | Stryker Dashboard, mutation-testing-elements | `coverage/gremlins/mutation-report.json` |
+| `stryker` | Stryker Dashboard, mutation-testing-elements | `coverage/gremlins/stryker-mutation-report.json` |
 | `sonarqube` | SonarQube external issues | `coverage/gremlins/sonarqube-issues.json` |
 
 ## Console Report (Default)
@@ -947,7 +947,7 @@ format.
 
 #### Writing the report from a run
 
-Add `stryker` to `--gremlin-report` and the run writes the report to `coverage/gremlins/mutation-report.json`:
+Add `stryker` to `--gremlin-report` and the run writes the report to `coverage/gremlins/stryker-mutation-report.json`:
 
 ```bash
 pytest --gremlins --gremlin-report=stryker
@@ -955,7 +955,8 @@ pytest --gremlins --gremlin-report=json,stryker  # combine with other formats
 ```
 
 The same value works in `pyproject.toml` (`report = ["json", "stryker"]`). The file is written when the run ends, the
-same way as the JSON report, and its path is printed as `Stryker report written to: ...`.
+same way as the JSON report, and its path is printed as `Stryker report written to: ...`. File keys in the report
+are relative to the project root, as the Stryker Dashboard expects.
 
 #### Using StrykerExporter
 
@@ -1033,7 +1034,7 @@ fi
 curl -X PUT \
   -H "Content-Type: application/json" \
   -H "X-Api-Key: $STRYKER_DASHBOARD_API_KEY" \
-  --data-binary @coverage/gremlins/mutation-report.json \
+  --data-binary @coverage/gremlins/stryker-mutation-report.json \
   "https://dashboard.stryker-mutator.io/api/reports/github.com/$OWNER/$REPO/$BRANCH"
 ```
 
@@ -1096,57 +1097,9 @@ pytest --gremlins --gremlin-report=sonarqube
 sonar-scanner -Dsonar.externalIssuesReportPaths=coverage/gremlins/sonarqube-issues.json
 ```
 
-The path is printed as `SonarQube report written to: ...`. That option supersedes the recipe below, which stays for
-the cases where you want a different severity or effort estimate than the defaults (`MAJOR`, 10 minutes): the exporter
-reads only each gremlin's file, line, operator and description (and the error output of errored gremlins), so you can
-rebuild a `MutationScore` from the JSON report. Run `pytest --gremlins --gremlin-report=json` first, then this script
-from the project root:
-
-```python
-import ast
-import json
-from pathlib import Path
-
-from pytest_gremlins.instrumentation.gremlin import Gremlin
-from pytest_gremlins.reporting import (
-    GremlinResult,
-    GremlinResultStatus,
-    MutationScore,
-    SonarQubeExporter,
-)
-
-report = json.loads(Path('coverage/gremlins/gremlins.json').read_text())
-
-results = []
-for entry in report['results']:
-    stub = ast.Pass()  # the JSON report carries no AST; SonarQubeExporter never reads it
-    gremlin = Gremlin(
-        gremlin_id=entry['gremlin_id'],
-        file_path=entry['file_path'],
-        line_number=entry['line_number'],
-        original_node=stub,
-        mutated_node=stub,
-        operator_name=entry['operator'],
-        description=entry['description'],
-    )
-    results.append(
-        GremlinResult(
-            gremlin=gremlin,
-            status=GremlinResultStatus(entry['status']),
-            error_output=entry.get('error_output', ''),
-        )
-    )
-
-score = MutationScore.from_results(results)
-exporter = SonarQubeExporter(
-    project_root=str(Path.cwd()),  # strips the absolute prefix; Sonar wants paths relative to the project
-    severity='MAJOR',  # BLOCKER, CRITICAL, MAJOR, MINOR, INFO
-    effort_minutes=10,  # estimated time to fix each issue
-)
-exporter.write_report(score, Path('mutation-sonar.json'))
-```
-
-Run on a report with three survivors, it writes entries like this (trimmed):
+The path is printed as `SonarQube report written to: ...`. The run reports each survived mutant, and each errored
+gremlin that captured output, with severity `MAJOR` and a 10-minute effort estimate. It writes entries like this
+(trimmed):
 
 ```json
 {
@@ -1169,16 +1122,17 @@ Run on a report with three survivors, it writes entries like this (trimmed):
 }
 ```
 
-The JSON report holds absolute paths, so set `project_root` to the directory the scan runs from, or SonarQube will not
-match the issues to files.
+For a different `severity` or `effort_minutes`, build `SonarQubeExporter(severity=..., effort_minutes=...)` from your
+own `MutationScore` and call its `write_report`. Set `project_root` to the directory the scan runs from so the paths are
+relative; see the [`SonarQubeExporter` API reference](../api/reporting.md#sonarqubeexporter).
 
 #### SonarQube Import
 
-Add the report path to your SonarQube analysis:
+Point the analysis at the file the run wrote:
 
 ```bash
 sonar-scanner \
-  -Dsonar.externalIssuesReportPaths=mutation-sonar.json \
+  -Dsonar.externalIssuesReportPaths=coverage/gremlins/sonarqube-issues.json \
   -Dsonar.projectKey=my-project
 ```
 
@@ -1386,7 +1340,7 @@ Generate multiple formats in your CI workflow:
     pytest --gremlins --gremlin-report=json,html,stryker,sonarqube
 
 - name: Upload to Stryker Dashboard
-  run: curl -X PUT ... @coverage/gremlins/mutation-report.json
+  run: curl -X PUT ... @coverage/gremlins/stryker-mutation-report.json
 
 - name: SonarQube Scan
   run: sonar-scanner -Dsonar.externalIssuesReportPaths=coverage/gremlins/sonarqube-issues.json

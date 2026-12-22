@@ -39,7 +39,7 @@ jobs:
 
       - name: Run mutation testing
         run: |
-          pytest --gremlins --gremlin-report=json,html
+          pytest --gremlins --gremlin-report=json,html,sonarqube
 
       - name: Check mutation score threshold
         run: |
@@ -70,35 +70,6 @@ jobs:
             --data-binary @mutation-score.json \
             "https://dashboard.stryker-mutator.io/api/reports/github.com/${{ github.repository }}/${{ github.ref_name }}"
 
-      # Optional: Convert to SonarQube format
-      - name: Generate SonarQube report
-        if: github.event_name == 'push'
-        run: |
-          python -c "
-          import json
-          from pathlib import Path
-
-          data = json.load(open('gremlin-report.json'))
-
-          issues = []
-          for result in data['results']:
-              if result['status'] == 'survived':
-                  issues.append({
-                      'engineId': 'pytest-gremlins',
-                      'ruleId': f\"mutant-survived-{result['operator']}\",
-                      'severity': 'MAJOR',
-                      'type': 'CODE_SMELL',
-                      'effortMinutes': 10,
-                      'primaryLocation': {
-                          'filePath': result['file_path'],
-                          'textRange': {'startLine': result['line_number']},
-                          'message': f\"Mutant survived: {result['description']}\"
-                      }
-                  })
-
-          Path('mutation-sonar.json').write_text(json.dumps({'issues': issues}, indent=2))
-          "
-
       # Optional: SonarQube scan
       - name: SonarQube Scan
         if: github.event_name == 'push'
@@ -108,7 +79,7 @@ jobs:
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
         with:
           args: >
-            -Dsonar.externalIssuesReportPaths=mutation-sonar.json
+            -Dsonar.externalIssuesReportPaths=coverage/gremlins/sonarqube-issues.json
         continue-on-error: true  # Don't fail if SonarQube is not configured
 
       - name: Upload mutation reports
@@ -119,7 +90,7 @@ jobs:
           path: |
             gremlin-report.html
             gremlin-report.json
-            mutation-sonar.json
+            coverage/gremlins/sonarqube-issues.json
           retention-days: 30
 
   # Add PR comment with mutation score
