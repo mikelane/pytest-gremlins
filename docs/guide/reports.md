@@ -1071,7 +1071,7 @@ jobs:
           curl -X PUT \
             -H "Content-Type: application/json" \
             -H "X-Api-Key: ${{ secrets.STRYKER_DASHBOARD_API_KEY }}" \
-            --data-binary @mutation.json \
+            --data-binary @coverage/gremlins/stryker-mutation-report.json \
             "https://dashboard.stryker-mutator.io/api/reports/github.com/${{ github.repository }}/${{ github.ref_name }}"
 ```
 
