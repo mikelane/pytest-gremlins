@@ -471,6 +471,7 @@ _gremlin_session: GremlinSession | None = None
 _displaced_session_key = pytest.StashKey[GremlinSession | None]()
 _own_session_key = pytest.StashKey[GremlinSession]()
 _notice_handler_key = pytest.StashKey[TerminalNoticeHandler]()
+_selection_hook_key = pytest.StashKey[collections.abc.Callable[[GremlinSession], None]]()
 _configured_configs: list[pytest.Config] = []
 
 
@@ -2791,6 +2792,10 @@ def _run_gremlins_after_baseline(session: pytest.Session, exitstatus: int) -> No
 
     if gremlin_session.xdist_active:
         _rebuild_state_from_xdist_workers(session, gremlin_session, rootdir)
+
+    selection_hook = config.stash.get(_selection_hook_key, None)
+    if selection_hook is not None:
+        selection_hook(gremlin_session)
 
     if not gremlin_session.gremlins:
         if gremlin_session.explain_gremlin_id is not None:
