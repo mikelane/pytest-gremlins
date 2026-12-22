@@ -24,7 +24,7 @@ from typing import (
 
 logger = logging.getLogger(__name__)
 
-VALID_REPORT_FORMATS: frozenset[str] = frozenset({'console', 'html', 'json'})
+VALID_REPORT_FORMATS: frozenset[str] = frozenset({'console', 'html', 'json', 'stryker', 'sonarqube'})
 
 _CUSTOM_OPERATOR_REGISTRATION_HINT = (
     'A custom operator must be registered before pytest configures: in the root conftest.py, in a conftest.py in a '

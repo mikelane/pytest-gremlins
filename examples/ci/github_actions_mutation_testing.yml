@@ -39,11 +39,11 @@ jobs:
 
       - name: Run mutation testing
         run: |
-          pytest --gremlins --gremlin-report=json,html
+          pytest --gremlins --gremlin-report=json,html,sonarqube
 
       - name: Check mutation score threshold
         run: |
-          SCORE=$(python -c "import json; print(json.load(open('gremlin-report.json'))['summary']['percentage'])")
+          SCORE=$(python -c "import json; print(json.load(open('coverage/gremlins/gremlins.json'))['summary']['percentage'])")
           echo "Mutation score: $SCORE%"
           if (( $(echo "$SCORE < ${{ env.MIN_MUTATION_SCORE }}" | bc -l) )); then
             echo "::error::Mutation score $SCORE% is below threshold ${{ env.MIN_MUTATION_SCORE }}%"
@@ -59,7 +59,7 @@ jobs:
           # Create score-only JSON for badge
           python -c "
           import json
-          data = json.load(open('gremlin-report.json'))
+          data = json.load(open('coverage/gremlins/gremlins.json'))
           print(json.dumps({'mutationScore': data['summary']['percentage']}))
           " > mutation-score.json
 
@@ -70,35 +70,6 @@ jobs:
             --data-binary @mutation-score.json \
             "https://dashboard.stryker-mutator.io/api/reports/github.com/${{ github.repository }}/${{ github.ref_name }}"
 
-      # Optional: Convert to SonarQube format
-      - name: Generate SonarQube report
-        if: github.event_name == 'push'
-        run: |
-          python -c "
-          import json
-          from pathlib import Path
-
-          data = json.load(open('gremlin-report.json'))
-
-          issues = []
-          for result in data['results']:
-              if result['status'] == 'survived':
-                  issues.append({
-                      'engineId': 'pytest-gremlins',
-                      'ruleId': f\"mutant-survived-{result['operator']}\",
-                      'severity': 'MAJOR',
-                      'type': 'CODE_SMELL',
-                      'effortMinutes': 10,
-                      'primaryLocation': {
-                          'filePath': result['file_path'],
-                          'textRange': {'startLine': result['line_number']},
-                          'message': f\"Mutant survived: {result['description']}\"
-                      }
-                  })
-
-          Path('mutation-sonar.json').write_text(json.dumps({'issues': issues}, indent=2))
-          "
-
       # Optional: SonarQube scan
       - name: SonarQube Scan
         if: github.event_name == 'push'
@@ -108,7 +79,7 @@ jobs:
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
         with:
           args: >
-            -Dsonar.externalIssuesReportPaths=mutation-sonar.json
+            -Dsonar.externalIssuesReportPaths=coverage/gremlins/sonarqube-issues.json
         continue-on-error: true  # Don't fail if SonarQube is not configured
 
       - name: Upload mutation reports
@@ -117,9 +88,7 @@ jobs:
         with:
           name: mutation-reports
           path: |
-            gremlin-report.html
-            gremlin-report.json
-            mutation-sonar.json
+            coverage/gremlins/
           retention-days: 30
 
   # Add PR comment with mutation score
@@ -133,13 +102,14 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: mutation-reports
+          path: coverage/gremlins
 
       - name: Post PR comment
         uses: actions/github-script@v7
         with:
           script: |
             const fs = require('fs');
-            const report = JSON.parse(fs.readFileSync('gremlin-report.json', 'utf8'));
+            const report = JSON.parse(fs.readFileSync('coverage/gremlins/gremlins.json', 'utf8'));
             const summary = report.summary;
 
             const survivors = report.results

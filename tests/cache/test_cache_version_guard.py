@@ -52,6 +52,7 @@ EXCLUDED_FROM_GUARD: dict[str, str] = {
     'reporting/history.py': 'Persists per-run scores for trend charts after the run; decides no verdict.',
     'reporting/html.py': 'Renders finished results as an HTML report; decides no verdict.',
     'reporting/json_reporter.py': 'Serialises finished results as a JSON report; decides no verdict.',
+    'reporting/project_paths.py': 'Makes report file paths relative to the project root; decides no verdict.',
     'reporting/percent_format.py': 'Floors a displayed percentage for the reports; decides no verdict.',
     'reporting/sonarqube_export.py': 'Exports finished results in SonarQube format; decides no verdict.',
     'reporting/stryker_export.py': 'Exports finished results in Stryker format; decides no verdict.',
@@ -84,7 +85,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'cache/versions.py': 'e76c8c93ddefbaaf7df0d15b553a0edc9b02a9e2673103d02a95a3f04be09cfd',  # pragma: allowlist secret
     # --
-    'config.py': '96121bc40ab2991ca5b24e5d32044d68328a0ac21a8cdc8fe47cd042beb2c73c',  # pragma: allowlist secret
+    'config.py': 'df3488241f03f620593884198ab187e736ebb9b406ffefbc1dbfe60b7c76cde0',  # pragma: allowlist secret
     # --
     'control_run.py': 'dfb60aabe94cc7967f9253882296be631b862991cddae5b2bd5cfd7155df7ddc',  # pragma: allowlist secret
     # --
@@ -176,7 +177,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': '2b2cd914a19b87efcd51d0529b6e5aed95185dc8e1d441b2887f059827081dc4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': 'db9009f677fbf61ba92b9a7fb426610c0425bc328c737190635bcd07a3ac1f73',  # pragma: allowlist secret
+    'plugin.py': 'dee8840232a8521a3f76f7b8232d8c16eaee4d6af29eab1a5127d9638f9d9369',  # pragma: allowlist secret
     # --
     'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
     # --

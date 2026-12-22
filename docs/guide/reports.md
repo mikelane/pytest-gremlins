@@ -10,6 +10,8 @@ results and take action on surviving gremlins.
 | `console` | Quick feedback, local development | Terminal output |
 | `html` | Detailed analysis, code review | `coverage/gremlins/index.html` |
 | `json` | CI integration, custom tooling | `coverage/gremlins/gremlins.json` |
+| `stryker` | Stryker Dashboard, mutation-testing-elements | `coverage/gremlins/stryker-mutation-report.json` |
+| `sonarqube` | SonarQube external issues | `coverage/gremlins/sonarqube-issues.json` |
 
 ## Console Report (Default)
 
@@ -943,14 +945,25 @@ mutation testing reports. pytest-gremlins exports results in the standardized
 [mutation-testing-report-schema](https://github.com/stryker-mutator/mutation-testing-elements)
 format.
 
+#### Writing the report from a run
+
+Add `stryker` to `--gremlin-report` and the run writes the report to `coverage/gremlins/stryker-mutation-report.json`:
+
+```bash
+pytest --gremlins --gremlin-report=stryker
+pytest --gremlins --gremlin-report=json,stryker  # combine with other formats
+```
+
+The same value works in `pyproject.toml` (`report = ["json", "stryker"]`). The file is written when the run ends, the
+same way as the JSON report, and its path is printed as `Stryker report written to: ...`. File keys in the report
+are relative to the project root, as the Stryker Dashboard expects.
+
 #### Using StrykerExporter
 
-`StrykerExporter` is a library class, and a normal run does not call it: `--gremlin-report` writes console, HTML and
-JSON only, and no pytest hook hands you the run's `MutationScore`. You must build a `MutationScore` yourself from
-`GremlinResult` objects with `MutationScore.from_results(results)`. The Stryker format needs the AST node of each
-mutated expression (for the `location` of every mutant), and the JSON report does not carry it, so you cannot rebuild a
-Stryker report from `gremlins.json`. The [SonarQube export](#sonarqube-export) below needs only the file, line,
-operator and description, so it has a working recipe built on the JSON report.
+`StrykerExporter` is also a library class. Use it when you want the score-only badge format, custom thresholds, or a
+report from a `MutationScore` you built yourself with `MutationScore.from_results(results)`. The Stryker format needs
+the AST node of each mutated expression (for the `location` of every mutant), and the JSON report does not carry it,
+so you cannot rebuild a Stryker report from `gremlins.json`; use `--gremlin-report=stryker` instead.
 
 ```python
 from pytest_gremlins.reporting import MutationScore, StrykerExporter
@@ -1021,7 +1034,7 @@ fi
 curl -X PUT \
   -H "Content-Type: application/json" \
   -H "X-Api-Key: $STRYKER_DASHBOARD_API_KEY" \
-  --data-binary @mutation.json \
+  --data-binary @coverage/gremlins/stryker-mutation-report.json \
   "https://dashboard.stryker-mutator.io/api/reports/github.com/$OWNER/$REPO/$BRANCH"
 ```
 
@@ -1050,11 +1063,7 @@ jobs:
         run: uv sync
 
       - name: Run mutation testing
-        run: uv run pytest --gremlins --gremlin-report=json
-
-      # pytest-gremlins has no flag or command that writes the Stryker format. Build a MutationScore
-      # in your own code, call StrykerExporter.write_report(score, Path('mutation.json')) (see
-      # "Using StrykerExporter" above) and make sure mutation.json exists before the upload.
+        run: uv run pytest --gremlins --gremlin-report=stryker
 
       - name: Upload to Stryker Dashboard
         if: github.ref == 'refs/heads/main'
@@ -1062,7 +1071,7 @@ jobs:
           curl -X PUT \
             -H "Content-Type: application/json" \
             -H "X-Api-Key: ${{ secrets.STRYKER_DASHBOARD_API_KEY }}" \
-            --data-binary @mutation.json \
+            --data-binary @coverage/gremlins/stryker-mutation-report.json \
             "https://dashboard.stryker-mutator.io/api/reports/github.com/${{ github.repository }}/${{ github.ref_name }}"
 ```
 
@@ -1080,56 +1089,17 @@ SonarQube can import surviving mutants and errored gremlins as [external issues]
 
 #### Using SonarQubeExporter
 
-A normal run does not write the SonarQube format, and no pytest hook exposes the run's `MutationScore`. The exporter
-reads only each gremlin's file, line, operator and description (and the error output of errored gremlins), so you can
-rebuild a `MutationScore` from the JSON report. Run `pytest --gremlins --gremlin-report=json` first, then this script
-from the project root:
+Add `sonarqube` to `--gremlin-report` and the run writes the issues to `coverage/gremlins/sonarqube-issues.json`,
+with file paths relative to the project root:
 
-```python
-import ast
-import json
-from pathlib import Path
-
-from pytest_gremlins.instrumentation.gremlin import Gremlin
-from pytest_gremlins.reporting import (
-    GremlinResult,
-    GremlinResultStatus,
-    MutationScore,
-    SonarQubeExporter,
-)
-
-report = json.loads(Path('coverage/gremlins/gremlins.json').read_text())
-
-results = []
-for entry in report['results']:
-    stub = ast.Pass()  # the JSON report carries no AST; SonarQubeExporter never reads it
-    gremlin = Gremlin(
-        gremlin_id=entry['gremlin_id'],
-        file_path=entry['file_path'],
-        line_number=entry['line_number'],
-        original_node=stub,
-        mutated_node=stub,
-        operator_name=entry['operator'],
-        description=entry['description'],
-    )
-    results.append(
-        GremlinResult(
-            gremlin=gremlin,
-            status=GremlinResultStatus(entry['status']),
-            error_output=entry.get('error_output', ''),
-        )
-    )
-
-score = MutationScore.from_results(results)
-exporter = SonarQubeExporter(
-    project_root=str(Path.cwd()),  # strips the absolute prefix; Sonar wants paths relative to the project
-    severity='MAJOR',  # BLOCKER, CRITICAL, MAJOR, MINOR, INFO
-    effort_minutes=10,  # estimated time to fix each issue
-)
-exporter.write_report(score, Path('mutation-sonar.json'))
+```bash
+pytest --gremlins --gremlin-report=sonarqube
+sonar-scanner -Dsonar.externalIssuesReportPaths=coverage/gremlins/sonarqube-issues.json
 ```
 
-Run on a report with three survivors, it writes entries like this (trimmed):
+The path is printed as `SonarQube report written to: ...`. The run reports each survived mutant, and each errored
+gremlin that captured output, with severity `MAJOR` and a 10-minute effort estimate. It writes entries like this
+(trimmed):
 
 ```json
 {
@@ -1152,16 +1122,17 @@ Run on a report with three survivors, it writes entries like this (trimmed):
 }
 ```
 
-The JSON report holds absolute paths, so set `project_root` to the directory the scan runs from, or SonarQube will not
-match the issues to files.
+For a different `severity` or `effort_minutes`, build `SonarQubeExporter(severity=..., effort_minutes=...)` from your
+own `MutationScore` and call its `write_report`. Set `project_root` to the directory the scan runs from so the paths are
+relative; see the [`SonarQubeExporter` API reference](../api/reporting.md#sonarqubeexporter).
 
 #### SonarQube Import
 
-Add the report path to your SonarQube analysis:
+Point the analysis at the file the run wrote:
 
 ```bash
 sonar-scanner \
-  -Dsonar.externalIssuesReportPaths=mutation-sonar.json \
+  -Dsonar.externalIssuesReportPaths=coverage/gremlins/sonarqube-issues.json \
   -Dsonar.projectKey=my-project
 ```
 
@@ -1207,13 +1178,7 @@ jobs:
         run: uv sync
 
       - name: Run mutation testing
-        run: uv run pytest --gremlins --gremlin-report=json
-
-      # pytest-gremlins has no flag or command that writes the SonarQube format. Save the script from
-      # "Using SonarQubeExporter" above as sonar_export.py and run it after the tests.
-
-      - name: Export SonarQube issues
-        run: uv run python sonar_export.py
+        run: uv run pytest --gremlins --gremlin-report=sonarqube
 
       - name: SonarQube Scan
         uses: sonarsource/sonarqube-scan-action@master
@@ -1222,7 +1187,7 @@ jobs:
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
         with:
           args: >
-            -Dsonar.externalIssuesReportPaths=mutation-sonar.json
+            -Dsonar.externalIssuesReportPaths=coverage/gremlins/sonarqube-issues.json
 
       - name: SonarQube Quality Gate
         uses: sonarsource/sonarqube-quality-gate-action@master
@@ -1372,14 +1337,10 @@ Generate multiple formats in your CI workflow:
 ```yaml
 - name: Run mutation testing with all exports
   run: |
-    pytest --gremlins --gremlin-report=json,html
-
-    # pytest-gremlins ships no command that writes the Stryker or SonarQube format.
-    # Your own code calls StrykerExporter and SonarQubeExporter (see above) and
-    # writes mutation.json and mutation-sonar.json before the steps below run.
+    pytest --gremlins --gremlin-report=json,html,stryker,sonarqube
 
 - name: Upload to Stryker Dashboard
-  run: curl -X PUT ... @mutation.json
+  run: curl -X PUT ... @coverage/gremlins/stryker-mutation-report.json
 
 - name: SonarQube Scan
-  run: sonar-scanner -Dsonar.externalIssuesReportPaths=mutation-sonar.json
+  run: sonar-scanner -Dsonar.externalIssuesReportPaths=coverage/gremlins/sonarqube-issues.json

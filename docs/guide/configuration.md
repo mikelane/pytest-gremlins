@@ -32,7 +32,7 @@ Every command-line option starts with `--gremlin-*` or `--gremlins*`, except `--
 | `--gremlin-operators` | string | all | Comma-separated list of operators to use |
 | `--gremlin-targets` | string | auto-discovered | Comma-separated list of files/directories to mutate (see [precedence](#configuration-precedence)) |
 | `--gremlin-exclude` | string | none | Glob pattern to exclude from mutation (repeatable, overrides pyproject.toml) |
-| `--gremlin-report` | string | `console` | Report format: `console`, `html`, or `json` (repeatable, or comma-separated: `--gremlin-report=html,json` combines formats) |
+| `--gremlin-report` | string | `console` | Report format: `console`, `html`, `json`, `stryker`, or `sonarqube` (repeatable, or comma-separated: `--gremlin-report=html,json` combines formats) |
 
 ### Performance Options
 
@@ -282,7 +282,7 @@ workers = "auto"
 cache = true
 
 # Report format(s): a single string, comma-separated string, or list
-# Valid formats: "console", "html", "json"
+# Valid formats: "console", "html", "json", "stryker", "sonarqube"
 # Default: "console"
 report = ["html", "json"]
 
@@ -328,7 +328,7 @@ min-completeness-pct = 95
 | `operators` | list[string] | all | Operators to enable, in priority order |
 | `workers` | int or `"auto"` | not set | Worker count. Any value turns on parallel execution, as `--gremlin-workers` does; `"auto"` resolves to `os.cpu_count()`. When not set, gremlins run one at a time unless `--gremlin-parallel`, `--gremlin-workers` or pytest-xdist's `-n N` is passed |
 | `cache` | boolean | `false` | Enable incremental analysis cache |
-| `report` | string or list | `"console"` | Report format(s): `"html"`, `"json"`, `"console"`, or a list like `["html", "json"]` |
+| `report` | string or list | `"console"` | Report format(s): `"html"`, `"json"`, `"stryker"`, `"sonarqube"`, `"console"`, or a list like `["html", "json"]` |
 | `batch_size` | int | `10` | Number of gremlins per batch in batch execution mode |
 | `coverage_timeout` | int | `120` | Seconds (1-86400) the coverage pre-scan may run; on expiry gremlins prints a notice to stderr and runs every test per gremlin; scaled by the rerun budget like `mutant_timeout` |
 | `prescan_workers` | int | `1` | Number of serial processes (1-64) the coverage pre-scan is sharded across ([details](#parallel-coverage-pre-scan)) |

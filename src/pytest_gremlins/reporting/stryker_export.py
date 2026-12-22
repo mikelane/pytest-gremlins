@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 import pytest_gremlins
 from pytest_gremlins.notices import TERMINAL_NOTICE
+from pytest_gremlins.reporting.project_paths import relative_to_project_root
 from pytest_gremlins.reporting.results import GremlinResultStatus
 
 if TYPE_CHECKING:
@@ -133,6 +134,7 @@ class StrykerExporter:
         self,
         thresholds: dict[str, int] | None = None,
         source_reader: Callable[[str], str] | None = None,
+        project_root: str | None = None,
     ) -> None:
         """Initialize the exporter with optional thresholds and source reader.
 
@@ -141,9 +143,12 @@ class StrykerExporter:
                         Defaults to high=80, low=60.
             source_reader: Optional callable returning a mutated file's source text
                            from its path. Defaults to reading the file from disk.
+            project_root: Optional project root. File keys below it are made relative to it, as the
+                          Stryker Dashboard expects; the source is still read from the recorded path.
         """
         self._thresholds = thresholds or {'high': 80, 'low': 60}
         self._source_reader = source_reader or read_source
+        self._project_root = project_root
 
     def to_json(self, score: MutationScore) -> str:
         """Convert mutation score to Stryker format JSON string.
@@ -252,11 +257,12 @@ class StrykerExporter:
         for file_path, results in results_by_file.items():
             source = self._source_reader(file_path)
             source_lines = LINE_BREAK.split(source) if source else []
-            files[file_path] = {
-                'language': 'python',
-                'source': source,
-                'mutants': [self._build_mutant(r, source_lines) for r in results],
-            }
+            mutants = [self._build_mutant(r, source_lines) for r in results]
+            key = relative_to_project_root(file_path, self._project_root)
+            if key in files:
+                files[key]['mutants'].extend(mutants)
+            else:
+                files[key] = {'language': 'python', 'source': source, 'mutants': mutants}
         return files
 
     def _build_mutant(self, result: GremlinResult, source_lines: list[str]) -> StrykerMutant:

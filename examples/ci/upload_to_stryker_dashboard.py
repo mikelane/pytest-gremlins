@@ -11,7 +11,7 @@ Usage:
 
     # Upload to dashboard
     python upload_to_stryker_dashboard.py \
-        --input gremlin-report.json \
+        --input coverage/gremlins/gremlins.json \
         --project github.com/owner/repo \
         --version main
 
@@ -48,7 +48,7 @@ def convert_to_stryker_format(input_path: Path) -> str:
     For full reports, the StrykerExporter should be used during test execution.
 
     Args:
-        input_path: Path to gremlin-report.json
+        input_path: Path to coverage/gremlins/gremlins.json
 
     Returns:
         JSON string in Stryker score-only format.
@@ -110,8 +110,8 @@ def main() -> int:
         '--input',
         '-i',
         type=Path,
-        default=Path('gremlin-report.json'),
-        help='Path to gremlin-report.json (default: gremlin-report.json)',
+        default=Path('coverage/gremlins/gremlins.json'),
+        help='Path to coverage/gremlins/gremlins.json (default: coverage/gremlins/gremlins.json)',
     )
     parser.add_argument(
         '--project',

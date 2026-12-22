@@ -151,6 +151,8 @@ from pytest_gremlins.reporting.results import (
     scaled_limit_note,
 )
 from pytest_gremlins.reporting.score import MutationScore
+from pytest_gremlins.reporting.sonarqube_export import SonarQubeExporter
+from pytest_gremlins.reporting.stryker_export import StrykerExporter
 from pytest_gremlins.rerun_options import (
     RerunIniResolution,
     baseline_rerun_warning,
@@ -323,7 +325,7 @@ class GremlinSession:
     Attributes:
         enabled: Whether mutation testing is enabled.
         operators: List of operators to use for mutation.
-        report_formats: List of report formats (console, html, json).
+        report_formats: List of report formats (console, html, json, stryker, sonarqube).
         gremlins: All gremlins found in the source code.
         results: Results from testing each gremlin.
         source_files: Mapping of file paths to their source code.
@@ -799,7 +801,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action='append',
         default=None,
         dest='gremlin_report',
-        help='Report format(s), comma-separated: console, html, json (default: console)',
+        help='Report format(s), comma-separated: console, html, json, stryker, sonarqube (default: console)',
     )
     group.addoption(
         '--gremlin-targets',
@@ -5346,6 +5348,38 @@ def _write_json_report(score: MutationScore, rootdir: Path, *, skipped_files: di
     return output_path
 
 
+def _write_stryker_report(score: MutationScore, rootdir: Path) -> Path:
+    """Write the Stryker mutation-testing-report-schema JSON next to the other file reports.
+
+    Args:
+        score: The MutationScore to write.
+        rootdir: Root directory of the project.
+
+    Returns:
+        Path to the written Stryker report.
+    """
+    output_path = rootdir / 'coverage' / 'gremlins' / 'stryker-mutation-report.json'
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    StrykerExporter(project_root=str(rootdir)).write_report(score, output_path)
+    return output_path
+
+
+def _write_sonarqube_report(score: MutationScore, rootdir: Path) -> Path:
+    """Write the SonarQube generic issue JSON next to the other file reports.
+
+    Args:
+        score: The MutationScore to write.
+        rootdir: Root directory of the project.
+
+    Returns:
+        Path to the written SonarQube report.
+    """
+    output_path = rootdir / 'coverage' / 'gremlins' / 'sonarqube-issues.json'
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    SonarQubeExporter(project_root=str(rootdir)).write_report(score, output_path)
+    return output_path
+
+
 def _write_empty_run_report(terminalreporter: pytest.TerminalReporter, gremlin_session: GremlinSession) -> None:
     """Explain a run that produced no gremlins: files skipped, nothing found, or no paths discovered."""
     terminalreporter.write_sep('=', 'pytest-gremlins mutation report')
@@ -5378,7 +5412,7 @@ def _write_empty_run_report(terminalreporter: pytest.TerminalReporter, gremlin_s
 
 
 def _write_file_reports(gremlin_session: GremlinSession, config: pytest.Config, score: MutationScore) -> None:
-    """Write the HTML and JSON reports the session asked for and record the lines saying where they went.
+    """Write the HTML, JSON, Stryker and SonarQube reports the session asked for and record where each went.
 
     Runs in ``pytest_sessionfinish`` so the files exist without the terminal reporter. A warning the writers raise
     (an unreadable history file) is queued as a terminal notice, which the summary prints with the other notices.
@@ -5406,6 +5440,18 @@ def _write_file_reports(gremlin_session: GremlinSession, config: pytest.Config, 
         except (OSError, ValueError) as exc:
             logger.warning('Failed to write JSON report: %s', exc)
             lines.append(f'JSON report write failed: {exc}')
+
+    for report_format, display_name, write_report_file in (
+        ('stryker', 'Stryker', _write_stryker_report),
+        ('sonarqube', 'SonarQube', _write_sonarqube_report),
+    ):
+        if report_format not in gremlin_session.report_formats:
+            continue
+        try:
+            lines.append(f'{display_name} report written to: {write_report_file(score, rootdir)}')
+        except (OSError, ValueError) as exc:
+            logger.warning('Failed to write %s report: %s', display_name, exc)
+            lines.append(f'{display_name} report write failed: {exc}')
 
 
 def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915

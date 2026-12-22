@@ -332,3 +332,35 @@ class DescribeStrykerExporterOwnScore:
         note = data['config']['pytestGremlins']['note']
         assert 'RuntimeError' in note
         assert 'denominator' in note
+
+
+@pytest.mark.small
+class DescribeStrykerExporterProjectRoot:
+    def it_keys_files_by_path_relative_to_the_project_root(self, make_result: MakeResult) -> None:
+        results = [make_result(GremlinResultStatus.ZAPPED, file_path='/home/user/project/pkg/mod.py')]
+        exporter = StrykerExporter(project_root='/home/user/project')
+
+        data = json.loads(exporter.to_json(MutationScore.from_results(results)))
+
+        assert list(data['files']) == ['pkg/mod.py']
+
+    def it_keeps_absolute_keys_without_a_project_root(self, make_result: MakeResult) -> None:
+        results = [make_result(GremlinResultStatus.ZAPPED, file_path='/home/user/project/pkg/mod.py')]
+
+        data = json.loads(StrykerExporter().to_json(MutationScore.from_results(results)))
+
+        assert list(data['files']) == ['/home/user/project/pkg/mod.py']
+
+    def it_still_reads_the_source_from_the_absolute_path(self, make_result: MakeResult) -> None:
+        results = [make_result(GremlinResultStatus.ZAPPED, file_path='/home/user/project/pkg/mod.py')]
+        paths_read: list[str] = []
+
+        def reader(path: str) -> str:
+            paths_read.append(path)
+            return ''
+
+        StrykerExporter(project_root='/home/user/project', source_reader=reader).to_json(
+            MutationScore.from_results(results)
+        )
+
+        assert paths_read == ['/home/user/project/pkg/mod.py']

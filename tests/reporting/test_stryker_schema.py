@@ -84,7 +84,7 @@ class DescribeFileSource:
 
         report = _export_reading_disk(GremlinResult(gremlin=gremlin, status=GremlinResultStatus.ZAPPED))
 
-        assert report['files'][str(source_file)]['source'] == 'x >= 0\n'
+        assert report['files'][source_file.as_posix()]['source'] == 'x >= 0\n'
 
     def it_exports_an_empty_source_when_the_file_cannot_be_read(
         self, make_gremlin: MakeGremlin, tmp_path: Path
@@ -93,7 +93,7 @@ class DescribeFileSource:
 
         report = _export_reading_disk(GremlinResult(gremlin=gremlin, status=GremlinResultStatus.ZAPPED))
 
-        assert report['files'][str(tmp_path / 'missing.py')]['source'] == ''
+        assert report['files'][(tmp_path / 'missing.py').as_posix()]['source'] == ''
 
     @pytest.mark.parametrize(
         'content',
@@ -111,7 +111,7 @@ class DescribeFileSource:
 
         report = _export_reading_disk(GremlinResult(gremlin=gremlin, status=GremlinResultStatus.ZAPPED))
 
-        assert report['files'][str(source_file)]['source'] == ''
+        assert report['files'][source_file.as_posix()]['source'] == ''
 
     def it_decodes_source_as_utf8(self, make_gremlin: MakeGremlin, tmp_path: Path) -> None:
         source_file = tmp_path / 'unicode.py'
@@ -120,7 +120,7 @@ class DescribeFileSource:
 
         report = _export_reading_disk(GremlinResult(gremlin=gremlin, status=GremlinResultStatus.ZAPPED))
 
-        assert report['files'][str(source_file)]['source'] == "name = 'café'\n"
+        assert report['files'][source_file.as_posix()]['source'] == "name = 'café'\n"
 
 
 @pytest.mark.small
