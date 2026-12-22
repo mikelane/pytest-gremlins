@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+from pytest_gremlins.reporting.project_paths import relative_to_project_root
 from pytest_gremlins.reporting.results import GremlinResultStatus
 
 if TYPE_CHECKING:
@@ -34,7 +35,7 @@ class SonarQubeExporter:
     SonarQube surfaces why a gremlin failed to run rather than survived.
 
     Usage with SonarQube:
-        sonar-scanner -Dsonar.externalIssuesReportPaths=mutation-sonar.json
+        sonar-scanner -Dsonar.externalIssuesReportPaths=coverage/gremlins/sonarqube-issues.json
 
     Example:
         >>> from pytest_gremlins.reporting.score import MutationScore
@@ -55,7 +56,7 @@ class SonarQubeExporter:
             severity: Issue severity (BLOCKER, CRITICAL, MAJOR, MINOR, INFO).
             effort_minutes: Estimated effort to fix each issue in minutes.
         """
-        self._project_root = project_root.rstrip('/') if project_root is not None and project_root != '' else None
+        self._project_root = project_root
         self._severity = severity
         self._effort_minutes = effort_minutes
 
@@ -187,6 +188,4 @@ class SonarQubeExporter:
         Returns:
             Normalized relative path.
         """
-        if self._project_root is not None and self._project_root != '' and file_path.startswith(self._project_root):
-            return file_path[len(self._project_root) :].lstrip('/')
-        return file_path
+        return relative_to_project_root(file_path, self._project_root)
