@@ -16,6 +16,9 @@ import shutil
 
 import pytest
 
+# The repo guard requires this mark on every module that starts a pytest subprocess.
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 FIXTURE_DIRECTORY = Path(__file__).resolve().parents[1] / 'fixtures' / 'order_dependence_sample'
 REAL_KILL_OPERATOR = 'arithmetic'
 ORDER_DEPENDENT_OPERATOR = 'comparison'
@@ -49,7 +52,9 @@ def _run_gremlins(pytester: pytest.Pytester) -> pytest.RunResult:
 
 @pytest.fixture(autouse=True)
 def project(pytester: pytest.Pytester, utf8_child_output: None) -> Path:
-    del utf8_child_output  # requested only so the child encoding is set before any run starts
+    # The mark above satisfies the guard; this dependency orders the setup, because a mark applies after the
+    # class-level cold_run fixture has already started the child.
+    del utf8_child_output
     shutil.copytree(FIXTURE_DIRECTORY, pytester.path, dirs_exist_ok=True)
     return pytester.path
 
