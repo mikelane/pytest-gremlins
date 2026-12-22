@@ -282,7 +282,7 @@ workers = "auto"
 cache = true
 
 # Report format(s): a single string, comma-separated string, or list
-# Valid formats: "console", "html", "json"
+# Valid formats: "console", "html", "json", "stryker", "sonarqube"
 # Default: "console"
 report = ["html", "json"]
 

@@ -523,8 +523,14 @@ pytest --gremlins --gremlin-report=html
 # JSON report
 pytest --gremlins --gremlin-report=json
 
+# Stryker Dashboard report
+pytest --gremlins --gremlin-report=stryker
+
+# SonarQube external issues report
+pytest --gremlins --gremlin-report=sonarqube
+
 # All formats
-pytest --gremlins --gremlin-report=console,html,json
+pytest --gremlins --gremlin-report=console,html,json,stryker,sonarqube
 ```
 
 ### Output Locations
@@ -534,6 +540,8 @@ pytest --gremlins --gremlin-report=console,html,json
 | Console | stdout |
 | HTML | `coverage/gremlins/index.html` (customizable via `--gremlins-html-dir`) |
 | JSON | `coverage/gremlins/gremlins.json` |
+| Stryker | `coverage/gremlins/stryker-mutation-report.json` |
+| SonarQube | `coverage/gremlins/sonarqube-issues.json` |
 
 ---
 
