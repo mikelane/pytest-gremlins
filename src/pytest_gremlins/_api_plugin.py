@@ -44,6 +44,30 @@ def _inventory_of(gremlin_session: GremlinSession) -> api.Inventory:
     )
 
 
+def _validated_entries(entries: Sequence[api.GremlinPlan], gremlin_session: GremlinSession) -> None:
+    """Raise ``PlanError`` naming the first entry the run cannot honor."""
+    known_gremlins = {gremlin.gremlin_id for gremlin in gremlin_session.gremlins}
+    seen: set[str] = set()
+    for entry in entries:
+        if entry.gremlin_id not in known_gremlins:
+            raise api.PlanError(f'the plan names gremlin {entry.gremlin_id!r}, which is not in the inventory')
+        if entry.gremlin_id in seen:
+            raise api.PlanError(f'the plan names gremlin {entry.gremlin_id!r} more than once')
+        seen.add(entry.gremlin_id)
+        if entry.tests is None:
+            continue
+        if not entry.tests:
+            raise api.PlanError(
+                f'the plan gives gremlin {entry.gremlin_id!r} an empty test list; '
+                'leave tests as None to let coverage choose them'
+            )
+        for test in entry.tests:
+            if test not in gremlin_session.test_node_ids:
+                raise api.PlanError(
+                    f'the plan runs gremlin {entry.gremlin_id!r} against {test!r}, which was not collected'
+                )
+
+
 class ApiPlugin:
     """Collects the inventory and the outcomes of one ``api.run`` and applies its plan."""
 
@@ -56,14 +80,36 @@ class ApiPlugin:
         self._cache_namespace = cache_namespace
         self.inventory: api.Inventory | None = None
         self.outcomes: tuple[api.GremlinOutcome, ...] = ()
+        self._plan_failure: Exception | None = None
+
+    def raise_plan_failure(self) -> None:
+        """Raise what the plan callback raised, now that the pytest run it cut short has ended."""
+        if self._plan_failure is not None:
+            raise self._plan_failure
 
     def pytest_sessionstart(self, session: pytest.Session) -> None:
         gremlin_session = _session_for(session.config)
         if gremlin_session is not None:
-            gremlin_session.selection_hook = self._record_inventory
+            gremlin_session.selection_hook = self._apply_plan
 
-    def _record_inventory(self, gremlin_session: GremlinSession) -> None:
+    def _apply_plan(self, gremlin_session: GremlinSession) -> None:
+        gremlin_session.cache_key_namespace = self._cache_namespace
         self.inventory = _inventory_of(gremlin_session)
+        if self._plan is None:
+            return
+        try:
+            entries = tuple(self._plan(self.inventory))
+            _validated_entries(entries, gremlin_session)
+        except Exception as failure:
+            self._plan_failure = failure
+            gremlin_session.gremlins = []
+            return
+        gremlins_by_id = {gremlin.gremlin_id: gremlin for gremlin in gremlin_session.gremlins}
+        gremlin_session.gremlins = [gremlins_by_id[entry.gremlin_id] for entry in entries]
+        gremlin_session.explicit_selections = {
+            entry.gremlin_id: entry.tests for entry in entries if entry.tests is not None
+        }
+        gremlin_session.skip_coverage_prescan = all(entry.tests is not None for entry in entries)
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_sessionfinish(self, session: pytest.Session) -> Generator[None, None, None]:

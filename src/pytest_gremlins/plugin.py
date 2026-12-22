@@ -392,6 +392,11 @@ class GremlinSession:
             passed as top-level arguments because pytest before 9.1 ignores a ``-o`` nested in ``addopts`` (#719).
         selection_hook: Called once the baseline is green and the gremlins are known, before the pre-scan, so
             :mod:`pytest_gremlins.api` can narrow and order what runs. ``None`` for a command-line run.
+        explicit_selections: The tests an API plan named for a gremlin, by gremlin id, in the order to run them.
+            Such a gremlin ignores coverage-guided selection.
+        skip_coverage_prescan: Whether the coverage pre-scan is skipped because every selection is explicit.
+        cache_key_namespace: The API caller's cache namespace, added to every cache key; ``''`` for a command-line
+            run and for an API run that gave none.
         config_file_options: ``-c`` with the session's config file, and its rootdir and ``confcutdir``, so gremlin
             runs and the coverage pre-scan read the config the session read (#951, #1023).
     """
@@ -468,6 +473,9 @@ class GremlinSession:
     baseline_aborted: bool = False
     baseline_failed_test_ids: set[str] = field(default_factory=set)
     selection_hook: collections.abc.Callable[[GremlinSession], None] | None = None
+    explicit_selections: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    skip_coverage_prescan: bool = False
+    cache_key_namespace: str = ''
 
 
 _gremlin_session: GremlinSession | None = None
@@ -2830,20 +2838,9 @@ def _collect_coverage_then_run_gremlins(
         stopped after the pre-scan, so no gremlin ran.
     """
     config = session.config
-    _collect_coverage(gremlin_session, rootdir)
-
-    # If pytest-cov is active (--cov was passed), reload its in-memory coverage
-    # data from the .coverage file that the pre-scan just wrote. Without this,
-    # pytest-cov reports from its outer-session measurement (empty, since the
-    # outer session runs no application tests). The pre-scan's .coverage file
-    # contains the real per-test coverage data.
-    #
-    # Detection uses get_plugin('_cov') which is only registered when --cov is
-    # actually active. 'pytest_cov' is always present when the package is
-    # installed, regardless of whether --cov was passed.
-    cov_plugin = config.pluginmanager.get_plugin('_cov')
-    if cov_plugin is not None and hasattr(cov_plugin, 'cov') and cov_plugin.cov is not None:
-        cov_plugin.cov.load()
+    if not gremlin_session.skip_coverage_prescan:
+        _collect_coverage(gremlin_session, rootdir)
+        _reload_pytest_cov_data(config)
 
     if _maybe_short_circuit_for_explain(gremlin_session):
         return False
@@ -2852,6 +2849,18 @@ def _collect_coverage_then_run_gremlins(
     _verify_suite_loads_unmutated(session, gremlin_session)
     gremlin_session.results = _dispatch_mutation_run(session, gremlin_session)
     return True
+
+
+def _reload_pytest_cov_data(config: pytest.Config) -> None:
+    """Reload pytest-cov's in-memory coverage from the ``.coverage`` file the pre-scan just wrote.
+
+    Without this, pytest-cov reports from its outer-session measurement (empty, since the outer session runs no
+    application tests). Detection uses ``get_plugin('_cov')``, which is only registered when ``--cov`` is actually
+    active: ``'pytest_cov'`` is always present when the package is installed, regardless of ``--cov``.
+    """
+    cov_plugin = config.pluginmanager.get_plugin('_cov')
+    if cov_plugin is not None and hasattr(cov_plugin, 'cov') and cov_plugin.cov is not None:
+        cov_plugin.cov.load()
 
 
 def _warn_about_slow_baseline_tests(gremlin_session: GremlinSession) -> None:
@@ -5095,6 +5104,7 @@ def _check_cache_for_gremlin(
         optimize_level=subprocess_optimize_level(os.environ),
         rerun_budget=gremlin_session.rerun_budget,
         rerun_settings=gremlin_session.rerun_cache_settings,
+        key_suffix=_api_key_suffix(gremlin, selected_tests, gremlin_session),
     )
 
     if cached is None:
@@ -5142,7 +5152,23 @@ def _cache_gremlin_result(
         optimize_level=subprocess_optimize_level(os.environ),
         rerun_budget=gremlin_session.rerun_budget,
         rerun_settings=gremlin_session.rerun_cache_settings,
+        key_suffix=_api_key_suffix(gremlin, selected_tests, gremlin_session),
     )
+
+
+def _api_key_suffix(gremlin: Gremlin, selected_tests: Sequence[str], gremlin_session: GremlinSession) -> str:
+    """Return the cache key part an API run adds, or ``''`` so a command-line run keeps its key.
+
+    The suffix holds a digest of the ordered selection when the plan named the tests, because the order decides which
+    test fails first, and a digest of the caller's cache namespace when it gave one.
+    """
+    hasher = ContentHasher()
+    parts: list[str] = []
+    if gremlin.gremlin_id in gremlin_session.explicit_selections:
+        parts.append(f'sel={hasher.hash_string(chr(10).join(selected_tests))}')
+    if gremlin_session.cache_key_namespace:
+        parts.append(f'ns={hasher.hash_string(gremlin_session.cache_key_namespace)}')
+    return ':'.join(parts)
 
 
 def _report_gremlin_cache_hit(
@@ -5203,6 +5229,10 @@ def _selected_test_names_for_gremlin(
     Returns:
         List of test names ordered by specificity (most specific first).
     """
+    explicit = gremlin_session.explicit_selections.get(gremlin.gremlin_id)
+    if explicit is not None:
+        return list(explicit)
+
     if gremlin_session.no_coverage_filter:
         return list(gremlin_session.test_node_ids.keys())
 

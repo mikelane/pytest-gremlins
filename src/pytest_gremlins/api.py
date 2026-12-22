@@ -159,6 +159,7 @@ def run(
     """
     api_plugin = _api_plugin.ApiPlugin(plan, cache_namespace)
     exit_code = pytest.main([*pytest_args, '--gremlins'], plugins=[api_plugin, *plugins])
+    api_plugin.raise_plan_failure()
     return RunResult(
         exit_code=int(exit_code),
         inventory=api_plugin.inventory,

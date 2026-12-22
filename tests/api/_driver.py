@@ -95,6 +95,7 @@ class Reply:
     outcomes: tuple[Outcome, ...] = ()
     error: str = ''
     message: str = ''
+    output: str = ''
     outcome_ids: tuple[str, ...] = field(init=False, default=())
 
     def __post_init__(self) -> None:
@@ -127,12 +128,14 @@ def run_api(
     completed = pytester.run(sys.executable, 'driver.py')
     reply = [line for line in completed.outlines if line.startswith(RESULT_PREFIX)]
     assert len(reply) == 1, '\n'.join([*completed.outlines, *completed.errlines])
+    output = '\n'.join(completed.outlines)
     parsed = json.loads(reply[0].removeprefix(RESULT_PREFIX))
     if 'error' in parsed:
-        return Reply(error=parsed['error'], message=parsed['message'])
+        return Reply(error=parsed['error'], message=parsed['message'], output=output)
     inventory = parsed['inventory']
     return Reply(
         exit_code=parsed['exit_code'],
+        output=output,
         gremlin_ids=tuple(inventory['gremlin_ids']) if inventory else (),
         skipped_files=tuple((path, reason) for path, reason in inventory['skipped_files']) if inventory else (),
         test_ids=tuple(inventory['test_ids']) if inventory else (),
