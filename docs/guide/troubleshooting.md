@@ -137,6 +137,11 @@ default registry when the check runs, so a registered custom operator appears in
 - Typo in operator name
 - A custom operator that was not registered: its `conftest.py` was not loaded, its package is not installed, or its
   entry point failed to load (see [Registration](extensibility.md#registration))
+- A custom operator registered in a `conftest.py` that pytest loads too late. The name check runs in
+  `pytest_configure`, before collection. A custom operator is known to that check when it is registered in the root
+  `conftest.py`, in a `conftest.py` in a directory named on the command line or in `testpaths`, or through an entry
+  point. An operator registered in a conftest that pytest loads only during collection, such as one in a subdirectory
+  of the directory you pass, is not registered yet, so naming it exits with code 4
 
 **Solution:**
 
