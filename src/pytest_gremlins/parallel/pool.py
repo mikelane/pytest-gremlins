@@ -37,6 +37,7 @@ from pytest_gremlins.instrumentation.spawn_hook import export_spawn_hook
 from pytest_gremlins.parallel.exit_codes import (
     COLLECTION_KILLING_TEST,
     GREMLIN_COLLECTION_FAILED_EXIT_CODE,
+    UNKNOWN_KILLING_TEST,
 )
 from pytest_gremlins.parallel.lightweight import (
     build_lightweight_command,
@@ -167,7 +168,7 @@ def _run_gremlin_test(  # pragma: no cover
             return WorkerResult(
                 gremlin_id=gremlin_id,
                 status=GremlinResultStatus.ZAPPED,
-                killing_test='unknown',
+                killing_test=UNKNOWN_KILLING_TEST,
                 execution_time_ms=execution_time_ms,
             )
         if result.returncode == GREMLIN_COLLECTION_FAILED_EXIT_CODE:

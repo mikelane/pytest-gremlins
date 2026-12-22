@@ -28,8 +28,8 @@ arguments and honors the same configuration as the command line, so a run withou
 | `inventory` | What the run found, or `None` when it stopped before any gremlin was found, as when the baseline run fails. |
 | `outcomes` | One `GremlinOutcome` per gremlin that took part, in run order. |
 
-Each `GremlinOutcome` has the `gremlin_id`, a `verdict`, the `killing_test` when the run knows one, and the `tests` the
-gremlin ran against. The `verdict` is one of `zapped`, `survived`, `timeout`, `error` and `pardoned`; see
+Each `GremlinOutcome` has the `gremlin_id`, a `verdict`, the `killing_test` when the run knows one (else `None`), and
+the `tests` the gremlin ran against. The `verdict` is one of `zapped`, `survived`, `timeout`, `error` and `pardoned`; see
 [Verdicts](verdicts.md) for what each means. A minor release may add a verdict, so treat a value you do not know as
 not zapped.
 

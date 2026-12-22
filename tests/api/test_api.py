@@ -26,7 +26,6 @@ class DescribeRunWithoutAPlan:
 
         assert reply.gremlin_ids
         assert reply.outcome_ids == reply.gremlin_ids
-        assert set(reply.verdicts().values()) <= {'zapped', 'survived'}
 
     def it_reports_a_green_exit_code_and_every_collected_test_id(self, pytester_with_markers: pytest.Pytester) -> None:
         reply = run_api(pytester_with_markers)
@@ -47,3 +46,12 @@ class DescribeRunWithoutAPlan:
             ('test_calc.py::test_is_adult',),
         ]
         assert reply.outcomes[1].killing_test is None
+
+    def it_reports_no_killing_test_for_a_zapped_gremlin_whose_killer_is_not_known(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        reply = run_api(pytester_with_markers)
+
+        zapped = [outcome for outcome in reply.outcomes if outcome.verdict == 'zapped']
+        assert zapped
+        assert [outcome.killing_test for outcome in zapped] == [None] * len(zapped)

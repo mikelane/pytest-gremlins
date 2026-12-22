@@ -63,7 +63,7 @@ RECORDED_RUNNER_FIDELITY_VERSION = 'rf22'
 # One entry per guarded file, sorted, one per line, with a separator comment between entries: every entry sits
 # between unchanged lines, so git merges re-records of different files, even neighbours, without a conflict.
 RECORDED_DIGESTS: dict[str, str] = {
-    '_api_plugin.py': '6334d94e4c9dd5ac478213c99244576f21a1ca9b0e59af832ae77862e0ccd512',  # pragma: allowlist secret
+    '_api_plugin.py': 'd007606a3254bf16e2427bf719a0195a3774c360a2704d9677efd75534b96a8d',  # pragma: allowlist secret
     # --
     '_typing_compat.py': '53d1485b95fb0307e8b4acaddab760c006afa9ce37a451a896308903a5e27618',  # pragma: allowlist secret
     # --
@@ -167,13 +167,13 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/batch_executor.py': 'fc2560f431e09c89921d883f1accd3e6ef62c8ac96a641e3d135c010a4ff08c0',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/exit_codes.py': '4b0c1b2aa2d80c2483e7b2294960f2dc59e13438a1837b48056888ad6527da14',  # pragma: allowlist secret  # noqa: E501
+    'parallel/exit_codes.py': '42e1c597aa99d5e3afaec76e02066a714ab1832bab9cf108357a58573c1ea105',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/lightweight.py': 'd4c76204ffa9f76219507c268b2adbefb069249327bd3307e53587d31ed1815a',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/persistent_pool.py': 'c2561b7085ae485d0f21aa7b73849c9e025c0a4439613a286b463c08df5e44d4',  # pragma: allowlist secret  # noqa: E501
+    'parallel/persistent_pool.py': 'ca7c8a6a538010807765348c7e71b4f3faec335177f83547a428350c07225923',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/pool.py': 'f025af6dad7ecfb28f16063936f1e4851fb0cff1f95806de4d04985ee0624401',  # pragma: allowlist secret
+    'parallel/pool.py': '3254a8091c248596f34e4ff536d0dd4e6c7f4e25c11d541e3d116064aeaa4072',  # pragma: allowlist secret
     # --
     'parallel/pool_config.py': '92d388fc68203d1e6a15ef69ab96ade058d9c3c9f3fb8a86f444f57c8e0fd74a',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -199,7 +199,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'slow_tests.py': '5e40396cdf7e58066b2795ead82329a8e015266cb02933bbc9f461fceb139133',  # pragma: allowlist secret
     # --
-    'verdicts.py': '4beb2c4f44a52bcaf1ab8b3f95a84ea5aa2ac038ec337aca23ccaeeb693abe0a',  # pragma: allowlist secret
+    'verdicts.py': 'f498b9c51bca5c8f62f660ee55b516a752f62a4fa2de344c9b2dfa9f7415e5a1',  # pragma: allowlist secret
     # --
     'xdist_options.py': 'ffdc762891ef3bb903bf08352a4649289cd0fbe228a7eb9ddf3173151229171f',  # pragma: allowlist secret
 }

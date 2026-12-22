@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pytest_gremlins import api
+from pytest_gremlins.parallel.exit_codes import UNKNOWN_KILLING_TEST
 from pytest_gremlins.plugin import (
     GremlinSession,
     _session_for,
@@ -121,7 +122,7 @@ class ApiPlugin:
             api.GremlinOutcome(
                 gremlin_id=result.gremlin.gremlin_id,
                 verdict=result.status.value,
-                killing_test=result.killing_test,
+                killing_test=None if result.killing_test == UNKNOWN_KILLING_TEST else result.killing_test,
                 tests=tuple(result.selected_tests),
             )
             for result in gremlin_session.results

@@ -34,6 +34,7 @@ from pytest_gremlins.instrumentation.switcher import ACTIVE_GREMLIN_ENV_VAR
 from pytest_gremlins.parallel.exit_codes import (
     COLLECTION_KILLING_TEST,
     GREMLIN_COLLECTION_FAILED_EXIT_CODE,
+    UNKNOWN_KILLING_TEST,
 )
 from pytest_gremlins.parallel.lightweight import (
     REWRITE_API_BROKEN_PREFIX,
@@ -524,7 +525,7 @@ def _run_gremlin_subprocess(
             return GremlinResult(
                 gremlin=gremlin,
                 status=GremlinResultStatus.ZAPPED,
-                killing_test='unknown',
+                killing_test=UNKNOWN_KILLING_TEST,
             )
         if subprocess_outcome.returncode == GREMLIN_COLLECTION_FAILED_EXIT_CODE:
             return GremlinResult(
