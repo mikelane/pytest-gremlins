@@ -112,7 +112,7 @@ def run_api(
     namespace: str = '',
     extra_args: tuple[str, ...] = (),
 ) -> Reply:
-    """Write the sample project and a driver around ``plan_source``, run it, and return the driver's JSON.
+    """Write the sample project and, beside it, a driver around ``plan_source``, run it, and return the driver's JSON.
 
     ``plan_source`` defines ``plan(inventory)`` (or ``plan = None``) in the child. The reply is either the
     ``RunResult`` fields or ``{'error': <class name>, 'message': ...}`` when ``api.run`` raised an ``ApiError``.
@@ -124,8 +124,11 @@ def run_api(
         namespace=namespace,
         prefix=RESULT_PREFIX,
     )
-    pytester.makepyfile(driver=driver)
-    completed = pytester.run(sys.executable, 'driver.py')
+    # Outside the project: the cache key hashes helper modules under the rootdir, so a driver that changes between
+    # two runs would make the second run miss for a reason the test is not about.
+    driver_path = pytester.path.parent / 'driver.py'
+    driver_path.write_text(driver, encoding='utf-8')
+    completed = pytester.run(sys.executable, str(driver_path))
     reply = [line for line in completed.outlines if line.startswith(RESULT_PREFIX)]
     assert len(reply) == 1, '\n'.join([*completed.outlines, *completed.errlines])
     output = '\n'.join(completed.outlines)

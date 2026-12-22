@@ -1,0 +1,63 @@
+"""A plan the run cannot honor raises ``PlanError`` with a message that names the problem."""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.api._driver import run_api
+
+UNKNOWN_GREMLIN = """
+def plan(inventory):
+    return [api.GremlinPlan('no_such_gremlin')]
+"""
+
+DUPLICATE_GREMLIN = """
+def plan(inventory):
+    first = inventory.gremlins[0].gremlin_id
+    return [api.GremlinPlan(first), api.GremlinPlan(first)]
+"""
+
+EMPTY_TESTS = """
+def plan(inventory):
+    return [api.GremlinPlan(inventory.gremlins[0].gremlin_id, tests=())]
+"""
+
+UNKNOWN_TEST = """
+def plan(inventory):
+    return [api.GremlinPlan(inventory.gremlins[0].gremlin_id, tests=('test_calc.py::test_missing',))]
+"""
+
+EMPTY_PLAN = """
+def plan(inventory):
+    return []
+"""
+
+
+@pytest.mark.medium
+class DescribePlanError:
+    @pytest.mark.parametrize(
+        ('plan_source', 'expected_message'),
+        [
+            pytest.param(UNKNOWN_GREMLIN, "'no_such_gremlin', which is not in the inventory", id='unknown-gremlin'),
+            pytest.param(DUPLICATE_GREMLIN, 'more than once', id='duplicate-gremlin'),
+            pytest.param(EMPTY_TESTS, 'an empty test list', id='empty-tests'),
+            pytest.param(UNKNOWN_TEST, "'test_calc.py::test_missing', which was not collected", id='unknown-test'),
+        ],
+    )
+    def it_raises_with_a_message_that_names_the_problem(
+        self, pytester_with_markers: pytest.Pytester, plan_source: str, expected_message: str
+    ) -> None:
+        reply = run_api(pytester_with_markers, plan_source)
+
+        assert reply.error == 'PlanError'
+        assert expected_message in reply.message
+
+    def it_runs_no_gremlin_when_the_plan_is_rejected(self, pytester_with_markers: pytest.Pytester) -> None:
+        reply = run_api(pytester_with_markers, UNKNOWN_GREMLIN)
+
+        assert 'Gremlin 1/' not in reply.output
+
+    def it_accepts_a_plan_that_runs_nothing(self, pytester_with_markers: pytest.Pytester) -> None:
+        reply = run_api(pytester_with_markers, EMPTY_PLAN)
+
+        assert (reply.error, reply.gremlin_ids != (), reply.outcomes) == ('', True, ())
