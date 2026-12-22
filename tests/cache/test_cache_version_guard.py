@@ -63,13 +63,13 @@ RECORDED_RUNNER_FIDELITY_VERSION = 'rf22'
 # One entry per guarded file, sorted, one per line, with a separator comment between entries: every entry sits
 # between unchanged lines, so git merges re-records of different files, even neighbours, without a conflict.
 RECORDED_DIGESTS: dict[str, str] = {
-    '_api_plugin.py': '16b74e22f72441eea735a6efa52b52ae1765f065479640d0f0a132ae9efc2477',  # pragma: allowlist secret
+    '_api_plugin.py': '71ab5d373869340c6cd3d81f2b984cf90a6aae8b659e191d6f14fd8bf65755cf',  # pragma: allowlist secret
     # --
     '_typing_compat.py': '53d1485b95fb0307e8b4acaddab760c006afa9ce37a451a896308903a5e27618',  # pragma: allowlist secret
     # --
     'addopts.py': '05843979478c59fc70ab4ed4fbbe14567a8220feab7748d528d9ac2b623b1525',  # pragma: allowlist secret
     # --
-    'api.py': '4dde1faa119b2924a81efffc2ac5b64844761bab7a7638f3ffc0967fdf50047e',  # pragma: allowlist secret
+    'api.py': 'b694a54e32176d570f4ea4b644133c1a403c7b6cfaac68acf73b916383860646',  # pragma: allowlist secret
     # --
     'argument_files.py': '1bd1374b822df8936a6967d37d38c95b04ba7b325d0cbceb677c4e32f6ecf2a6',  # pragma: allowlist secret
     # --
@@ -181,7 +181,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': '2b2cd914a19b87efcd51d0529b6e5aed95185dc8e1d441b2887f059827081dc4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': '2bf94b7bfba438fd042c8914888aafe7e51e2f3ce665d54616392eaf40fa60ea',  # pragma: allowlist secret
+    'plugin.py': 'a46bf525b97cff46947b8358f43edba72654d1d3059720d318c90d381c7bb604',  # pragma: allowlist secret
     # --
     'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
     # --

@@ -75,7 +75,7 @@ class DescribeInventory:
                 ),
             ),
             skipped_files=(api.SkippedFile('src/broken.py', 'SyntaxError: invalid syntax'),),
-            test_ids=(ADD_TEST, ADULT_TEST),
+            tests=(ADD_TEST, ADULT_TEST),
         )
 
     def it_sets_the_cache_namespace_when_there_is_no_plan(self) -> None:

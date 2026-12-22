@@ -37,6 +37,9 @@ gremlin_plugin._collect_coverage = _marking_collect_coverage
 """
 
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
+
 @pytest.mark.medium
 class DescribePlanOrder:
     def it_runs_the_gremlins_in_the_order_the_plan_lists_them(self, pytester_with_markers: pytest.Pytester) -> None:

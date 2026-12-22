@@ -38,6 +38,9 @@ def plan(inventory):
 """
 
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
+
 @pytest.mark.medium
 class DescribePlanError:
     @pytest.mark.parametrize(

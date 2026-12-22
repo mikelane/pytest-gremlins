@@ -10,6 +10,8 @@ from pytest_gremlins.api import Verdict
 from pytest_gremlins.reporting.results import GremlinResultStatus
 from tests.api._driver import run_api
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 
 @pytest.mark.small
 class DescribeVerdict:

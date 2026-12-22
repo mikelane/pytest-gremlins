@@ -41,11 +41,11 @@ def _inventory_of(gremlin_session: GremlinSession) -> api.Inventory:
             for gremlin in gremlin_session.gremlins
         ),
         skipped_files=tuple(api.SkippedFile(path, reason) for path, reason in gremlin_session.skipped_files.items()),
-        test_ids=tuple(gremlin_session.test_node_ids),
+        tests=tuple(gremlin_session.test_node_ids),
     )
 
 
-def _validated_entries(entries: Sequence[api.GremlinPlan], gremlin_session: GremlinSession) -> None:
+def _validate_plan_entries(entries: Sequence[api.GremlinPlan], gremlin_session: GremlinSession) -> None:
     """Raise ``PlanError`` naming the first entry the run cannot honor."""
     known_gremlins = {gremlin.gremlin_id for gremlin in gremlin_session.gremlins}
     seen: set[str] = set()
@@ -64,10 +64,10 @@ def _validated_entries(entries: Sequence[api.GremlinPlan], gremlin_session: Grem
                 f'the plan gives gremlin {entry.gremlin_id!r} an empty test list; '
                 'leave tests as None to let coverage choose them'
             )
-        for test in entry.tests:
-            if test not in gremlin_session.test_node_ids:
+        for test_id in entry.tests:
+            if test_id not in gremlin_session.test_node_ids:
                 raise api.PlanError(
-                    f'the plan runs gremlin {entry.gremlin_id!r} against {test!r}, which was not collected'
+                    f'the plan runs gremlin {entry.gremlin_id!r} against {test_id!r}, which was not collected'
                 )
 
 
@@ -102,7 +102,7 @@ class ApiPlugin:
             return
         try:
             entries = tuple(self._plan(self.inventory))
-            _validated_entries(entries, gremlin_session)
+            _validate_plan_entries(entries, gremlin_session)
         except Exception as failure:
             self._plan_failure = failure
             gremlin_session.gremlins = []

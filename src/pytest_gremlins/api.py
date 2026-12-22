@@ -81,12 +81,12 @@ class Inventory:
     Attributes:
         gremlins: Every gremlin found, in the order the command line would run them.
         skipped_files: The target files that were left out because instrumentation failed.
-        test_ids: The node id of every collected test, which is what ``GremlinPlan.tests`` takes.
+        tests: The node id of every collected test, which is what ``GremlinPlan.tests`` takes.
     """
 
     gremlins: tuple[GremlinInfo, ...]
     skipped_files: tuple[SkippedFile, ...]
-    test_ids: tuple[str, ...]
+    tests: tuple[str, ...]
 
 
 @dataclass(frozen=True)

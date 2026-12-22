@@ -10,7 +10,7 @@ import pytest
 from pytest_gremlins.instrumentation.gremlin import Gremlin
 from pytest_gremlins.plugin import (
     GremlinSession,
-    _api_key_suffix,
+    _api_cache_key_suffix,
 )
 from tests.api._driver import (
     Reply,
@@ -43,6 +43,9 @@ def _cache_hits(reply: Reply) -> int:
     return int(match.group(1))
 
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
+
 @pytest.mark.medium
 class DescribeCacheNamespace:
     def it_reuses_verdicts_for_the_same_selection_and_namespace(self, pytester_with_markers: pytest.Pytester) -> None:
@@ -70,7 +73,7 @@ class DescribeCacheNamespace:
 
 
 @pytest.mark.small
-class DescribeApiKeySuffix:
+class DescribeApiCacheKeySuffix:
     GREMLIN = Gremlin(
         gremlin_id='calc_1a2b_g001',
         file_path='calc.py',
@@ -82,25 +85,25 @@ class DescribeApiKeySuffix:
     )
 
     def it_is_empty_for_a_command_line_run(self) -> None:
-        assert _api_key_suffix(self.GREMLIN, ['calc.py::test_a'], GremlinSession()) == ''
+        assert _api_cache_key_suffix(self.GREMLIN, ['calc.py::test_a'], GremlinSession()) == ''
 
     def it_is_empty_when_the_plan_named_tests_only_for_another_gremlin(self) -> None:
         session = GremlinSession(explicit_selections={'calc_1a2b_g002': ('calc.py::test_a',)})
 
-        assert _api_key_suffix(self.GREMLIN, ['calc.py::test_a'], session) == ''
+        assert _api_cache_key_suffix(self.GREMLIN, ['calc.py::test_a'], session) == ''
 
     def it_holds_only_the_namespace_digest_when_the_plan_left_the_tests_open(self) -> None:
         session = GremlinSession(cache_key_namespace='review-a')
 
-        suffix = _api_key_suffix(self.GREMLIN, ['calc.py::test_a'], session)
+        suffix = _api_cache_key_suffix(self.GREMLIN, ['calc.py::test_a'], session)
 
         assert re.fullmatch(r'ns=[0-9a-f]+', suffix)
 
     def it_digests_the_ordered_selection_when_the_plan_named_the_tests(self) -> None:
         session = GremlinSession(explicit_selections={'calc_1a2b_g001': ('calc.py::test_a', 'calc.py::test_b')})
 
-        forward = _api_key_suffix(self.GREMLIN, ['calc.py::test_a', 'calc.py::test_b'], session)
-        backward = _api_key_suffix(self.GREMLIN, ['calc.py::test_b', 'calc.py::test_a'], session)
+        forward = _api_cache_key_suffix(self.GREMLIN, ['calc.py::test_a', 'calc.py::test_b'], session)
+        backward = _api_cache_key_suffix(self.GREMLIN, ['calc.py::test_b', 'calc.py::test_a'], session)
 
         assert forward.startswith('sel=')
         assert forward != backward
@@ -108,6 +111,6 @@ class DescribeApiKeySuffix:
     def it_adds_the_namespace_digest_after_the_selection(self) -> None:
         session = GremlinSession(explicit_selections={'calc_1a2b_g001': ('calc.py::test_a',)}, cache_key_namespace='x')
 
-        suffix = _api_key_suffix(self.GREMLIN, ['calc.py::test_a'], session)
+        suffix = _api_cache_key_suffix(self.GREMLIN, ['calc.py::test_a'], session)
 
         assert re.fullmatch(r'sel=[0-9a-f]+:ns=[0-9a-f]+', suffix)

@@ -51,7 +51,7 @@ result = api.run(['--gremlin-targets=src', 'tests'], plan=plan)
 ```
 
 The `Inventory` holds every gremlin found, as `GremlinInfo` values, the target files that could not be instrumented, as
-`SkippedFile` values, and the node id of every collected test.
+`SkippedFile` values, and, as `tests`, the node id of every collected test.
 
 - **The order of the entries is the run order.**
 - **A gremlin the plan leaves out does not run.** That is how you split a run into shards.

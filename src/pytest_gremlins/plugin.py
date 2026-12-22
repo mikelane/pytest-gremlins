@@ -5104,7 +5104,7 @@ def _check_cache_for_gremlin(
         optimize_level=subprocess_optimize_level(os.environ),
         rerun_budget=gremlin_session.rerun_budget,
         rerun_settings=gremlin_session.rerun_cache_settings,
-        key_suffix=_api_key_suffix(gremlin, selected_tests, gremlin_session),
+        key_suffix=_api_cache_key_suffix(gremlin, selected_tests, gremlin_session),
     )
 
     if cached is None:
@@ -5152,11 +5152,11 @@ def _cache_gremlin_result(
         optimize_level=subprocess_optimize_level(os.environ),
         rerun_budget=gremlin_session.rerun_budget,
         rerun_settings=gremlin_session.rerun_cache_settings,
-        key_suffix=_api_key_suffix(gremlin, selected_tests, gremlin_session),
+        key_suffix=_api_cache_key_suffix(gremlin, selected_tests, gremlin_session),
     )
 
 
-def _api_key_suffix(gremlin: Gremlin, selected_tests: Sequence[str], gremlin_session: GremlinSession) -> str:
+def _api_cache_key_suffix(gremlin: Gremlin, selected_tests: Sequence[str], gremlin_session: GremlinSession) -> str:
     """Return the cache key part an API run adds, or ``''`` so a command-line run keeps its key.
 
     The suffix holds a digest of the ordered selection when the plan named the tests, because the order decides which
@@ -5165,7 +5165,8 @@ def _api_key_suffix(gremlin: Gremlin, selected_tests: Sequence[str], gremlin_ses
     hasher = ContentHasher()
     parts: list[str] = []
     if gremlin.gremlin_id in gremlin_session.explicit_selections:
-        parts.append(f'sel={hasher.hash_string(chr(10).join(selected_tests))}')
+        ordered_selection = '\n'.join(selected_tests)
+        parts.append(f'sel={hasher.hash_string(ordered_selection)}')
     if gremlin_session.cache_key_namespace:
         parts.append(f'ns={hasher.hash_string(gremlin_session.cache_key_namespace)}')
     return ':'.join(parts)
@@ -5229,9 +5230,9 @@ def _selected_test_names_for_gremlin(
     Returns:
         List of test names ordered by specificity (most specific first).
     """
-    explicit = gremlin_session.explicit_selections.get(gremlin.gremlin_id)
-    if explicit is not None:
-        return list(explicit)
+    explicit_tests = gremlin_session.explicit_selections.get(gremlin.gremlin_id)
+    if explicit_tests is not None:
+        return list(explicit_tests)
 
     if gremlin_session.no_coverage_filter:
         return list(gremlin_session.test_node_ids.keys())

@@ -58,7 +58,7 @@ print('{prefix}' + json.dumps({{
     'inventory': None if result.inventory is None else {{
         'gremlin_ids': [gremlin.gremlin_id for gremlin in result.inventory.gremlins],
         'skipped_files': [[skipped.path, skipped.reason] for skipped in result.inventory.skipped_files],
-        'test_ids': list(result.inventory.test_ids),
+        'tests': list(result.inventory.tests),
     }},
     'outcomes': [
         {{
@@ -140,7 +140,7 @@ def run_api(
         output=output,
         gremlin_ids=tuple(inventory['gremlin_ids']) if inventory else (),
         skipped_files=tuple((path, reason) for path, reason in inventory['skipped_files']) if inventory else (),
-        test_ids=tuple(inventory['test_ids']) if inventory else (),
+        test_ids=tuple(inventory['tests']) if inventory else (),
         outcomes=tuple(
             Outcome(item['gremlin_id'], item['verdict'], item['killing_test'], tuple(item['tests']))
             for item in parsed['outcomes']
