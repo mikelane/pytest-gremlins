@@ -85,7 +85,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'cache/versions.py': 'e76c8c93ddefbaaf7df0d15b553a0edc9b02a9e2673103d02a95a3f04be09cfd',  # pragma: allowlist secret
     # --
-    'config.py': '17495a50f7b065ee8775e47820d70baba7975739ffcb4df2704fb692a1b77159',  # pragma: allowlist secret
+    'config.py': 'df3488241f03f620593884198ab187e736ebb9b406ffefbc1dbfe60b7c76cde0',  # pragma: allowlist secret
     # --
     'control_run.py': 'dfb60aabe94cc7967f9253882296be631b862991cddae5b2bd5cfd7155df7ddc',  # pragma: allowlist secret
     # --

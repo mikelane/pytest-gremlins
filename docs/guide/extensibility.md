@@ -756,7 +756,11 @@ the run's registry doesn't have your operator:
 1. Register on `get_default_registry()` from `pytest_gremlins.instrumentation.transformer`. An
    operator registered on a registry you made with `OperatorRegistry()` never reaches a run.
 2. Register at import time in the `conftest.py` at your project root, not inside a function that
-   might run after pytest-gremlins has read the registry.
+   might run after pytest-gremlins has read the registry. pytest-gremlins checks operator names in
+   `pytest_configure`, before collection. A custom operator is known to that check when it is registered in the root
+   `conftest.py`, in a `conftest.py` in a directory named on the command line or in `testpaths`, or through an
+   [entry point](#registration). An operator registered in a conftest that pytest loads only during collection, such
+   as one in a subdirectory of the directory you pass, is not registered yet, so naming it exits with code 4.
 3. Add `print(get_default_registry().available())` after the `register()` call to confirm your
    operator's name is listed.
 
