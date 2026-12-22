@@ -63,9 +63,13 @@ RECORDED_RUNNER_FIDELITY_VERSION = 'rf22'
 # One entry per guarded file, sorted, one per line, with a separator comment between entries: every entry sits
 # between unchanged lines, so git merges re-records of different files, even neighbours, without a conflict.
 RECORDED_DIGESTS: dict[str, str] = {
+    '_api_plugin.py': '6334d94e4c9dd5ac478213c99244576f21a1ca9b0e59af832ae77862e0ccd512',  # pragma: allowlist secret
+    # --
     '_typing_compat.py': '53d1485b95fb0307e8b4acaddab760c006afa9ce37a451a896308903a5e27618',  # pragma: allowlist secret
     # --
     'addopts.py': '05843979478c59fc70ab4ed4fbbe14567a8220feab7748d528d9ac2b623b1525',  # pragma: allowlist secret
+    # --
+    'api.py': '502d4b5f12d3754dc5c32f2c37df2c190fdd5c5381c0237a66fae0b38450c545',  # pragma: allowlist secret
     # --
     'argument_files.py': '1bd1374b822df8936a6967d37d38c95b04ba7b325d0cbceb677c4e32f6ecf2a6',  # pragma: allowlist secret
     # --
@@ -75,7 +79,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'cache/hasher.py': 'c9dc2acff727bf1c552ddbecf312ea6b55091c1c442f8cdf0096a91e227ac2b7',  # pragma: allowlist secret
     # --
-    'cache/incremental.py': 'd5e2cd80293e90909609711690adb484a5a5774d268ab31be79e7370aa3ef0bf',  # pragma: allowlist secret  # noqa: E501
+    'cache/incremental.py': '847d02fdaa8c50fd9c5aa3585aa75807977dfc18aff8e039def1adc69a1b8507',  # pragma: allowlist secret  # noqa: E501
     # --
     'cache/periodic_flush.py': '20f5edde8b7f32596c6940faa3ada471eaf5333de2aacb91b14aa9345bd98417',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -177,7 +181,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': '2b2cd914a19b87efcd51d0529b6e5aed95185dc8e1d441b2887f059827081dc4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': 'dee8840232a8521a3f76f7b8232d8c16eaee4d6af29eab1a5127d9638f9d9369',  # pragma: allowlist secret
+    'plugin.py': '2bf94b7bfba438fd042c8914888aafe7e51e2f3ce665d54616392eaf40fa60ea',  # pragma: allowlist secret
     # --
     'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
     # --
