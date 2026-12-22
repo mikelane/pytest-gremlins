@@ -24,7 +24,7 @@ from typing import (
 
 logger = logging.getLogger(__name__)
 
-VALID_REPORT_FORMATS: frozenset[str] = frozenset({'console', 'html', 'json'})
+VALID_REPORT_FORMATS: frozenset[str] = frozenset({'console', 'html', 'json', 'stryker', 'sonarqube'})
 
 # Every key load_config reads from [tool.pytest-gremlins]. The docs drift tests compare this set with
 # docs/guide/configuration.md, so adding a key to the loader means adding it here and documenting it.
