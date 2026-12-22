@@ -5358,9 +5358,9 @@ def _write_stryker_report(score: MutationScore, rootdir: Path) -> Path:
     Returns:
         Path to the written Stryker report.
     """
-    output_path = rootdir / 'coverage' / 'gremlins' / 'mutation-report.json'
+    output_path = rootdir / 'coverage' / 'gremlins' / 'stryker-mutation-report.json'
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    StrykerExporter().write_report(score, output_path)
+    StrykerExporter(project_root=str(rootdir)).write_report(score, output_path)
     return output_path
 
 
@@ -5412,7 +5412,7 @@ def _write_empty_run_report(terminalreporter: pytest.TerminalReporter, gremlin_s
 
 
 def _write_file_reports(gremlin_session: GremlinSession, config: pytest.Config, score: MutationScore) -> None:
-    """Write the HTML and JSON reports the session asked for and record the lines saying where they went.
+    """Write the HTML, JSON, Stryker and SonarQube reports the session asked for and record where each went.
 
     Runs in ``pytest_sessionfinish`` so the files exist without the terminal reporter. A warning the writers raise
     (an unreadable history file) is queued as a terminal notice, which the summary prints with the other notices.
@@ -5441,17 +5441,17 @@ def _write_file_reports(gremlin_session: GremlinSession, config: pytest.Config, 
             logger.warning('Failed to write JSON report: %s', exc)
             lines.append(f'JSON report write failed: {exc}')
 
-    for report_format, label, writer in (
+    for report_format, display_name, write_report_file in (
         ('stryker', 'Stryker', _write_stryker_report),
         ('sonarqube', 'SonarQube', _write_sonarqube_report),
     ):
         if report_format not in gremlin_session.report_formats:
             continue
         try:
-            lines.append(f'{label} report written to: {writer(score, rootdir)}')
+            lines.append(f'{display_name} report written to: {write_report_file(score, rootdir)}')
         except (OSError, ValueError) as exc:
-            logger.warning('Failed to write %s report: %s', label, exc)
-            lines.append(f'{label} report write failed: {exc}')
+            logger.warning('Failed to write %s report: %s', display_name, exc)
+            lines.append(f'{display_name} report write failed: {exc}')
 
 
 def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
