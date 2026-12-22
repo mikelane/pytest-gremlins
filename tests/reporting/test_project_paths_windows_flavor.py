@@ -1,7 +1,7 @@
 """Report paths use forward slashes on every platform, so Stryker and SonarQube keys match across operating systems.
 
-Windows path semantics are simulated on any host by swapping the module's path flavor for ``ntpath`` and
-``PureWindowsPath``, so these tests run on the POSIX CI legs too.
+Windows path semantics are simulated on any host by swapping the module's ``normpath`` for ``ntpath.normpath``
+and its ``Path`` for ``PureWindowsPath``, so these tests run on the POSIX CI legs too.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ class ResolvelessWindowsPath(PureWindowsPath):
 
 @pytest.fixture(autouse=True)
 def windows_path_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(project_paths, '_PATH_MODULE', ntpath)
+    monkeypatch.setattr(project_paths, 'normpath', ntpath.normpath)
     monkeypatch.setattr(project_paths, 'Path', ResolvelessWindowsPath)
 
 

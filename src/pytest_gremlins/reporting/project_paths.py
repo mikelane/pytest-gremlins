@@ -7,10 +7,8 @@ to the project root, so the two share one rule for producing it.
 from __future__ import annotations
 
 import contextlib
-import os
+from os.path import normpath
 from pathlib import Path
-
-_PATH_MODULE = os.path
 
 
 def relative_to_project_root(file_path: str, project_root: str | None) -> str:
@@ -31,7 +29,7 @@ def relative_to_project_root(file_path: str, project_root: str | None) -> str:
     Returns:
         The path relative to the root with forward slashes. A path outside the root comes back normalized (still
         absolute when it was). ``file_path`` comes back as given, apart from its separators becoming forward slashes
-        (``C:\\x\\y.py`` is ``C:/x/y.py`` on Windows), when no root is given, or when one path is absolute and the
+        (``C:\x\y.py`` is ``C:/x/y.py`` on Windows), when no root is given, or when one path is absolute and the
         other relative.
 
     Example:
@@ -42,23 +40,20 @@ def relative_to_project_root(file_path: str, project_root: str | None) -> str:
         >>> relative_to_project_root('src/pkg/auth.py', 'src')
         'pkg/auth.py'
     """
+    as_given = Path(file_path).as_posix() if file_path else file_path
     if project_root is None or project_root == '':
-        return _with_forward_slashes(file_path)
-    path = Path(_PATH_MODULE.normpath(file_path))
-    root = Path(_PATH_MODULE.normpath(project_root))
+        return as_given
+    # pathlib has no lexical normalize: Path('a/../b') keeps '..' for symlink semantics, and resolve() hits the disk.
+    path = Path(normpath(file_path))
+    root = Path(normpath(project_root))
     if path.is_absolute() != root.is_absolute():
-        return _with_forward_slashes(file_path)
+        return as_given
     for candidate_path, candidate_root in _candidate_pairs(path, root):
         try:
             return candidate_path.relative_to(candidate_root).as_posix()
         except ValueError:
             continue
     return path.as_posix()
-
-
-def _with_forward_slashes(file_path: str) -> str:
-    """Return ``file_path`` with the platform separator replaced by ``/`` (a no-op where that is already ``/``)."""
-    return file_path.replace(_PATH_MODULE.sep, '/')
 
 
 def _candidate_pairs(path: Path, root: Path) -> list[tuple[Path, Path]]:
