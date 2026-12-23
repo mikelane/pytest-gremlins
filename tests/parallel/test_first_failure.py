@@ -167,9 +167,17 @@ def test_flaky(tmp_path_factory):
 
     DECORATING_PLUGIN = """
 
+def _decorate_node_id(item, suffix):
+    decorated = str(item.nodeid) + suffix
+    for backing_field in ('_nodeid', '_id'):
+        if hasattr(item, backing_field):
+            setattr(item, backing_field, decorated)
+    assert item.nodeid.endswith(suffix), 'the decoration must change what item.nodeid reads'
+
+
 def pytest_collection_finish(session):
     for item in session.items:
-        item._nodeid = item.nodeid + ' [SMALL]'
+        _decorate_node_id(item, ' [SMALL]')
 
 
 @pytest.hookimpl(tryfirst=True)

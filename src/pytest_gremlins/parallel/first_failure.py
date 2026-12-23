@@ -54,6 +54,11 @@ def as_failure_phase(value: object) -> FailurePhase | None:
     return next((phase for phase in FAILURE_PHASES if phase == value), None)
 
 
+_COLLECTED_NODE_ID_KEY = pytest.StashKey[str]()
+"""Where an item keeps its collected node id. A dict keyed by the item would lose it: pytest before 9.1 hashes a node
+by its node id, and a plugin that rewrites the node id changes the hash."""
+
+
 class RecordedFailure(NamedTuple):
     """The first failure a gremlin run reported.
 
@@ -72,17 +77,16 @@ class FirstFailureRecorder:
     def __init__(self, record_file: Path) -> None:
         self._record_file = record_file
         self._has_recorded = False
-        self._collected_node_ids: dict[pytest.Item, str] = {}
         self._running_node_id: str | None = None
 
     def pytest_itemcollected(self, item: pytest.Item) -> None:
         """Remember the node id the item was collected with, before a plugin rewrites it for display."""
-        self._collected_node_ids[item] = item.nodeid
+        item.stash[_COLLECTED_NODE_ID_KEY] = item.nodeid
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_protocol(self, item: pytest.Item) -> None:
         """Note which item runs next, so its reports are recorded under its collected node id."""
-        self._running_node_id = self._collected_node_ids.get(item, item.nodeid)
+        self._running_node_id = item.stash.get(_COLLECTED_NODE_ID_KEY, item.nodeid)
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         """Record a failed setup, call or teardown; a passing report or a rerun attempt is not a failure.
