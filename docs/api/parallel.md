@@ -244,6 +244,12 @@ each handed to a worker as one task.
         - partition
         - execute
         - execute_batches
+        - execute_command_groups
+
+::: pytest_gremlins.parallel.batch_executor.CommandGroup
+    options:
+      show_root_heading: true
+      show_source: true
 
 ### Why Batch Execution?
 

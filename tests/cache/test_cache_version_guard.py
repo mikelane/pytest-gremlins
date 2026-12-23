@@ -165,7 +165,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/aggregator.py': '487cc50007e711715c8656f430b7ff39f286a2201b189db35ec5f87164fe7207',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/batch_executor.py': 'fc2560f431e09c89921d883f1accd3e6ef62c8ac96a641e3d135c010a4ff08c0',  # pragma: allowlist secret  # noqa: E501
+    'parallel/batch_executor.py': 'e067fda56879df664420880a0d153a5f6cf3e9cdf33cd0d7c96444c2b2edba8c',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/exit_codes.py': '42e1c597aa99d5e3afaec76e02066a714ab1832bab9cf108357a58573c1ea105',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -181,7 +181,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': '2b2cd914a19b87efcd51d0529b6e5aed95185dc8e1d441b2887f059827081dc4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': '4afdee93042b59a8a746cc250f31dbf9f82c4a5d1551065158a7fce8d3ce93af',  # pragma: allowlist secret
+    'plugin.py': '7967a9ecbe62c529b02aedd4616cf9fad53ebb5ebf7d83a7353b375dd2691ce0',  # pragma: allowlist secret
     # --
     'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
     # --
