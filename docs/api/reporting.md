@@ -43,10 +43,11 @@ Represents the outcome of testing a single gremlin (mutation).
 |-----------|------|-------------|
 | `gremlin` | `Gremlin` | The tested gremlin |
 | `status` | `GremlinResultStatus` | Test outcome |
-| `killing_test` | `str \| None` | Test that caught the mutation |
+| `killing_test` | `str \| None` | Node id of the first test that failed, `'unknown'` when none was recorded |
 | `execution_time_ms` | `float \| None` | Execution time |
 | `error_output` | `str` | Captured stderr or exception message when the status is `ERROR` (default `''`) |
 | `selected_tests` | `list[str]` | Test ids the run selected for this gremlin (default empty) |
+| `failure_phase` | `str \| None` | Phase of the killing failure: `setup`, `call`, `teardown` or `collection`; `None` when not recorded. Not written to the JSON report |
 
 ### GremlinResult Properties
 

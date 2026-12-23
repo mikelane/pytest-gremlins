@@ -101,9 +101,10 @@ Result from a worker process (serializable for multiprocessing).
 |-----------|------|-------------|
 | `gremlin_id` | `str` | ID of the tested gremlin |
 | `status` | `GremlinResultStatus` | ZAPPED, SURVIVED, TIMEOUT, or ERROR |
-| `killing_test` | `str \| None` | Test that killed the gremlin |
+| `killing_test` | `str \| None` | Node id of the first test that failed, `'unknown'` when none was recorded |
 | `execution_time_ms` | `float \| None` | Execution time in milliseconds |
 | `error_output` | `str` | Captured stderr or exception message when the status is ERROR (default `''`) |
+| `failure_phase` | `str \| None` | Phase of the killing failure: `setup`, `call`, `teardown` or `collection`; `None` when not recorded |
 
 ---
 
