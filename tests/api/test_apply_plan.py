@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import ast
-from typing import (
-    TYPE_CHECKING,
-    Any,
-)
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -228,14 +225,12 @@ class DescribeFailingPlan:
         ],
     )
     def it_raises_plan_error_naming_what_a_non_iterable_plan_returned(
-        self, returned: object, expected_message: str
+        self, returned: Sequence[api.GremlinPlan], expected_message: str
     ) -> None:
+        # The parameters break the annotated contract on purpose: a caller's plan is not type-checked at run time.
         session = _session()
 
-        def plan(_inventory: api.Inventory) -> Any:  # noqa: ANN401 - the callback breaks its contract on purpose
-            return returned
-
-        plugin = ApiPlugin(plan, cache_namespace='')
+        plugin = ApiPlugin(lambda _inventory: returned, cache_namespace='')
         plugin._apply_plan(session)
 
         assert session.gremlins == []
