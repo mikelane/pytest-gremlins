@@ -232,6 +232,7 @@ nav:
       - JSON Report Schema: guide/report-schema.md
       - Exit Codes: guide/exit-codes.md
       - Compatibility Policy: guide/compatibility.md
+      - Python API: guide/api.md
       - Verdicts and Exit Codes: guide/verdicts.md
       - Comparison: guide/comparison.md
       - Troubleshooting: guide/troubleshooting.md

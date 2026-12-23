@@ -21,3 +21,6 @@ out, because it ships without pytest-gremlins on the path.
 
 COLLECTION_KILLING_TEST = '<collection>'
 """Killing-test label for a gremlin the suite caught before any test ran."""
+
+UNKNOWN_KILLING_TEST = 'unknown'
+"""Killing-test label for a gremlin the suite caught without naming the test that did."""

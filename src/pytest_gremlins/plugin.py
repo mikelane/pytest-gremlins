@@ -390,6 +390,13 @@ class GremlinSession:
             run strip them (see :func:`pytest_gremlins.xdist_options.addopts_without_xdist`).
         doctest_ini_overrides: The session's resolved doctest ini values as ``-o key=value`` argument pairs,
             passed as top-level arguments because pytest before 9.1 ignores a ``-o`` nested in ``addopts`` (#719).
+        selection_hook: Called once the baseline is green and the gremlins are known, before the pre-scan, so
+            :mod:`pytest_gremlins.api` can narrow and order what runs. ``None`` for a command-line run.
+        explicit_selections: The tests an API plan named for a gremlin, by gremlin id, in the order to run them.
+            Such a gremlin ignores coverage-guided selection.
+        skip_coverage_prescan: Whether the coverage pre-scan is skipped because every selection is explicit.
+        cache_key_namespace: The API caller's cache namespace, added to every cache key; ``''`` for a command-line
+            run and for an API run that gave none.
         config_file_options: ``-c`` with the session's config file, and its rootdir and ``confcutdir``, so gremlin
             runs and the coverage pre-scan read the config the session read (#951, #1023).
     """
@@ -465,6 +472,10 @@ class GremlinSession:
     collection_errors: int = 0
     baseline_aborted: bool = False
     baseline_failed_test_ids: set[str] = field(default_factory=set)
+    selection_hook: collections.abc.Callable[[GremlinSession], None] | None = None
+    explicit_selections: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    skip_coverage_prescan: bool = False
+    cache_key_namespace: str = ''
 
 
 _gremlin_session: GremlinSession | None = None
@@ -2792,6 +2803,9 @@ def _run_gremlins_after_baseline(session: pytest.Session, exitstatus: int) -> No
     if gremlin_session.xdist_active:
         _rebuild_state_from_xdist_workers(session, gremlin_session, rootdir)
 
+    if gremlin_session.selection_hook is not None:
+        gremlin_session.selection_hook(gremlin_session)
+
     if not gremlin_session.gremlins:
         if gremlin_session.explain_gremlin_id is not None:
             _print_terminal_notices(gremlin_session)
@@ -2824,20 +2838,9 @@ def _collect_coverage_then_run_gremlins(
         stopped after the pre-scan, so no gremlin ran.
     """
     config = session.config
-    _collect_coverage(gremlin_session, rootdir)
-
-    # If pytest-cov is active (--cov was passed), reload its in-memory coverage
-    # data from the .coverage file that the pre-scan just wrote. Without this,
-    # pytest-cov reports from its outer-session measurement (empty, since the
-    # outer session runs no application tests). The pre-scan's .coverage file
-    # contains the real per-test coverage data.
-    #
-    # Detection uses get_plugin('_cov') which is only registered when --cov is
-    # actually active. 'pytest_cov' is always present when the package is
-    # installed, regardless of whether --cov was passed.
-    cov_plugin = config.pluginmanager.get_plugin('_cov')
-    if cov_plugin is not None and hasattr(cov_plugin, 'cov') and cov_plugin.cov is not None:
-        cov_plugin.cov.load()
+    if not gremlin_session.skip_coverage_prescan:
+        _collect_coverage(gremlin_session, rootdir)
+        _reload_pytest_cov_data(config)
 
     if _maybe_short_circuit_for_explain(gremlin_session):
         return False
@@ -2846,6 +2849,18 @@ def _collect_coverage_then_run_gremlins(
     _verify_suite_loads_unmutated(session, gremlin_session)
     gremlin_session.results = _dispatch_mutation_run(session, gremlin_session)
     return True
+
+
+def _reload_pytest_cov_data(config: pytest.Config) -> None:
+    """Reload pytest-cov's in-memory coverage from the ``.coverage`` file the pre-scan just wrote.
+
+    Without this, pytest-cov reports from its outer-session measurement (empty, since the outer session runs no
+    application tests). Detection uses ``get_plugin('_cov')``, which is only registered when ``--cov`` is actually
+    active: ``'pytest_cov'`` is always present when the package is installed, regardless of ``--cov``.
+    """
+    cov_plugin = config.pluginmanager.get_plugin('_cov')
+    if cov_plugin is not None and hasattr(cov_plugin, 'cov') and cov_plugin.cov is not None:
+        cov_plugin.cov.load()
 
 
 def _warn_about_slow_baseline_tests(gremlin_session: GremlinSession) -> None:
@@ -4343,23 +4358,51 @@ def _run_batch_mutation_testing(  # pragma: no cover
 
     cached_results, uncached_gremlins = _split_gremlins_needing_a_run(gremlins, gremlin_tests, gremlin_session)
 
-    if not uncached_gremlins:
-        return cached_results
+    results: list[GremlinResult] = list(cached_results)
+    for batch_group in _batch_groups(uncached_gremlins, gremlin_tests, gremlin_session):
+        results.extend(_run_batch_group(batch_group, gremlin_tests, base_test_command, rootdir, gremlin_session))
+    return results
 
+
+def _batch_groups(
+    gremlins: list[Gremlin], gremlin_tests: dict[str, list[str]], gremlin_session: GremlinSession
+) -> list[list[Gremlin]]:
+    """Split the gremlins to batch into groups that can share one test command.
+
+    Coverage-guided gremlins share one group, run against the union of their selections. A gremlin whose tests an API
+    plan named shares a group only with gremlins given the same tests in the same order, so it is judged against
+    exactly its own selection. A command-line run has no named selections and keeps a single group.
+    """
+    coverage_guided = [gremlin for gremlin in gremlins if gremlin.gremlin_id not in gremlin_session.explicit_selections]
+    by_named_selection: dict[tuple[str, ...], list[Gremlin]] = {}
+    for gremlin in gremlins:
+        if gremlin.gremlin_id in gremlin_session.explicit_selections:
+            by_named_selection.setdefault(tuple(gremlin_tests[gremlin.gremlin_id]), []).append(gremlin)
+    groups = [coverage_guided] if coverage_guided else []
+    return groups + list(by_named_selection.values())
+
+
+def _run_batch_group(  # pragma: no cover
+    group: list[Gremlin],
+    gremlin_tests: dict[str, list[str]],
+    base_test_command: list[str],
+    rootdir: Path,
+    gremlin_session: GremlinSession,
+) -> list[GremlinResult]:
+    """Run one group of gremlins in batches with a single test command: the union of their selections."""
     # Map gremlin_id -> Gremlin for result reconstruction
-    gremlin_by_id = {g.gremlin_id: g for g in uncached_gremlins}
+    gremlin_by_id = {g.gremlin_id: g for g in group}
 
     # Prepare instrumented dir path for env var
     instrumented_dir_str = str(gremlin_session.instrumented_dir) if gremlin_session.instrumented_dir else None
 
     batch_size = gremlin_session.batch_size
-    num_batches = (len(uncached_gremlins) + batch_size - 1) // batch_size
+    num_batches = (len(group) + batch_size - 1) // batch_size
     _print_to_stdout(
-        f'\npytest-gremlins: Starting batch execution '
-        f'({len(uncached_gremlins)} gremlins, {num_batches} batches of {batch_size})'
+        f'\npytest-gremlins: Starting batch execution ({len(group)} gremlins, {num_batches} batches of {batch_size})'
     )
 
-    gremlins_to_test = [g.gremlin_id for g in uncached_gremlins]
+    gremlins_to_test = [g.gremlin_id for g in group]
 
     # For batch execution, we need a unified test command that will work for all gremlins
     # This means running all tests that cover ANY of the gremlins in the batch
@@ -4381,10 +4424,7 @@ def _run_batch_mutation_testing(  # pragma: no cover
         )
     except OSError as write_error:
         logger.warning('Cannot launch the gremlin batch: %s', write_error)
-        return cached_results + [
-            _launch_failure_result(gremlin, write_error, gremlin_tests[gremlin.gremlin_id])
-            for gremlin in uncached_gremlins
-        ]
+        return [_launch_failure_result(gremlin, write_error, gremlin_tests[gremlin.gremlin_id]) for gremlin in group]
 
     # Execute batches
     executor = BatchExecutor(
@@ -4393,7 +4433,7 @@ def _run_batch_mutation_testing(  # pragma: no cover
         timeout=gremlin_session.mutant_timeout,
     )
 
-    results: list[GremlinResult] = list(cached_results)
+    results: list[GremlinResult] = []
     batch_node_ids = _node_ids_for_tests(all_covering_tests, gremlin_session)
     unconfirmed, early_cached_ids = _collect_batch_results(
         executor.execute_batches(
@@ -4743,6 +4783,11 @@ def _emit_selection_explainer(gremlin_session: GremlinSession) -> None:
         gremlin_session.enabled = False
         return
 
+    if gremlin_session.skip_coverage_prescan:
+        _print_explainer_without_covering_set(target_gremlin, gremlin_session)
+        gremlin_session.enabled = False
+        return
+
     covering = _covering_tests_for_gremlin(target_gremlin, gremlin_session)
     selected = _selected_test_names_for_gremlin(target_gremlin, gremlin_session)
     runnable = set(gremlin_session.test_node_ids)
@@ -4770,6 +4815,28 @@ def _emit_selection_explainer(gremlin_session: GremlinSession) -> None:
     gremlin_session.enabled = False
 
 
+def _print_explainer_banner(gremlin: Gremlin) -> None:
+    _print_to_stdout(f'--gremlin-explain: diagnostic for {gremlin.gremlin_id}')
+    _print_to_stdout(f'  file: {gremlin.file_path}:{gremlin.line_number}')
+
+
+def _print_selected_list(selected: list[str]) -> None:
+    _print_to_stdout(f'  Selected list ({_pluralize_test_count(len(selected))}):')
+    for key in selected:
+        _print_to_stdout(f'    {key!r}')
+
+
+def _print_explainer_without_covering_set(gremlin: Gremlin, gremlin_session: GremlinSession) -> None:
+    """Print the selected list of a gremlin whose tests an API plan named, when no pre-scan ran to compare it with."""
+    selected = _selected_test_names_for_gremlin(gremlin, gremlin_session)
+    _print_explainer_banner(gremlin)
+    _print_to_stdout(
+        '  Covering set: unknown. The coverage pre-scan was skipped because the plan named the tests of every '
+        'gremlin, so the selection cannot be compared with the tests that run the mutated line.'
+    )
+    _print_selected_list(selected)
+
+
 def _covering_tests_for_gremlin(gremlin: Gremlin, gremlin_session: GremlinSession) -> set[str]:
     """Return the set of tests whose coverage map touches the mutated line."""
     collector = gremlin_session.coverage_collector
@@ -4794,14 +4861,11 @@ def _pluralize_test_count(count: int) -> str:
 
 def _print_explainer_header(gremlin: Gremlin, covering: set[str], selected: list[str]) -> None:
     """Print the banner plus the covering and selected lists for the diagnostic."""
-    _print_to_stdout(f'--gremlin-explain: diagnostic for {gremlin.gremlin_id}')
-    _print_to_stdout(f'  file: {gremlin.file_path}:{gremlin.line_number}')
+    _print_explainer_banner(gremlin)
     _print_to_stdout(f'  Covering set ({_pluralize_test_count(len(covering))}):')
     for key in sorted(covering):
         _print_to_stdout(f'    {key!r}')
-    _print_to_stdout(f'  Selected list ({_pluralize_test_count(len(selected))}):')
-    for key in selected:
-        _print_to_stdout(f'    {key!r}')
+    _print_selected_list(selected)
 
 
 def _close_matches_display(needle: str, haystack: list[str]) -> str:
@@ -5089,12 +5153,14 @@ def _check_cache_for_gremlin(
         optimize_level=subprocess_optimize_level(os.environ),
         rerun_budget=gremlin_session.rerun_budget,
         rerun_settings=gremlin_session.rerun_cache_settings,
+        key_suffix=_api_cache_key_suffix(gremlin, selected_tests, gremlin_session),
     )
 
     if cached is None:
         return None
 
-    return _result_from_cached_row(gremlin, cached)
+    # The key covers these tests, so the cached verdict was reached against them.
+    return dataclass_replace(_result_from_cached_row(gremlin, cached), selected_tests=list(selected_tests))
 
 
 def _cache_gremlin_result(
@@ -5136,7 +5202,24 @@ def _cache_gremlin_result(
         optimize_level=subprocess_optimize_level(os.environ),
         rerun_budget=gremlin_session.rerun_budget,
         rerun_settings=gremlin_session.rerun_cache_settings,
+        key_suffix=_api_cache_key_suffix(gremlin, selected_tests, gremlin_session),
     )
+
+
+def _api_cache_key_suffix(gremlin: Gremlin, selected_tests: Sequence[str], gremlin_session: GremlinSession) -> str:
+    """Return the cache key part an API run adds, or ``''`` so a command-line run keeps its key.
+
+    The suffix holds a digest of the ordered selection when the plan named the tests, because the order decides which
+    test fails first, and a digest of the caller's cache namespace when it gave one.
+    """
+    hasher = ContentHasher()
+    parts: list[str] = []
+    if gremlin.gremlin_id in gremlin_session.explicit_selections:
+        ordered_selection = '\n'.join(selected_tests)
+        parts.append(f'sel={hasher.hash_string(ordered_selection)}')
+    if gremlin_session.cache_key_namespace:
+        parts.append(f'ns={hasher.hash_string(gremlin_session.cache_key_namespace)}')
+    return ':'.join(parts)
 
 
 def _report_gremlin_cache_hit(
@@ -5197,6 +5280,10 @@ def _selected_test_names_for_gremlin(
     Returns:
         List of test names ordered by specificity (most specific first).
     """
+    explicit_tests = gremlin_session.explicit_selections.get(gremlin.gremlin_id)
+    if explicit_tests is not None:
+        return list(explicit_tests)
+
     if gremlin_session.no_coverage_filter:
         return list(gremlin_session.test_node_ids.keys())
 

@@ -378,6 +378,7 @@ class IncrementalCache:
         *,
         rerun_budget: RerunBudget = NO_RERUNS,
         rerun_settings: str = '',
+        key_suffix: str = '',
     ) -> str:
         """Build a cache key from gremlin and content hashes.
 
@@ -398,6 +399,8 @@ class IncrementalCache:
                 even when it scales the timeout to the same value.
             rerun_settings: The other resolved rerun settings (backoff factor, filters, mode, exclusions, suite
                 cap) the gremlin runs used; different settings are a miss.
+            key_suffix: Extra key part for a run driven through :mod:`pytest_gremlins.api` (its selection digest and
+                cache namespace). ``''`` leaves the key exactly as the command line writes it.
 
         Returns:
             A cache key string.
@@ -411,11 +414,12 @@ class IncrementalCache:
         pytester_part = f':{PYTESTER_KEY_PART}' if self._pytester_loaded() else ''
         xdist_part = f':{XDIST_KEY_PART}' if self._xdist_loader_loaded() else ''
         config_file_part = f':{CONFIG_FILE_KEY_PART}' if self._config_file_forwarded else ''
+        suffix_part = f':{key_suffix}' if key_suffix else ''
         return (
             f'{gremlin_id}:{source_hash}:{combined_test_hash}'
             f':opt={optimize_level}:reruns={reruns}x{reruns_delay}:rr={rerun_settings}'
             f'{self._operators_key_part}:v={self._versions_hash}{pytester_part}{xdist_part}'
-            f'{config_file_part}:{RUNNER_FIDELITY_VERSION}'
+            f'{config_file_part}{suffix_part}:{RUNNER_FIDELITY_VERSION}'
         )
 
     def get_cached_result(
@@ -428,6 +432,7 @@ class IncrementalCache:
         *,
         rerun_budget: RerunBudget = NO_RERUNS,
         rerun_settings: str = '',
+        key_suffix: str = '',
     ) -> CachedGremlinResult | None:
         """Retrieve a cached result if available.
 
@@ -446,6 +451,7 @@ class IncrementalCache:
             optimize_level: Optimize level of the gremlin subprocess; a different level is a miss.
             rerun_budget: ``(reruns, reruns_delay)`` of the run; a different budget is a miss.
             rerun_settings: The other resolved rerun settings of the run; different settings are a miss.
+            key_suffix: Extra key part for an API run; ``''`` keeps the command-line key.
 
         Returns:
             Cached result dictionary, or None if cache miss.
@@ -457,6 +463,7 @@ class IncrementalCache:
             optimize_level,
             rerun_budget=rerun_budget,
             rerun_settings=rerun_settings,
+            key_suffix=key_suffix,
         )
         result = _reusable_result(self._store.get(cache_key), mutant_timeout)
 
@@ -478,6 +485,7 @@ class IncrementalCache:
         optimize_level: int = 0,
         rerun_budget: RerunBudget = NO_RERUNS,
         rerun_settings: str = '',
+        key_suffix: str = '',
     ) -> None:
         """Cache a gremlin test result.
 
@@ -494,6 +502,7 @@ class IncrementalCache:
             optimize_level: Optimize level of the gremlin subprocess the result was reached under.
             rerun_budget: ``(reruns, reruns_delay)`` the result was reached under.
             rerun_settings: The other resolved rerun settings the result was reached under.
+            key_suffix: Extra key part for an API run; ``''`` keeps the command-line key.
         """
         if not self._writes_are_readable:
             return
@@ -504,6 +513,7 @@ class IncrementalCache:
             optimize_level,
             rerun_budget=rerun_budget,
             rerun_settings=rerun_settings,
+            key_suffix=key_suffix,
         )
         self._store.put(cache_key, _with_timeout(result, mutant_timeout))
 
@@ -518,6 +528,7 @@ class IncrementalCache:
         optimize_level: int = 0,
         rerun_budget: RerunBudget = NO_RERUNS,
         rerun_settings: str = '',
+        key_suffix: str = '',
     ) -> None:
         """Cache a gremlin test result without committing immediately.
 
@@ -533,6 +544,7 @@ class IncrementalCache:
             optimize_level: Optimize level of the gremlin subprocess the result was reached under.
             rerun_budget: ``(reruns, reruns_delay)`` the result was reached under.
             rerun_settings: The other resolved rerun settings the result was reached under.
+            key_suffix: Extra key part for an API run; ``''`` keeps the command-line key.
         """
         if not self._writes_are_readable:
             return
@@ -543,6 +555,7 @@ class IncrementalCache:
             optimize_level,
             rerun_budget=rerun_budget,
             rerun_settings=rerun_settings,
+            key_suffix=key_suffix,
         )
         self._store.put_deferred(cache_key, _with_timeout(result, mutant_timeout))
 

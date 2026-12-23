@@ -54,6 +54,7 @@ pytest-gremlins/
 │   ├── __init__.py           # Package init with version
 │   ├── config.py             # Configuration loading from pyproject.toml
 │   ├── plugin.py             # pytest plugin hooks and the run orchestration
+│   ├── api.py                # The one public module: api.run, its plan callback and result types
 │   ├── gremlins_options.py   # --gremlin-* option parsing helpers
 │   ├── control_run.py        # Unmutated control run that vouches for the suite
 │   ├── verdicts.py           # Verdict rules for killed, survived and errored gremlins
@@ -61,7 +62,7 @@ pytest-gremlins/
 │   ├── xdist_options.py      # Strips pytest-xdist options from subprocesses
 │   ├── process_tree.py       # Ends the whole process tree on a timeout
 │   ├── notices.py            # Warnings that must reach the terminal
-│   ├── (other small helpers) # addopts, argument and node-id files, AST copy, rootdir checks
+│   ├── (other small helpers) # addopts, argument and node-id files, AST copy, rootdir checks, _api_plugin
 │   ├── py.typed              # PEP 561 marker
 │   ├── cache/                # Incremental analysis cache
 │   ├── coverage/             # Coverage pre-scan and test selection

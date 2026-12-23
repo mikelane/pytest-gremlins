@@ -1,0 +1,133 @@
+"""The plan callback decides which gremlins run, in what order and against which tests."""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.api._driver import run_api
+
+PARALLEL_ARGS = ('--gremlin-parallel', '--gremlin-workers=2')
+BATCH_ARGS = ('--gremlin-batch', '--gremlin-workers=2')
+
+REVERSED_PLAN = """
+def plan(inventory):
+    return [api.GremlinPlan(gremlin.gremlin_id) for gremlin in reversed(inventory.gremlins)]
+"""
+
+FIRST_GREMLIN_ONLY = """
+def plan(inventory):
+    return [api.GremlinPlan(inventory.gremlins[0].gremlin_id)]
+"""
+
+EXPLICIT_TESTS_PLAN = """
+def plan(inventory):
+    return [api.GremlinPlan(gremlin.gremlin_id, tests=({test!r},)) for gremlin in inventory.gremlins]
+"""
+
+# The third gremlin sits on is_adult's line. The plan gives it test_add alone, which never runs that line, so it must
+# survive. The other two keep coverage-guided selection, which brings test_is_adult into the same batch.
+THIRD_ON_ADD_TEST_ONLY_PLAN = """
+def plan(inventory):
+    first, second, third = inventory.gremlins
+    return [
+        api.GremlinPlan(first.gremlin_id),
+        api.GremlinPlan(second.gremlin_id),
+        api.GremlinPlan(third.gremlin_id, tests=('test_calc.py::test_add',)),
+    ]
+"""
+
+# Marks the pre-scan with a file, so a test can tell whether it ran.
+PRESCAN_MARKER = """
+import pytest_gremlins.plugin as gremlin_plugin
+
+_original_collect_coverage = gremlin_plugin._collect_coverage
+
+
+def _marking_collect_coverage(*args, **kwargs):
+    open('prescan.ran', 'w').close()
+    return _original_collect_coverage(*args, **kwargs)
+
+
+gremlin_plugin._collect_coverage = _marking_collect_coverage
+"""
+
+
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
+
+@pytest.mark.medium
+class DescribePlanOrder:
+    def it_runs_the_gremlins_in_the_order_the_plan_lists_them(self, pytester_with_markers: pytest.Pytester) -> None:
+        reply = run_api(pytester_with_markers, REVERSED_PLAN)
+
+        assert reply.gremlin_ids
+        assert reply.outcome_ids == tuple(reversed(reply.gremlin_ids))
+
+    def it_reports_outcomes_in_plan_order_with_gremlin_parallel(self, pytester_with_markers: pytest.Pytester) -> None:
+        reply = run_api(pytester_with_markers, REVERSED_PLAN, extra_args=PARALLEL_ARGS, main_guard=True)
+
+        assert reply.gremlin_ids
+        assert reply.outcome_ids == tuple(reversed(reply.gremlin_ids))
+
+    def it_leaves_out_a_gremlin_the_plan_does_not_name(self, pytester_with_markers: pytest.Pytester) -> None:
+        reply = run_api(pytester_with_markers, FIRST_GREMLIN_ONLY)
+
+        assert len(reply.gremlin_ids) > 1
+        assert reply.outcome_ids == reply.gremlin_ids[:1]
+
+
+@pytest.mark.medium
+class DescribeExplicitTests:
+    def it_runs_a_gremlin_against_exactly_the_tests_the_plan_names(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        test = 'test_calc.py::test_is_adult'
+
+        reply = run_api(pytester_with_markers, EXPLICIT_TESTS_PLAN.format(test=test))
+
+        assert reply.outcomes
+        assert {outcome.tests for outcome in reply.outcomes} == {(test,)}
+
+    def it_skips_the_coverage_pre_scan_when_every_entry_names_its_tests(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        run_api(pytester_with_markers, PRESCAN_MARKER + EXPLICIT_TESTS_PLAN.format(test='test_calc.py::test_add'))
+
+        assert not (pytester_with_markers.path / 'prescan.ran').exists()
+
+    def it_still_runs_the_coverage_pre_scan_when_an_entry_leaves_its_tests_open(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        run_api(pytester_with_markers, PRESCAN_MARKER + FIRST_GREMLIN_ONLY)
+
+        assert (pytester_with_markers.path / 'prescan.ran').exists()
+
+    def it_runs_an_explicit_entry_against_only_its_own_tests_with_gremlin_batch(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        reply = run_api(pytester_with_markers, THIRD_ON_ADD_TEST_ONLY_PLAN, extra_args=BATCH_ARGS, main_guard=True)
+
+        third = reply.outcomes[2]
+        assert third.tests == ('test_calc.py::test_add',)
+        assert third.verdict == 'survived'
+
+    def it_lets_the_same_entry_survive_without_batching(self, pytester_with_markers: pytest.Pytester) -> None:
+        # Control for the test above: the same plan under --gremlin-parallel honors the selection.
+        reply = run_api(pytester_with_markers, THIRD_ON_ADD_TEST_ONLY_PLAN, extra_args=PARALLEL_ARGS, main_guard=True)
+
+        assert reply.outcomes[2].verdict == 'survived'
+
+
+@pytest.mark.medium
+class DescribeExplainWithAnAllExplicitPlan:
+    def it_says_the_covering_set_is_unknown_instead_of_reporting_no_drift(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        # The second gremlin is on is_adult's line; test_add never runs it, so the selection does drift.
+        explained = run_api(pytester_with_markers, 'def plan(inventory):\n    return []\n').gremlin_ids[1]
+        explicit_plan = EXPLICIT_TESTS_PLAN.format(test='test_calc.py::test_add')
+
+        reply = run_api(pytester_with_markers, explicit_plan, extra_args=(f'--gremlin-explain={explained}',))
+
+        assert 'no drift' not in reply.output
+        assert 'Covering set: unknown' in reply.output
