@@ -4783,6 +4783,11 @@ def _emit_selection_explainer(gremlin_session: GremlinSession) -> None:
         gremlin_session.enabled = False
         return
 
+    if gremlin_session.skip_coverage_prescan:
+        _print_explainer_without_covering_set(target_gremlin, gremlin_session)
+        gremlin_session.enabled = False
+        return
+
     covering = _covering_tests_for_gremlin(target_gremlin, gremlin_session)
     selected = _selected_test_names_for_gremlin(target_gremlin, gremlin_session)
     runnable = set(gremlin_session.test_node_ids)
@@ -4810,6 +4815,28 @@ def _emit_selection_explainer(gremlin_session: GremlinSession) -> None:
     gremlin_session.enabled = False
 
 
+def _print_explainer_banner(gremlin: Gremlin) -> None:
+    _print_to_stdout(f'--gremlin-explain: diagnostic for {gremlin.gremlin_id}')
+    _print_to_stdout(f'  file: {gremlin.file_path}:{gremlin.line_number}')
+
+
+def _print_selected_list(selected: list[str]) -> None:
+    _print_to_stdout(f'  Selected list ({_pluralize_test_count(len(selected))}):')
+    for key in selected:
+        _print_to_stdout(f'    {key!r}')
+
+
+def _print_explainer_without_covering_set(gremlin: Gremlin, gremlin_session: GremlinSession) -> None:
+    """Print the selected list of a gremlin whose tests an API plan named, when no pre-scan ran to compare it with."""
+    selected = _selected_test_names_for_gremlin(gremlin, gremlin_session)
+    _print_explainer_banner(gremlin)
+    _print_to_stdout(
+        '  Covering set: unknown. The coverage pre-scan was skipped because the plan named the tests of every '
+        'gremlin, so the selection cannot be compared with the tests that run the mutated line.'
+    )
+    _print_selected_list(selected)
+
+
 def _covering_tests_for_gremlin(gremlin: Gremlin, gremlin_session: GremlinSession) -> set[str]:
     """Return the set of tests whose coverage map touches the mutated line."""
     collector = gremlin_session.coverage_collector
@@ -4834,14 +4861,11 @@ def _pluralize_test_count(count: int) -> str:
 
 def _print_explainer_header(gremlin: Gremlin, covering: set[str], selected: list[str]) -> None:
     """Print the banner plus the covering and selected lists for the diagnostic."""
-    _print_to_stdout(f'--gremlin-explain: diagnostic for {gremlin.gremlin_id}')
-    _print_to_stdout(f'  file: {gremlin.file_path}:{gremlin.line_number}')
+    _print_explainer_banner(gremlin)
     _print_to_stdout(f'  Covering set ({_pluralize_test_count(len(covering))}):')
     for key in sorted(covering):
         _print_to_stdout(f'    {key!r}')
-    _print_to_stdout(f'  Selected list ({_pluralize_test_count(len(selected))}):')
-    for key in selected:
-        _print_to_stdout(f'    {key!r}')
+    _print_selected_list(selected)
 
 
 def _close_matches_display(needle: str, haystack: list[str]) -> str:

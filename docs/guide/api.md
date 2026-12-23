@@ -60,6 +60,7 @@ The `Inventory` holds every gremlin found, as `GremlinInfo` values, the target f
 - **An entry with only a `gremlin_id`** lets coverage-guided selection pick its tests, as it does on the command line.
 - **An entry with `tests`** runs the gremlin against exactly those node ids, in that order, and ignores coverage.
 - **When every entry names its tests, the coverage pre-scan is skipped**, since nothing would use its result.
+  `--gremlin-explain` then prints `Covering set: unknown` and the selected list, with no drift check.
 
 ```python
 def plan(inventory: api.Inventory) -> list[api.GremlinPlan]:

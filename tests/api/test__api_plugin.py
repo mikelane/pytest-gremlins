@@ -116,3 +116,18 @@ class DescribeExplicitTests:
         reply = run_api(pytester_with_markers, THIRD_ON_ADD_TEST_ONLY_PLAN, extra_args=PARALLEL_ARGS, main_guard=True)
 
         assert reply.outcomes[2].verdict == 'survived'
+
+
+@pytest.mark.medium
+class DescribeExplainWithAnAllExplicitPlan:
+    def it_says_the_covering_set_is_unknown_instead_of_reporting_no_drift(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        # The second gremlin is on is_adult's line; test_add never runs it, so the selection does drift.
+        explained = run_api(pytester_with_markers, 'def plan(inventory):\n    return []\n').gremlin_ids[1]
+        explicit_plan = EXPLICIT_TESTS_PLAN.format(test='test_calc.py::test_add')
+
+        reply = run_api(pytester_with_markers, explicit_plan, extra_args=(f'--gremlin-explain={explained}',))
+
+        assert 'no drift' not in reply.output
+        assert 'Covering set: unknown' in reply.output
