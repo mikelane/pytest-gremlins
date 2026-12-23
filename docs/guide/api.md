@@ -73,13 +73,16 @@ def plan(inventory: api.Inventory) -> list[api.GremlinPlan]:
 
 `run` raises `PlanError`, before any gremlin runs, when the plan:
 
+- returns something that is not a sequence of entries, such as `None`,
 - names a gremlin id that is not in the inventory,
 - returns an entry that is not a `GremlinPlan`, such as a bare gremlin id string,
 - names the same gremlin twice,
 - gives an entry an empty `tests` tuple, since a gremlin with no tests cannot be judged, or
 - names a test that was not collected.
 
-An exception your plan raises itself propagates out of `run` unchanged. Both errors derive from `ApiError`.
+`PlanError` and its base class `ApiError` are the errors `run` raises on its own account. An exception your plan
+callback raises itself is not wrapped: it propagates out of `run` unchanged, once the pytest run it cut short has
+ended, so `except ApiError` does not catch it.
 
 ## Cache namespaces
 

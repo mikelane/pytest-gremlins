@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import ast
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+    Any,
+)
 
 import pytest
 
@@ -215,6 +218,28 @@ class DescribeFailingPlan:
 
         assert session.gremlins == []
         with pytest.raises(api.PlanError, match="'no_such_gremlin', which is not in the inventory"):
+            plugin.raise_plan_failure()
+
+    @pytest.mark.parametrize(
+        ('returned', 'expected_message'),
+        [
+            pytest.param(None, 'the plan callback returned None', id='none'),
+            pytest.param(7, 'the plan callback returned 7', id='not-iterable'),
+        ],
+    )
+    def it_raises_plan_error_naming_what_a_non_iterable_plan_returned(
+        self, returned: object, expected_message: str
+    ) -> None:
+        session = _session()
+
+        def plan(_inventory: api.Inventory) -> Any:  # noqa: ANN401 - the callback breaks its contract on purpose
+            return returned
+
+        plugin = ApiPlugin(plan, cache_namespace='')
+        plugin._apply_plan(session)
+
+        assert session.gremlins == []
+        with pytest.raises(api.PlanError, match=expected_message):
             plugin.raise_plan_failure()
 
     def it_raises_nothing_after_an_accepted_plan(self) -> None:

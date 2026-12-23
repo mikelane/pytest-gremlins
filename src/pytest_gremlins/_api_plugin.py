@@ -7,6 +7,7 @@ Nothing here is public API.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 import pytest
@@ -50,10 +51,18 @@ def _inventory_of(gremlin_session: GremlinSession) -> api.Inventory:
     )
 
 
-def _validate_plan_entries(entries: Sequence[api.GremlinPlan], gremlin_session: GremlinSession) -> None:
-    """Raise ``PlanError`` naming the first entry the run cannot honor."""
+def _entries_of(returned: object) -> tuple[object, ...]:
+    """Return the plan callback's entries, or raise ``PlanError`` naming a value that holds no entries."""
+    if not isinstance(returned, Iterable):
+        raise api.PlanError(f'the plan callback returned {returned!r}, which is not a sequence of GremlinPlan entries')
+    return tuple(returned)
+
+
+def _validated_plan_entries(entries: Sequence[object], gremlin_session: GremlinSession) -> tuple[api.GremlinPlan, ...]:
+    """Return the entries as ``GremlinPlan`` values, or raise ``PlanError`` naming the first the run cannot honor."""
     known_gremlins = {gremlin.gremlin_id for gremlin in gremlin_session.gremlins}
     seen: set[str] = set()
+    accepted: list[api.GremlinPlan] = []
     for entry in entries:
         if not isinstance(entry, api.GremlinPlan):
             raise api.PlanError(f'the plan returned {entry!r}, which is not a GremlinPlan')
@@ -62,6 +71,7 @@ def _validate_plan_entries(entries: Sequence[api.GremlinPlan], gremlin_session: 
         if entry.gremlin_id in seen:
             raise api.PlanError(f'the plan names gremlin {entry.gremlin_id!r} more than once')
         seen.add(entry.gremlin_id)
+        accepted.append(entry)
         if entry.tests is None:
             continue
         if not entry.tests:
@@ -74,6 +84,7 @@ def _validate_plan_entries(entries: Sequence[api.GremlinPlan], gremlin_session: 
                 raise api.PlanError(
                     f'the plan runs gremlin {entry.gremlin_id!r} against {test_id!r}, which was not collected'
                 )
+    return tuple(accepted)
 
 
 # Internal labels that stand in for a killing test; neither is a test node id.
@@ -127,8 +138,7 @@ class ApiPlugin:
         if self._plan is None:
             return
         try:
-            entries = tuple(self._plan(self.inventory))
-            _validate_plan_entries(entries, gremlin_session)
+            entries = _validated_plan_entries(_entries_of(self._plan(self.inventory)), gremlin_session)
         except Exception as failure:
             self._plan_failure = failure
             gremlin_session.gremlins = []
