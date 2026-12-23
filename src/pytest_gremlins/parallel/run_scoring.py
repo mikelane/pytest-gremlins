@@ -84,7 +84,8 @@ def run_and_score(command: Sequence[str], *, cwd: str, env: Mapping[str, str], t
     Raises:
         subprocess.TimeoutExpired: If the command outlasted ``timeout`` (see :func:`process_tree.run_bounded`).
     """
-    with tempfile.TemporaryDirectory(prefix='pytest_gremlins_failure_') as record_dir:
+    # A record directory that cannot be removed (a file still held on Windows) must not replace the verdict.
+    with tempfile.TemporaryDirectory(prefix='pytest_gremlins_failure_', ignore_cleanup_errors=True) as record_dir:
         record_file = Path(record_dir) / _RECORD_FILE_NAME
         completed = process_tree.run_bounded(
             command, cwd=cwd, env={**env, FIRST_FAILURE_FILE_ENV_VAR: str(record_file)}, timeout=timeout
