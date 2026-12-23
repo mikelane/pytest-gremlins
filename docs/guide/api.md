@@ -29,7 +29,8 @@ arguments and honors the same configuration as the command line, so a run withou
 | `outcomes` | One `GremlinOutcome` per gremlin that took part, in run order. |
 
 Each `GremlinOutcome` has the `gremlin_id`, a `verdict`, the `killing_test` when the run knows one (else `None`), and
-the `tests` the gremlin ran against. The `verdict` is one of `zapped`, `survived`, `timeout`, `error` and `pardoned`; see
+the `tests` the gremlin ran against (for a verdict read from `--gremlin-cache`, the tests of the run that cached it).
+The `verdict` is one of `zapped`, `survived`, `timeout`, `error` and `pardoned`; see
 [Verdicts](verdicts.md) for what each means. A minor release may add a verdict, so treat a value you do not know as
 not zapped. A gremlin caught before any test ran, at collection, has no `killing_test`; a later release will report
 the phase.

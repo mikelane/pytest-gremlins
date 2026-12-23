@@ -5135,7 +5135,8 @@ def _check_cache_for_gremlin(
     if cached is None:
         return None
 
-    return _result_from_cached_row(gremlin, cached)
+    # The key covers these tests, so the cached verdict was reached against them.
+    return dataclass_replace(_result_from_cached_row(gremlin, cached), selected_tests=list(selected_tests))
 
 
 def _cache_gremlin_result(

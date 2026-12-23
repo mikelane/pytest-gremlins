@@ -13,6 +13,7 @@ from pytest_gremlins.plugin import (
     _api_cache_key_suffix,
 )
 from tests.api._driver import (
+    NO_PLAN,
     Reply,
     run_api,
 )
@@ -70,6 +71,27 @@ class DescribeCacheNamespace:
         other_selection = run_api(pytester_with_markers, BOTH_TESTS_REVERSED_PLAN, extra_args=CACHE_ARGS)
 
         assert _cache_hits(other_selection) == 0
+
+
+@pytest.mark.medium
+class DescribeOutcomeTestsOnACacheHit:
+    @pytest.mark.parametrize(
+        ('plan_source', 'extra_args'),
+        [
+            pytest.param(ADD_TEST_PLAN, CACHE_ARGS, id='named-tests'),
+            pytest.param(NO_PLAN, CACHE_ARGS, id='coverage-guided'),
+            pytest.param(ADD_TEST_PLAN, (*CACHE_ARGS, '--gremlin-parallel', '--gremlin-workers=2'), id='parallel'),
+        ],
+    )
+    def it_reports_the_same_tests_for_a_cached_outcome_as_for_the_run_that_cached_it(
+        self, pytester_with_markers: pytest.Pytester, plan_source: str, extra_args: tuple[str, ...]
+    ) -> None:
+        first = run_api(pytester_with_markers, plan_source, extra_args=extra_args, main_guard=True)
+
+        second = run_api(pytester_with_markers, plan_source, extra_args=extra_args, main_guard=True)
+
+        assert _cache_hits(second) == len(second.outcomes) > 0
+        assert [outcome.tests for outcome in second.outcomes] == [outcome.tests for outcome in first.outcomes]
 
 
 @pytest.mark.small
