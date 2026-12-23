@@ -28,7 +28,10 @@ from concurrent.futures import (
 )
 import os
 import time
-from typing import Self
+from typing import (
+    NamedTuple,
+    Self,
+)
 
 from pytest_gremlins.parallel.persistent_pool import PersistentWorkerPool
 from pytest_gremlins.parallel.pool import (
@@ -37,6 +40,13 @@ from pytest_gremlins.parallel.pool import (
     WorkerResult,
 )
 from pytest_gremlins.parallel.pool_config import PoolConfig
+
+
+class CommandGroup(NamedTuple):
+    """Gremlins that run with one test command; batches never mix gremlins of two groups."""
+
+    gremlin_ids: list[str]
+    test_command: list[str]
 
 
 class BatchExecutor:
@@ -214,7 +224,31 @@ class BatchExecutor:
         Yields:
             The WorkerResult list of one batch, in the order batches complete; an empty list on an idle tick.
         """
-        batches = self.partition(gremlin_ids)
+        return self.execute_command_groups(
+            [CommandGroup(gremlin_ids, test_command)],
+            rootdir,
+            instrumented_dir,
+            env_vars,
+            idle_tick_seconds=idle_tick_seconds,
+            on_hung_gremlins=on_hung_gremlins,
+        )
+
+    def execute_command_groups(
+        self,
+        groups: Sequence[CommandGroup],
+        rootdir: str,
+        instrumented_dir: str | None,
+        env_vars: dict[str, str],
+        *,
+        idle_tick_seconds: float | None = None,
+        on_hung_gremlins: Callable[[Sequence[str]], None] | None = None,
+    ) -> Iterator[list[WorkerResult]]:
+        """Run every group's batches on one pool, each batch with the test command of its own group (#1296).
+
+        Each group is partitioned on its own, so a batch never holds gremlins of two groups, and all batches share
+        the pool's workers, so groups run concurrently. Arguments and yields are those of :meth:`execute_batches`.
+        """
+        batches = [(batch, group.test_command) for group in groups for batch in self.partition(group.gremlin_ids)]
 
         if not batches:
             return
@@ -232,9 +266,8 @@ class BatchExecutor:
                     instrumented_dir=instrumented_dir,
                     env_vars=env_vars,
                 ): batch
-                for batch in batches
+                for batch, test_command in batches
             }
-
             pending = set(futures)
             wake_every = (
                 WATCHDOG_TICK_SECONDS if idle_tick_seconds is None else min(idle_tick_seconds, WATCHDOG_TICK_SECONDS)
