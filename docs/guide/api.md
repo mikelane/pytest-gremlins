@@ -80,12 +80,15 @@ def plan(inventory: api.Inventory) -> list[api.GremlinPlan]:
 
 ### Plan entries with different tests under `--gremlin-batch`
 
-With `--gremlin-batch`, gremlins whose plan entries name different `tests` are not run in one batch. Each distinct
-selection gets its own worker pool, and the pools run one after another. Verdicts are correct, but
-`--gremlin-workers` runs nothing concurrently across selections and every selection pays the cost of starting a pool.
-For a plan whose entries all name different tests, batching can be slower than not batching. Entries that leave
-`tests` open, and runs from the command line, are not affected. This is tracked in
-[#1296](https://github.com/mikelane/pytest-gremlins/issues/1296).
+With `--gremlin-batch`, gremlins whose plan entries name different `tests` are never put in the same batch, because a
+batch runs one test command and would lose each entry's test order. Entries that name the same tests in the same order
+share batches; the same tests in a different order count as a different selection. Entries that leave `tests` open
+share batches with each other, run against the union of their coverage-guided selections.
+
+All of these batches run on one worker pool, started once for the run, so `--gremlin-workers` runs batches of
+different selections at the same time. The run prints one `Starting batch execution` line, which counts the batches of
+every selection. A kill that happened while the tests were being collected is confirmed against the tests of that
+gremlin's own batch, not against every test the plan names.
 
 ### Plan errors
 

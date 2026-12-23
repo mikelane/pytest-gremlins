@@ -28,6 +28,7 @@ import inspect
 from itertools import pairwise
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import pickle  # nosec B403 - only pickles the instrumented tree for its own subprocess; nothing is unpickled here
@@ -123,7 +124,10 @@ from pytest_gremlins.operators.entry_points import (
 )
 from pytest_gremlins.operators.registry import GremlinOperatorWarning
 from pytest_gremlins.parallel.aggregator import ResultAggregator
-from pytest_gremlins.parallel.batch_executor import BatchExecutor
+from pytest_gremlins.parallel.batch_executor import (
+    BatchExecutor,
+    CommandGroup,
+)
 from pytest_gremlins.parallel.exit_codes import GREMLIN_COLLECTION_FAILED_EXIT_CODE
 from pytest_gremlins.parallel.lightweight import (
     LIGHTWEIGHT_CANNOT_VERIFY_EXIT_CODE,
@@ -4358,10 +4362,11 @@ def _run_batch_mutation_testing(  # pragma: no cover
 
     cached_results, uncached_gremlins = _split_gremlins_needing_a_run(gremlins, gremlin_tests, gremlin_session)
 
-    results: list[GremlinResult] = list(cached_results)
-    for batch_group in _batch_groups(uncached_gremlins, gremlin_tests, gremlin_session):
-        results.extend(_run_batch_group(batch_group, gremlin_tests, base_test_command, rootdir, gremlin_session))
-    return results
+    batch_groups = _batch_groups(uncached_gremlins, gremlin_tests, gremlin_session)
+    return [
+        *cached_results,
+        *_run_batch_groups(batch_groups, gremlin_tests, base_test_command, rootdir, gremlin_session),
+    ]
 
 
 def _batch_groups(
@@ -4382,88 +4387,123 @@ def _batch_groups(
     return groups + list(by_named_selection.values())
 
 
-def _run_batch_group(  # pragma: no cover
-    group: list[Gremlin],
+@dataclass(frozen=True)
+class _BatchCommand:
+    """One batch group with the test command its batches run and the node ids that command selects."""
+
+    gremlins: list[Gremlin]
+    test_command: list[str]
+    node_ids: list[str]
+
+
+def _union_of_selections(group: list[Gremlin], gremlin_tests: Mapping[str, list[str]]) -> list[str]:
+    """Return every test selected for a gremlin of ``group`` once, in first-seen order (the prioritized order)."""
+    return list(dict.fromkeys(test for gremlin in group for test in gremlin_tests[gremlin.gremlin_id]))
+
+
+def _batch_commands(
+    groups: list[list[Gremlin]],
+    gremlin_tests: Mapping[str, list[str]],
+    base_test_command: list[str],
+    gremlin_session: GremlinSession,
+) -> tuple[list[_BatchCommand], list[GremlinResult]]:
+    """Build each group's test command from the union of its selections.
+
+    Returns:
+        The commands of the groups that can run, and an ERROR result for every gremlin of a group whose
+        node-ids file could not be written.
+    """
+    commands: list[_BatchCommand] = []
+    launch_failures: list[GremlinResult] = []
+    for group in groups:
+        union = _union_of_selections(group, gremlin_tests)
+        try:
+            test_command = _build_filtered_test_command(base_test_command, union, gremlin_session)
+        except OSError as write_error:
+            logger.warning('Cannot launch the gremlin batch: %s', write_error)
+            launch_failures.extend(
+                _launch_failure_result(gremlin, write_error, gremlin_tests[gremlin.gremlin_id]) for gremlin in group
+            )
+            continue
+        commands.append(_BatchCommand(group, test_command, _node_ids_for_tests(union, gremlin_session)))
+    return commands, launch_failures
+
+
+def _batch_start_line(groups: list[list[Gremlin]], batch_size: int) -> str:
+    """Return the line that opens a batch run; batches never span groups, so each group is counted on its own."""
+    gremlin_count = sum(len(group) for group in groups)
+    batch_count = sum(math.ceil(len(group) / batch_size) for group in groups)
+    return (
+        f'\npytest-gremlins: Starting batch execution ({gremlin_count} gremlins, {batch_count} batches of {batch_size})'
+    )
+
+
+def _confirm_batch_results(
+    unconfirmed: list[GremlinResult],
+    early_cached_ids: set[str],
+    commands: list[_BatchCommand],
+    gremlin_session: GremlinSession,
+    rootdir: Path,
+) -> list[GremlinResult]:
+    """Confirm and cache each batch result against the command and node ids of its own group."""
+    command_of = {gremlin.gremlin_id: command for command in commands for gremlin in command.gremlins}
+    _prefill_collection_kill_confirmations(
+        [(result, command_of[result.gremlin.gremlin_id].node_ids) for result in unconfirmed], gremlin_session, rootdir
+    )
+    results: list[GremlinResult] = []
+    for unconfirmed_result in unconfirmed:
+        gremlin = unconfirmed_result.gremlin
+        command = command_of[gremlin.gremlin_id]
+        gremlin_result = _confirm_pooled_result(
+            unconfirmed_result, command.test_command, command.node_ids, gremlin_session, rootdir
+        )
+        results.append(gremlin_result)
+        if gremlin.gremlin_id not in early_cached_ids:
+            _cache_gremlin_result(gremlin, unconfirmed_result.selected_tests, gremlin_result, gremlin_session)
+    return results
+
+
+def _run_batch_groups(  # pragma: no cover
+    groups: list[list[Gremlin]],
     gremlin_tests: dict[str, list[str]],
     base_test_command: list[str],
     rootdir: Path,
     gremlin_session: GremlinSession,
 ) -> list[GremlinResult]:
-    """Run one group of gremlins in batches with a single test command: the union of their selections."""
-    # Map gremlin_id -> Gremlin for result reconstruction
-    gremlin_by_id = {g.gremlin_id: g for g in group}
+    """Run every group's batches on one worker pool, each group with the union of its own selections (#1296)."""
+    if not groups:
+        return []
+    _print_to_stdout(_batch_start_line(groups, gremlin_session.batch_size))
+    commands, launch_failures = _batch_commands(groups, gremlin_tests, base_test_command, gremlin_session)
+    if not commands:
+        return launch_failures
 
-    # Prepare instrumented dir path for env var
-    instrumented_dir_str = str(gremlin_session.instrumented_dir) if gremlin_session.instrumented_dir else None
-
-    batch_size = gremlin_session.batch_size
-    num_batches = (len(group) + batch_size - 1) // batch_size
-    _print_to_stdout(
-        f'\npytest-gremlins: Starting batch execution ({len(group)} gremlins, {num_batches} batches of {batch_size})'
-    )
-
-    gremlins_to_test = [g.gremlin_id for g in group]
-
-    # For batch execution, we need a unified test command that will work for all gremlins
-    # This means running all tests that cover ANY of the gremlins in the batch
-    # We preserve prioritization order: tests appearing first in more lists are more specific
-    # TODO: optimize by grouping gremlins by their covering tests
-    seen_tests: set[str] = set()
-    all_covering_tests: list[str] = []
-    for gremlin_id in gremlins_to_test:
-        for test in gremlin_tests[gremlin_id]:
-            if test not in seen_tests:
-                seen_tests.add(test)
-                all_covering_tests.append(test)
-
-    try:
-        test_command = _build_filtered_test_command(
-            base_test_command,
-            all_covering_tests,
-            gremlin_session,
-        )
-    except OSError as write_error:
-        logger.warning('Cannot launch the gremlin batch: %s', write_error)
-        return [_launch_failure_result(gremlin, write_error, gremlin_tests[gremlin.gremlin_id]) for gremlin in group]
-
-    # Execute batches
     executor = BatchExecutor(
-        batch_size=batch_size,
+        batch_size=gremlin_session.batch_size,
         max_workers=gremlin_session.parallel_workers,
         timeout=gremlin_session.mutant_timeout,
     )
-
-    results: list[GremlinResult] = []
-    batch_node_ids = _node_ids_for_tests(all_covering_tests, gremlin_session)
+    instrumented_dir_str = str(gremlin_session.instrumented_dir) if gremlin_session.instrumented_dir else None
+    command_groups = [
+        CommandGroup([gremlin.gremlin_id for gremlin in command.gremlins], command.test_command) for command in commands
+    ]
     unconfirmed, early_cached_ids = _collect_batch_results(
-        executor.execute_batches(
-            gremlin_ids=gremlins_to_test,
-            test_command=test_command,
+        executor.execute_command_groups(
+            command_groups,
             rootdir=str(rootdir),
             instrumented_dir=instrumented_dir_str,
             env_vars={},
             idle_tick_seconds=FLUSH_EVERY_SECONDS,
             on_hung_gremlins=functools.partial(_queue_hung_worker_notices, gremlin_session=gremlin_session),
         ),
-        gremlin_by_id,
+        {gremlin.gremlin_id: gremlin for command in commands for gremlin in command.gremlins},
         gremlin_tests,
         gremlin_session,
     )
-
-    # Batch runs every gremlin with the one unified command, so that is the selection to confirm.
-    _prefill_collection_kill_confirmations([(r, batch_node_ids) for r in unconfirmed], gremlin_session, rootdir)
-    for unconfirmed_result in unconfirmed:
-        gremlin_result = _confirm_pooled_result(
-            unconfirmed_result, test_command, batch_node_ids, gremlin_session, rootdir
-        )
-        results.append(gremlin_result)
-        if unconfirmed_result.gremlin.gremlin_id in early_cached_ids:
-            continue
-        _cache_gremlin_result(
-            unconfirmed_result.gremlin, unconfirmed_result.selected_tests, gremlin_result, gremlin_session
-        )
-
-    return results
+    return [
+        *launch_failures,
+        *_confirm_batch_results(unconfirmed, early_cached_ids, commands, gremlin_session, rootdir),
+    ]
 
 
 def _run_parallel_mutation_testing(  # pragma: no cover

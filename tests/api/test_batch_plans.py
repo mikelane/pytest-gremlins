@@ -32,10 +32,6 @@ def plan(inventory):
 
 @pytest.mark.medium
 class DescribeBatchWithManyNamedSelections:
-    @pytest.mark.xfail(
-        strict=True,
-        reason='#1296: --gremlin-batch starts one worker pool per distinct GremlinPlan.tests selection',
-    )
     def it_runs_the_batch_as_one_execution_when_every_entry_names_different_tests(
         self, pytester_with_markers: pytest.Pytester
     ) -> None:
