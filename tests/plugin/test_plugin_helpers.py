@@ -19,6 +19,7 @@ import pytest
 
 from pytest_gremlins.coverage.prioritized_selector import PrioritizedSelector
 from pytest_gremlins.instrumentation.transformer import get_default_registry
+from pytest_gremlins.parallel.first_failure import RECORDER_PLUGIN_MODULE
 from pytest_gremlins.plugin import (
     GremlinSession,
     _add_source_file,
@@ -373,6 +374,16 @@ class DescribeBuildTestCommand:
         result = _build_test_command(None)
 
         assert '--no-cov' not in result
+
+    def it_loads_the_first_failure_recorder_in_the_pytest_command(self) -> None:
+        result = _build_test_command(None)
+
+        assert result[result.index('-q') + 1 : result.index('-q') + 3] == ['-p', RECORDER_PLUGIN_MODULE]
+
+    def it_loads_the_first_failure_recorder_in_the_bootstrap_command(self) -> None:
+        result = _build_test_command(Path('instrumented'))
+
+        assert result[result.index('-q') + 1 : result.index('-q') + 3] == ['-p', RECORDER_PLUGIN_MODULE]
 
 
 @pytest.mark.medium

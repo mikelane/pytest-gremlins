@@ -403,7 +403,7 @@ project path shortened to `/home/you/proj`:
             "status": "zapped",
             "operator": "comparison",
             "description": ">= to <",
-            "killing_test": "unknown",
+            "killing_test": "tests/test_pricing.py::test_member_discount",
             "execution_time_ms": 634.5092079136521,
             "selected_tests": [
                 "tests/test_pricing.py::test_member_discount",
@@ -425,10 +425,10 @@ Top-level keys:
 | `timeout_warning` | Optional. Present only when a timeout was downgraded to an error: `downgraded` (count), `mutant_timeout` (seconds, may be `null`) and `message` |
 | `skipped_files` | Optional. Present only when a file could not be instrumented: a map of file path to the reason it was skipped |
 
-Each entry in `results` has `gremlin_id` (`<file stem>_<4 hex chars>_g<NNN>`), an absolute `file_path`,
-`line_number`, `status`, `operator` and `description`. It adds `killing_test` for a zapped gremlin (`"unknown"` when
-the plugin cannot name the test), `execution_time_ms` when the run measured it, and `selected_tests`, the tests the
-run chose for that gremlin. A `JsonReporter` you build from your own results has no `selected_tests` or
+Each entry in `results` has `gremlin_id` (`<file stem>_<4 hex chars>_g<NNN>`), an absolute `file_path`, `line_number`,
+`status`, `operator` and `description`. It adds `killing_test` for a zapped gremlin (the node id of the first test that
+failed, or `"unknown"` when the run recorded none), `execution_time_ms` when the run measured it, and `selected_tests`,
+the tests the run chose for that gremlin. A `JsonReporter` you build from your own results has no `selected_tests` or
 `execution_time_ms` unless the results carry them.
 
 When errors leave gremlins without a verdict, `completeness` drops below 100 and `evaluation_status` becomes

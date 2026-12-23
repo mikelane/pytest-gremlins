@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import (
-    Literal,
-    cast,
-)
+from typing import Literal
 
 import pytest
 
@@ -22,13 +19,12 @@ Outcome = Literal['passed', 'failed', 'skipped']
 When = Literal['setup', 'call', 'teardown']
 
 
-def _test_report(node_id: str, when: str, outcome: str) -> pytest.TestReport:
-    # pytest-rerunfailures reports an intermediate attempt with outcome 'rerun', which pytest's own types leave out.
-    return pytest.TestReport(node_id, ('test_x.py', 1, node_id), {}, cast('Outcome', outcome), None, cast('When', when))
+def _test_report(node_id: str, when: When, outcome: Outcome) -> pytest.TestReport:
+    return pytest.TestReport(node_id, ('test_x.py', 1, node_id), {}, outcome, None, when)
 
 
-def _collect_report(node_id: str, outcome: str) -> pytest.CollectReport:
-    return pytest.CollectReport(node_id, cast('Outcome', outcome), None, [])
+def _collect_report(node_id: str, outcome: Outcome) -> pytest.CollectReport:
+    return pytest.CollectReport(node_id, outcome, None, [])
 
 
 @pytest.mark.medium
@@ -42,7 +38,7 @@ class DescribeFirstFailureRecorder:
         assert read_first_failure(record_file) == RecordedFailure('test_x.py::test_a', 'call')
 
     @pytest.mark.parametrize('when', ['setup', 'teardown'])
-    def it_records_the_phase_a_fixture_failed_in(self, tmp_path: Path, when: str) -> None:
+    def it_records_the_phase_a_fixture_failed_in(self, tmp_path: Path, when: When) -> None:
         record_file = tmp_path / 'first_failure.json'
         recorder = FirstFailureRecorder(record_file)
 
@@ -59,12 +55,11 @@ class DescribeFirstFailureRecorder:
 
         assert read_first_failure(record_file) == RecordedFailure('test_x.py::test_a', 'call')
 
-    def it_ignores_passing_reports_and_rerun_attempts(self, tmp_path: Path) -> None:
+    def it_ignores_passing_reports(self, tmp_path: Path) -> None:
         record_file = tmp_path / 'first_failure.json'
         recorder = FirstFailureRecorder(record_file)
 
         recorder.pytest_runtest_logreport(_test_report('test_x.py::test_a', 'call', 'passed'))
-        recorder.pytest_runtest_logreport(_test_report('test_x.py::test_b', 'call', 'rerun'))
         recorder.pytest_runtest_logreport(_test_report('test_x.py::test_b', 'call', 'failed'))
 
         assert read_first_failure(record_file) == RecordedFailure('test_x.py::test_b', 'call')
@@ -130,6 +125,17 @@ def test_fails_later():
     assert False
 """
 
+    FAILS_ONCE = """
+from pathlib import Path
+
+
+def test_flaky(tmp_path_factory):
+    marker = tmp_path_factory.getbasetemp() / 'attempted'
+    first_attempt = not marker.exists()
+    marker.touch()
+    assert not first_attempt
+"""
+
     def it_writes_the_first_failing_test_of_a_real_session(
         self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
@@ -140,6 +146,22 @@ def test_fails_later():
         pytester_with_markers.inline_run('-p', RECORDER_PLUGIN_MODULE, '-p', 'no:randomly', '-p', 'no:cacheprovider')
 
         assert read_first_failure(record_file) == RecordedFailure('test_suite.py::test_fails', 'call')
+
+    def it_records_nothing_for_a_test_that_passes_on_a_rerun(
+        self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        record_file = tmp_path / 'first_failure.json'
+        monkeypatch.setenv(FIRST_FAILURE_FILE_ENV_VAR, str(record_file))
+        pytester_with_markers.makepyfile(test_flaky=self.FAILS_ONCE)
+
+        reprec = pytester_with_markers.inline_run(
+            '-p', RECORDER_PLUGIN_MODULE, '--reruns', '1', '-p', 'no:cacheprovider'
+        )
+
+        call_outcomes = [
+            report.outcome for report in reprec.getreports('pytest_runtest_logreport') if report.when == 'call'
+        ]
+        assert (call_outcomes, record_file.exists()) == (['rerun', 'passed'], False)
 
     def it_registers_no_recorder_without_the_environment_variable(
         self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch

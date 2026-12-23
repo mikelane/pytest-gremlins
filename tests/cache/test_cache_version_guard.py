@@ -203,7 +203,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'slow_tests.py': '5e40396cdf7e58066b2795ead82329a8e015266cb02933bbc9f461fceb139133',  # pragma: allowlist secret
     # --
-    'verdicts.py': 'ec8f28ec6e472d5cfaff6f1dcda065e8e68ae047b443279d2aa366faa612b849',  # pragma: allowlist secret
+    'verdicts.py': '88634f1000766b3304f0fa30ac3e02cdc52c0793b636d77f078e04679617b20c',  # pragma: allowlist secret
     # --
     'xdist_options.py': 'ffdc762891ef3bb903bf08352a4649289cd0fbe228a7eb9ddf3173151229171f',  # pragma: allowlist secret
 }

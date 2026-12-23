@@ -32,6 +32,7 @@ from pytest_gremlins.instrumentation.spawn_hook import SOURCES_FILE_ENV_VAR as G
 from pytest_gremlins.instrumentation.spawn_hook import export_spawn_hook
 from pytest_gremlins.instrumentation.switcher import ACTIVE_GREMLIN_ENV_VAR
 from pytest_gremlins.parallel.exit_codes import COLLECTION_KILLING_TEST
+from pytest_gremlins.parallel.first_failure import RECORDER_PLUGIN_MODULE
 from pytest_gremlins.parallel.lightweight import (
     REWRITE_API_BROKEN_PREFIX,
     build_lightweight_command,
@@ -398,6 +399,9 @@ def _build_test_command(
         pytest_cov_options: The ``--no-cov`` flag, preceded by a ``-p`` loader when gremlin runs start with
             autoload disabled (see :func:`_pytest_cov_options_for`); empty when they do not load pytest-cov.
 
+    Every command loads the first-failure recorder (:mod:`pytest_gremlins.parallel.first_failure`), which names the
+    test that killed the gremlin; it records nothing unless the run gives it a file.
+
     Returns:
         Command list to run tests.
     """
@@ -410,6 +414,8 @@ def _build_test_command(
             '-x',
             '--tb=no',
             '-q',
+            '-p',
+            RECORDER_PLUGIN_MODULE,
             '-o',
             f'addopts={gremlin_addopts}',
             *doctest_ini_overrides,
@@ -423,6 +429,8 @@ def _build_test_command(
             '-x',
             '--tb=no',
             '-q',
+            '-p',
+            RECORDER_PLUGIN_MODULE,
             '-o',
             f'addopts={gremlin_addopts}',
             *doctest_ini_overrides,
