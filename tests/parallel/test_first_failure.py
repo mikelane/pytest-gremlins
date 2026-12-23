@@ -165,6 +165,31 @@ def test_flaky(tmp_path_factory):
 
         assert read_first_failure(record_file) == RecordedFailure('test_suite.py::test_fails', 'call')
 
+    DECORATING_PLUGIN = """
+
+def pytest_collection_finish(session):
+    for item in session.items:
+        item._nodeid = item.nodeid + ' [SMALL]'
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_logreport(report):
+    report.nodeid = report.nodeid + ' [DISPLAY]'
+"""
+
+    def it_records_the_real_node_id_when_another_plugin_decorates_it(
+        self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        record_file = tmp_path / 'first_failure.json'
+        monkeypatch.setenv(FIRST_FAILURE_FILE_ENV_VAR, str(record_file))
+        pytester_with_markers.makepyfile(test_suite=self.FAILING_SUITE)
+        conftest = pytester_with_markers.path / 'conftest.py'
+        conftest.write_text(conftest.read_text(encoding='utf-8') + self.DECORATING_PLUGIN, encoding='utf-8')
+
+        pytester_with_markers.inline_run('-p', RECORDER_PLUGIN_MODULE, '-p', 'no:randomly', '-p', 'no:cacheprovider')
+
+        assert read_first_failure(record_file) == RecordedFailure('test_suite.py::test_fails', 'call')
+
     def it_records_nothing_for_a_test_that_passes_on_a_rerun(
         self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:

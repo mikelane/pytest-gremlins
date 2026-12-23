@@ -169,7 +169,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/exit_codes.py': '42e1c597aa99d5e3afaec76e02066a714ab1832bab9cf108357a58573c1ea105',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/first_failure.py': '297f225bcdd0f2f60ae35c1f2713433da053bcbac7a01861fc71da4107d6edf1',  # pragma: allowlist secret  # noqa: E501
+    'parallel/first_failure.py': '6845ccf3492a89c4254cccd622cd2de329a7cbe0dbd21884537d59c81052bb7c',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/lightweight.py': 'd4c76204ffa9f76219507c268b2adbefb069249327bd3307e53587d31ed1815a',  # pragma: allowlist secret  # noqa: E501
     # --
