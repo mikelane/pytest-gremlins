@@ -4358,23 +4358,51 @@ def _run_batch_mutation_testing(  # pragma: no cover
 
     cached_results, uncached_gremlins = _split_gremlins_needing_a_run(gremlins, gremlin_tests, gremlin_session)
 
-    if not uncached_gremlins:
-        return cached_results
+    results: list[GremlinResult] = list(cached_results)
+    for batch_group in _batch_groups(uncached_gremlins, gremlin_tests, gremlin_session):
+        results.extend(_run_batch_group(batch_group, gremlin_tests, base_test_command, rootdir, gremlin_session))
+    return results
 
+
+def _batch_groups(
+    gremlins: list[Gremlin], gremlin_tests: dict[str, list[str]], gremlin_session: GremlinSession
+) -> list[list[Gremlin]]:
+    """Split the gremlins to batch into groups that can share one test command.
+
+    Coverage-guided gremlins share one group, run against the union of their selections. A gremlin whose tests an API
+    plan named shares a group only with gremlins given the same tests in the same order, so it is judged against
+    exactly its own selection. A command-line run has no named selections and keeps a single group.
+    """
+    coverage_guided = [gremlin for gremlin in gremlins if gremlin.gremlin_id not in gremlin_session.explicit_selections]
+    by_named_selection: dict[tuple[str, ...], list[Gremlin]] = {}
+    for gremlin in gremlins:
+        if gremlin.gremlin_id in gremlin_session.explicit_selections:
+            by_named_selection.setdefault(tuple(gremlin_tests[gremlin.gremlin_id]), []).append(gremlin)
+    groups = [coverage_guided] if coverage_guided else []
+    return groups + list(by_named_selection.values())
+
+
+def _run_batch_group(  # pragma: no cover
+    group: list[Gremlin],
+    gremlin_tests: dict[str, list[str]],
+    base_test_command: list[str],
+    rootdir: Path,
+    gremlin_session: GremlinSession,
+) -> list[GremlinResult]:
+    """Run one group of gremlins in batches with a single test command: the union of their selections."""
     # Map gremlin_id -> Gremlin for result reconstruction
-    gremlin_by_id = {g.gremlin_id: g for g in uncached_gremlins}
+    gremlin_by_id = {g.gremlin_id: g for g in group}
 
     # Prepare instrumented dir path for env var
     instrumented_dir_str = str(gremlin_session.instrumented_dir) if gremlin_session.instrumented_dir else None
 
     batch_size = gremlin_session.batch_size
-    num_batches = (len(uncached_gremlins) + batch_size - 1) // batch_size
+    num_batches = (len(group) + batch_size - 1) // batch_size
     _print_to_stdout(
-        f'\npytest-gremlins: Starting batch execution '
-        f'({len(uncached_gremlins)} gremlins, {num_batches} batches of {batch_size})'
+        f'\npytest-gremlins: Starting batch execution ({len(group)} gremlins, {num_batches} batches of {batch_size})'
     )
 
-    gremlins_to_test = [g.gremlin_id for g in uncached_gremlins]
+    gremlins_to_test = [g.gremlin_id for g in group]
 
     # For batch execution, we need a unified test command that will work for all gremlins
     # This means running all tests that cover ANY of the gremlins in the batch
@@ -4396,10 +4424,7 @@ def _run_batch_mutation_testing(  # pragma: no cover
         )
     except OSError as write_error:
         logger.warning('Cannot launch the gremlin batch: %s', write_error)
-        return cached_results + [
-            _launch_failure_result(gremlin, write_error, gremlin_tests[gremlin.gremlin_id])
-            for gremlin in uncached_gremlins
-        ]
+        return [_launch_failure_result(gremlin, write_error, gremlin_tests[gremlin.gremlin_id]) for gremlin in group]
 
     # Execute batches
     executor = BatchExecutor(
@@ -4408,7 +4433,7 @@ def _run_batch_mutation_testing(  # pragma: no cover
         timeout=gremlin_session.mutant_timeout,
     )
 
-    results: list[GremlinResult] = list(cached_results)
+    results: list[GremlinResult] = []
     batch_node_ids = _node_ids_for_tests(all_covering_tests, gremlin_session)
     unconfirmed, early_cached_ids = _collect_batch_results(
         executor.execute_batches(

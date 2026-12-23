@@ -7,6 +7,7 @@ import pytest
 from tests.api._driver import run_api
 
 PARALLEL_ARGS = ('--gremlin-parallel', '--gremlin-workers=2')
+BATCH_ARGS = ('--gremlin-batch', '--gremlin-workers=2')
 
 REVERSED_PLAN = """
 def plan(inventory):
@@ -21,6 +22,18 @@ def plan(inventory):
 EXPLICIT_TESTS_PLAN = """
 def plan(inventory):
     return [api.GremlinPlan(gremlin.gremlin_id, tests=({test!r},)) for gremlin in inventory.gremlins]
+"""
+
+# The third gremlin sits on is_adult's line. The plan gives it test_add alone, which never runs that line, so it must
+# survive. The other two keep coverage-guided selection, which brings test_is_adult into the same batch.
+THIRD_ON_ADD_TEST_ONLY_PLAN = """
+def plan(inventory):
+    first, second, third = inventory.gremlins
+    return [
+        api.GremlinPlan(first.gremlin_id),
+        api.GremlinPlan(second.gremlin_id),
+        api.GremlinPlan(third.gremlin_id, tests=('test_calc.py::test_add',)),
+    ]
 """
 
 # Marks the pre-scan with a file, so a test can tell whether it ran.
@@ -88,3 +101,18 @@ class DescribeExplicitTests:
         run_api(pytester_with_markers, PRESCAN_MARKER + FIRST_GREMLIN_ONLY)
 
         assert (pytester_with_markers.path / 'prescan.ran').exists()
+
+    def it_runs_an_explicit_entry_against_only_its_own_tests_with_gremlin_batch(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        reply = run_api(pytester_with_markers, THIRD_ON_ADD_TEST_ONLY_PLAN, extra_args=BATCH_ARGS, main_guard=True)
+
+        third = reply.outcomes[2]
+        assert third.tests == ('test_calc.py::test_add',)
+        assert third.verdict == 'survived'
+
+    def it_lets_the_same_entry_survive_without_batching(self, pytester_with_markers: pytest.Pytester) -> None:
+        # Control for the test above: the same plan under --gremlin-parallel honors the selection.
+        reply = run_api(pytester_with_markers, THIRD_ON_ADD_TEST_ONLY_PLAN, extra_args=PARALLEL_ARGS, main_guard=True)
+
+        assert reply.outcomes[2].verdict == 'survived'
