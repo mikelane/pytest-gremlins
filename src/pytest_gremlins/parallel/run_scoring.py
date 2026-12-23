@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import logging
 from pathlib import Path
+import shutil
 import tempfile
 from typing import TYPE_CHECKING
 
@@ -119,10 +120,15 @@ def run_and_score(command: Sequence[str], *, cwd: str, env: Mapping[str, str], t
     Raises:
         subprocess.TimeoutExpired: If the command outlasted ``timeout`` (see :func:`process_tree.run_bounded`).
     """
-    # A record directory that cannot be removed (a file still held on Windows) must not replace the verdict.
-    with tempfile.TemporaryDirectory(prefix='pytest_gremlins_failure_', ignore_cleanup_errors=True) as record_dir:
+    # Not TemporaryDirectory: on CPython 3.11 its cleanup recurses without end when rmdir raises PermissionError and
+    # unlink of a directory raises IsADirectoryError (Linux), and a directory that cannot be removed (a file still
+    # held on Windows) must not replace the verdict.
+    record_dir = tempfile.mkdtemp(prefix='pytest_gremlins_failure_')
+    try:
         record_file = Path(record_dir) / _RECORD_FILE_NAME
         completed = process_tree.run_bounded(
             command, cwd=cwd, env={**env, FIRST_FAILURE_FILE_ENV_VAR: str(record_file)}, timeout=timeout
         )
         return score_returncode(completed.returncode, completed.stderr, read_first_failure(record_file))
+    finally:
+        shutil.rmtree(record_dir, ignore_errors=True)
