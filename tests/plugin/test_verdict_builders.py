@@ -76,6 +76,7 @@ class DescribeResultFromWorker:
             killing_test='t.py::test_a',
             execution_time_ms=12.5,
             error_output='boom',
+            failure_phase='teardown',
         )
 
         result = _result_from_worker(gremlin, worker, ['t.py::test_a'])
@@ -87,6 +88,7 @@ class DescribeResultFromWorker:
             execution_time_ms=12.5,
             error_output='boom',
             selected_tests=['t.py::test_a'],
+            failure_phase='teardown',
         )
 
     def it_keeps_a_launch_failure_error_as_an_error(self) -> None:
@@ -104,6 +106,7 @@ class DescribeResultFromCachedRow:
             'killing_test': 't.py::test_a',
             'execution_time_ms': 3.0,
             'error_output': 'e',
+            'failure_phase': 'setup',
         }
 
         assert _result_from_cached_row(gremlin, row) == GremlinResult(
@@ -112,7 +115,13 @@ class DescribeResultFromCachedRow:
             killing_test='t.py::test_a',
             execution_time_ms=3.0,
             error_output='e',
+            failure_phase='setup',
         )
+
+    def it_reads_a_row_cached_before_phases_were_recorded_as_having_no_phase(self) -> None:
+        row: CachedGremlinResult = {'status': 'zapped', 'killing_test': 'unknown', 'execution_time_ms': 1.0}
+
+        assert _result_from_cached_row(_gremlin(), row).failure_phase is None
 
     def it_defaults_a_missing_error_output_to_empty(self) -> None:
         row: CachedGremlinResult = {'status': 'survived', 'killing_test': None, 'execution_time_ms': None}
@@ -168,6 +177,26 @@ class DescribeCacheRowFromResult:
             'execution_time_ms': 4.0,
             'error_output': 'e',
         }
+
+    def it_records_the_failure_phase_of_a_kill(self) -> None:
+        result = GremlinResult(
+            gremlin=_gremlin(), status=GremlinResultStatus.ZAPPED, killing_test='t.py::test_a', failure_phase='call'
+        )
+
+        assert _cache_row_from_result(result).get('failure_phase') == 'call'
+
+    def it_leaves_the_phase_out_of_a_row_with_no_failure(self) -> None:
+        result = GremlinResult(gremlin=_gremlin(), status=GremlinResultStatus.SURVIVED)
+
+        assert 'failure_phase' not in _cache_row_from_result(result)
+
+    def it_round_trips_a_kill_with_its_phase(self) -> None:
+        gremlin = _gremlin()
+        result = GremlinResult(
+            gremlin=gremlin, status=GremlinResultStatus.ZAPPED, killing_test='t.py::test_a', failure_phase='setup'
+        )
+
+        assert _result_from_cached_row(gremlin, _cache_row_from_result(result)) == result
 
     def it_round_trips_through_the_cached_row_rebuild(self) -> None:
         gremlin = _gremlin()

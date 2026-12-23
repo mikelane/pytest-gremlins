@@ -34,15 +34,13 @@ from typing import (
 
 from pytest_gremlins import process_tree
 from pytest_gremlins.instrumentation.spawn_hook import export_spawn_hook
-from pytest_gremlins.parallel.exit_codes import (
-    COLLECTION_KILLING_TEST,
-    GREMLIN_COLLECTION_FAILED_EXIT_CODE,
-    UNKNOWN_KILLING_TEST,
-)
 from pytest_gremlins.parallel.lightweight import (
     build_lightweight_command,
-    describe_runner_error,
     describe_timeout_output,
+)
+from pytest_gremlins.parallel.run_scoring import (
+    ScoredRun,
+    run_and_score,
 )
 from pytest_gremlins.parallel.worker_kill import (
     kill_children_of,
@@ -91,6 +89,7 @@ class WorkerResult:
         killing_test: Name of test that killed the gremlin (if any).
         execution_time_ms: Time taken to test this gremlin.
         error_output: Captured stderr or exception message when status is ERROR.
+        failure_phase: The phase the killing failure happened in, or ``None`` when it is not known.
     """
 
     gremlin_id: str
@@ -98,6 +97,19 @@ class WorkerResult:
     killing_test: str | None = None
     execution_time_ms: float | None = None
     error_output: str = ''
+    failure_phase: str | None = None
+
+
+def worker_result_of(gremlin_id: str, scored: ScoredRun, execution_time_ms: float) -> WorkerResult:
+    """Return the worker result of a gremlin subprocess that finished and was scored."""
+    return WorkerResult(
+        gremlin_id=gremlin_id,
+        status=scored.status,
+        killing_test=scored.killing_test,
+        execution_time_ms=execution_time_ms,
+        error_output=scored.error_output,
+        failure_phase=scored.failure_phase,
+    )
 
 
 def _init_worker(report_queue: _StartReports) -> None:  # pragma: no cover
@@ -151,40 +163,8 @@ def _run_gremlin_test(  # pragma: no cover
     effective_command = lightweight_cmd if lightweight_cmd is not None else test_command
 
     try:
-        result = process_tree.run_bounded(effective_command, cwd=rootdir, env=env, timeout=timeout)
-
-        execution_time_ms = (time.monotonic() - start_time) * 1000
-
-        # Only return code 1 (tests failed) should be treated as a mutation
-        # being zapped. Other non-zero return codes indicate pytest errors
-        # (collection/import/internal) and should not inflate the score.
-        if result.returncode == 0:
-            return WorkerResult(
-                gremlin_id=gremlin_id,
-                status=GremlinResultStatus.SURVIVED,
-                execution_time_ms=execution_time_ms,
-            )
-        if result.returncode == 1:
-            return WorkerResult(
-                gremlin_id=gremlin_id,
-                status=GremlinResultStatus.ZAPPED,
-                killing_test=UNKNOWN_KILLING_TEST,
-                execution_time_ms=execution_time_ms,
-            )
-        if result.returncode == GREMLIN_COLLECTION_FAILED_EXIT_CODE:
-            return WorkerResult(
-                gremlin_id=gremlin_id,
-                status=GremlinResultStatus.ZAPPED,
-                killing_test=COLLECTION_KILLING_TEST,
-                execution_time_ms=execution_time_ms,
-            )
-        error_output = describe_runner_error(result.returncode, result.stderr)
-        return WorkerResult(
-            gremlin_id=gremlin_id,
-            status=GremlinResultStatus.ERROR,
-            execution_time_ms=execution_time_ms,
-            error_output=error_output,
-        )
+        scored = run_and_score(effective_command, cwd=rootdir, env=env, timeout=timeout)
+        return worker_result_of(gremlin_id, scored, (time.monotonic() - start_time) * 1000)
     except subprocess.TimeoutExpired as expired:
         execution_time_ms = (time.monotonic() - start_time) * 1000
         return WorkerResult(

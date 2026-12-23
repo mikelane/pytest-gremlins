@@ -85,7 +85,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'cache/store.py': '48b7432718da1aed8374e54ce155ca4ac19d3233dec8cab7261cbbc3319821b2',  # pragma: allowlist secret
     # --
-    'cache/types.py': 'e8f2a82731cb4bfaec2a4803fe312826f3a85511224868322aa7eb127339085a',  # pragma: allowlist secret
+    'cache/types.py': '70fa5cfd500937873352ec4bf580974d22dce85a7e471ddf21fbfbb751913ce1',  # pragma: allowlist secret
     # --
     'cache/versions.py': 'e76c8c93ddefbaaf7df0d15b553a0edc9b02a9e2673103d02a95a3f04be09cfd',  # pragma: allowlist secret
     # --
@@ -173,11 +173,13 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/lightweight.py': 'd4c76204ffa9f76219507c268b2adbefb069249327bd3307e53587d31ed1815a',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/persistent_pool.py': 'ca7c8a6a538010807765348c7e71b4f3faec335177f83547a428350c07225923',  # pragma: allowlist secret  # noqa: E501
+    'parallel/persistent_pool.py': '917722d2c9703db648a342bf629cfd9e28cd2d8661abcba279f067540308e545',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/pool.py': '3254a8091c248596f34e4ff536d0dd4e6c7f4e25c11d541e3d116064aeaa4072',  # pragma: allowlist secret
+    'parallel/pool.py': 'a306b5b6bb6c9e2a2e8237b512f0f29eda85ab82f174984bcc66420eb957e522',  # pragma: allowlist secret
     # --
     'parallel/pool_config.py': '92d388fc68203d1e6a15ef69ab96ade058d9c3c9f3fb8a86f444f57c8e0fd74a',  # pragma: allowlist secret  # noqa: E501
+    # --
+    'parallel/run_scoring.py': 'a46050b00193772501e29979d37e761beeb414cbeae293104bce932cffa5d344',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/runner_eligibility.py': 'fc7e0151bb1be877e4234efcd32ec1e1a1322f2a3666f72f3d75caf4e1771423',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -189,7 +191,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'reporting/__init__.py': '89554da09af979ba49dee1f14ae15bfc210a64f59b7de9f99e7fd1ab31480401',  # pragma: allowlist secret  # noqa: E501
     # --
-    'reporting/results.py': '230943434f4649b5e9629048b63644dc339bfcf52981f2c395187884bd5e5bfe',  # pragma: allowlist secret  # noqa: E501
+    'reporting/results.py': 'e173d2944daefd866c5240b7644abb3908c7508592df2063018c09ae71a3183f',  # pragma: allowlist secret  # noqa: E501
     # --
     'reporting/score.py': '7efc02369ca48406bedb7a500a0b4650c847c9bbc3d26fa99e1b4acd39c25830',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -201,7 +203,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'slow_tests.py': '5e40396cdf7e58066b2795ead82329a8e015266cb02933bbc9f461fceb139133',  # pragma: allowlist secret
     # --
-    'verdicts.py': 'f498b9c51bca5c8f62f660ee55b516a752f62a4fa2de344c9b2dfa9f7415e5a1',  # pragma: allowlist secret
+    'verdicts.py': 'ec8f28ec6e472d5cfaff6f1dcda065e8e68ae047b443279d2aa366faa612b849',  # pragma: allowlist secret
     # --
     'xdist_options.py': 'ffdc762891ef3bb903bf08352a4649289cd0fbe228a7eb9ddf3173151229171f',  # pragma: allowlist secret
 }

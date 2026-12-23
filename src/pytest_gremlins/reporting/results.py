@@ -173,6 +173,8 @@ class GremlinResult:
         execution_time_ms: Time taken to test this gremlin in milliseconds.
         error_output: Captured stderr or exception message when status is ERROR.
         selected_tests: Test node IDs selected to run against this gremlin.
+        failure_phase: The phase the killing failure happened in (``setup``, ``call``, ``teardown`` or
+            ``collection``), or ``None`` when it is not known.
     """
 
     gremlin: Gremlin
@@ -181,6 +183,7 @@ class GremlinResult:
     execution_time_ms: float | None = None
     error_output: str = ''
     selected_tests: list[str] = field(default_factory=list)
+    failure_phase: str | None = None
 
     @property
     def is_zapped(self) -> bool:
