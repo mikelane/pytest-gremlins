@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import multiprocessing
 from typing import get_args
 
 import pytest
@@ -57,3 +58,33 @@ class DescribeRunWithoutAPlan:
         zapped = [outcome for outcome in reply.outcomes if outcome.verdict == 'zapped']
         assert zapped
         assert [outcome.killing_test for outcome in zapped] == [None] * len(zapped)
+
+
+PARALLEL_ARGS = ('--gremlin-parallel', '--gremlin-workers=2')
+
+# The interpreter's default start method, which the parallel pool uses; the first one listed is the default.
+WORKERS_REIMPORT_MAIN = multiprocessing.get_all_start_methods()[0] != 'fork'
+
+
+@pytest.mark.medium
+class DescribeParallelRunFromAScript:
+    @pytest.mark.xfail(
+        WORKERS_REIMPORT_MAIN,
+        strict=True,
+        reason='#1295: spawn and forkserver workers re-import an unguarded main module, which calls api.run again',
+    )
+    def it_does_not_score_every_gremlin_error_when_the_script_has_no_main_guard(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        reply = run_api(pytester_with_markers, extra_args=PARALLEL_ARGS)
+
+        assert 'error' not in reply.verdicts().values()
+
+    def it_scores_real_verdicts_when_the_same_parallel_run_has_a_main_guard(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        # Control for the test above: only the missing guard differs.
+        reply = run_api(pytester_with_markers, extra_args=PARALLEL_ARGS, main_guard=True)
+
+        assert reply.outcomes
+        assert 'error' not in reply.verdicts().values()

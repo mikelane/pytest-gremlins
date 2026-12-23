@@ -12,11 +12,18 @@ It is the only public Python module. Everything else under `pytest_gremlins` is 
 ```python
 from pytest_gremlins import api
 
-result = api.run(['--gremlin-targets=src/calc.py', 'tests'])
+if __name__ == '__main__':
+    result = api.run(['--gremlin-targets=src/calc.py', 'tests'])
 
-for outcome in result.outcomes:
-    print(outcome.gremlin_id, outcome.verdict)
+    for outcome in result.outcomes:
+        print(outcome.gremlin_id, outcome.verdict)
 ```
+
+!!! warning "Guard the call in a script"
+    Call `run` under `if __name__ == '__main__':`, as with `multiprocessing`. With `--gremlin-parallel`,
+    `--gremlin-batch` or `-n`, gremlins run in worker processes, and a worker can import your main module again. In a
+    script without the guard, that import calls `run` again, and every gremlin is scored `error` (see
+    [#1295](https://github.com/mikelane/pytest-gremlins/issues/1295)).
 
 `run` starts pytest in the current process with `--gremlins` added to the arguments you give. It takes the same
 arguments and honors the same configuration as the command line, so a run without a plan behaves like
@@ -49,7 +56,8 @@ def plan(inventory: api.Inventory) -> list[api.GremlinPlan]:
     return [api.GremlinPlan(gremlin.gremlin_id) for gremlin in in_calc]
 
 
-result = api.run(['--gremlin-targets=src', 'tests'], plan=plan)
+if __name__ == '__main__':
+    result = api.run(['--gremlin-targets=src', 'tests'], plan=plan)
 ```
 
 The `Inventory` holds every gremlin found, as `GremlinInfo` values, the target files that could not be instrumented, as
@@ -95,7 +103,8 @@ Pass `cache_namespace` to keep your verdicts apart from those of another caller 
 under one namespace are never read under another, and never read by a run without one.
 
 ```python
-api.run(args, plan=plan, cache_namespace='nightly-review')
+if __name__ == '__main__':
+    api.run(args, plan=plan, cache_namespace='nightly-review')
 ```
 
 ## Extra plugins
