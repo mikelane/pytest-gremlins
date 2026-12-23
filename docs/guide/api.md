@@ -35,12 +35,20 @@ arguments and honors the same configuration as the command line, so a run withou
 | `inventory` | What the run found, or `None` when it stopped before any gremlin was found, as when the baseline run fails. |
 | `outcomes` | One `GremlinOutcome` per gremlin that took part, in run order. |
 
-Each `GremlinOutcome` has the `gremlin_id`, a `verdict`, the `killing_test` when the run knows one (else `None`), and
-the `tests` the gremlin ran against (for a verdict read from `--gremlin-cache`, the tests of the run that cached it).
-The `verdict` is one of `zapped`, `survived`, `timeout`, `error` and `pardoned`; see
+Each `GremlinOutcome` has the `gremlin_id`, a `verdict`, the `killing_test` when the run knows one (else `None`), the
+`tests` the gremlin ran against (for a verdict read from `--gremlin-cache`, the tests of the run that cached it), and
+the `failure`. The `verdict` is one of `zapped`, `survived`, `timeout`, `error` and `pardoned`; see
 [Verdicts](verdicts.md) for what each means. A minor release may add a verdict, so treat a value you do not know as
-not zapped. A gremlin caught before any test ran, at collection, has no `killing_test`; a later release will report
-the phase.
+not zapped.
+
+The `failure` of a killed gremlin is a `Failure` naming the first failure in its run: `test`, the node id of the
+test or collector that failed, and `phase`, a `FailurePhase`. The phase is `setup`, `call` or `teardown` for a
+failing test, and `collection` for a failure at collection. When the suite continues past a collection error
+(`--continue-on-collection-errors`), `test` names the collector that failed, such as a test module that does not
+import. When the gremlin stopped the suite from loading at all, no test ran, and `test` and `killing_test` are
+`None`. The `failure` is `None` when the run recorded no failure: a gremlin that was not killed, a kill whose run was
+cut short before it recorded one, or a verdict cached before failures were recorded. A minor release may add a phase,
+so do not assume these four are all there are.
 
 ## Choose what runs with a plan
 

@@ -66,6 +66,7 @@ def main():
                 'verdict': outcome.verdict,
                 'killing_test': outcome.killing_test,
                 'tests': list(outcome.tests),
+                'failure': None if outcome.failure is None else [outcome.failure.test, outcome.failure.phase],
             }}
             for outcome in result.outcomes
         ],
@@ -89,6 +90,7 @@ class Outcome:
     verdict: str
     killing_test: str | None
     tests: tuple[str, ...]
+    failure: tuple[str | None, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -154,7 +156,13 @@ def run_api(
         skipped_files=tuple((path, reason) for path, reason in inventory['skipped_files']) if inventory else (),
         tests=tuple(inventory['tests']) if inventory else (),
         outcomes=tuple(
-            Outcome(item['gremlin_id'], item['verdict'], item['killing_test'], tuple(item['tests']))
+            Outcome(
+                item['gremlin_id'],
+                item['verdict'],
+                item['killing_test'],
+                tuple(item['tests']),
+                None if item['failure'] is None else (item['failure'][0], item['failure'][1]),
+            )
             for item in parsed['outcomes']
         ),
     )

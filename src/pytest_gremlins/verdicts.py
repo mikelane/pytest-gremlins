@@ -31,17 +31,17 @@ from pytest_gremlins.control_run import (
 from pytest_gremlins.instrumentation.spawn_hook import SOURCES_FILE_ENV_VAR as GREMLIN_SOURCES_ENV_VAR
 from pytest_gremlins.instrumentation.spawn_hook import export_spawn_hook
 from pytest_gremlins.instrumentation.switcher import ACTIVE_GREMLIN_ENV_VAR
-from pytest_gremlins.parallel.exit_codes import (
-    COLLECTION_KILLING_TEST,
-    GREMLIN_COLLECTION_FAILED_EXIT_CODE,
-    UNKNOWN_KILLING_TEST,
+from pytest_gremlins.parallel.exit_codes import COLLECTION_KILLING_TEST
+from pytest_gremlins.parallel.first_failure import (
+    RECORDER_PLUGIN_MODULE,
+    as_failure_phase,
 )
 from pytest_gremlins.parallel.lightweight import (
     REWRITE_API_BROKEN_PREFIX,
     build_lightweight_command,
-    describe_runner_error,
     describe_timeout_output,
 )
+from pytest_gremlins.parallel.run_scoring import run_and_score
 from pytest_gremlins.reporting.results import (
     TIMEOUT_NOT_CONFIRMED_PREFIX,
     GremlinResult,
@@ -402,6 +402,9 @@ def _build_test_command(
         pytest_cov_options: The ``--no-cov`` flag, preceded by a ``-p`` loader when gremlin runs start with
             autoload disabled (see :func:`_pytest_cov_options_for`); empty when they do not load pytest-cov.
 
+    Every command loads the first-failure recorder (:mod:`pytest_gremlins.parallel.first_failure`), which names the
+    test that killed the gremlin; it records nothing unless the run gives it a file.
+
     Returns:
         Command list to run tests.
     """
@@ -414,6 +417,8 @@ def _build_test_command(
             '-x',
             '--tb=no',
             '-q',
+            '-p',
+            RECORDER_PLUGIN_MODULE,
             '-o',
             f'addopts={gremlin_addopts}',
             *doctest_ini_overrides,
@@ -427,6 +432,8 @@ def _build_test_command(
             '-x',
             '--tb=no',
             '-q',
+            '-p',
+            RECORDER_PLUGIN_MODULE,
             '-o',
             f'addopts={gremlin_addopts}',
             *doctest_ini_overrides,
@@ -510,40 +517,17 @@ def _run_gremlin_subprocess(
     effective_command = lightweight_cmd if lightweight_cmd is not None else test_command
 
     try:
-        subprocess_outcome = process_tree.run_bounded(effective_command, cwd=str(rootdir), env=env, timeout=timeout)
-
-        # pytest uses specific exit codes. Only exit code 1 means tests ran
-        # and failed (i.e. the mutation was caught). Other non-zero exit codes
-        # indicate errors (collection/import/internal) and should not be counted
-        # as zapped.
-        if subprocess_outcome.returncode == 0:
-            return GremlinResult(
-                gremlin=gremlin,
-                status=GremlinResultStatus.SURVIVED,
+        scored = run_and_score(effective_command, cwd=str(rootdir), env=env, timeout=timeout)
+        if scored.status == GremlinResultStatus.ERROR:
+            logger.debug(
+                'Gremlin %s error (exit %s): %s', gremlin.gremlin_id, scored.returncode, scored.error_output[:200]
             )
-        if subprocess_outcome.returncode == 1:
-            return GremlinResult(
-                gremlin=gremlin,
-                status=GremlinResultStatus.ZAPPED,
-                killing_test=UNKNOWN_KILLING_TEST,
-            )
-        if subprocess_outcome.returncode == GREMLIN_COLLECTION_FAILED_EXIT_CODE:
-            return GremlinResult(
-                gremlin=gremlin,
-                status=GremlinResultStatus.ZAPPED,
-                killing_test=COLLECTION_KILLING_TEST,
-            )
-        error_output = describe_runner_error(subprocess_outcome.returncode, subprocess_outcome.stderr)
-        logger.debug(
-            'Gremlin %s error (exit %d): %s',
-            gremlin.gremlin_id,
-            subprocess_outcome.returncode,
-            error_output[:200],
-        )
         return GremlinResult(
             gremlin=gremlin,
-            status=GremlinResultStatus.ERROR,
-            error_output=error_output,
+            status=scored.status,
+            killing_test=scored.killing_test,
+            error_output=scored.error_output,
+            failure_phase=scored.failure_phase,
         )
     except subprocess.TimeoutExpired as expired:  # pragma: no cover
         return GremlinResult(
@@ -634,6 +618,7 @@ def _result_from_worker(gremlin: Gremlin, worker_result: WorkerResult, selected_
         execution_time_ms=worker_result.execution_time_ms,
         error_output=worker_result.error_output,
         selected_tests=selected_tests,
+        failure_phase=worker_result.failure_phase,
     )
 
 
@@ -646,6 +631,7 @@ def _result_from_cached_row(gremlin: Gremlin, cached: CachedGremlinResult) -> Gr
         killing_test=cached.get('killing_test'),
         execution_time_ms=cached.get('execution_time_ms'),
         error_output=cached.get('error_output', ''),
+        failure_phase=as_failure_phase(cached.get('failure_phase')),
     )
 
 
@@ -670,9 +656,12 @@ def _is_cacheable(result: GremlinResult, load_failures_attributable: bool) -> bo
 
 def _cache_row_from_result(result: GremlinResult) -> CachedGremlinResult:
     """Return the row the cache stores for the result; :func:`_result_from_cached_row` reads it back."""
-    return CachedGremlinResult(
+    row = CachedGremlinResult(
         status=result.status.value,
         killing_test=result.killing_test,
         execution_time_ms=result.execution_time_ms,
         error_output=result.error_output,
     )
+    if result.failure_phase is not None:
+        row['failure_phase'] = result.failure_phase
+    return row

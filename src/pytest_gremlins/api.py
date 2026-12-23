@@ -20,6 +20,8 @@ from typing import (
 
 import pytest
 
+from pytest_gremlins.parallel import first_failure
+
 if TYPE_CHECKING:
     from collections.abc import (
         Callable,
@@ -28,6 +30,10 @@ if TYPE_CHECKING:
 
 Verdict = Literal['zapped', 'survived', 'timeout', 'error', 'pardoned']
 """What happened to one gremlin. New values may arrive in minor releases, so treat an unknown one as not zapped."""
+
+FailurePhase = first_failure.FailurePhase
+"""Where the failure that killed a gremlin happened: a test's setup, call or teardown, or collection, before any test
+ran. New values may arrive in minor releases."""
 
 
 class ApiError(Exception):
@@ -104,6 +110,19 @@ class GremlinPlan:
 
 
 @dataclass(frozen=True)
+class Failure:
+    """The first failure in a killed gremlin's run.
+
+    Attributes:
+        test: The node id of the failing test or collector, or ``None`` when the suite could not load at all.
+        phase: The phase it failed in.
+    """
+
+    test: str | None
+    phase: FailurePhase
+
+
+@dataclass(frozen=True)
 class GremlinOutcome:
     """What happened to one gremlin that was part of the run.
 
@@ -112,12 +131,15 @@ class GremlinOutcome:
         verdict: The verdict.
         killing_test: The test that killed it when the run knows one, else ``None``.
         tests: The node ids the gremlin was run against.
+        failure: The first failure of a killed gremlin's run, or ``None`` when the run recorded none (a gremlin that
+            was not killed, or a verdict cached before failures were recorded).
     """
 
     gremlin_id: str
     verdict: Verdict
     killing_test: str | None
     tests: tuple[str, ...]
+    failure: Failure | None = None
 
 
 @dataclass(frozen=True)
