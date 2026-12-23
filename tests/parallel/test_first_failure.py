@@ -185,7 +185,8 @@ def test_flaky(tmp_path_factory):
 
         pytester_with_markers.parseconfigure('-p', RECORDER_PLUGIN_MODULE)
 
-        assert FIRST_FAILURE_FILE_ENV_VAR not in os.environ
+        is_record_file_visible = FIRST_FAILURE_FILE_ENV_VAR in os.environ
+        assert not is_record_file_visible
 
     def it_registers_no_recorder_without_the_environment_variable(
         self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
