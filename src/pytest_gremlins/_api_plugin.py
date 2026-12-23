@@ -91,6 +91,12 @@ def _outcome_of(result: GremlinResult) -> api.GremlinOutcome:
     )
 
 
+def _in_run_order(gremlin_session: GremlinSession) -> list[GremlinResult]:
+    """Return the session's results in the order of its gremlins; parallel runs collect them in another order."""
+    position = {gremlin.gremlin_id: index for index, gremlin in enumerate(gremlin_session.gremlins)}
+    return sorted(gremlin_session.results, key=lambda result: position[result.gremlin.gremlin_id])
+
+
 class ApiPlugin:
     """Collects the inventory and the outcomes of one ``api.run`` and applies its plan."""
 
@@ -140,4 +146,4 @@ class ApiPlugin:
         gremlin_session = _session_for(session.config)
         if gremlin_session is None:
             return
-        self.outcomes = tuple(_outcome_of(result) for result in gremlin_session.results)
+        self.outcomes = tuple(_outcome_of(result) for result in _in_run_order(gremlin_session))

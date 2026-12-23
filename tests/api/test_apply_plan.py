@@ -10,6 +10,7 @@ import pytest
 from pytest_gremlins import api
 from pytest_gremlins._api_plugin import (
     ApiPlugin,
+    _in_run_order,
     _outcome_of,
 )
 from pytest_gremlins.instrumentation.gremlin import Gremlin
@@ -66,6 +67,18 @@ class DescribeOutcomeOf:
         )
 
         assert _outcome_of(result) == api.GremlinOutcome('g001', 'zapped', expected, (ADD_TEST,))
+
+
+@pytest.mark.small
+class DescribeInRunOrder:
+    def it_orders_results_as_the_session_lists_its_gremlins_not_as_they_finished(self) -> None:
+        gremlins = [_gremlin('g003'), _gremlin('g001'), _gremlin('g002')]
+        finished_first = [GremlinResult(gremlin, GremlinResultStatus.ZAPPED) for gremlin in reversed(gremlins)]
+        session = GremlinSession(gremlins=gremlins, results=finished_first)
+
+        ordered = _in_run_order(session)
+
+        assert [result.gremlin.gremlin_id for result in ordered] == ['g003', 'g001', 'g002']
 
 
 def _session() -> GremlinSession:

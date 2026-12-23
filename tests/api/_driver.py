@@ -41,36 +41,44 @@ RESULT_PREFIX = 'API-RESULT:'
 
 _TEMPLATE = """
 import json
-import sys
 
 from pytest_gremlins import api
 
 {plan_source}
 
-try:
-    result = api.run({args!r}, plan=plan, cache_namespace={namespace!r})
-except api.ApiError as error:
-    print('{prefix}' + json.dumps({{'error': type(error).__name__, 'message': str(error)}}))
-    sys.exit(0)
 
-print('{prefix}' + json.dumps({{
-    'exit_code': result.exit_code,
-    'inventory': None if result.inventory is None else {{
-        'gremlin_ids': [gremlin.gremlin_id for gremlin in result.inventory.gremlins],
-        'skipped_files': [[skipped.path, skipped.reason] for skipped in result.inventory.skipped_files],
-        'tests': list(result.inventory.tests),
-    }},
-    'outcomes': [
-        {{
-            'gremlin_id': outcome.gremlin_id,
-            'verdict': outcome.verdict,
-            'killing_test': outcome.killing_test,
-            'tests': list(outcome.tests),
-        }}
-        for outcome in result.outcomes
-    ],
-}}))
+def main():
+    try:
+        result = api.run({args!r}, plan=plan, cache_namespace={namespace!r})
+    except api.ApiError as error:
+        print('{prefix}' + json.dumps({{'error': type(error).__name__, 'message': str(error)}}))
+        return
+    print('{prefix}' + json.dumps({{
+        'exit_code': result.exit_code,
+        'inventory': None if result.inventory is None else {{
+            'gremlin_ids': [gremlin.gremlin_id for gremlin in result.inventory.gremlins],
+            'skipped_files': [[skipped.path, skipped.reason] for skipped in result.inventory.skipped_files],
+            'tests': list(result.inventory.tests),
+        }},
+        'outcomes': [
+            {{
+                'gremlin_id': outcome.gremlin_id,
+                'verdict': outcome.verdict,
+                'killing_test': outcome.killing_test,
+                'tests': list(outcome.tests),
+            }}
+            for outcome in result.outcomes
+        ],
+    }}))
+
+
+{invocation}
 """
+
+UNGUARDED_INVOCATION = 'main()'
+
+# Worker processes started with spawn or forkserver re-import the main module; behind this guard they do not run it.
+GUARDED_INVOCATION = "if __name__ == '__main__':\n    main()"
 
 NO_PLAN = 'plan = None'
 
@@ -110,11 +118,14 @@ def run_api(
     *,
     namespace: str = '',
     extra_args: tuple[str, ...] = (),
+    main_guard: bool = False,
 ) -> Reply:
     """Write the sample project and, beside it, a driver around ``plan_source``, run it, and return the driver's JSON.
 
     ``plan_source`` defines ``plan(inventory)`` (or ``plan = None``) in the child. The reply is either the
     ``RunResult`` fields or ``{'error': <class name>, 'message': ...}`` when ``api.run`` raised an ``ApiError``.
+    With ``main_guard`` the driver calls ``api.run`` only under ``if __name__ == '__main__':``, as a script that runs
+    gremlins in worker processes must.
     """
     pytester.makepyfile(calc=CALC, test_calc=TESTS)
     driver = _TEMPLATE.format(
@@ -122,6 +133,7 @@ def run_api(
         args=[*ARGS, *extra_args],
         namespace=namespace,
         prefix=RESULT_PREFIX,
+        invocation=GUARDED_INVOCATION if main_guard else UNGUARDED_INVOCATION,
     )
     # Outside the project: the cache key hashes helper modules under the rootdir, so a driver that changes between
     # two runs would make the second run miss for a reason the test is not about.

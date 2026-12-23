@@ -6,6 +6,8 @@ import pytest
 
 from tests.api._driver import run_api
 
+PARALLEL_ARGS = ('--gremlin-parallel', '--gremlin-workers=2')
+
 REVERSED_PLAN = """
 def plan(inventory):
     return [api.GremlinPlan(gremlin.gremlin_id) for gremlin in reversed(inventory.gremlins)]
@@ -44,6 +46,12 @@ pytestmark = pytest.mark.usefixtures('utf8_child_output')
 class DescribePlanOrder:
     def it_runs_the_gremlins_in_the_order_the_plan_lists_them(self, pytester_with_markers: pytest.Pytester) -> None:
         reply = run_api(pytester_with_markers, REVERSED_PLAN)
+
+        assert reply.gremlin_ids
+        assert reply.outcome_ids == tuple(reversed(reply.gremlin_ids))
+
+    def it_reports_outcomes_in_plan_order_with_gremlin_parallel(self, pytester_with_markers: pytest.Pytester) -> None:
+        reply = run_api(pytester_with_markers, REVERSED_PLAN, extra_args=PARALLEL_ARGS, main_guard=True)
 
         assert reply.gremlin_ids
         assert reply.outcome_ids == tuple(reversed(reply.gremlin_ids))
