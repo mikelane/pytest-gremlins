@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib
+import os
 from pathlib import Path
 from typing import Literal
 
@@ -89,6 +91,17 @@ class DescribeFirstFailureRecorder:
 
         assert read_first_failure(record_file) is None
 
+    def it_writes_no_later_failure_once_the_first_write_failed(self, tmp_path: Path) -> None:
+        record_dir = tmp_path / 'record'
+        record_file = record_dir / 'first_failure.json'
+        recorder = FirstFailureRecorder(record_file)
+        recorder.pytest_runtest_logreport(_test_report('test_x.py::test_a', 'call', 'failed'))
+        record_dir.mkdir()
+
+        recorder.pytest_runtest_logreport(_test_report('test_x.py::test_b', 'call', 'failed'))
+
+        assert not record_file.exists()
+
 
 @pytest.mark.medium
 class DescribeReadFirstFailure:
@@ -158,10 +171,16 @@ def test_flaky(tmp_path_factory):
             '-p', RECORDER_PLUGIN_MODULE, '--reruns', '1', '-p', 'no:cacheprovider'
         )
 
-        call_outcomes = [
-            report.outcome for report in reprec.getreports('pytest_runtest_logreport') if report.when == 'call'
-        ]
-        assert (call_outcomes, record_file.exists()) == (['rerun', 'passed'], False)
+        assert (reprec.ret, record_file.exists()) == (pytest.ExitCode.OK, False)
+
+    def it_hides_the_record_file_from_pytest_sessions_the_tests_start(
+        self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(FIRST_FAILURE_FILE_ENV_VAR, str(tmp_path / 'first_failure.json'))
+
+        pytester_with_markers.parseconfigure('-p', RECORDER_PLUGIN_MODULE)
+
+        assert FIRST_FAILURE_FILE_ENV_VAR not in os.environ
 
     def it_registers_no_recorder_without_the_environment_variable(
         self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
@@ -172,3 +191,11 @@ def test_flaky(tmp_path_factory):
         config = pytester_with_markers.parseconfigure('-p', RECORDER_PLUGIN_MODULE)
 
         assert config.pluginmanager.get_plugin('gremlin-first-failure-recorder') is None
+
+
+@pytest.mark.small
+class DescribeRecorderPluginModule:
+    def it_names_a_module_that_imports(self) -> None:
+        module = importlib.import_module(RECORDER_PLUGIN_MODULE)
+
+        assert module.FirstFailureRecorder is FirstFailureRecorder

@@ -9,11 +9,13 @@ module imports only the standard library and pytest, because it is loaded into e
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
+    Literal,
     NamedTuple,
 )
 
@@ -23,14 +25,35 @@ if TYPE_CHECKING:
 FIRST_FAILURE_FILE_ENV_VAR = 'PYTEST_GREMLINS_FIRST_FAILURE_FILE'
 """Environment variable holding the file the child writes its first failure to."""
 
-RECORDER_PLUGIN_MODULE = 'pytest_gremlins.parallel.first_failure'
+RECORDER_PLUGIN_MODULE = __name__
 """The module name gremlin commands pass to ``-p`` to load the recorder."""
 
-COLLECTION_PHASE = 'collection'
+FailurePhase = Literal['setup', 'call', 'teardown', 'collection']
+"""The phase a recorded failure happened in; ``collection`` means before any test ran."""
+
+COLLECTION_PHASE: FailurePhase = 'collection'
 """The phase of a failure that happened before any test ran."""
 
-FAILURE_PHASES = ('setup', 'call', 'teardown', COLLECTION_PHASE)
-"""Every phase a recorded failure can name."""
+FAILURE_PHASES: tuple[FailurePhase, ...] = ('setup', 'call', 'teardown', COLLECTION_PHASE)
+"""Every phase a recorded failure can name, in the order a test meets them."""
+
+
+def as_failure_phase(value: object) -> FailurePhase | None:
+    """Return ``value`` as a failure phase, or ``None`` when it names none.
+
+    Args:
+        value: A phase read from a report, a record file or a cache row.
+
+    Returns:
+        The matching phase, or ``None``.
+
+    Examples:
+        >>> as_failure_phase('teardown')
+        'teardown'
+        >>> as_failure_phase('lunch') is None
+        True
+    """
+    return next((phase for phase in FAILURE_PHASES if phase == value), None)
 
 
 class RecordedFailure(NamedTuple):
@@ -42,7 +65,7 @@ class RecordedFailure(NamedTuple):
     """
 
     node_id: str
-    phase: str
+    phase: FailurePhase
 
 
 class FirstFailureRecorder:
@@ -50,12 +73,13 @@ class FirstFailureRecorder:
 
     def __init__(self, record_file: Path) -> None:
         self._record_file = record_file
-        self._recorded = False
+        self._has_recorded = False
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         """Record a failed setup, call or teardown; a passing report or a rerun attempt is not a failure."""
-        if report.failed:
-            self._record(RecordedFailure(report.nodeid, str(report.when)))
+        phase = as_failure_phase(report.when)
+        if report.failed and phase is not None:
+            self._record(RecordedFailure(report.nodeid, phase))
 
     def pytest_collectreport(self, report: pytest.CollectReport) -> None:
         """Record a collector that failed, such as a test module that does not import."""
@@ -63,18 +87,21 @@ class FirstFailureRecorder:
             self._record(RecordedFailure(report.nodeid, COLLECTION_PHASE))
 
     def _record(self, failure: RecordedFailure) -> None:
-        if self._recorded:
+        if self._has_recorded:
             return
-        self._recorded = True
-        try:
+        self._has_recorded = True
+        # The verdict comes from the exit code; a record that cannot be written only leaves the killing test unknown.
+        with contextlib.suppress(OSError):
             self._record_file.write_text(json.dumps(failure._asdict()), encoding='utf-8')
-        except OSError:
-            return
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Register a recorder when the parent asked for one."""
-    record_file = os.environ.get(FIRST_FAILURE_FILE_ENV_VAR, '')
+    """Register a recorder when the parent asked for one.
+
+    The variable is removed once read, so a pytest session that a test starts in a subprocess cannot overwrite the
+    record with its own failures.
+    """
+    record_file = os.environ.pop(FIRST_FAILURE_FILE_ENV_VAR, '')
     if record_file:
         config.pluginmanager.register(FirstFailureRecorder(Path(record_file)), 'gremlin-first-failure-recorder')
 
@@ -82,18 +109,24 @@ def pytest_configure(config: pytest.Config) -> None:
 def read_first_failure(record_file: Path) -> RecordedFailure | None:
     """Return the failure the child recorded, or ``None`` when the file is missing, cut short or malformed.
 
+    Args:
+        record_file: The file the child's recorder wrote to.
+
+    Returns:
+        The recorded failure, or ``None`` when there is none to trust.
+
     Examples:
         >>> read_first_failure(Path('/nonexistent/first_failure.json')) is None
         True
     """
     try:
-        recorded = json.loads(record_file.read_text(encoding='utf-8'))
+        record_payload = json.loads(record_file.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return None
-    if not isinstance(recorded, dict):
+    if not isinstance(record_payload, dict):
         return None
-    node_id = recorded.get('node_id')
-    phase = recorded.get('phase')
-    if not isinstance(node_id, str) or phase not in FAILURE_PHASES:
+    node_id = record_payload.get('node_id')
+    phase = as_failure_phase(record_payload.get('phase'))
+    if not isinstance(node_id, str) or phase is None:
         return None
     return RecordedFailure(node_id, phase)

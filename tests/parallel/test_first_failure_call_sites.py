@@ -68,4 +68,8 @@ class DescribeFirstFailureAtEveryCallSite:
             ['g001', 'g002'], RECORDS_A_SETUP_FAILURE_THEN_FAILS, str(tmp_path), {}, timeout=30
         )
 
-        assert [(r.status, r.killing_test, r.failure_phase) for r in results] == [EXPECTED, EXPECTED]
+        first, second = results
+        assert (
+            (first.status, first.killing_test, first.failure_phase),
+            (second.status, second.killing_test, second.failure_phase),
+        ) == (EXPECTED, EXPECTED)
