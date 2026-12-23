@@ -112,7 +112,7 @@ class Failure:
     """The first failure in a killed gremlin's run.
 
     Attributes:
-        test: The node id of the test that failed, or ``None`` for a collection failure, where no test ran.
+        test: The node id of the failing test or collector, or ``None`` when the suite could not load at all.
         phase: The phase it failed in.
     """
 

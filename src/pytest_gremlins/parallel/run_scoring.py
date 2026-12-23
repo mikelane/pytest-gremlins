@@ -8,6 +8,7 @@ everywhere.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 from pathlib import Path
 import tempfile
 from typing import TYPE_CHECKING
@@ -33,6 +34,8 @@ if TYPE_CHECKING:
         Sequence,
     )
 
+logger = logging.getLogger(__name__)
+
 _PYTEST_TESTS_FAILED_EXIT_CODE = 1
 _RECORD_FILE_NAME = 'first_failure.json'
 
@@ -48,38 +51,69 @@ class ScoredRun:
         failure_phase: The phase the first failure happened in (``setup``, ``call``, ``teardown`` or
             ``collection``), or ``None`` when no failure was recorded.
         error_output: The explanation of an ERROR verdict, else ``''``.
+        returncode: The exit code of an ERROR verdict, for diagnostics, else ``None``.
     """
 
     status: GremlinResultStatus
     killing_test: str | None = None
     failure_phase: str | None = None
     error_output: str = ''
+    returncode: int | None = None
 
 
-def score_returncode(returncode: int, stderr: bytes | None, recorded: RecordedFailure | None) -> ScoredRun:
+def score_returncode(returncode: int, stderr: bytes | None, recorded_failure: RecordedFailure | None) -> ScoredRun:
     """Return the verdict of a gremlin subprocess from its exit code and the failure it recorded.
 
     Only exit code 1 (tests ran and failed) and the bootstrap's collection-failed code are kills. Every other
     non-zero code is a pytest or harness error and must not raise the score. The recorded failure is trusted only
-    for a kill.
+    for a kill. On exit code 1 it may be a collection failure the suite continued past
+    (``--continue-on-collection-errors``), which names the failing collector.
+
+    Args:
+        returncode: The subprocess's exit code.
+        stderr: The subprocess's standard error, used to explain an ERROR.
+        recorded_failure: The first failure the child recorded, or ``None``.
+
+    Returns:
+        The scored run.
 
     Examples:
         >>> score_returncode(0, b'', None).status.value
         'survived'
     """
     if returncode == 0:
-        return ScoredRun(GremlinResultStatus.SURVIVED)
+        return ScoredRun(status=GremlinResultStatus.SURVIVED)
     if returncode == _PYTEST_TESTS_FAILED_EXIT_CODE:
-        if recorded is None:
-            return ScoredRun(GremlinResultStatus.ZAPPED, UNKNOWN_KILLING_TEST)
-        return ScoredRun(GremlinResultStatus.ZAPPED, recorded.node_id, recorded.phase)
+        if recorded_failure is None:
+            logger.debug('A gremlin run failed but recorded no failure; its killing test is unknown')
+            return ScoredRun(status=GremlinResultStatus.ZAPPED, killing_test=UNKNOWN_KILLING_TEST)
+        return ScoredRun(
+            status=GremlinResultStatus.ZAPPED,
+            killing_test=recorded_failure.node_id,
+            failure_phase=recorded_failure.phase,
+        )
     if returncode == GREMLIN_COLLECTION_FAILED_EXIT_CODE:
-        return ScoredRun(GremlinResultStatus.ZAPPED, COLLECTION_KILLING_TEST, COLLECTION_PHASE)
-    return ScoredRun(GremlinResultStatus.ERROR, error_output=describe_runner_error(returncode, stderr))
+        return ScoredRun(
+            status=GremlinResultStatus.ZAPPED, killing_test=COLLECTION_KILLING_TEST, failure_phase=COLLECTION_PHASE
+        )
+    return ScoredRun(
+        status=GremlinResultStatus.ERROR,
+        error_output=describe_runner_error(returncode, stderr),
+        returncode=returncode,
+    )
 
 
 def run_and_score(command: Sequence[str], *, cwd: str, env: Mapping[str, str], timeout: float) -> ScoredRun:
     """Run a gremlin's test command and score it, giving the child a fresh file to record its first failure in.
+
+    Args:
+        command: The gremlin's test command.
+        cwd: The directory to run it in.
+        env: The environment for the child; the record file's variable is added to a copy.
+        timeout: Seconds the command may run.
+
+    Returns:
+        The scored run.
 
     Raises:
         subprocess.TimeoutExpired: If the command outlasted ``timeout`` (see :func:`process_tree.run_bounded`).

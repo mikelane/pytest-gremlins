@@ -101,7 +101,16 @@ class WorkerResult:
 
 
 def worker_result_of(gremlin_id: str, scored: ScoredRun, execution_time_ms: float) -> WorkerResult:
-    """Return the worker result of a gremlin subprocess that finished and was scored."""
+    """Return the worker result of a gremlin subprocess that finished and was scored.
+
+    Args:
+        gremlin_id: The gremlin the subprocess tested.
+        scored: Its scored run.
+        execution_time_ms: How long the subprocess ran, in milliseconds.
+
+    Returns:
+        The worker result.
+    """
     return WorkerResult(
         gremlin_id=gremlin_id,
         status=scored.status,

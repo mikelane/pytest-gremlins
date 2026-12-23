@@ -42,11 +42,13 @@ the `failure`. The `verdict` is one of `zapped`, `survived`, `timeout`, `error` 
 not zapped.
 
 The `failure` of a killed gremlin is a `Failure` naming the first failure in its run: `test`, the node id of the
-test that failed, and `phase`, a `FailurePhase`. The phase is `setup`, `call` or `teardown` for a failing test, and
-`collection` for a gremlin caught before any test ran, at collection; such a gremlin has `test` and `killing_test`
-set to `None`. The `failure` is `None` when the run recorded no failure: a gremlin that was not killed, a kill whose
-run was cut short before it recorded one, or a verdict cached before failures were recorded. A minor release may add
-a phase, so do not assume these four are all there are.
+test or collector that failed, and `phase`, a `FailurePhase`. The phase is `setup`, `call` or `teardown` for a
+failing test, and `collection` for a failure at collection. When the suite continues past a collection error
+(`--continue-on-collection-errors`), `test` names the collector that failed, such as a test module that does not
+import. When the gremlin stopped the suite from loading at all, no test ran, and `test` and `killing_test` are
+`None`. The `failure` is `None` when the run recorded no failure: a gremlin that was not killed, a kill whose run was
+cut short before it recorded one, or a verdict cached before failures were recorded. A minor release may add a phase,
+so do not assume these four are all there are.
 
 ## Choose what runs with a plan
 

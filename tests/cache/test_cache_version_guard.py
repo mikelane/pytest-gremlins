@@ -69,7 +69,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'addopts.py': '05843979478c59fc70ab4ed4fbbe14567a8220feab7748d528d9ac2b623b1525',  # pragma: allowlist secret
     # --
-    'api.py': 'a125fa1c8aae1a89de012f00bb45a943ad70b6a4f9a210e02b6b802fbfdb0bd9',  # pragma: allowlist secret
+    'api.py': '529b1c5c46476cdf5d6dad52c09f814453e3d619796661f00501bd4cd36497ce',  # pragma: allowlist secret
     # --
     'argument_files.py': '1bd1374b822df8936a6967d37d38c95b04ba7b325d0cbceb677c4e32f6ecf2a6',  # pragma: allowlist secret
     # --
@@ -175,11 +175,11 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/persistent_pool.py': '917722d2c9703db648a342bf629cfd9e28cd2d8661abcba279f067540308e545',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/pool.py': 'a306b5b6bb6c9e2a2e8237b512f0f29eda85ab82f174984bcc66420eb957e522',  # pragma: allowlist secret
+    'parallel/pool.py': '0bae6f1a8e495d41b54ff2e7d9d7b7d21ad78cbee5c2f2ead24d4e2a1ffeca3a',  # pragma: allowlist secret
     # --
     'parallel/pool_config.py': '92d388fc68203d1e6a15ef69ab96ade058d9c3c9f3fb8a86f444f57c8e0fd74a',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/run_scoring.py': 'ae4ed3355621641f5ab9cb48d1f1fdea069def1bc171cac2b87f710d95a363d6',  # pragma: allowlist secret  # noqa: E501
+    'parallel/run_scoring.py': '5e07daa9720c6384feb3b96ce3c32cb3623ecf28fea895ae071942e9e6e86712',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/runner_eligibility.py': 'fc7e0151bb1be877e4234efcd32ec1e1a1322f2a3666f72f3d75caf4e1771423',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -203,7 +203,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'slow_tests.py': '5e40396cdf7e58066b2795ead82329a8e015266cb02933bbc9f461fceb139133',  # pragma: allowlist secret
     # --
-    'verdicts.py': '88634f1000766b3304f0fa30ac3e02cdc52c0793b636d77f078e04679617b20c',  # pragma: allowlist secret
+    'verdicts.py': '28cef3073f3f870343667f0259e05d27a4f1ff010f489025ec57cdd1143edc23',  # pragma: allowlist secret
     # --
     'xdist_options.py': 'ffdc762891ef3bb903bf08352a4649289cd0fbe228a7eb9ddf3173151229171f',  # pragma: allowlist secret
 }

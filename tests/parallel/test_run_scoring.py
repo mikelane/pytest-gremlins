@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 import subprocess
@@ -35,7 +36,7 @@ sys.exit({returncode})
 """
 
 
-def _child(returncode: int) -> list[str]:
+def _child_command(returncode: int) -> list[str]:
     source = WRITES_RECORD_THEN_EXITS.format(env_var=FIRST_FAILURE_FILE_ENV_VAR, returncode=returncode)
     return [sys.executable, '-c', source]
 
@@ -45,22 +46,40 @@ class DescribeScoreReturncode:
     def it_names_the_recorded_test_and_phase_of_a_kill(self) -> None:
         scored = score_returncode(1, b'', RECORDED)
 
-        assert scored == ScoredRun(GremlinResultStatus.ZAPPED, 'test_x.py::test_a', 'setup')
+        assert scored == ScoredRun(
+            status=GremlinResultStatus.ZAPPED, killing_test='test_x.py::test_a', failure_phase='setup'
+        )
 
-    def it_calls_a_kill_with_no_recorded_failure_unknown(self) -> None:
+    def it_names_an_unknown_killing_test_for_a_kill_with_no_recorded_failure(self) -> None:
         scored = score_returncode(1, b'', None)
 
-        assert scored == ScoredRun(GremlinResultStatus.ZAPPED, UNKNOWN_KILLING_TEST)
+        assert scored == ScoredRun(status=GremlinResultStatus.ZAPPED, killing_test=UNKNOWN_KILLING_TEST)
+
+    def it_logs_a_kill_with_no_recorded_failure(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level(logging.DEBUG, logger='pytest_gremlins.parallel.run_scoring')
+
+        score_returncode(1, b'', None)
+
+        assert 'recorded no failure' in caplog.text
+
+    def it_names_the_collector_of_a_collection_error_the_suite_continued_past(self) -> None:
+        scored = score_returncode(1, b'', RecordedFailure('test_y.py', 'collection'))
+
+        assert scored == ScoredRun(
+            status=GremlinResultStatus.ZAPPED, killing_test='test_y.py', failure_phase='collection'
+        )
 
     def it_scores_a_passing_run_as_a_survivor_whatever_was_recorded(self) -> None:
         scored = score_returncode(0, b'', RECORDED)
 
-        assert scored == ScoredRun(GremlinResultStatus.SURVIVED)
+        assert scored == ScoredRun(status=GremlinResultStatus.SURVIVED)
 
     def it_scores_a_suite_that_failed_to_load_as_a_collection_kill(self) -> None:
         scored = score_returncode(GREMLIN_COLLECTION_FAILED_EXIT_CODE, b'', RECORDED)
 
-        assert scored == ScoredRun(GremlinResultStatus.ZAPPED, COLLECTION_KILLING_TEST, 'collection')
+        assert scored == ScoredRun(
+            status=GremlinResultStatus.ZAPPED, killing_test=COLLECTION_KILLING_TEST, failure_phase='collection'
+        )
 
     def it_scores_a_usage_error_as_an_error_that_names_no_test(self) -> None:
         scored = score_returncode(4, b'ERROR: unrecognized arguments', RECORDED)
@@ -72,23 +91,30 @@ class DescribeScoreReturncode:
 
         assert 'unrecognized arguments' in scored.error_output
 
+    def it_keeps_the_exit_code_of_an_error(self) -> None:
+        scored = score_returncode(4, b'', None)
+
+        assert scored.returncode == 4
+
 
 @pytest.mark.medium
 class DescribeRunAndScore:
     def it_reads_the_failure_the_child_recorded(self, tmp_path: Path) -> None:
-        scored = run_and_score(_child(1), cwd=str(tmp_path), env=dict(os.environ), timeout=30)
+        scored = run_and_score(_child_command(1), cwd=str(tmp_path), env=dict(os.environ), timeout=30)
 
-        assert scored == ScoredRun(GremlinResultStatus.ZAPPED, 'test_x.py::test_b', 'teardown')
+        assert scored == ScoredRun(
+            status=GremlinResultStatus.ZAPPED, killing_test='test_x.py::test_b', failure_phase='teardown'
+        )
 
     def it_falls_back_to_unknown_when_the_child_recorded_nothing(self, tmp_path: Path) -> None:
         command = [sys.executable, '-c', 'import sys; sys.exit(1)']
 
         scored = run_and_score(command, cwd=str(tmp_path), env=dict(os.environ), timeout=30)
 
-        assert scored == ScoredRun(GremlinResultStatus.ZAPPED, UNKNOWN_KILLING_TEST)
+        assert scored == ScoredRun(status=GremlinResultStatus.ZAPPED, killing_test=UNKNOWN_KILLING_TEST)
 
     def it_gives_each_run_a_fresh_record_file(self, tmp_path: Path) -> None:
-        run_and_score(_child(1), cwd=str(tmp_path), env=dict(os.environ), timeout=30)
+        run_and_score(_child_command(1), cwd=str(tmp_path), env=dict(os.environ), timeout=30)
         command = [sys.executable, '-c', 'import sys; sys.exit(1)']
 
         scored = run_and_score(command, cwd=str(tmp_path), env=dict(os.environ), timeout=30)

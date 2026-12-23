@@ -90,6 +90,16 @@ class DescribeOutcomeOf:
 
         assert _outcome_of(result).failure == api.Failure(None, 'collection')
 
+    def it_names_the_collector_of_a_collection_error_the_suite_continued_past(self) -> None:
+        result = GremlinResult(
+            gremlin=_gremlin('g001'),
+            status=GremlinResultStatus.ZAPPED,
+            killing_test='test_y.py',
+            failure_phase='collection',
+        )
+
+        assert _outcome_of(result).failure == api.Failure('test_y.py', 'collection')
+
     def it_reports_no_failure_when_none_was_recorded(self) -> None:
         result = GremlinResult(
             gremlin=_gremlin('g001'), status=GremlinResultStatus.ZAPPED, killing_test=UNKNOWN_KILLING_TEST

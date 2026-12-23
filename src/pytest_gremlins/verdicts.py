@@ -516,7 +516,9 @@ def _run_gremlin_subprocess(
     try:
         scored = run_and_score(effective_command, cwd=str(rootdir), env=env, timeout=timeout)
         if scored.status == GremlinResultStatus.ERROR:
-            logger.debug('Gremlin %s error: %s', gremlin.gremlin_id, scored.error_output[:200])
+            logger.debug(
+                'Gremlin %s error (exit %s): %s', gremlin.gremlin_id, scored.returncode, scored.error_output[:200]
+            )
         return GremlinResult(
             gremlin=gremlin,
             status=scored.status,
