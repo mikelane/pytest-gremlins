@@ -174,8 +174,9 @@ is broken.
 - **Verdict corrections in a patch release.** The parity gate requires the `(verdicts changed: <reason>)` line when
   verdicts change. It does not know the release type, so a changed verdict with that line can ship in a patch release.
   Review decides whether the change is a correction.
-- **The programmatic API.** Nothing is public yet, so there is nothing to gate. See
-  [#1211](https://github.com/mikelane/pytest-gremlins/issues/1211).
+- **The programmatic API.** Nothing checks that a name in `pytest_gremlins.api` keeps its signature or meaning
+  across releases. The tests under `tests/api` pin today's behavior, but no release gate compares the API with the
+  previous release. Review applies the [Programmatic API](#programmatic-api) rules and the table above.
 
 ## Pinning
 
