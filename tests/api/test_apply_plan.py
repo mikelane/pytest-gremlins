@@ -68,6 +68,35 @@ class DescribeOutcomeOf:
 
         assert _outcome_of(result) == api.GremlinOutcome('g001', 'zapped', expected, (ADD_TEST,))
 
+    @pytest.mark.parametrize('phase', ['setup', 'call', 'teardown'])
+    def it_reports_the_test_and_phase_of_a_recorded_failure(self, phase: api.FailurePhase) -> None:
+        result = GremlinResult(
+            gremlin=_gremlin('g001'),
+            status=GremlinResultStatus.ZAPPED,
+            killing_test=ADD_TEST,
+            selected_tests=[ADD_TEST],
+            failure_phase=phase,
+        )
+
+        assert _outcome_of(result).failure == api.Failure(ADD_TEST, phase)
+
+    def it_reports_a_collection_failure_with_no_test(self) -> None:
+        result = GremlinResult(
+            gremlin=_gremlin('g001'),
+            status=GremlinResultStatus.ZAPPED,
+            killing_test=COLLECTION_KILLING_TEST,
+            failure_phase='collection',
+        )
+
+        assert _outcome_of(result).failure == api.Failure(None, 'collection')
+
+    def it_reports_no_failure_when_none_was_recorded(self) -> None:
+        result = GremlinResult(
+            gremlin=_gremlin('g001'), status=GremlinResultStatus.ZAPPED, killing_test=UNKNOWN_KILLING_TEST
+        )
+
+        assert _outcome_of(result).failure is None
+
 
 @pytest.mark.small
 class DescribeInRunOrder:

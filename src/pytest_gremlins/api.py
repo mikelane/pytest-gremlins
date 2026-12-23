@@ -29,6 +29,10 @@ if TYPE_CHECKING:
 Verdict = Literal['zapped', 'survived', 'timeout', 'error', 'pardoned']
 """What happened to one gremlin. New values may arrive in minor releases, so treat an unknown one as not zapped."""
 
+FailurePhase = Literal['setup', 'call', 'teardown', 'collection']
+"""Where the failure that killed a gremlin happened: a test's setup, call or teardown, or collection, before any test
+ran. New values may arrive in minor releases."""
+
 
 class ApiError(Exception):
     """Base class for the errors ``run`` raises on its own account."""
@@ -104,6 +108,19 @@ class GremlinPlan:
 
 
 @dataclass(frozen=True)
+class Failure:
+    """The first failure in a killed gremlin's run.
+
+    Attributes:
+        test: The node id of the test that failed, or ``None`` for a collection failure, where no test ran.
+        phase: The phase it failed in.
+    """
+
+    test: str | None
+    phase: FailurePhase
+
+
+@dataclass(frozen=True)
 class GremlinOutcome:
     """What happened to one gremlin that was part of the run.
 
@@ -112,12 +129,15 @@ class GremlinOutcome:
         verdict: The verdict.
         killing_test: The test that killed it when the run knows one, else ``None``.
         tests: The node ids the gremlin was run against.
+        failure: The first failure of a killed gremlin's run, or ``None`` when the run recorded none (a gremlin that
+            was not killed, or a verdict cached before failures were recorded).
     """
 
     gremlin_id: str
     verdict: Verdict
     killing_test: str | None
     tests: tuple[str, ...]
+    failure: Failure | None = None
 
 
 @dataclass(frozen=True)

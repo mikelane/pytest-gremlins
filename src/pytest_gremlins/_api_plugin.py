@@ -91,6 +91,23 @@ def _validated_plan_entries(entries: Sequence[object], gremlin_session: GremlinS
 _INTERNAL_KILLING_TEST_LABELS = frozenset({UNKNOWN_KILLING_TEST, COLLECTION_KILLING_TEST})
 
 
+# The internal results carry the phase as the child recorded it; this is the one place it becomes the public type.
+_PUBLIC_FAILURE_PHASES: dict[str, api.FailurePhase] = {
+    'setup': 'setup',
+    'call': 'call',
+    'teardown': 'teardown',
+    'collection': 'collection',
+}
+
+
+def _failure_of(phase: str | None, killing_test: str | None) -> api.Failure | None:
+    """Return the public failure for a recorded phase, or ``None`` when the run recorded no failure."""
+    public_phase = _PUBLIC_FAILURE_PHASES.get(phase or '')
+    if public_phase is None:
+        return None
+    return api.Failure(test=killing_test, phase=public_phase)
+
+
 def _outcome_of(result: GremlinResult) -> api.GremlinOutcome:
     """Map one internal result to its public outcome; the internal killer labels become ``None``."""
     killing_test = None if result.killing_test in _INTERNAL_KILLING_TEST_LABELS else result.killing_test
@@ -99,6 +116,7 @@ def _outcome_of(result: GremlinResult) -> api.GremlinOutcome:
         verdict=result.status.value,
         killing_test=killing_test,
         tests=tuple(result.selected_tests),
+        failure=_failure_of(result.failure_phase, killing_test),
     )
 
 
