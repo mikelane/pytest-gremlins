@@ -80,7 +80,7 @@ class DescribeExecutingCommandGroups:
 
         assert batch_ids == [['g001', 'g002', 'g003'], ['g004']]
 
-    def it_starts_one_pool_for_every_group(self, tmp_path: Path, pool_starts: list[PersistentWorkerPool]) -> None:
+    def it_starts_one_pool_for_all_groups(self, tmp_path: Path, pool_starts: list[PersistentWorkerPool]) -> None:
         list(_executor(batch_size=1).execute_command_groups(_two_groups(), str(tmp_path), None, {}))
 
         assert len(pool_starts) == 1

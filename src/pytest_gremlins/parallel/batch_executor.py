@@ -246,11 +246,25 @@ class BatchExecutor:
         """Run every group's batches on one pool, each batch with the test command of its own group (#1296).
 
         Each group is partitioned on its own, so a batch never holds gremlins of two groups, and all batches share
-        the pool's workers, so groups run concurrently. Arguments and yields are those of :meth:`execute_batches`.
-        """
-        batches = [(batch, group.test_command) for group in groups for batch in self.partition(group.gremlin_ids)]
+        the pool's workers, so groups run concurrently.
 
-        if not batches:
+        Args:
+            groups: The gremlin ids of each group with the test command that group runs.
+            rootdir: Root directory for test execution.
+            instrumented_dir: Directory with instrumented sources (or None).
+            env_vars: Additional environment variables to set.
+            idle_tick_seconds: When set, an empty list is yielded each time this long passes with no batch
+                finishing, so a caller can run its timers (a periodic cache flush) while a slow batch runs.
+            on_hung_gremlins: Called with the ids of the gremlins the hung-worker watchdog scored TIMEOUT (#986).
+
+        Yields:
+            The WorkerResult list of one batch, in the order batches complete; an empty list on an idle tick.
+        """
+        batches_with_commands = [
+            (batch, group.test_command) for group in groups for batch in self.partition(group.gremlin_ids)
+        ]
+
+        if not batches_with_commands:
             return
 
         pool = PersistentWorkerPool(
@@ -266,7 +280,7 @@ class BatchExecutor:
                     instrumented_dir=instrumented_dir,
                     env_vars=env_vars,
                 ): batch
-                for batch, test_command in batches
+                for batch, test_command in batches_with_commands
             }
             pending = set(futures)
             wake_every = (

@@ -61,11 +61,15 @@ def collected_selections(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...
     """Record each selection collected without a mutant; the add test loads and the adult test does not."""
     selections: list[tuple[str, ...]] = []
 
-    def collect(gremlin_session: GremlinSession, rootdir: Path, node_ids: Sequence[str]) -> ControlRunOutcome:  # noqa: ARG001
+    def record_unmutated_collection(
+        gremlin_session: GremlinSession,  # noqa: ARG001
+        rootdir: Path,  # noqa: ARG001
+        node_ids: Sequence[str],
+    ) -> ControlRunOutcome:
         selections.append(tuple(node_ids))
         return UNMUTATED_OUTCOMES[tuple(node_ids)]
 
-    monkeypatch.setattr('pytest_gremlins.verdicts._collect_unmutated', collect)
+    monkeypatch.setattr('pytest_gremlins.verdicts._collect_unmutated', record_unmutated_collection)
     return selections
 
 
@@ -84,7 +88,7 @@ class DescribeBatchCommands:
         ]
         assert failures == []
 
-    def it_keeps_each_group_with_its_gremlins(self) -> None:
+    def it_keeps_the_gremlins_of_each_group_together(self) -> None:
         g001, g002 = _gremlin('g001'), _gremlin('g002')
 
         commands, _ = _batch_commands([[g001], [g002]], {'g001': [ADD_TEST], 'g002': [ADD_TEST]}, [], _session())
@@ -93,7 +97,7 @@ class DescribeBatchCommands:
 
 
 @pytest.mark.medium
-class DescribeBatchCommandsThatCannotBeWritten:
+class DescribeGroupsWhoseNodeIdsFileCannotBeWritten:
     def it_reports_every_gremlin_of_the_group_as_a_launch_error(self, tmp_path: Path) -> None:
         g001, g002 = _gremlin('g001'), _gremlin('g002')
         session = _session(instrumented_dir=tmp_path / 'missing')
@@ -110,7 +114,7 @@ class DescribeBatchCommandsThatCannotBeWritten:
 
 @pytest.mark.small
 class DescribeBatchStartLine:
-    def it_prints_the_command_line_run_as_before(self) -> None:
+    def it_counts_25_gremlins_in_batches_of_10_as_3_batches(self) -> None:
         group = [_gremlin(f'g{index:03}') for index in range(25)]
 
         line = _batch_start_line([group], batch_size=10)
@@ -151,4 +155,4 @@ class DescribeConfirmingBatchResults:
             ('g002', GremlinResultStatus.ERROR),
             ('g001', GremlinResultStatus.ZAPPED),
         ]
-        assert len(collected_selections) == 2
+        assert sorted(collected_selections) == [(ADD_TEST,), (ADULT_TEST,)]

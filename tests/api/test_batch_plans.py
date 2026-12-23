@@ -37,8 +37,16 @@ class DescribeBatchWithManyNamedSelections:
     ) -> None:
         reply = run_api(pytester_with_markers, DISTINCT_SELECTIONS_PLAN, extra_args=BATCH_ARGS, main_guard=True)
 
-        assert len(reply.outcomes) >= 3
+        assert reply.outcome_ids == reply.gremlin_ids
         assert reply.output.count('Starting batch execution') == 1
+
+    def it_reaches_the_verdicts_of_an_unbatched_run_when_every_entry_names_different_tests(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        batched = run_api(pytester_with_markers, DISTINCT_SELECTIONS_PLAN, extra_args=BATCH_ARGS, main_guard=True)
+        unbatched = run_api(pytester_with_markers, DISTINCT_SELECTIONS_PLAN, main_guard=True)
+
+        assert batched.verdicts() == unbatched.verdicts()
 
 
 @pytest.mark.medium
