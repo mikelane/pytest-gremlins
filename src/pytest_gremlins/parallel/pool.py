@@ -56,6 +56,8 @@ if TYPE_CHECKING:
         Callable,
     )
 
+    from pytest_gremlins.parallel.first_failure import FailurePhase
+
 logger = logging.getLogger(__name__)
 
 DEADLINE_GRACE_SECONDS = 10.0
@@ -97,7 +99,7 @@ class WorkerResult:
     killing_test: str | None = None
     execution_time_ms: float | None = None
     error_output: str = ''
-    failure_phase: str | None = None
+    failure_phase: FailurePhase | None = None
 
 
 def worker_result_of(gremlin_id: str, scored: ScoredRun, execution_time_ms: float) -> WorkerResult:

@@ -123,6 +123,16 @@ class DescribeResultFromCachedRow:
 
         assert _result_from_cached_row(_gremlin(), row).failure_phase is None
 
+    def it_reads_a_phase_it_does_not_know_as_having_no_phase(self) -> None:
+        row: CachedGremlinResult = {
+            'status': 'zapped',
+            'killing_test': 't.py::test_a',
+            'execution_time_ms': 1.0,
+            'failure_phase': 'lunch',
+        }
+
+        assert _result_from_cached_row(_gremlin(), row).failure_phase is None
+
     def it_defaults_a_missing_error_output_to_empty(self) -> None:
         row: CachedGremlinResult = {'status': 'survived', 'killing_test': None, 'execution_time_ms': None}
 

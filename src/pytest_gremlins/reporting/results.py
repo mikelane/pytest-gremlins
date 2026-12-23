@@ -19,6 +19,7 @@ from pytest_gremlins.config import MAX_TIMEOUT_SECONDS
 
 if TYPE_CHECKING:
     from pytest_gremlins.instrumentation.gremlin import Gremlin
+    from pytest_gremlins.parallel.first_failure import FailurePhase
 
 
 TIMEOUT_NOT_CONFIRMED_PREFIX = "timeout not counted as a kill: the gremlin's tests are too slow even without the mutant"
@@ -183,7 +184,7 @@ class GremlinResult:
     execution_time_ms: float | None = None
     error_output: str = ''
     selected_tests: list[str] = field(default_factory=list)
-    failure_phase: str | None = None
+    failure_phase: FailurePhase | None = None
 
     @property
     def is_zapped(self) -> bool:

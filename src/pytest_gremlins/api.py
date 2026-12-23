@@ -20,6 +20,8 @@ from typing import (
 
 import pytest
 
+from pytest_gremlins.parallel import first_failure
+
 if TYPE_CHECKING:
     from collections.abc import (
         Callable,
@@ -29,7 +31,7 @@ if TYPE_CHECKING:
 Verdict = Literal['zapped', 'survived', 'timeout', 'error', 'pardoned']
 """What happened to one gremlin. New values may arrive in minor releases, so treat an unknown one as not zapped."""
 
-FailurePhase = Literal['setup', 'call', 'teardown', 'collection']
+FailurePhase = first_failure.FailurePhase
 """Where the failure that killed a gremlin happened: a test's setup, call or teardown, or collection, before any test
 ran. New values may arrive in minor releases."""
 

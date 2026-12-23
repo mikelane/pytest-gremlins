@@ -32,7 +32,10 @@ from pytest_gremlins.instrumentation.spawn_hook import SOURCES_FILE_ENV_VAR as G
 from pytest_gremlins.instrumentation.spawn_hook import export_spawn_hook
 from pytest_gremlins.instrumentation.switcher import ACTIVE_GREMLIN_ENV_VAR
 from pytest_gremlins.parallel.exit_codes import COLLECTION_KILLING_TEST
-from pytest_gremlins.parallel.first_failure import RECORDER_PLUGIN_MODULE
+from pytest_gremlins.parallel.first_failure import (
+    RECORDER_PLUGIN_MODULE,
+    as_failure_phase,
+)
 from pytest_gremlins.parallel.lightweight import (
     REWRITE_API_BROKEN_PREFIX,
     build_lightweight_command,
@@ -628,7 +631,7 @@ def _result_from_cached_row(gremlin: Gremlin, cached: CachedGremlinResult) -> Gr
         killing_test=cached.get('killing_test'),
         execution_time_ms=cached.get('execution_time_ms'),
         error_output=cached.get('error_output', ''),
-        failure_phase=cached.get('failure_phase'),
+        failure_phase=as_failure_phase(cached.get('failure_phase')),
     )
 
 

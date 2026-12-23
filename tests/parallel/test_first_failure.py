@@ -5,11 +5,16 @@ from __future__ import annotations
 import importlib
 import os
 from pathlib import Path
-from typing import Literal
+from typing import (
+    Literal,
+    get_args,
+)
 
 import pytest
 
+from pytest_gremlins import api
 from pytest_gremlins.parallel.first_failure import (
+    FAILURE_PHASES,
     FIRST_FAILURE_FILE_ENV_VAR,
     RECORDER_PLUGIN_MODULE,
     FirstFailureRecorder,
@@ -199,3 +204,9 @@ class DescribeRecorderPluginModule:
         module = importlib.import_module(RECORDER_PLUGIN_MODULE)
 
         assert module.FirstFailureRecorder is FirstFailureRecorder
+
+
+@pytest.mark.small
+class DescribeFailurePhases:
+    def it_lists_every_phase_the_public_type_names(self) -> None:
+        assert set(get_args(api.FailurePhase)) == set(FAILURE_PHASES)

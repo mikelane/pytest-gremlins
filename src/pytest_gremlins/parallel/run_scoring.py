@@ -22,6 +22,7 @@ from pytest_gremlins.parallel.exit_codes import (
 from pytest_gremlins.parallel.first_failure import (
     COLLECTION_PHASE,
     FIRST_FAILURE_FILE_ENV_VAR,
+    FailurePhase,
     RecordedFailure,
     read_first_failure,
 )
@@ -56,7 +57,7 @@ class ScoredRun:
 
     status: GremlinResultStatus
     killing_test: str | None = None
-    failure_phase: str | None = None
+    failure_phase: FailurePhase | None = None
     error_output: str = ''
     returncode: int | None = None
 
