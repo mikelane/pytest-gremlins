@@ -7,6 +7,7 @@ import subprocess
 import sys
 import types
 from typing import TYPE_CHECKING
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -22,6 +23,7 @@ from pytest_gremlins.node_id_file import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 LOCAL_TESTS = """
@@ -37,11 +39,20 @@ def test_other():
 """
 
 
+def _end_the_session(plugins: Sequence[prescan_main.SessionEnd], *, cut_short: bool = False) -> None:
+    session = MagicMock(spec=pytest.Session)
+    session.shouldstop = False
+    session.shouldfail = 'stopping after 1 failures' if cut_short else False
+    for plugin in plugins:
+        plugin.pytest_sessionfinish(session=session)
+
+
 def _record_pytest_main(monkeypatch: pytest.MonkeyPatch, exit_code: int = 0) -> list[list[str]]:
     received: list[list[str]] = []
 
-    def fake_main(args: list[str]) -> int:
+    def fake_main(args: list[str], plugins: Sequence[prescan_main.SessionEnd] = ()) -> int:
         received.append(list(args))
+        _end_the_session(plugins)
         return exit_code
 
     monkeypatch.setattr(pytest, 'main', fake_main)
@@ -72,10 +83,11 @@ class DescribePrescanMain:
     ) -> None:
         loaded = tmp_path / 'scripts' / 'limits.py'
 
-        def load_a_module(_args: list[str]) -> int:
+        def load_a_module(_args: list[str], plugins: Sequence[prescan_main.SessionEnd] = ()) -> int:
             module = types.ModuleType('limits_1302')
             module.__file__ = str(loaded)
             monkeypatch.setitem(sys.modules, 'limits_1302', module)
+            _end_the_session(plugins)
             return 1
 
         monkeypatch.setattr(pytest, 'main', load_a_module)
@@ -86,6 +98,38 @@ class DescribePrescanMain:
 
         assert records is not None
         assert records['limits_1302'] == frozenset({(str(loaded), MISSING_SOURCE)})
+
+    @pytest.mark.parametrize(
+        'exit_code',
+        [
+            pytest.param(pytest.ExitCode.INTERRUPTED, id='interrupted'),
+            pytest.param(pytest.ExitCode.INTERNAL_ERROR, id='an internal error'),
+            pytest.param(pytest.ExitCode.USAGE_ERROR, id='a usage error'),
+            pytest.param(pytest.ExitCode.NO_TESTS_COLLECTED, id='no tests collected'),
+            pytest.param(3, id='a code pytest.exit chose'),
+        ],
+    )
+    def it_writes_no_record_when_the_session_did_not_finish(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exit_code: int
+    ) -> None:
+        _record_pytest_main(monkeypatch, exit_code=exit_code)
+
+        prescan_main.main(['-q', f'{RECORD_DIR_OPTION}={tmp_path}'])
+
+        assert read_module_records(str(tmp_path), 1) is None
+
+    def it_writes_no_record_when_the_session_was_cut_short(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def stop_after_a_failure(_args: list[str], plugins: Sequence[prescan_main.SessionEnd] = ()) -> int:
+            _end_the_session(plugins, cut_short=True)
+            return 1
+
+        monkeypatch.setattr(pytest, 'main', stop_after_a_failure)
+
+        prescan_main.main(['-q', f'{RECORD_DIR_OPTION}={tmp_path}'])
+
+        assert read_module_records(str(tmp_path), 1) is None
 
     def it_returns_the_exit_code_of_pytest(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _record_pytest_main(monkeypatch, exit_code=5)
@@ -143,3 +187,77 @@ class DescribePrescanMainUnderCoverage:
 
         assert completed.returncode == 0, completed.stdout + completed.stderr
         assert '1 passed' in completed.stdout
+
+
+TWO_FAILING_TESTS = """
+def test_first():
+    assert 0
+
+
+def test_second():
+    assert 0
+"""
+
+
+@pytest.mark.medium
+class DescribeAPrescanSessionPytestStopsEarly:
+    @pytest.mark.parametrize('stop_option', ['-x', '--maxfail=1'])
+    def it_writes_no_record(self, tmp_path: Path, stop_option: str) -> None:
+        (tmp_path / 'test_two.py').write_text(TWO_FAILING_TESTS, encoding='utf-8')
+        record_dir = tmp_path / 'records'
+        record_dir.mkdir()
+        environment = {key: value for key, value in os.environ.items() if key != 'PYTHONPATH'}
+
+        completed = subprocess.run(
+            [
+                sys.executable,
+                '-m',
+                'pytest_gremlins.coverage.prescan_main',
+                '-p',
+                'no:cacheprovider',
+                '-o',
+                'addopts=',
+                '-q',
+                stop_option,
+                f'{RECORD_DIR_OPTION}={record_dir}',
+                'test_two.py',
+            ],
+            cwd=tmp_path,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+
+        assert completed.returncode == pytest.ExitCode.TESTS_FAILED, completed.stdout + completed.stderr
+        assert read_module_records(str(record_dir), 1) is None
+
+    def it_writes_the_record_of_a_session_that_ran_every_test(self, tmp_path: Path) -> None:
+        (tmp_path / 'test_two.py').write_text(TWO_FAILING_TESTS, encoding='utf-8')
+        record_dir = tmp_path / 'records'
+        record_dir.mkdir()
+        environment = {key: value for key, value in os.environ.items() if key != 'PYTHONPATH'}
+
+        subprocess.run(
+            [
+                sys.executable,
+                '-m',
+                'pytest_gremlins.coverage.prescan_main',
+                '-p',
+                'no:cacheprovider',
+                '-o',
+                'addopts=',
+                '-q',
+                f'{RECORD_DIR_OPTION}={record_dir}',
+                'test_two.py',
+            ],
+            cwd=tmp_path,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+
+        assert read_module_records(str(record_dir), 1) is not None

@@ -184,7 +184,9 @@ in every run, with or without a pre-scan.
 
 **When nothing is cached.** If the pre-scan ran but a process left no readable record (it timed out, could not start,
 crashed, or a shard failed), no gremlin result is read from or written to the cache in that run, and the run says so
-on stderr:
+on stderr. A pre-scan process writes its record only when its session ran every test it collected: it ended with exit
+code 0 or 1, and pytest did not stop it early (`-x`, a maximum failure count, or a plugin that asks the session to
+stop). A session that `pytest.exit` ends, or one that stops on an internal error, leaves no record:
 `the coverage pre-scan left no complete record of the modules it loaded, so no gremlin result is read from or written
 to the cache in this run. Verdicts are not affected; every gremlin is run again.`
 
