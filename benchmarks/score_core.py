@@ -225,7 +225,21 @@ def _refusal(baseline: ScoreFile, candidate: ScoreFile) -> str | None:
     return None
 
 
+def _unpinned_refusal(baseline: ScoreFile, candidate: ScoreFile) -> str | None:
+    for project in sorted(baseline.projects.keys() & candidate.projects.keys()):
+        for label, score in (('baseline', baseline), ('candidate', candidate)):
+            if project not in score.corpus:
+                return (
+                    f'refusing to compare: the {label} has no pin for {project}, so its commit, edit and packages '
+                    f'cannot be checked'
+                )
+    return None
+
+
 def _pin_refusal(baseline: ScoreFile, candidate: ScoreFile) -> str | None:
+    unpinned = _unpinned_refusal(baseline, candidate)
+    if unpinned is not None:
+        return unpinned
     for project in sorted(baseline.corpus.keys() & candidate.corpus.keys()):
         base, cand = baseline.corpus[project], candidate.corpus[project]
         if base.commit != cand.commit:

@@ -53,6 +53,7 @@ def _doc(
     python: str = '3.13.1',
     cold_verdicts: dict[str, str] | None = None,
     edit_tested: int = 1,
+    corpus: dict[str, Pin] | None = None,
 ) -> ScoreFile:
     return ScoreFile(
         schema=3,
@@ -64,7 +65,7 @@ def _doc(
         started_at='now',
         repeats=len(cold),
         gremlins_args=('--gremlin-cache',),
-        corpus={'proj': PIN},
+        corpus={'proj': PIN} if corpus is None else corpus,
         projects={'proj': {'cold': _runs(cold, 3, cold_verdicts), 'edit_loop': _runs(edit, edit_tested)}},
     )
 
@@ -252,6 +253,16 @@ class DescribeCorpusPins:
         assert 'proj' in comparison.refusal
         assert 'only in the baseline: pytest==8.0.0' in comparison.refusal
         assert 'only in the candidate: pytest==8.3.1' in comparison.refusal
+
+    @pytest.mark.parametrize('missing', ['baseline', 'candidate'])
+    def it_refuses_a_file_whose_scored_project_has_no_pin_and_names_the_file(self, missing: str) -> None:
+        pinned, unpinned = _doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS, corpus={})
+        baseline, candidate = (unpinned, pinned) if missing == 'baseline' else (pinned, unpinned)
+
+        comparison = compare_results(baseline, candidate, REFERENCES, allow_cross_machine=True)
+
+        assert comparison.refusal is not None
+        assert f'the {missing} has no pin for proj' in comparison.refusal
 
     def it_compares_files_from_the_same_pins(self) -> None:
         assert compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS), REFERENCES).refusal is None
