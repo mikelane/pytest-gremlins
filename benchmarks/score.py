@@ -28,7 +28,10 @@ Exit codes: 0 ok, 1 parity or work check failed, 2 the scorer could not run.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
+from collections.abc import (
+    Mapping,
+    Sequence,
+)
 import datetime
 import json
 import os
@@ -39,6 +42,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tomllib
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -55,7 +59,7 @@ from benchmarks.score_core import (
 
 BENCHMARKS = Path(__file__).resolve().parent
 REPO_ROOT = BENCHMARKS.parent
-CORPUS = BENCHMARKS / 'corpus.json'
+CORPUS = BENCHMARKS / 'corpus.toml'
 REFERENCE_DIR = BENCHMARKS / 'reference'
 RESULTS_DIR = BENCHMARKS / 'results'
 DEFAULT_REPEATS = 5
@@ -82,7 +86,7 @@ def cache_root() -> Path:
 
 def load_corpus(path: Path = CORPUS) -> dict[str, dict[str, Any]]:
     """Read the manifest's projects."""
-    projects: dict[str, dict[str, Any]] = json.loads(path.read_text(encoding='utf-8'))['projects']
+    projects: dict[str, dict[str, Any]] = tomllib.loads(path.read_text(encoding='utf-8'))['projects']
     return projects
 
 
@@ -152,6 +156,12 @@ def interpreter_version(interpreter: Path) -> str:
     return _run([str(interpreter), '-c', 'import platform; print(platform.python_version())']).strip()
 
 
+def project_environment(project: dict[str, Any], base: Mapping[str, str]) -> dict[str, str]:
+    """Return ``base`` with the manifest's optional ``env`` table applied, e.g. a fixed hypothesis seed."""
+    overrides = {str(key): str(value) for key, value in project.get('env', {}).items()}
+    return {**base, **overrides}
+
+
 def run_gremlins(
     interpreter: Path, work: Path, project: dict[str, Any], gremlins_args: Sequence[str]
 ) -> dict[str, Any]:
@@ -171,7 +181,13 @@ def run_gremlins(
     started = time.monotonic()
     try:
         completed = subprocess.run(
-            command, cwd=work, capture_output=True, text=True, check=False, timeout=project['timeout_seconds']
+            command,
+            cwd=work,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=project['timeout_seconds'],
+            env=project_environment(project, os.environ),
         )
     except subprocess.TimeoutExpired as error:
         raise ScorerError(f'run exceeded {project["timeout_seconds"]}s') from error

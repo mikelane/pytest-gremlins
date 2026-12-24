@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -23,9 +24,15 @@ EDIT = {'file': 'a.py', 'old': 'x', 'new': 'y', 'description': 'fixture edit'}
 
 
 def _corpus(tmp_path: Path, tag: str = 'v1') -> Path:
-    path = tmp_path / 'corpus.json'
-    projects = {'proj': {'url': 'u', 'tag': tag, 'commit': 'c', 'timeout_seconds': 1, 'edit': EDIT}}
-    path.write_text(json.dumps({'schema': 1, 'projects': projects}), encoding='utf-8')
+    path = tmp_path / 'corpus.toml'
+    path.write_text(
+        'schema = 1\n'
+        '[projects.proj]\n'
+        f'url = "u"\ntag = "{tag}"\ncommit = "c"\ntimeout_seconds = 1\n'
+        '[projects.proj.edit]\n'
+        'file = "a.py"\nold = "x"\nnew = "y"\ndescription = "fixture edit"\n',
+        encoding='utf-8',
+    )
     return path
 
 
@@ -262,3 +269,38 @@ class DescribeRegenerateCommand:
 
         assert code == 0
         assert (reference_dir / 'proj.json').is_file()
+
+
+@pytest.mark.medium
+class DescribeProjectEnvironment:
+    def it_adds_the_manifest_env_table_to_the_base_environment(self) -> None:
+        project = {'env': {'PYTEST_ADDOPTS': '--hypothesis-seed=0'}}
+
+        environment = score.project_environment(project, {'PATH': '/bin'})
+
+        assert environment == {'PATH': '/bin', 'PYTEST_ADDOPTS': '--hypothesis-seed=0'}
+
+    def it_lets_the_manifest_override_an_inherited_variable(self) -> None:
+        environment = score.project_environment({'env': {'A': 'new'}}, {'A': 'old'})
+
+        assert environment['A'] == 'new'
+
+    def it_leaves_the_environment_alone_when_the_project_has_no_env_table(self) -> None:
+        assert score.project_environment({}, {'PATH': '/bin'}) == {'PATH': '/bin'}
+
+    def it_reaches_the_gremlins_subprocess(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        seen: dict[str, Any] = {}
+
+        def fake_subprocess_run(_command: list[str], *, env: dict[str, str], **_rest: object) -> SimpleNamespace:
+            seen.update(env)
+            report = tmp_path / score.REPORT_PATH
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text(json.dumps({'results': []}), encoding='utf-8')
+            return SimpleNamespace(returncode=0, stdout='')
+
+        monkeypatch.setattr(score.subprocess, 'run', fake_subprocess_run)
+        project = {'gremlin_targets': 't', 'pytest_args': [], 'timeout_seconds': 1, 'env': {'MARK': 'seen'}}
+
+        score.run_gremlins(Path('python'), tmp_path, project, [])
+
+        assert seen['MARK'] == 'seen'
