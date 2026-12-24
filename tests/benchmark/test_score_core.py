@@ -12,6 +12,7 @@ _BENCHMARKS = str(Path(__file__).parents[2])  # the folder that holds the benchm
 if _BENCHMARKS not in sys.path:
     sys.path.insert(0, _BENCHMARKS)
 
+from benchmarks import score_core  # noqa: E402
 from benchmarks.score_core import (  # noqa: E402
     ReferenceRejectedError,
     ReferenceVerdicts,
@@ -163,3 +164,19 @@ class DescribeCheckParity:
             'missing: b',
             'extra: z',
         ]
+
+
+@pytest.mark.medium
+class DescribeLoadingTheVerdictKeyScript:
+    def it_leaves_nothing_in_sys_modules_when_the_script_fails_to_load(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        broken = tmp_path / 'check_verdict_change.py'
+        broken.write_text('raise RuntimeError("broken script")\n', encoding='utf-8')
+        monkeypatch.setattr(score_core, '_VERDICT_CHANGE_SCRIPT', broken)
+        monkeypatch.delitem(sys.modules, 'check_verdict_change', raising=False)
+
+        with pytest.raises(RuntimeError, match='broken script'):
+            score_core._load_verdict_change()
+
+        assert 'check_verdict_change' not in sys.modules

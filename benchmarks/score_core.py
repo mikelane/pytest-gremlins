@@ -42,7 +42,11 @@ def _load_verdict_change() -> ModuleType:
         raise ImportError(f'cannot load {_VERDICT_CHANGE_SCRIPT}')
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        del sys.modules[name]
+        raise
     return module
 
 
