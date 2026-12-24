@@ -13,6 +13,7 @@ import math
 from typing import TypeVar
 
 SCORE_SCHEMA = 3
+REFERENCE_SCHEMA = 1
 SCENARIOS = ('cold', 'edit_loop')
 _T = TypeVar('_T')
 
@@ -260,6 +261,9 @@ def parse_score_file(document: object, where: str) -> ScoreFile:
 def parse_reference(document: object, where: str) -> ReferenceDocument:
     """Read a checked-in reference file."""
     obj = as_object(document, where)
+    schema = _whole(obj, 'schema', where)
+    if schema != REFERENCE_SCHEMA:
+        raise ScorerError(f'{where}: reference schema {schema}, expected {REFERENCE_SCHEMA}; regenerate it')
     scenarios = as_object(_member(obj, 'scenarios', where), f'{where}.scenarios')
     parsed: dict[str, ReferenceVerdicts] = {}
     for scenario in SCENARIOS:

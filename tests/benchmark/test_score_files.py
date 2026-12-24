@@ -143,6 +143,7 @@ class DescribeParseReference:
     def it_reads_both_scenarios(self) -> None:
         scenario = {'verdicts': {'a': 'zapped'}, 'unstable': ['b']}
         document = {
+            'schema': 1,
             'project': 'proj',
             'tag': 'v1',
             'edit': EDIT,
@@ -157,13 +158,41 @@ class DescribeParseReference:
     def it_refuses_a_reference_with_no_gremlins_in_a_scenario(self) -> None:
         empty = {'verdicts': {}, 'unstable': []}
         full = {'verdicts': {'a': 'zapped'}, 'unstable': []}
-        document = {'project': 'proj', 'tag': 'v1', 'edit': EDIT, 'scenarios': {'cold': full, 'edit_loop': empty}}
+        document = {
+            'schema': 1,
+            'project': 'proj',
+            'tag': 'v1',
+            'edit': EDIT,
+            'scenarios': {'cold': full, 'edit_loop': empty},
+        }
 
         with pytest.raises(ScorerError, match=r'edit_loop\.verdicts: the reference has no gremlins'):
             parse_reference(document, 'proj.json')
 
+    @pytest.mark.parametrize('schema', [2, 0, '1'])
+    def it_refuses_a_reference_with_another_schema(self, schema: object) -> None:
+        scenario = {'verdicts': {'a': 'zapped'}, 'unstable': []}
+        document = {
+            'schema': schema,
+            'project': 'proj',
+            'tag': 'v1',
+            'edit': EDIT,
+            'scenarios': {'cold': scenario, 'edit_loop': scenario},
+        }
+
+        with pytest.raises(ScorerError, match=r'proj\.json'):
+            parse_reference(document, 'proj.json')
+
+    def it_refuses_a_reference_with_no_schema(self) -> None:
+        scenario = {'verdicts': {'a': 'zapped'}, 'unstable': []}
+        scenarios = {'cold': scenario, 'edit_loop': scenario}
+        document = {'project': 'proj', 'tag': 'v1', 'edit': EDIT, 'scenarios': scenarios}
+
+        with pytest.raises(ScorerError, match="missing field 'schema'"):
+            parse_reference(document, 'proj.json')
+
     def it_names_the_missing_scenario(self) -> None:
-        document = {'project': 'proj', 'tag': 'v1', 'edit': EDIT, 'scenarios': {}}
+        document = {'schema': 1, 'project': 'proj', 'tag': 'v1', 'edit': EDIT, 'scenarios': {}}
 
         with pytest.raises(ScorerError, match="missing field 'cold'"):
             parse_reference(document, 'proj.json')

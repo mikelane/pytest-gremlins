@@ -62,6 +62,7 @@ from benchmarks.score_core import (
 )
 from benchmarks.score_files import (
     SCENARIOS,
+    REFERENCE_SCHEMA,
     SCORE_SCHEMA,
     Edit,
     Pin,
@@ -589,7 +590,7 @@ def _reference_document(
     name: str, project: Project, baseline_name: str, scenarios: dict[str, ReferenceVerdicts]
 ) -> dict[str, object]:
     return {
-        'schema': 1,
+        'schema': REFERENCE_SCHEMA,
         'project': name,
         'tag': project.tag,
         'generated_from': baseline_name,

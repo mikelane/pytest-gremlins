@@ -77,7 +77,13 @@ def _reference_dir(tmp_path: Path, tag: str = 'v1', verdicts: dict[str, str] | N
     directory = tmp_path / 'reference'
     directory.mkdir()
     scenario = {'verdicts': verdicts or VERDICTS, 'unstable': []}
-    document = {'project': 'proj', 'tag': tag, 'edit': EDIT, 'scenarios': {'cold': scenario, 'edit_loop': scenario}}
+    document = {
+        'schema': 1,
+        'project': 'proj',
+        'tag': tag,
+        'edit': EDIT,
+        'scenarios': {'cold': scenario, 'edit_loop': scenario},
+    }
     (directory / 'proj.json').write_text(json.dumps(document), encoding='utf-8')
     return directory
 
@@ -1091,7 +1097,13 @@ class DescribeExclusiveUse:
 TRUNCATED = '{"project": "proj", "tag": "v1"'
 EMPTY_SCENARIO = {'verdicts': {}, 'unstable': []}
 EMPTY_REFERENCE = json.dumps(
-    {'project': 'proj', 'tag': 'v1', 'edit': EDIT, 'scenarios': {'cold': EMPTY_SCENARIO, 'edit_loop': EMPTY_SCENARIO}}
+    {
+        'schema': 1,
+        'project': 'proj',
+        'tag': 'v1',
+        'edit': EDIT,
+        'scenarios': {'cold': EMPTY_SCENARIO, 'edit_loop': EMPTY_SCENARIO},
+    }
 )
 
 
