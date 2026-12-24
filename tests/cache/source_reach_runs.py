@@ -6,11 +6,10 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    import pytest
+import pytest
 
+NO_COVERAGE_DATA = 'Coverage collection returned no data'
 GREMLIN_ARGS = ('--gremlins', '--gremlin-operators=comparison', '-p', 'no:cacheprovider', '--gremlin-report=json')
 
 
@@ -29,8 +28,14 @@ class Run:
 
 def run(project: pytest.Pytester, *args: str, cache: bool = True) -> Run:
     cache_args = ('--gremlin-cache',) if cache else ()
-    result = project.runpytest_subprocess(*GREMLIN_ARGS, *cache_args, *args)
+    with pytest.MonkeyPatch.context() as patch:
+        # CI sets a relative COVERAGE_PROCESS_START; the child would start coverage on its own and leave the
+        # pre-scan no data.
+        patch.delenv('COVERAGE_PROCESS_START', raising=False)
+        result = project.runpytest_subprocess(*GREMLIN_ARGS, *cache_args, *args)
     output = result.stdout.str()
+    # Without pre-scan data every gremlin runs every test, so a stale cache key would go unnoticed.
+    assert NO_COVERAGE_DATA not in output + result.stderr.str(), output
     report_line = re.search(r'JSON report written to: (.+)', output)
     assert report_line is not None, output
     report = json.loads(Path(report_line.group(1).strip()).read_text(encoding='utf-8'))
