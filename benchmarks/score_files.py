@@ -139,6 +139,13 @@ def _whole(obj: Mapping[str, object], key: str, where: str) -> int:
     return _typed(_member(obj, key, where), int, f'{where}.{key}', 'an integer')
 
 
+def _count(obj: Mapping[str, object], key: str, where: str) -> int:
+    value = _whole(obj, key, where)
+    if value < 0:
+        raise ScorerError(f'{where}.{key}: expected a count of 0 or more, got {value}')
+    return value
+
+
 def _number(obj: Mapping[str, object], key: str, where: str) -> float:
     value = _member(obj, key, where)
     if isinstance(value, int) and not isinstance(value, bool):
@@ -199,8 +206,8 @@ def _run(value: object, where: str) -> RunRecord:
     obj = as_object(value, where)
     return RunRecord(
         seconds=_seconds(obj, 'seconds', where),
-        gremlins_tested=_whole(obj, 'gremlins_tested', where),
-        cache_hits=_whole(obj, 'cache_hits', where) if 'cache_hits' in obj else 0,
+        gremlins_tested=_count(obj, 'gremlins_tested', where),
+        cache_hits=_count(obj, 'cache_hits', where) if 'cache_hits' in obj else 0,
         load_avg=_number(obj, 'load_avg', where) if 'load_avg' in obj else 0.0,
         verdicts=_string_map(_member(obj, 'verdicts', where), f'{where}.verdicts'),
     )

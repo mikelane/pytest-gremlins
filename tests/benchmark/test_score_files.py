@@ -114,6 +114,14 @@ class DescribeParseScoreFile:
         with pytest.raises(ScorerError, match='expected an object, got list'):
             parse_score_file([], 'a.json')
 
+    @pytest.mark.parametrize('field', ['gremlins_tested', 'cache_hits'])
+    def it_rejects_a_negative_count(self, field: str) -> None:
+        bad = {**RUN, field: -1}
+        projects = {'proj': {'scenarios': {'cold': {'runs': [bad]}, 'edit_loop': {'runs': [RUN]}}}}
+
+        with pytest.raises(ScorerError, match=rf'runs\[0\]\.{field}: expected a count of 0 or more, got -1'):
+            parse_score_file({**SCORE, 'projects': projects}, 'a.json')
+
     @pytest.mark.parametrize('seconds', [0, 0.0, -5.0, float('nan'), float('inf'), float('-inf')])
     def it_rejects_seconds_that_are_not_a_positive_finite_time(self, seconds: float) -> None:
         bad = {**RUN, 'seconds': seconds}
