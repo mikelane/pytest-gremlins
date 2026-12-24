@@ -12,6 +12,7 @@ import pytest
 
 from pytest_gremlins.coverage import prescan_main
 from pytest_gremlins.coverage.module_record import (
+    MISSING_SOURCE,
     RECORD_DIR_OPTION,
     read_module_records,
 )
@@ -84,7 +85,7 @@ class DescribePrescanMain:
         records = read_module_records(str(tmp_path), 1)
 
         assert records is not None
-        assert records['limits_1302'] == frozenset({str(loaded)})
+        assert records['limits_1302'] == frozenset({(str(loaded), MISSING_SOURCE)})
 
     def it_returns_the_exit_code_of_pytest(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _record_pytest_main(monkeypatch, exit_code=5)

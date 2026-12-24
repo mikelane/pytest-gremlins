@@ -274,15 +274,71 @@ class DescribeAProjectPluginThePluginManagerLoads:
         assert _key_with_plugins(tmp_path, ()) == before
 
 
-def _keys_with_record(root: Path, record: dict[str, frozenset[Path]]) -> tuple[str, str]:
+def _keys_with_record(
+    root: Path, record: dict[str, frozenset[Path]], digests: dict[Path, str] | None = None
+) -> tuple[str, str]:
     """Return the key parts of the gremlins in ``pkg/a.py`` covered by ``tests/test_a.py``: source, then test."""
     target = root / 'pkg' / 'a.py'
     session = plugin.GremlinSession(enabled=True, cache_enabled=True)
     session.test_node_ids = {'tests/test_a.py::t': ''}
     plugin._hash_sources_and_tests_for_cache(
-        session, {str(target): target.read_text(encoding='utf-8')}, root, recorded_modules=record
+        session,
+        {str(target): target.read_text(encoding='utf-8')},
+        root,
+        recorded_modules=record,
+        recorded_digests=digests,
     )
     return session.source_hashes[str(target)], session.test_hashes['tests/test_a.py']
+
+
+def _keys_with_limits_loaded_from(root: Path, where: Path, digest: str) -> tuple[str, str]:
+    _write(root, _SYS_PATH_PROJECT)
+    limits = where / 'limits.py'
+    return _keys_with_record(root, {'limits': frozenset({limits})}, {limits: digest})
+
+
+@pytest.mark.medium
+class DescribeALoadedModuleOutsideTheRootdir:
+    def it_keeps_the_keys_when_the_same_content_is_loaded_from_another_directory(self, tmp_path: Path) -> None:
+        _write(
+            tmp_path, {'run1/limits.py': 'from consts import LIMIT\n', 'run2/limits.py': 'from consts import LIMIT\n'}
+        )
+
+        assert _keys_with_limits_loaded_from(tmp_path / 'root', tmp_path / 'run1', 'd1') == (
+            _keys_with_limits_loaded_from(tmp_path / 'root', tmp_path / 'run2', 'd1')
+        )
+
+    def it_changes_the_test_key_when_the_recorded_content_changes(self, tmp_path: Path) -> None:
+        _write(tmp_path, {'run1/limits.py': 'LIMIT = 30\n'})
+
+        assert (
+            _keys_with_limits_loaded_from(tmp_path / 'root', tmp_path / 'run1', 'd1')[1]
+            != (_keys_with_limits_loaded_from(tmp_path / 'root', tmp_path / 'run1', 'd2')[1])
+        )
+
+    def it_keeps_the_keys_when_a_file_gone_before_the_record_moves(self, tmp_path: Path) -> None:
+        assert _keys_with_limits_loaded_from(tmp_path / 'root', tmp_path / 'run1', 'missing') == (
+            _keys_with_limits_loaded_from(tmp_path / 'root', tmp_path / 'run2', 'missing')
+        )
+
+    def it_keys_a_file_the_walk_reaches_from_a_loaded_module_by_name_and_content(self, tmp_path: Path) -> None:
+        _write(
+            tmp_path,
+            {
+                'run1/limits.py': 'from consts import LIMIT\n',
+                'run1/consts.py': 'LIMIT = 30\n',
+                'run2/limits.py': 'from consts import LIMIT\n',
+                'run2/consts.py': 'LIMIT = 30\n',
+            },
+        )
+        root = tmp_path / 'root'
+
+        def keys(where: Path) -> tuple[str, str]:
+            _write(root, _SYS_PATH_PROJECT)
+            record = {'limits': frozenset({where / 'limits.py'}), 'consts': frozenset({where / 'consts.py'})}
+            return _keys_with_record(root, record, {where / 'limits.py': 'd1'})
+
+        assert keys(tmp_path / 'run1') == keys(tmp_path / 'run2')
 
 
 _SYS_PATH_PROJECT = {

@@ -101,7 +101,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'coverage/mapper.py': '57aa2eab82fe4b361033d9812754c0aa99f5214ceaba112810bc5f0ce0f63dc4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'coverage/module_record.py': '2e654d4a4eee983f5fbed3a97a9b847810d2cb2745688d59233714b884b32fed',  # pragma: allowlist secret  # noqa: E501
+    'coverage/module_record.py': 'f5f4a63ad9915812b4fdf53cfcb02b71d7da142c4eb251e0d0c216d8d450e6a4',  # pragma: allowlist secret  # noqa: E501
     # --
     'coverage/nodeid_markers.py': '5e7ce08b10b29d8cf56667342381d30b113ddf76d316ea3c346f0141d0a7e78f',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -187,7 +187,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': '2b2cd914a19b87efcd51d0529b6e5aed95185dc8e1d441b2887f059827081dc4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': '3cdd9adf5145da5d279ae7637f470c4e172f3d23da6e56d2bdf1ecd88341458c',  # pragma: allowlist secret
+    'plugin.py': 'aa3000a99588e476d34de2654e7fcd48ce292fdf05e26f80b2f7ba30bec3f57d',  # pragma: allowlist secret
     # --
     'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
     # --

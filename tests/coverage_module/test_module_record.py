@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import sysconfig
@@ -58,18 +59,29 @@ class DescribeTheRecordDirectoryOption:
 
 @pytest.mark.medium
 class DescribeReadingTheRecords:
-    def it_reads_back_what_a_process_wrote(self, tmp_path: Path) -> None:
-        file = str(tmp_path / 'limits.py')
-        module_record.write_module_record(str(tmp_path), {'limits': _module(file), 'json': json})
+    def it_reads_back_each_file_with_the_digest_of_its_content(self, tmp_path: Path) -> None:
+        source = tmp_path / 'limits.py'
+        source.write_bytes(b'LIMIT = 30\n')
+        module_record.write_module_record(str(tmp_path), {'limits': _module(str(source)), 'json': json})
 
-        assert module_record.read_module_records(str(tmp_path), 1) == {'limits': frozenset({file})}
+        assert module_record.read_module_records(str(tmp_path), 1) == {
+            'limits': frozenset({(str(source), hashlib.sha256(b'LIMIT = 30\n').hexdigest())})
+        }
+
+    def it_marks_a_file_that_is_gone_when_the_record_is_written(self, tmp_path: Path) -> None:
+        gone = str(tmp_path / 'gone.py')
+        module_record.write_module_record(str(tmp_path), {'gone': _module(gone)})
+
+        assert module_record.read_module_records(str(tmp_path), 1) == {
+            'gone': frozenset({(gone, module_record.MISSING_SOURCE)})
+        }
 
     def it_keeps_every_file_one_name_was_loaded_from(self, tmp_path: Path) -> None:
-        (tmp_path / '1.json').write_text(json.dumps({'modules': [['limits', '/a/limits.py']]}), encoding='utf-8')
-        (tmp_path / '2.json').write_text(json.dumps({'modules': [['limits', '/b/limits.py']]}), encoding='utf-8')
+        (tmp_path / '1.json').write_text(json.dumps({'modules': [['limits', '/a/limits.py', 'x']]}), encoding='utf-8')
+        (tmp_path / '2.json').write_text(json.dumps({'modules': [['limits', '/b/limits.py', 'y']]}), encoding='utf-8')
 
         assert module_record.read_module_records(str(tmp_path), 2) == {
-            'limits': frozenset({'/a/limits.py', '/b/limits.py'})
+            'limits': frozenset({('/a/limits.py', 'x'), ('/b/limits.py', 'y')})
         }
 
     @pytest.mark.parametrize(
@@ -77,7 +89,7 @@ class DescribeReadingTheRecords:
         [
             pytest.param('{"modules": []}', 2, id='a process left none'),
             pytest.param('{"modules": [', 1, id='a truncated record'),
-            pytest.param('{"modules": [["limits"]]}', 1, id='a malformed entry'),
+            pytest.param('{"modules": [["limits", "/a/limits.py"]]}', 1, id='an entry without a digest'),
             pytest.param('[]', 1, id='no modules key'),
         ],
     )

@@ -12,15 +12,17 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
+import hashlib
 import json
 import os
 from pathlib import Path
 import sysconfig
 
 RECORD_DIR_OPTION = '--gremlins-module-record-dir'
+MISSING_SOURCE = 'missing'
 _INSTALLED_CODE_DIRECTORY_NAMES = frozenset({'site-packages', 'dist-packages'})
 _OWN_PACKAGE_DIRECTORY = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # noqa: PTH100, PTH120
-_RECORD_ENTRY_PARTS = 2
+_RECORD_ENTRY_PARTS = 3
 
 
 def args_without_record_dir(args: Sequence[str]) -> tuple[list[str], str | None]:
@@ -37,15 +39,27 @@ def args_without_record_dir(args: Sequence[str]) -> tuple[list[str], str | None]
 
 
 def write_module_record(directory: str, modules: Mapping[str, object]) -> None:
-    """Write the project modules among ``modules`` to ``<directory>/<pid>.json``, renamed into place when complete."""
-    entries = sorted(
-        {(name, file) for name, module in list(modules.items()) if (file := project_file_of(module)) is not None}
-    )
+    """Write the project modules among ``modules`` to ``<directory>/<pid>.json``, renamed into place when complete.
+
+    Each entry is the module name, its file and a digest of the file's content taken now, because a file a test
+    wrote to a temporary directory may be gone by the time the cache keys are computed. A file already gone is
+    recorded with ``MISSING_SOURCE``.
+    """
+    files = {(name, file) for name, module in list(modules.items()) if (file := project_file_of(module)) is not None}
+    entries = sorted((name, file, _content_digest(file)) for name, file in files)
     path = os.path.join(directory, f'{os.getpid()}.json')  # noqa: PTH118
     partial = f'{path}.partial'
     with open(partial, 'w', encoding='utf-8') as record:  # noqa: PTH123
         json.dump({'modules': entries}, record)
     os.replace(partial, path)  # noqa: PTH105
+
+
+def _content_digest(file: str) -> str:
+    try:
+        with open(file, 'rb') as source:  # noqa: PTH123
+            return hashlib.sha256(source.read()).hexdigest()
+    except OSError:
+        return MISSING_SOURCE
 
 
 def project_file_of(module: object) -> str | None:
@@ -74,8 +88,8 @@ def _is_under(path: str, directory: str) -> bool:
     return path.startswith(directory.rstrip(os.sep) + os.sep)
 
 
-def read_module_records(directory: str, expected_processes: int) -> dict[str, frozenset[str]] | None:
-    """Return each recorded module name with every file any process loaded it from.
+def read_module_records(directory: str, expected_processes: int) -> dict[str, frozenset[tuple[str, str]]] | None:
+    """Return each recorded module name with every file any process loaded it from, and that file's digest.
 
     Returns:
         None, so the caller can treat the run as unable to key the cache, unless exactly ``expected_processes``
@@ -87,17 +101,17 @@ def read_module_records(directory: str, expected_processes: int) -> dict[str, fr
         return None
     if len(names) != expected_processes:
         return None
-    files_by_name: dict[str, set[str]] = {}
+    files_by_name: dict[str, set[tuple[str, str]]] = {}
     for name in names:
         entries = _entries_in(os.path.join(directory, name))  # noqa: PTH118
         if entries is None:
             return None
-        for module_name, file in entries:
-            files_by_name.setdefault(module_name, set()).add(file)
+        for module_name, file, digest in entries:
+            files_by_name.setdefault(module_name, set()).add((file, digest))
     return {module_name: frozenset(files) for module_name, files in files_by_name.items()}
 
 
-def _entries_in(path: str) -> list[tuple[str, str]] | None:
+def _entries_in(path: str) -> list[tuple[str, str, str]] | None:
     try:
         with open(path, encoding='utf-8') as record:  # noqa: PTH123
             entries = json.load(record)['modules']
@@ -105,7 +119,7 @@ def _entries_in(path: str) -> list[tuple[str, str]] | None:
         return None
     if not isinstance(entries, list) or not all(_is_entry(entry) for entry in entries):
         return None
-    return [(entry[0], entry[1]) for entry in entries]
+    return [(entry[0], entry[1], entry[2]) for entry in entries]
 
 
 def _is_entry(entry: object) -> bool:

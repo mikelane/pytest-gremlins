@@ -123,6 +123,16 @@ name was loaded from, and that file's own imports are followed in turn, wherever
 different shards reaches all of them. A recorded file that no walk reaches is part of every gremlin's key, with what it
 imports. That costs extra cache misses, never a stale verdict, and only in projects that load files no walk names.
 
+A recorded file outside the rootdir, such as a module a test writes to `tmp_path` or `tempfile.mkdtemp()` and
+imports, or a project file it copies there, enters the key as its module name and a digest of its content, never as
+its path, because a temporary directory has a new path every run. The pre-scan process takes the digest when it
+writes the record, so a file already gone by then (a `tempfile.TemporaryDirectory`, or a `tmp_path` that pytest's
+retention policy removed) is recorded under its name with a fixed "missing" marker and the run stays cacheable. When a
+name was loaded with different contents in different shards, all of them go into the key, sorted. A file under the
+rootdir keeps its path in the key. So a module whose content really changes every run (it holds a timestamp or the
+temporary path it was written to), or whose name is random, misses the cache on every run; that is a miss, never a
+stale verdict.
+
 `importlib.import_module`, `pytest.importorskip` and `runpy.run_module` with a string literal resolve like an import
 (`run_module` on a package also reaches its `__main__.py`), and so does `__import__` when the literal is its only
 argument. `from pkg import *` reaches the submodules that `pkg/__init__.py` names in a literal `__all__`; a package
@@ -174,6 +184,8 @@ cache in this run.`
 - a package's `__all__` that another module sets (`pkg.__all__ = [...]`) or that the package's `__init__.py` takes
   from its own star import of a module whose `__all__` lists `"__all__"`,
 - a module a test removes from `sys.modules` before its pre-scan session ends, which the record does not see,
+- the content of a module outside the rootdir that was already deleted when its pre-scan session ended, which the
+  record keys only by its name and a "missing" marker, so an edit to a project file a test copied there is not seen,
 - a module that only a child process loads (a test that starts `python -c ...` or a subprocess pool), since the
   record lists the pre-scan process's own modules.
 

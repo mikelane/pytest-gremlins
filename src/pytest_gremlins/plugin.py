@@ -1637,7 +1637,9 @@ def _cache_key_inputs(
     )
 
 
-def _key_the_cache(gremlin_session: GremlinSession, recorded_modules: Mapping[str, frozenset[str]] | None) -> None:
+def _key_the_cache(
+    gremlin_session: GremlinSession, recorded_modules: Mapping[str, frozenset[tuple[str, str]]] | None
+) -> None:
     """Hash every source and test file for the cache keys, with the modules the pre-scan recorded, then prune.
 
     Nothing reads the hashes or prunes before this runs, so no key is computed without the record (#1302).
@@ -1645,6 +1647,9 @@ def _key_the_cache(gremlin_session: GremlinSession, recorded_modules: Mapping[st
     inputs = gremlin_session.cache_key_inputs
     if inputs is None:
         return
+    files_by_name, digests = (
+        (None, None) if recorded_modules is None else _recorded_paths(inputs.rootdir, recorded_modules)
+    )
     _hash_sources_and_tests_for_cache(
         gremlin_session,
         inputs.source_files,
@@ -1653,20 +1658,44 @@ def _key_the_cache(gremlin_session: GremlinSession, recorded_modules: Mapping[st
         inputs.pythonpath,
         import_finders=inputs.import_finders,
         plugin_modules=inputs.plugin_modules,
-        recorded_modules=None if recorded_modules is None else _recorded_paths(inputs.rootdir, recorded_modules),
+        recorded_modules=files_by_name,
+        recorded_digests=digests,
     )
     _prune_stale_cache_rows(gremlin_session)
 
 
-def _recorded_paths(rootdir: Path, recorded_modules: Mapping[str, frozenset[str]]) -> dict[str, frozenset[Path]]:
-    """Return the recorded files as the walk spells them: through ``rootdir`` when they are under it."""
+def _recorded_paths(
+    rootdir: Path, recorded_modules: Mapping[str, frozenset[tuple[str, str]]]
+) -> tuple[dict[str, frozenset[Path]], dict[Path, str]]:
+    """Return the recorded files as the walk spells them, and the digests the pre-scan took of them.
+
+    A file under ``rootdir`` is spelled through it. Every digest a file was recorded with is kept, sorted, so the
+    order the pre-scan shards wrote in cannot change a key.
+    """
     real_rootdir = Path(os.path.realpath(rootdir))
 
     def as_walked(file: str) -> Path:
         real = Path(os.path.realpath(file))
         return rootdir / real.relative_to(real_rootdir) if real.is_relative_to(real_rootdir) else real
 
-    return {name: frozenset(as_walked(file) for file in files) for name, files in recorded_modules.items()}
+    files_by_name: dict[str, frozenset[Path]] = {}
+    digests_by_file: dict[Path, set[str]] = {}
+    for name, entries in recorded_modules.items():
+        walked = [(as_walked(file), digest) for file, digest in entries]
+        files_by_name[name] = frozenset(path for path, _ in walked)
+        for path, digest in walked:
+            digests_by_file.setdefault(path, set()).add(digest)
+    return files_by_name, {path: '+'.join(sorted(digests)) for path, digests in digests_by_file.items()}
+
+
+def _names_outside_rootdir(rootdir: Path, recorded_modules: Mapping[str, frozenset[Path]]) -> dict[Path, str]:
+    """Return each recorded file outside ``rootdir`` with the module names it was loaded as, sorted and joined."""
+    names_by_file: dict[Path, set[str]] = {}
+    for name, files in recorded_modules.items():
+        for path in files:
+            if not path.is_relative_to(rootdir):
+                names_by_file.setdefault(path, set()).add(name)
+    return {path: ','.join(sorted(names)) for path, names in names_by_file.items()}
 
 
 def _report_an_uncacheable_run() -> None:
@@ -1686,6 +1715,7 @@ def _hash_sources_and_tests_for_cache(
     import_finders: tuple[object, ...] = (),
     plugin_modules: tuple[str, ...] = (),
     recorded_modules: Mapping[str, frozenset[Path]] | None = None,
+    recorded_digests: Mapping[Path, str] | None = None,
 ) -> None:
     """Record content hashes of the source and test files that key the incremental cache.
 
@@ -1698,6 +1728,8 @@ def _hash_sources_and_tests_for_cache(
     are the modules the plugin manager imports by name (``-p``, ``PYTEST_PLUGINS``), whose reach is in every key;
     ``recorded_modules`` holds each module name the coverage pre-scan loaded with the project files it came from.
     An import of a recorded name also reaches those files, and a recorded file no walk reaches is in every key.
+    ``recorded_digests`` holds the digest the pre-scan took of each recorded file. A recorded file outside rootdir
+    enters a key as its module names and that digest, never its path, which a temporary directory changes every run.
     """
     if not gremlin_session.cache_enabled:
         return
@@ -1708,6 +1740,8 @@ def _hash_sources_and_tests_for_cache(
         import_finders=import_finders,
         recorded_files_by_name=dict(recorded_modules or {}),
         recorded_files=frozenset[Path]().union(*(recorded_modules or {}).values()),
+        recorded_digests=dict(recorded_digests or {}),
+        names_outside_rootdir=_names_outside_rootdir(rootdir, recorded_modules or {}),
         static_only=recorded_modules is None,
     )
     # A file part pytest left empty (a test outside rootdir) cannot say which file the test lives in.
@@ -1945,6 +1979,8 @@ class _KeyMemo:
     plugin_files: tuple[Path, ...] = ()
     recorded_files_by_name: dict[str, frozenset[Path]] = field(default_factory=dict)
     recorded_files: frozenset[Path] = frozenset()
+    recorded_digests: dict[Path, str] = field(default_factory=dict)
+    names_outside_rootdir: dict[Path, str] = field(default_factory=dict)
 
 
 _UNREADABLE_FILE_HASH = 'unreadable'
@@ -1973,9 +2009,22 @@ def _file_bytes(path: Path, memo: _KeyMemo) -> bytes:
 def _hash_part(hasher: ContentHasher, rootdir: Path, path: Path, memo: _KeyMemo) -> str:
     """Return ``<path>:<content hash>``, the path relative to rootdir when it is under it (a target may not be)."""
     if path not in memo.hash_parts:
-        shown = path.relative_to(rootdir) if path.is_relative_to(rootdir) else path
-        memo.hash_parts[path] = f'{shown.as_posix()}:{_file_hash(hasher, path, memo)}'
+        memo.hash_parts[path] = (
+            _loaded_module_part(hasher, path, memo)
+            if path in memo.names_outside_rootdir
+            else f'{(path.relative_to(rootdir) if path.is_relative_to(rootdir) else path).as_posix()}:'
+            f'{_file_hash(hasher, path, memo)}'
+        )
     return memo.hash_parts[path]
+
+
+def _loaded_module_part(hasher: ContentHasher, path: Path, memo: _KeyMemo) -> str:
+    """Return ``<module names>:<digest>`` for a recorded file outside rootdir, whose path may change every run.
+
+    The digest is the one the pre-scan took when it wrote the record, because the file may be gone by now.
+    """
+    digest = memo.recorded_digests.get(path) or _file_hash(hasher, path, memo)
+    return f'module {memo.names_outside_rootdir[path]}:{digest}'
 
 
 def _directories_to_rootdir(rootdir: Path, directory: Path, memo: _KeyMemo) -> tuple[Path, ...]:
@@ -4055,7 +4104,7 @@ def _run_prescan_reporting_problems(
     return coverage_data
 
 
-def _collect_coverage(gremlin_session: GremlinSession, rootdir: Path) -> dict[str, frozenset[str]] | None:
+def _collect_coverage(gremlin_session: GremlinSession, rootdir: Path) -> dict[str, frozenset[tuple[str, str]]] | None:
     """Collect coverage data by running tests with coverage.py.
 
     Runs the test suite with coverage collection using dynamic contexts to

@@ -526,3 +526,115 @@ class DescribeAModuleATestPutsOnTheImportPath:
 
         assert cold.verdicts != uncached.verdicts
         assert warm.verdicts == uncached.verdicts
+
+
+def _test_importing_a_module_written_to(directory: str, module: str) -> str:
+    return (
+        'import pathlib\nimport sys\nimport tempfile\n\nfrom pkg.a import over\n\n\n'
+        'def test_not_over(tmp_path):\n'
+        f'    where = pathlib.Path({directory})\n'
+        f"    (where / '{module}.py').write_text('LIMIT = 30\\n')\n"
+        '    sys.path.insert(0, str(where))\n'
+        f'    import {module}\n\n'
+        f'    assert over(20, {module}.LIMIT) is False\n'
+    )
+
+
+_WRITTEN_MODULE_DIRECTORIES = [
+    pytest.param(_test_importing_a_module_written_to('tmp_path', 'gen_1302'), id='tmp_path'),
+    pytest.param(_test_importing_a_module_written_to('tempfile.mkdtemp()', 'gen_1302'), id='tempfile.mkdtemp'),
+]
+_WRITTEN_MODULE_MODES = [
+    pytest.param((), id='a serial pre-scan'),
+    pytest.param(('--gremlin-prescan-workers=2',), id='a sharded pre-scan'),
+]
+_GONE_BY_SESSION_END = (
+    'import pathlib\nimport sys\nimport tempfile\n\nfrom pkg.a import over\n\n\n'
+    'def test_not_over():\n'
+    '    with tempfile.TemporaryDirectory() as where:\n'
+    "        (pathlib.Path(where) / 'gone_1302.py').write_text('LIMIT = 30\\n')\n"
+    '        sys.path.insert(0, where)\n'
+    '        import gone_1302\n\n'
+    '    assert over(20, gone_1302.LIMIT) is False\n'
+)
+_PROJECT_WITH_A_SECOND_TEST = {
+    'pyproject.toml': '[tool.pytest.ini_options]\npythonpath = ["."]\n',
+    'pkg/__init__.py': '',
+    'pkg/a.py': 'def over(x, limit):\n    return x > limit\n',
+    'tests/test_other.py': 'def test_other():\n    assert True\n',
+}
+
+
+@pytest.mark.medium
+class DescribeAModuleATestWritesOutsideTheRootdir:
+    @pytest.mark.parametrize('mode', _WRITTEN_MODULE_MODES)
+    @pytest.mark.parametrize('test_source', _WRITTEN_MODULE_DIRECTORIES)
+    def it_serves_every_verdict_from_the_cache_on_a_second_run(
+        self, pytester_with_markers: pytest.Pytester, test_source: str, mode: tuple[str, ...]
+    ) -> None:
+        # pytester's subprocess runs put a fresh basetemp under the rootdir; pytest's own default is outside it.
+        outside = pytester_with_markers.path.parent
+        write(pytester_with_markers, {**_PROJECT_WITH_A_SECOND_TEST, 'tests/test_a.py': test_source})
+        cold = run(pytester_with_markers, '--gremlin-targets=pkg', f'--basetemp={outside / "cold"}', *mode)
+
+        warm = run(pytester_with_markers, '--gremlin-targets=pkg', f'--basetemp={outside / "warm"}', *mode)
+
+        assert (warm.hits, warm.misses) == (cold.misses, 0)
+
+    def it_serves_every_verdict_from_the_cache_when_the_module_is_gone_by_session_end(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        write(pytester_with_markers, {**_PROJECT_WITH_A_SECOND_TEST, 'tests/test_a.py': _GONE_BY_SESSION_END})
+        cold = run(pytester_with_markers, '--gremlin-targets=pkg')
+
+        warm = run(pytester_with_markers, '--gremlin-targets=pkg')
+
+        assert (warm.hits, warm.misses) == (cold.misses, 0)
+
+
+_TEST_COPYING_A_PROJECT_MODULE = (
+    'import pathlib\nimport shutil\nimport sys\n\nfrom pkg.a import over\n\n\n'
+    'def test_not_over(tmp_path):\n'
+    "    shutil.copy(pathlib.Path(__file__).parents[1] / 'data' / 'plugin_1302.py', tmp_path)\n"
+    '    sys.path.insert(0, str(tmp_path))\n'
+    '    import plugin_1302\n\n'
+    '    assert over(20, plugin_1302.LIMIT) is False\n'
+)
+_GENERATED_MODULE_IMPORTING_A_HIDDEN_FILE = (
+    'import pathlib\nimport sys\n\nfrom pkg.a import over\n\n\n'
+    'def test_not_over(tmp_path):\n'
+    "    sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / 'hidden'))\n"
+    "    (tmp_path / 'gen_1302.py').write_text('from helper_1302 import LIMIT\\n')\n"
+    '    sys.path.insert(0, str(tmp_path))\n'
+    '    import gen_1302\n\n'
+    '    assert over(20, gen_1302.LIMIT) is False\n'
+)
+_WRITTEN_MODULE_DEPENDENCIES = [
+    pytest.param(
+        {'data/plugin_1302.py': 'LIMIT = 30\n', 'tests/test_a.py': _TEST_COPYING_A_PROJECT_MODULE},
+        {'data/plugin_1302.py': 'LIMIT = 20\n'},
+        id='a project module a test copies outside the rootdir',
+    ),
+    pytest.param(
+        {'hidden/helper_1302.py': 'LIMIT = 30\n', 'tests/test_a.py': _GENERATED_MODULE_IMPORTING_A_HIDDEN_FILE},
+        {'hidden/helper_1302.py': 'LIMIT = 20\n'},
+        id='a project file only a written module imports',
+    ),
+]
+
+
+@pytest.mark.medium
+class DescribeWhatAModuleWrittenOutsideTheRootdirDependsOn:
+    @pytest.mark.parametrize(('files', 'edit'), _WRITTEN_MODULE_DEPENDENCIES)
+    def it_reports_the_verdicts_of_a_run_without_the_cache(
+        self, pytester_with_markers: pytest.Pytester, files: dict[str, str], edit: dict[str, str]
+    ) -> None:
+        write(pytester_with_markers, {**_PROJECT_WITH_A_SECOND_TEST, **files})
+        cold = run(pytester_with_markers, '--gremlin-targets=pkg')
+        write(pytester_with_markers, edit)
+
+        warm = run(pytester_with_markers, '--gremlin-targets=pkg')
+        uncached = run(pytester_with_markers, '--gremlin-targets=pkg', cache=False)
+
+        assert cold.verdicts != uncached.verdicts
+        assert warm.verdicts == uncached.verdicts
