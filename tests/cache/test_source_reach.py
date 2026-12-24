@@ -11,7 +11,9 @@ import importlib.util
 import os
 from pathlib import Path
 import sys
+import types
 from typing import TYPE_CHECKING
+from unittest.mock import create_autospec
 import warnings
 
 import pytest
@@ -476,6 +478,16 @@ class DescribeThePluginManagerModuleNames:
         self, option_plugins: list[str] | None, environment: dict[str, str], expected: tuple[str, ...]
     ) -> None:
         assert plugin._plugin_manager_module_names(option_plugins, environment) == expected
+
+    def it_returns_the_module_names_of_the_entry_point_plugins_pytest_loaded(self) -> None:
+        config = create_autospec(pytest.Config, instance=True)
+        config.pluginmanager = create_autospec(pytest.PytestPluginManager, instance=True)
+        config.pluginmanager.list_plugin_distinfo.return_value = [
+            (types.ModuleType('agelimits.plugin'), object()),
+            (object(), object()),
+        ]
+
+        assert plugin._entry_point_plugin_modules(config) == ['agelimits.plugin']
 
 
 @pytest.mark.medium

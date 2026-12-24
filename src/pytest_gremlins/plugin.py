@@ -1826,10 +1826,22 @@ def _holds_a_computed_import(reached: frozenset[Path], memo: _KeyMemo) -> bool:
 
 
 def _plugin_manager_modules(gremlin_session: GremlinSession, config: pytest.Config) -> tuple[str, ...]:
-    """Return the modules the plugin manager imports by name (``-p``, ``PYTEST_PLUGINS``); only cache keys need them."""
+    """Return the modules the plugin manager imports by name; only cache keys need them.
+
+    These are the ``-p`` and ``PYTEST_PLUGINS`` names, then the ``pytest11`` entry-point plugins pytest loaded, so
+    ``PYTEST_DISABLE_PLUGIN_AUTOLOAD`` and ``-p no:<name>`` are respected. Only names that resolve to project files
+    are walked, so a plugin installed in site-packages adds nothing to a key.
+    """
     if not gremlin_session.cache_enabled:
         return ()
-    return _plugin_manager_module_names(getattr(config.option, 'plugins', None), os.environ)
+    named = _plugin_manager_module_names(getattr(config.option, 'plugins', None), os.environ)
+    return tuple(dict.fromkeys([*named, *_entry_point_plugin_modules(config)]))
+
+
+def _entry_point_plugin_modules(config: pytest.Config) -> list[str]:
+    """Return the module names of the ``pytest11`` entry-point plugins the plugin manager loaded."""
+    names = (getattr(plugin, '__name__', None) for plugin, _ in config.pluginmanager.list_plugin_distinfo())
+    return [name for name in names if isinstance(name, str)]
 
 
 def _plugin_manager_module_names(

@@ -145,8 +145,10 @@ without `__all__` loads none. Two cases widen the key instead:
   `pyvenv.cfg`), `site-packages`, `dist-packages`, `node_modules` and `__pycache__`, and the helper sweep skips them
   too.
 - **A plugin the plugin manager loads by name.** A module named by `-p` (on the command line or in `addopts`) or in
-  `PYTEST_PLUGINS` is imported by pytest itself, so it and what it imports are part of every gremlin's key, whether
-  or not a test imports the same files.
+  `PYTEST_PLUGINS`, and a `pytest11` entry-point plugin pytest loaded from a project or editable install, is imported
+  by pytest itself, so it and what it imports are part of every gremlin's key, whether or not a test imports the same
+  files. An entry-point plugin that `PYTEST_DISABLE_PLUGIN_AUTOLOAD` or `-p no:<name>` keeps from loading adds nothing,
+  and neither does one installed in `site-packages`, which is keyed by nothing like any third-party package.
 - **An import the walk cannot name.** When a reached file calls one of those functions with a computed or relative
   name, calls `__import__` with a fromlist or a level, passes one of the functions around or looks it up with
   `getattr`, star-imports a package whose `__all__` is not one literal list of strings (built, added to, extended or imported),
@@ -162,8 +164,8 @@ there is no record; the keys come from the static walk alone. A gremlin is then 
 for it) when the files its tests or its target reach include one that may change where imports resolve: one that
 touches `sys.path` (also through an alias of `sys` or `from sys import path`), `site.addsitedir` or
 `monkeypatch.syspath_prepend`. A reach that holds an import the walk cannot name counts every file the run reaches
-statically. Plugin modules named by `-p` or `PYTEST_PLUGINS` are in every key in every run, with or without a
-pre-scan.
+statically. Plugin modules named by `-p` or `PYTEST_PLUGINS`, and project entry-point plugins, are in every key
+in every run, with or without a pre-scan.
 
 **When nothing is cached.** If the pre-scan ran but a process left no readable record (it timed out, could not start,
 crashed, or a shard failed), no gremlin result is read from or written to the cache in that run, and the run says so
