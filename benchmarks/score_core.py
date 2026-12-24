@@ -15,6 +15,7 @@ from collections.abc import (
     Sequence,
 )
 from dataclasses import dataclass
+import statistics
 import importlib.util
 from pathlib import Path
 import sys
@@ -129,3 +130,143 @@ def check_parity(reference: ReferenceVerdicts, run: Mapping[str, str]) -> Parity
         extra=tuple(sorted(seen.keys() - expected.keys())),
         unstable_excluded=tuple(sorted(unstable)),
     )
+
+
+SCENARIOS = ('cold', 'edit_loop')
+FASTER = 'significantly faster'
+SLOWER = 'significantly slower'
+UNCHANGED = 'no significant change'
+PARITY_FAILED = 'parity failed'
+
+
+@dataclass(frozen=True)
+class Timing:
+    """Median and spread of repeated wall times; spread is the range, which is what the noise margin uses."""
+
+    median: float
+    low: float
+    high: float
+
+    @property
+    def spread(self) -> float:
+        """Highest minus lowest wall time."""
+        return self.high - self.low
+
+
+def summarize(seconds: Sequence[float]) -> Timing:
+    """Reduce repeated wall times to a median and a range."""
+    if not seconds:
+        raise ValueError('a timing needs at least one measurement')
+    return Timing(median=statistics.median(seconds), low=min(seconds), high=max(seconds))
+
+
+def classify(baseline: Timing, candidate: Timing) -> str:
+    """Call the candidate faster or slower only when the medians differ by more than the noisier run's spread."""
+    noise = max(baseline.spread, candidate.spread)
+    difference = candidate.median - baseline.median
+    if difference < -noise:
+        return FASTER
+    if difference > noise:
+        return SLOWER
+    return UNCHANGED
+
+
+@dataclass(frozen=True)
+class ComparisonRow:
+    """One project and scenario of a comparison."""
+
+    project: str
+    scenario: str
+    baseline: Timing
+    candidate: Timing
+    change: str
+    speedup: float | None
+    parity_problems: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """The outcome of comparing two score files."""
+
+    rows: tuple[ComparisonRow, ...] = ()
+    problems: tuple[str, ...] = ()
+    refusal: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        """Whether the comparison ran, parity held everywhere and every edit loop did real work."""
+        return self.refusal is None and not self.problems
+
+
+def _refusal(baseline: Mapping[str, Any], candidate: Mapping[str, Any]) -> str | None:
+    for field, label in (('node', 'machine'), ('python', 'Python version')):
+        if baseline.get(field) != candidate.get(field):
+            return (
+                f'refusing to compare: the baseline ran on {label} {baseline.get(field)!r} and the candidate on '
+                f'{candidate.get(field)!r}; pass --allow-cross-machine to override'
+            )
+    return None
+
+
+def _runs(doc: Mapping[str, Any], project: str, scenario: str) -> list[Mapping[str, Any]]:
+    return list(doc['projects'][project]['scenarios'][scenario]['runs'])
+
+
+def _parity_problems(reference: ReferenceVerdicts, runs: Sequence[Mapping[str, Any]]) -> list[str]:
+    problems: list[str] = []
+    for run in runs:
+        for problem in check_parity(reference, run['verdicts']).problems():
+            if problem not in problems:
+                problems.append(problem)
+    return problems
+
+
+def _work_problems(candidate: Mapping[str, Any], project: str) -> list[str]:
+    cold_tested = max(run['gremlins_tested'] for run in _runs(candidate, project, 'cold'))
+    return [
+        f'{project} edit_loop did no work: it re-tested {run["gremlins_tested"]} gremlins '
+        f'(a cold run tests {cold_tested}; it must be above 0 and below that)'
+        for run in _runs(candidate, project, 'edit_loop')
+        if not 0 < run['gremlins_tested'] < cold_tested
+    ]
+
+
+def compare_results(
+    baseline: Mapping[str, Any],  # any: score files are parsed JSON
+    candidate: Mapping[str, Any],
+    references: Mapping[str, Mapping[str, ReferenceVerdicts]],
+    *,
+    allow_cross_machine: bool = False,
+) -> Comparison:
+    """Compare two score files per project and scenario.
+
+    Parity is recomputed from the verdicts stored in each file, never read from a stored flag. A row whose
+    candidate or baseline fails parity reports no speedup. Files from different machines or Pythons are refused
+    unless ``allow_cross_machine``.
+    """
+    refusal = None if allow_cross_machine else _refusal(baseline, candidate)
+    if refusal is not None:
+        return Comparison(refusal=refusal)
+    rows: list[ComparisonRow] = []
+    problems: list[str] = []
+    for project in sorted(baseline['projects'].keys() & candidate['projects'].keys()):
+        problems.extend(_work_problems(candidate, project))
+        for scenario in SCENARIOS:
+            base_runs, cand_runs = _runs(baseline, project, scenario), _runs(candidate, project, scenario)
+            reference = references[project][scenario]
+            parity = [
+                *(f'baseline {problem}' for problem in _parity_problems(reference, base_runs)),
+                *_parity_problems(reference, cand_runs),
+            ]
+            base_timing = summarize([run['seconds'] for run in base_runs])
+            cand_timing = summarize([run['seconds'] for run in cand_runs])
+            if parity:
+                problems.extend(f'{project} {scenario} {problem}' for problem in parity)
+                rows.append(
+                    ComparisonRow(project, scenario, base_timing, cand_timing, PARITY_FAILED, None, tuple(parity))
+                )
+                continue
+            change = classify(base_timing, cand_timing)
+            speedup = base_timing.median / cand_timing.median
+            rows.append(ComparisonRow(project, scenario, base_timing, cand_timing, change, speedup))
+    return Comparison(rows=tuple(rows), problems=tuple(problems))
