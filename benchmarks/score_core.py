@@ -256,7 +256,12 @@ def _coverage_findings(baseline: ScoreFile, candidate: ScoreFile) -> tuple[list[
 
 
 def _work_findings(candidate: ScoreFile, project: str) -> list[str]:
-    return [
+    not_cold = [
+        f'{project} cold run read {run.cache_hits} results from a cache, so it was not cold'
+        for run in candidate.projects[project]['cold']
+        if run.cache_hits > 0
+    ]
+    return not_cold + [
         f'{project} edit_loop did no work: it re-tested 0 gremlins, so its timing measured nothing'
         for run in candidate.projects[project]['edit_loop']
         if run.gremlins_tested == 0

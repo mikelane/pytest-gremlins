@@ -255,6 +255,22 @@ class DescribeCorpusPins:
 
 
 @pytest.mark.small
+class DescribeColdRunsThatHitTheCache:
+    def it_fails_a_cold_run_that_read_results_from_a_cache(self) -> None:
+        base = _doc(COLD, EDIT_SECONDS)
+        warm = tuple(dataclasses.replace(run, cache_hits=4) for run in base.projects['proj']['cold'])
+        candidate = dataclasses.replace(base, projects={'proj': {**base.projects['proj'], 'cold': warm}})
+
+        comparison = compare_results(base, candidate, REFERENCES)
+
+        assert not comparison.ok
+        assert any('proj cold run read 4 results from a cache' in finding for finding in comparison.findings)
+
+    def it_passes_cold_runs_with_no_cache_hits(self) -> None:
+        assert compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS), REFERENCES).findings == ()
+
+
+@pytest.mark.small
 class DescribeProjectCoverage:
     def it_fails_a_candidate_that_scored_nothing(self) -> None:
         empty = dataclasses.replace(_doc(COLD, EDIT_SECONDS), projects={})
