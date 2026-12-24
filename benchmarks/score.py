@@ -402,13 +402,13 @@ def load_references(
     Raises:
         ScorerError: When a reference is missing or malformed, or was made for another tag or edit than the manifest.
     """
-    pins = load_corpus() if corpus is None else corpus
+    manifest = load_corpus() if corpus is None else corpus
     references: dict[str, dict[str, ReferenceVerdicts]] = {}
     for name in names:
-        if name not in pins:
+        if name not in manifest:
             raise ScorerError(f'{name} is not in the manifest')
         document = load_reference_document(directory / f'{name}.json')
-        problem = pin_problem(name, document, pins[name])
+        problem = pin_problem(name, document, manifest[name])
         if problem is not None:
             raise ScorerError(f'{problem}; regenerate it with `score.py regenerate --force`')
         references[name] = document.scenarios
@@ -517,7 +517,7 @@ def _run_command(args: argparse.Namespace) -> int:
     print(f'wrote {out}')
     ok = _print_scores(score, references)
     comparison = compare_results(score, score, references, check_baseline_work=False)
-    for finding in comparison.findings:
+    for finding in comparison.non_parity_problems:
         print(finding)
         ok = False
     for note in comparison.notes:
@@ -533,7 +533,7 @@ def _compare_command(args: argparse.Namespace) -> int:
         baseline,
         candidate,
         load_references(shared, args.reference_dir, load_corpus(args.corpus)),
-        allow_cross_machine=args.allow_cross_machine,
+        allow_different_environment=args.allow_different_environment,
         allow_different_args=args.allow_different_args,
     )
     if comparison.refusal is not None:
@@ -548,7 +548,7 @@ def _compare_command(args: argparse.Namespace) -> int:
         )
         for problem in row.parity_problems:
             print(f'  {problem}')
-    for finding in comparison.findings:
+    for finding in comparison.non_parity_problems:
         print(finding)
     for note in comparison.notes:
         print(f'note: {note}')
@@ -588,13 +588,13 @@ def _edit_document(edit: Edit) -> dict[str, str]:
 
 
 def _reference_document(
-    name: str, project: Project, baseline_name: str, scenarios: dict[str, ReferenceVerdicts]
+    name: str, project: Project, generated_from: str, scenarios: dict[str, ReferenceVerdicts]
 ) -> dict[str, object]:
     return {
         'schema': REFERENCE_SCHEMA,
         'project': name,
         'tag': project.tag,
-        'generated_from': baseline_name,
+        'generated_from': generated_from,
         'configuration': 'sequential, no cache, no batch',
         'runs': REFERENCE_RUNS,
         'edit': _edit_document(project.edit),
@@ -616,7 +616,7 @@ def _unreadable_reason(target: Path) -> str | None:
     return None
 
 
-def _regenerate_project(name: str, project: Project, sha: str, baseline_name: str, args: argparse.Namespace) -> int:
+def _regenerate_project(name: str, project: Project, sha: str, generated_from: str, args: argparse.Namespace) -> int:
     target = args.reference_dir / f'{name}.json'
     unreadable = _unreadable_reason(target)
     if unreadable is not None and not args.force:
@@ -629,7 +629,7 @@ def _regenerate_project(name: str, project: Project, sha: str, baseline_name: st
             name, 'edit_loop', _reference_runs(interpreter, work, project, checkout, edited=True)
         ),
     }
-    fresh = _reference_document(name, project, baseline_name, scenarios)
+    fresh = _reference_document(name, project, generated_from, scenarios)
     if unreadable is not None:
         print(f'{name}: the old reference was unreadable, so no differences could be listed: {unreadable}')
     elif target.is_file():
@@ -655,10 +655,10 @@ def _regenerate_project(name: str, project: Project, sha: str, baseline_name: st
 
 def _regenerate_command(args: argparse.Namespace) -> int:
     sha = resolve_ref(args.ref)
-    baseline_name = describe_commit(sha)
+    generated_from = describe_commit(sha)
     for name, project in _selected(load_corpus(args.corpus), args.project).items():
         with exclusive_use(name, project, sha, args.python):
-            code = _regenerate_project(name, project, sha, baseline_name, args)
+            code = _regenerate_project(name, project, sha, generated_from, args)
         if code != 0:
             return code
     return 0
@@ -692,7 +692,7 @@ def _parser() -> argparse.ArgumentParser:
     compare.add_argument('baseline', type=Path)
     compare.add_argument('candidate', type=Path)
     compare.add_argument(
-        '--allow-cross-machine', action='store_true', help='compare files from different machines or Pythons'
+        '--allow-different-environment', action='store_true', help='compare files from different machines or Pythons'
     )
     compare.add_argument(
         '--allow-different-args', action='store_true', help='compare files run with different gremlins arguments'

@@ -8,9 +8,9 @@ import sys
 
 import pytest
 
-_BENCHMARKS = str(Path(__file__).parents[2])  # the folder that holds the benchmarks package
-if _BENCHMARKS not in sys.path:
-    sys.path.insert(0, _BENCHMARKS)
+_REPO = str(Path(__file__).parents[2])  # the folder that holds the benchmarks package
+if _REPO not in sys.path:
+    sys.path.insert(0, _REPO)
 
 from benchmarks import score_core  # noqa: E402
 from benchmarks.score_core import (  # noqa: E402

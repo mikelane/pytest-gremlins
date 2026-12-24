@@ -9,9 +9,9 @@ import sys
 
 import pytest
 
-_BENCHMARKS = str(Path(__file__).parents[2])  # the folder that holds the benchmarks package
-if _BENCHMARKS not in sys.path:
-    sys.path.insert(0, _BENCHMARKS)
+_REPO = str(Path(__file__).parents[2])  # the folder that holds the benchmarks package
+if _REPO not in sys.path:
+    sys.path.insert(0, _REPO)
 
 from benchmarks.score_core import (  # noqa: E402
     EditError,
@@ -203,7 +203,10 @@ class DescribeCompareResults:
 
     def it_compares_across_machines_when_allowed(self) -> None:
         comparison = compare_results(
-            _doc(COLD, EDIT_SECONDS, node='ci-box'), _doc(COLD, EDIT_SECONDS), REFERENCES, allow_cross_machine=True
+            _doc(COLD, EDIT_SECONDS, node='ci-box'),
+            _doc(COLD, EDIT_SECONDS),
+            REFERENCES,
+            allow_different_environment=True,
         )
 
         assert comparison.refusal is None
@@ -224,7 +227,7 @@ class DescribeCompareResults:
     def it_keeps_the_work_failure_out_of_the_parity_rows(self) -> None:
         comparison = compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS, edit_tested=0), REFERENCES)
 
-        assert any('did no work' in finding for finding in comparison.findings)
+        assert any('did no work' in finding for finding in comparison.non_parity_problems)
         assert [row.parity_problems for row in comparison.rows] == [(), ()]
 
 
@@ -235,7 +238,7 @@ class DescribeAllowedCrossMachineComparison:
             _doc(COLD, EDIT_SECONDS, node='laptop'),
             _doc(COLD, EDIT_SECONDS, node='ci-runner'),
             REFERENCES,
-            allow_cross_machine=True,
+            allow_different_environment=True,
         )
 
         assert any('laptop' in note and 'ci-runner' in note and 'machine' in note for note in comparison.notes)
@@ -245,14 +248,14 @@ class DescribeAllowedCrossMachineComparison:
             _doc(COLD, EDIT_SECONDS, python='3.12.1'),
             _doc(COLD, EDIT_SECONDS, python='3.13.1'),
             REFERENCES,
-            allow_cross_machine=True,
+            allow_different_environment=True,
         )
 
         assert any('3.12.1' in note and '3.13.1' in note and 'Python' in note for note in comparison.notes)
 
     def it_adds_no_note_when_nothing_differs(self) -> None:
         comparison = compare_results(
-            _doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS), REFERENCES, allow_cross_machine=True
+            _doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS), REFERENCES, allow_different_environment=True
         )
 
         assert not any('machine' in note or 'Python' in note for note in comparison.notes)
@@ -284,7 +287,7 @@ class DescribeCorpusPins:
         changed = dataclasses.replace(EDIT, new='z')
         other = dataclasses.replace(_doc(COLD, EDIT_SECONDS), corpus={'proj': dataclasses.replace(PIN, edit=changed)})
 
-        comparison = compare_results(_doc(COLD, EDIT_SECONDS), other, REFERENCES, allow_cross_machine=True)
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), other, REFERENCES, allow_different_environment=True)
 
         assert comparison.refusal is not None
         assert 'edit' in comparison.refusal
@@ -293,7 +296,7 @@ class DescribeCorpusPins:
         drifted = dataclasses.replace(PIN, packages=('pytest==8.3.1', 'attrs==24.1.0'))
         other = dataclasses.replace(_doc(COLD, EDIT_SECONDS), corpus={'proj': drifted})
 
-        comparison = compare_results(_doc(COLD, EDIT_SECONDS), other, REFERENCES, allow_cross_machine=True)
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), other, REFERENCES, allow_different_environment=True)
 
         assert comparison.refusal is not None
         assert 'proj' in comparison.refusal
@@ -305,7 +308,7 @@ class DescribeCorpusPins:
         pinned, unpinned = _doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS, corpus={})
         baseline, candidate = (unpinned, pinned) if missing == 'baseline' else (pinned, unpinned)
 
-        comparison = compare_results(baseline, candidate, REFERENCES, allow_cross_machine=True)
+        comparison = compare_results(baseline, candidate, REFERENCES, allow_different_environment=True)
 
         assert comparison.refusal is not None
         assert f'the {missing} has no pin for proj' in comparison.refusal
@@ -334,7 +337,7 @@ class DescribeCorpusPins:
     def it_refuses_different_arguments_even_when_machines_may_differ(self) -> None:
         other = dataclasses.replace(_doc(COLD, EDIT_SECONDS), gremlins_args=('--gremlin-workers=2',))
 
-        comparison = compare_results(_doc(COLD, EDIT_SECONDS), other, REFERENCES, allow_cross_machine=True)
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), other, REFERENCES, allow_different_environment=True)
 
         assert comparison.refusal is not None
         assert 'gremlins arguments differ' in comparison.refusal
@@ -350,7 +353,7 @@ class DescribeColdRunsThatHitTheCache:
         comparison = compare_results(base, candidate, REFERENCES)
 
         assert not comparison.ok
-        assert any('proj cold run read 4 results from a cache' in finding for finding in comparison.findings)
+        assert any('proj cold run read 4 results from a cache' in finding for finding in comparison.non_parity_problems)
 
     def it_fails_a_baseline_cold_run_that_read_results_from_a_cache_and_names_the_baseline(self) -> None:
         comparison = compare_results(_doc(COLD, EDIT_SECONDS, cold_hits=3), _doc(COLD, EDIT_SECONDS), REFERENCES)
@@ -358,31 +361,33 @@ class DescribeColdRunsThatHitTheCache:
         assert not comparison.ok
         assert any(
             'baseline' in finding and 'proj cold run read 3 results from a cache' in finding
-            for finding in comparison.findings
+            for finding in comparison.non_parity_problems
         )
 
     def it_names_the_candidate_when_the_candidate_cold_run_hit_the_cache(self) -> None:
         comparison = compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS, cold_hits=3), REFERENCES)
 
-        assert any('candidate' in finding for finding in comparison.findings)
-        assert not any('baseline' in finding for finding in comparison.findings)
+        assert any('candidate' in finding for finding in comparison.non_parity_problems)
+        assert not any('baseline' in finding for finding in comparison.non_parity_problems)
 
     def it_fails_a_baseline_edit_loop_that_re_tested_nothing_and_names_the_baseline(self) -> None:
         comparison = compare_results(_doc(COLD, EDIT_SECONDS, edit_tested=0), _doc(COLD, EDIT_SECONDS), REFERENCES)
 
         assert not comparison.ok
-        assert any('baseline' in finding and 'edit_loop did no work' in finding for finding in comparison.findings)
+        assert any(
+            'baseline' in finding and 'edit_loop did no work' in finding for finding in comparison.non_parity_problems
+        )
 
     def it_checks_one_file_once_when_asked_not_to_check_the_baseline(self) -> None:
         warm = _doc(COLD, EDIT_SECONDS, cold_hits=3)
 
         comparison = compare_results(warm, warm, REFERENCES, check_baseline_work=False)
 
-        assert len(comparison.findings) == len(COLD)
-        assert not any('baseline' in finding for finding in comparison.findings)
+        assert len(comparison.non_parity_problems) == len(COLD)
+        assert not any('baseline' in finding for finding in comparison.non_parity_problems)
 
     def it_passes_cold_runs_with_no_cache_hits(self) -> None:
-        assert compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS), REFERENCES).findings == ()
+        assert compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS), REFERENCES).non_parity_problems == ()
 
 
 @pytest.mark.small
@@ -393,7 +398,7 @@ class DescribeProjectCoverage:
         comparison = compare_results(_doc(COLD, EDIT_SECONDS), empty, REFERENCES)
 
         assert not comparison.ok
-        assert any('proj' in finding and 'candidate' in finding for finding in comparison.findings)
+        assert any('proj' in finding and 'candidate' in finding for finding in comparison.non_parity_problems)
 
     def it_fails_when_the_two_files_share_no_project(self) -> None:
         other = _doc(COLD, EDIT_SECONDS)
@@ -402,7 +407,7 @@ class DescribeProjectCoverage:
         comparison = compare_results(_doc(COLD, EDIT_SECONDS), renamed, REFERENCES)
 
         assert not comparison.ok
-        assert any('no project is in both' in finding for finding in comparison.findings)
+        assert any('no project is in both' in finding for finding in comparison.non_parity_problems)
 
     def it_notes_a_project_only_the_candidate_has_and_still_passes(self) -> None:
         base = _doc(COLD, EDIT_SECONDS)

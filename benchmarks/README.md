@@ -96,7 +96,7 @@ change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results
   for example a tag, a commit count and a 12-character abbreviation), never the full hash.
 - **Noise**: `compare` calls a change faster or slower only when the medians differ by more than the larger of the two
   runs' ranges (max minus min). It refuses (exit 2) files from another machine or Python unless
-  `--allow-cross-machine` is given (the comparison then notes both machines or Python versions), and files run with
+  `--allow-different-environment` is given (the comparison then notes both machines or Python versions), and files run with
   different gremlins arguments unless `--allow-different-args` is given (the difference is then printed as a note). It
   always refuses files scored from a different project commit, a different edit or different installed packages (each
   score file records the venv's `uv pip freeze` without pytest-gremlins and the project itself, and the refusal names

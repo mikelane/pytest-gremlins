@@ -207,7 +207,7 @@ class Comparison:
 
     rows: tuple[ComparisonRow, ...] = ()
     problems: tuple[str, ...] = ()
-    findings: tuple[str, ...] = ()
+    non_parity_problems: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
     refusal: str | None = None
 
@@ -229,11 +229,11 @@ def _environment_differences(baseline: ScoreFile, candidate: ScoreFile) -> list[
     ]
 
 
-def _refusal(baseline: ScoreFile, candidate: ScoreFile) -> str | None:
+def _environment_refusal(baseline: ScoreFile, candidate: ScoreFile) -> str | None:
     for label, base, cand in _environment_differences(baseline, candidate)[:1]:
         return (
             f'refusing to compare: the baseline ran on {label} {base!r} and the candidate on '
-            f'{cand!r}; pass --allow-cross-machine to override'
+            f'{cand!r}; pass --allow-different-environment to override'
         )
     return None
 
@@ -330,7 +330,7 @@ def compare_results(
     candidate: ScoreFile,
     references: Mapping[str, Mapping[str, ReferenceVerdicts]],
     *,
-    allow_cross_machine: bool = False,
+    allow_different_environment: bool = False,
     allow_different_args: bool = False,
     check_baseline_work: bool = True,
 ) -> Comparison:
@@ -338,14 +338,14 @@ def compare_results(
 
     Parity is recomputed from the verdicts stored in each file, never read from a stored flag. A row whose
     candidate or baseline fails parity reports no speedup. Files from different machines or Pythons are refused
-    unless ``allow_cross_machine``, and files run with different gremlins arguments unless
+    unless ``allow_different_environment``, and files run with different gremlins arguments unless
     ``allow_different_args``. Each file's own work is checked (a cold run that read a cache, an edit loop that
     re-tested nothing) and a finding names its file; ``check_baseline_work=False`` skips the baseline, for scoring
     one file against itself.
     """
     refusal = _pin_refusal(baseline, candidate)
-    if refusal is None and not allow_cross_machine:
-        refusal = _refusal(baseline, candidate)
+    if refusal is None and not allow_different_environment:
+        refusal = _environment_refusal(baseline, candidate)
     if refusal is None and not allow_different_args:
         refusal = _arguments_refusal(baseline, candidate)
     if refusal is not None:
@@ -353,7 +353,7 @@ def compare_results(
     rows: list[ComparisonRow] = []
     problems: list[str] = []
     findings, notes = _coverage_findings(baseline, candidate)
-    if allow_cross_machine:
+    if allow_different_environment:
         notes.extend(
             f'compared across {label}s: the baseline ran on {base!r}, the candidate on {cand!r}'
             for label, base, cand in _environment_differences(baseline, candidate)
@@ -388,7 +388,9 @@ def compare_results(
                 )
             speedup = base_timing.median / cand_timing.median
             rows.append(ComparisonRow(project, scenario, base_timing, cand_timing, change, speedup))
-    return Comparison(rows=tuple(rows), problems=(*findings, *problems), findings=tuple(findings), notes=tuple(notes))
+    return Comparison(
+        rows=tuple(rows), problems=(*findings, *problems), non_parity_problems=tuple(findings), notes=tuple(notes)
+    )
 
 
 class EditError(Exception):
