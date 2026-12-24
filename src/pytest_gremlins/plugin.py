@@ -2099,12 +2099,13 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
     A string in a module-level ``pytest_plugins`` assignment names a module pytest imports, so it counts as an
     import, and so does a string literal passed to an import function (see ``_import_calls``). A file the walk
     cannot read or parse, or one that imports a name it computes, is recorded in
-    ``memo.files_with_computed_imports``. Parsing the raw bytes lets ``ast`` honor a BOM or a ``coding:`` declaration.
+    ``memo.files_with_computed_imports``; source nested too deeply raises ``RecursionError`` or ``MemoryError`` and
+    counts as unparsable. Parsing the raw bytes lets ``ast`` honor a BOM or a ``coding:`` declaration.
     """
     try:
         source = _file_bytes(path, memo)
         tree = ast.parse(source)
-    except (SyntaxError, OSError, ValueError):
+    except (SyntaxError, OSError, ValueError, RecursionError, MemoryError):
         memo.files_with_computed_imports.add(path)
         return set()
     named_modules, computes_a_name = _import_calls(tree, source)

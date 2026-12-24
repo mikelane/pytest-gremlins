@@ -322,3 +322,6 @@ class DescribeAFileThatWouldCrashTheWalk:
         _write(tmp_path, {'mod.py': source})
 
         assert _reach(tmp_path, 'mod.py') == {'mod.py'}
+
+    def it_records_a_file_too_deeply_nested_to_parse(self, tmp_path: Path) -> None:
+        assert _flags_a_computed_import(tmp_path, 'X = ' + '+'.join(['1'] * _DEEPER_THAN_THE_PARSER_GOES) + '\n')
