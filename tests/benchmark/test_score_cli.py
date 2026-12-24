@@ -101,6 +101,27 @@ def _result(path: Path, *, seconds: float = 10.0, verdicts: dict[str, str] | Non
 
 @pytest.mark.medium
 class DescribeCompareCommand:
+    @pytest.mark.parametrize('seconds', [0.0, -5.0])
+    def it_exits_two_for_a_score_file_with_an_impossible_time(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], seconds: float
+    ) -> None:
+        baseline, candidate = _result(tmp_path / 'a.json'), _result(tmp_path / 'b.json', seconds=seconds)
+
+        code = score.main(
+            [
+                'compare',
+                str(baseline),
+                str(candidate),
+                '--corpus',
+                str(_corpus(tmp_path)),
+                '--reference-dir',
+                str(_reference_dir(tmp_path)),
+            ]
+        )
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert 'expected a positive, finite number of seconds' in capsys.readouterr().err
+
     def it_reports_no_significant_change_for_two_identical_results(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:

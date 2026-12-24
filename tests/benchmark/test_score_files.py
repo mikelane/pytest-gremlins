@@ -114,6 +114,14 @@ class DescribeParseScoreFile:
         with pytest.raises(ScorerError, match='expected an object, got list'):
             parse_score_file([], 'a.json')
 
+    @pytest.mark.parametrize('seconds', [0, 0.0, -5.0, float('nan'), float('inf'), float('-inf')])
+    def it_rejects_seconds_that_are_not_a_positive_finite_time(self, seconds: float) -> None:
+        bad = {**RUN, 'seconds': seconds}
+        projects = {'proj': {'scenarios': {'cold': {'runs': [bad]}, 'edit_loop': {'runs': [RUN]}}}}
+
+        with pytest.raises(ScorerError, match=r'runs\[0\]\.seconds: expected a positive, finite number of seconds'):
+            parse_score_file({**SCORE, 'projects': projects}, 'a.json')
+
 
 @pytest.mark.small
 class DescribeParseReference:

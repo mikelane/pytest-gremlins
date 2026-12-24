@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import math
 from typing import TypeVar
 
 SCORE_SCHEMA = 3
@@ -145,6 +146,13 @@ def _number(obj: Mapping[str, object], key: str, where: str) -> float:
     return _typed(value, float, f'{where}.{key}', 'a number')
 
 
+def _seconds(obj: Mapping[str, object], key: str, where: str) -> float:
+    value = _number(obj, key, where)
+    if not math.isfinite(value) or value <= 0:
+        raise ScorerError(f'{where}.{key}: expected a positive, finite number of seconds, got {value}')
+    return value
+
+
 def _strings(
     obj: Mapping[str, object], key: str, where: str, *, default: tuple[str, ...] | None = None
 ) -> tuple[str, ...]:
@@ -190,7 +198,7 @@ def parse_corpus(document: object, where: str) -> dict[str, Project]:
 def _run(value: object, where: str) -> RunRecord:
     obj = as_object(value, where)
     return RunRecord(
-        seconds=_number(obj, 'seconds', where),
+        seconds=_seconds(obj, 'seconds', where),
         gremlins_tested=_whole(obj, 'gremlins_tested', where),
         cache_hits=_whole(obj, 'cache_hits', where) if 'cache_hits' in obj else 0,
         load_avg=_number(obj, 'load_avg', where) if 'load_avg' in obj else 0.0,
