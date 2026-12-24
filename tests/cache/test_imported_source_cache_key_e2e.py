@@ -220,3 +220,65 @@ class DescribeEditingAnImportedSourceFile:
         assert cold.survivors == ['a.py:5 > to >=']
         assert warm.survivors == ['a.py:5 > to <']
         assert warm.verdicts == uncached.verdicts
+
+
+_UNDER = 'def under(x):\n    return x < 5\n'
+_TEST_UNDER = 'from pkg.other import under\n\n\ndef test_under():\n    assert under(4) is True\n'
+_FLAT_PROJECT = {
+    'pkg/__init__.py': '',
+    'pkg/b.py': _LIMIT_30,
+    'pkg/a.py': _OVER,
+    'pkg/other.py': _UNDER,
+    'tests/test_a.py': _TEST_OVER,
+    'tests/test_other.py': _TEST_UNDER,
+}
+_SRC_PROJECT = {
+    'pytest.ini': '[pytest]\npythonpath = src\n',
+    'src/pkg/__init__.py': '',
+    'src/pkg/b.py': _LIMIT_30,
+    'src/pkg/a.py': _OVER,
+    'src/pkg/other.py': _UNDER,
+    'tests/test_a.py': _TEST_OVER,
+    'tests/test_other.py': _TEST_UNDER,
+}
+_LAYOUTS = [
+    pytest.param(_FLAT_PROJECT, 'pkg', id='a flat layout'),
+    pytest.param(_SRC_PROJECT, 'src/pkg', id='a src layout on the ini pythonpath'),
+]
+
+
+@pytest.mark.medium
+class DescribeAnEditNoGremlinDependsOn:
+    def it_serves_the_other_file_s_gremlins_from_the_cache(self, pytester_with_markers: pytest.Pytester) -> None:
+        write(pytester_with_markers, _FLAT_PROJECT)
+        run(pytester_with_markers, '--gremlin-targets=pkg')
+        write(pytester_with_markers, {'pkg/other.py': 'def under(x):\n    return x < 6\n'})
+
+        warm = run(pytester_with_markers, '--gremlin-targets=pkg')
+
+        assert (warm.hits, warm.misses) == (2, 2)
+
+
+@pytest.mark.medium
+class DescribeAnUnchangedProject:
+    @pytest.mark.parametrize(('files', 'targets'), _LAYOUTS)
+    def it_serves_every_gremlin_from_the_cache(
+        self, pytester_with_markers: pytest.Pytester, files: dict[str, str], targets: str
+    ) -> None:
+        write(pytester_with_markers, files)
+        cold = run(pytester_with_markers, f'--gremlin-targets={targets}')
+
+        warm = run(pytester_with_markers, f'--gremlin-targets={targets}')
+
+        assert (warm.hits, warm.misses) == (cold.misses, 0)
+
+    @pytest.mark.parametrize(('files', 'targets'), _LAYOUTS)
+    def it_serves_every_gremlin_from_a_cache_written_without_xdist_when_run_with_xdist(
+        self, pytester_with_markers: pytest.Pytester, files: dict[str, str], targets: str
+    ) -> None:
+        write(pytester_with_markers, files)
+        cold = run(pytester_with_markers, f'--gremlin-targets={targets}')
+
+        warm = run(pytester_with_markers, f'--gremlin-targets={targets}', '-n', '2')
+
+        assert (warm.hits, warm.misses) == (cold.misses, 0)
