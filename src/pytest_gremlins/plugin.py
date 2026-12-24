@@ -131,7 +131,10 @@ from pytest_gremlins.operators.entry_points import (
     load_entry_point_operators,
 )
 from pytest_gremlins.operators.registry import GremlinOperatorWarning
-from pytest_gremlins.parallel import fork_server
+from pytest_gremlins.parallel import (
+    duration_hints,
+    fork_server,
+)
 from pytest_gremlins.parallel.aggregator import ResultAggregator
 from pytest_gremlins.parallel.batch_executor import (
     BatchExecutor,
@@ -5554,6 +5557,8 @@ def _run_parallel_mutation_testing(  # pragma: no cover
     if not uncached_gremlins:
         return cached_results
 
+    hints = _DurationHints.for_session(gremlins, gremlin_session, rootdir)
+
     # Run uncached gremlins in parallel
     aggregator = ResultAggregator(total_gremlins=len(uncached_gremlins))
 
@@ -5577,7 +5582,7 @@ def _run_parallel_mutation_testing(  # pragma: no cover
     ) as pool:
         # Submit all gremlins
         futures = {}
-        for gremlin in uncached_gremlins:
+        for gremlin in hints.submission_order(uncached_gremlins):
             selected_tests = gremlin_tests[gremlin.gremlin_id]
 
             try:
@@ -5630,8 +5635,42 @@ def _run_parallel_mutation_testing(  # pragma: no cover
     results.extend(
         _confirm_and_cache_pooled_results(unconfirmed, test_commands, gremlin_session, rootdir, early_cached_ids)
     )
+    hints.record(unconfirmed)
 
     return results
+
+
+@dataclass(frozen=True)
+class _DurationHints:
+    """The duration hints of a cached pooled run: they order submission and are rewritten after the run.
+
+    With the cache off, ``path`` is ``None``: the order is today's and nothing is written.
+    """
+
+    path: Path | None
+    identities: Mapping[str, str]
+    previous: Mapping[str, float]
+
+    @classmethod
+    def for_session(cls, gremlins: Sequence[Gremlin], gremlin_session: GremlinSession, rootdir: Path) -> _DurationHints:
+        if not gremlin_session.cache_enabled or gremlin_session.cache is None:
+            return cls(None, {}, {})
+        path = rootdir / '.gremlins_cache' / duration_hints.HINTS_FILE_NAME
+        return cls(path, duration_hints.gremlin_identities(gremlins), duration_hints.load_hints(path))
+
+    def submission_order(self, gremlins: Sequence[Gremlin]) -> list[Gremlin]:
+        return duration_hints.order_by_hints(gremlins, self.identities, self.previous)
+
+    def record(self, ran: Sequence[GremlinResult]) -> None:
+        """Save the durations of gremlins whose tests ran; crashed or unlaunched workers are left out."""
+        if self.path is None:
+            return
+        seconds = {
+            result.gremlin.gremlin_id: result.execution_time_ms / 1000
+            for result in ran
+            if result.execution_time_ms is not None
+        }
+        duration_hints.save_hints(self.path, self.previous, self.identities, seconds)
 
 
 def _collect_one_result(
