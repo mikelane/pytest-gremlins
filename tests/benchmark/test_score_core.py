@@ -27,7 +27,7 @@ def _entry(
     path: str, line: int, status: str, description: str = '< to <=', operator: str = 'comparison'
 ) -> dict[str, object]:
     return {
-        'file_path': f'/project/{path}',
+        'file_path': f'{ROOT.as_posix()}/{path}',
         'line_number': line,
         'operator': operator,
         'description': description,

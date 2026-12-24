@@ -160,6 +160,9 @@ to 28.1 s.
   gremlin differs from the unedited tree. It cannot detect stale cached results for gremlins in files that import
   the edited file (#1302). The attrs edit will have to cover that.
 - Reference generation runs the project sequentially six times, so it is slow; do it deliberately.
+- `prepare`, `run` and `regenerate` are POSIX only (they use `flock`, `venv/bin/python` and process groups). On
+  Windows they exit 2 and say so. `compare` and the parity logic work everywhere, so a score file made on macOS
+  or Linux can be compared on Windows.
 
 ## Configurations Tested
 

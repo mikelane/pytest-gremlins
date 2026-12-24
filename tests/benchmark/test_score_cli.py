@@ -5,12 +5,13 @@ The slow parts (cloning, venvs, real pytest-gremlins runs) are replaced by a fak
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
-import fcntl
 import json
 import os
 from pathlib import Path
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -29,6 +30,10 @@ from benchmarks.score_files import (  # noqa: E402
     Project,
     RunRecord,
     ScorerError,
+)
+
+posix_only = pytest.mark.skipif(
+    sys.platform == 'win32', reason='the scorer needs POSIX: flock, venv/bin/python and process groups'
 )
 
 VERDICTS = {'a.py:1 comparison: < to <=': 'zapped', 'a.py:2 return: return value to None': 'survived'}
@@ -302,6 +307,7 @@ class _FakeRuns:
         return RunRecord(1.0, tested, 0, 0.5, self.verdicts)
 
 
+@posix_only
 @pytest.mark.medium
 class DescribeRunCommand:
     def it_writes_a_result_with_both_scenarios_and_exits_zero_when_parity_holds(
@@ -361,6 +367,7 @@ class DescribeRunCommand:
         assert 'missing: a.py:2 return: return value to None' in capsys.readouterr().out
 
 
+@posix_only
 @pytest.mark.medium
 class DescribeRegenerateCommand:
     def it_refuses_to_overwrite_without_force_and_prints_the_per_gremlin_diff(
@@ -458,6 +465,7 @@ class DescribeRegenerateCommand:
 
 @pytest.mark.medium
 class DescribeCannotRunExitCodes:
+    @posix_only
     def it_exits_two_when_the_manifest_edit_does_not_apply(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -475,6 +483,7 @@ class DescribeCannotRunExitCodes:
         assert code == score.EXIT_CANNOT_RUN
         assert 'the edit text was not found' in capsys.readouterr().err
 
+    @posix_only
     def it_exits_two_when_the_reference_runs_disagree_too_much(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -493,6 +502,7 @@ class DescribeCannotRunExitCodes:
         assert 'unstable' in capsys.readouterr().err
 
     @pytest.mark.parametrize('repeats', ['0', '-2'])
+    @posix_only
     def it_rejects_repeats_below_one_before_running_anything(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], repeats: str
     ) -> None:
@@ -711,6 +721,7 @@ class DescribeProjectEnvironment:
 
         assert environment['PYTEST_ADDOPTS'] == '--hypothesis-seed=0'
 
+    @posix_only
     def it_refuses_a_cached_run_whose_output_has_no_cache_line(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -725,6 +736,7 @@ class DescribeProjectEnvironment:
         with pytest.raises(score.ScorerError, match='no "Cache:" line'):
             score.run_gremlins(Path('python'), tmp_path, _project(), ['--gremlin-cache'])
 
+    @posix_only
     def it_counts_every_gremlin_as_tested_for_an_uncached_run(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -738,6 +750,7 @@ class DescribeProjectEnvironment:
 
         assert score.run_gremlins(Path('python'), tmp_path, _project(), []).gremlins_tested == 0
 
+    @posix_only
     def it_reaches_the_gremlins_subprocess(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         seen: dict[str, object] = {}
 
@@ -755,6 +768,7 @@ class DescribeProjectEnvironment:
         assert seen['MARK'] == 'seen'
 
 
+@posix_only
 @pytest.mark.medium
 class DescribeRunGremlinsTimeout:
     """A run that outlasts its limit, or is interrupted, must not leave its process tree running."""
@@ -801,6 +815,7 @@ class DescribeRunGremlinsTimeout:
         assert not self._is_running(pidfile)
 
 
+@posix_only
 @pytest.mark.medium
 class DescribeUnexpectedFailures:
     def _main_with_handler_raising(self, monkeypatch: pytest.MonkeyPatch, error: BaseException, tmp_path: Path) -> int:
@@ -827,6 +842,41 @@ class DescribeUnexpectedFailures:
         assert capsys.readouterr().err.strip() == 'score.py: interrupted'
 
 
+_HOLD_LOCK = (
+    'import sys, time\n'
+    'from benchmarks import score\n'
+    'from benchmarks.score_files import Edit, Project\n'
+    "project = Project(url='u', tag='v1', commit='c', requirements=(), gremlin_targets='t', pytest_args=(),\n"
+    "                  timeout_seconds=1, env={}, edit=Edit('a.py', 'x', 'y', 'd'), holdout=False)\n"
+    "with score.exclusive_use('proj', project, 'f' * 40, '3.13'):\n"
+    "    print('held', flush=True)\n"
+    '    time.sleep(60)\n'
+)
+
+
+def _lock() -> contextlib.AbstractContextManager[None]:
+    return score.exclusive_use('proj', _project(), 'f' * 40, '3.13')
+
+
+def _hold_lock_in_another_process(tmp_path: Path) -> subprocess.Popen[str]:
+    """Start a real second process that takes the lock and holds it; return once it says it has it."""
+    environment = {**os.environ, 'PYTEST_GREMLINS_SCORER_CACHE': str(tmp_path / 'scorer-cache'), 'PYTHONPATH': _REPO}
+    holder = subprocess.Popen(
+        [sys.executable, '-c', _HOLD_LOCK], env=environment, stdout=subprocess.PIPE, text=True, cwd=_REPO
+    )
+    assert holder.stdout is not None
+    assert holder.stdout.readline().strip() == 'held'
+    return holder
+
+
+def _kill(holder: subprocess.Popen[str]) -> None:
+    holder.kill()
+    holder.wait()
+    if holder.stdout is not None:
+        holder.stdout.close()
+
+
+@posix_only
 @pytest.mark.medium
 class DescribeExclusiveUse:
     def it_refuses_a_second_holder_at_once_and_names_the_lock(self) -> None:
@@ -872,13 +922,20 @@ class DescribeExclusiveUse:
         assert code == score.EXIT_CANNOT_RUN
         assert 'another scorer holds' in capsys.readouterr().err
 
-    def it_leaves_no_stale_lock_when_the_holder_dies(self, tmp_path: Path) -> None:
-        with score.exclusive_use('proj', _project(), 'f' * 40, '3.13'):
-            pass
-        lock_file = next((tmp_path / 'scorer-cache' / 'locks').iterdir())
+    def it_refuses_while_another_process_holds_the_lock(self, tmp_path: Path) -> None:
+        holder = _hold_lock_in_another_process(tmp_path)
+        try:
+            with pytest.raises(score.ScorerError, match='another scorer holds'), _lock():
+                pass
+        finally:
+            _kill(holder)
 
-        with lock_file.open('a', encoding='utf-8') as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    def it_is_free_again_after_the_holder_is_killed(self, tmp_path: Path) -> None:
+        holder = _hold_lock_in_another_process(tmp_path)
+        _kill(holder)
+
+        with _lock():
+            pass
 
 
 TRUNCATED = '{"project": "proj", "tag": "v1"'
@@ -895,6 +952,7 @@ def _reference_with(tmp_path: Path, text: str) -> Path:
     return directory
 
 
+@posix_only
 @pytest.mark.medium
 class DescribeRegenerateOverAnUnreadableReference:
     @pytest.mark.parametrize('existing', [TRUNCATED, EMPTY_REFERENCE], ids=['truncated', 'no-gremlins'])
@@ -946,6 +1004,7 @@ class DescribeAtomicWrites:
 
         assert list(tmp_path.iterdir()) == []
 
+    @posix_only
     def it_leaves_the_old_reference_whole_when_the_replace_fails(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -965,6 +1024,7 @@ class DescribeAtomicWrites:
         assert (directory / 'proj.json').read_text(encoding='utf-8') == before
         assert [path.name for path in directory.iterdir()] == ['proj.json']
 
+    @posix_only
     def it_leaves_no_partial_score_file_when_the_replace_fails(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
