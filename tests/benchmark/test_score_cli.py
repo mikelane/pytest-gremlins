@@ -506,6 +506,33 @@ class DescribeProjectEnvironment:
 
         assert environment['PYTEST_ADDOPTS'] == '--hypothesis-seed=0'
 
+    def it_refuses_a_cached_run_whose_output_has_no_cache_line(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def fake_subprocess_run(_command: list[str], **_rest: object) -> SimpleNamespace:
+            report = tmp_path / score.REPORT_PATH
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text(json.dumps({'results': []}), encoding='utf-8')
+            return SimpleNamespace(returncode=0, stdout='no cache line here')
+
+        monkeypatch.setattr(score.subprocess, 'run', fake_subprocess_run)
+
+        with pytest.raises(score.ScorerError, match='no "Cache:" line'):
+            score.run_gremlins(Path('python'), tmp_path, _project(), ['--gremlin-cache'])
+
+    def it_counts_every_gremlin_as_tested_for_an_uncached_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def fake_subprocess_run(_command: list[str], **_rest: object) -> SimpleNamespace:
+            report = tmp_path / score.REPORT_PATH
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text(json.dumps({'results': []}), encoding='utf-8')
+            return SimpleNamespace(returncode=0, stdout='')
+
+        monkeypatch.setattr(score.subprocess, 'run', fake_subprocess_run)
+
+        assert score.run_gremlins(Path('python'), tmp_path, _project(), []).gremlins_tested == 0
+
     def it_reaches_the_gremlins_subprocess(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         seen: dict[str, object] = {}
 

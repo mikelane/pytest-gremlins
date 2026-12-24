@@ -261,6 +261,11 @@ def run_gremlins(interpreter: Path, work: Path, project: Project, gremlins_args:
     report = as_object(_read_json(report_file), str(report_file))
     verdicts = verdicts_from_report(report, work)
     cache = CACHE_SUMMARY.search(completed.stdout)
+    if cache is None and '--gremlin-cache' in gremlins_args:
+        raise ScorerError(
+            f'--gremlin-cache is set but the run printed no "Cache:" line, so what was re-tested is unknown:\n'
+            f'{completed.stdout[-2000:]}'
+        )
     return RunRecord(
         seconds=seconds,
         gremlins_tested=int(cache.group(2)) if cache else len(verdicts),
@@ -412,6 +417,8 @@ def _run_command(args: argparse.Namespace) -> int:
     for finding in comparison.findings:
         print(finding)
         ok = False
+    for note in comparison.notes:
+        print(f'note: {note}')
     return 0 if ok else EXIT_FAILED
 
 

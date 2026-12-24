@@ -255,14 +255,20 @@ def _coverage_findings(baseline: ScoreFile, candidate: ScoreFile) -> tuple[list[
     return findings, notes
 
 
-def _work_problems(candidate: ScoreFile, project: str) -> list[str]:
-    cold_tested = max(run.gremlins_tested for run in candidate.projects[project]['cold'])
+def _work_findings(candidate: ScoreFile, project: str) -> list[str]:
     return [
-        f'{project} edit_loop did no work: it re-tested {run.gremlins_tested} gremlins '
-        f'(a cold run tests {cold_tested}; it must be above 0 and below that)'
+        f'{project} edit_loop did no work: it re-tested 0 gremlins, so its timing measured nothing'
         for run in candidate.projects[project]['edit_loop']
-        if not 0 < run.gremlins_tested < cold_tested
+        if run.gremlins_tested == 0
     ]
+
+
+def _reuse_notes(candidate: ScoreFile, project: str) -> list[str]:
+    cold_tested = max(run.gremlins_tested for run in candidate.projects[project]['cold'])
+    full = sorted(
+        {run.gremlins_tested for run in candidate.projects[project]['edit_loop'] if run.gremlins_tested >= cold_tested}
+    )
+    return [f'{project} edit_loop: re-tested {tested} of {cold_tested} (nothing reused)' for tested in full]
 
 
 def compare_results(
@@ -289,7 +295,8 @@ def compare_results(
     if baseline.gremlins_args != candidate.gremlins_args:
         notes.append(f'gremlins arguments differ: {baseline.gremlins_args} vs {candidate.gremlins_args}')
     for project in sorted(baseline.projects.keys() & candidate.projects.keys()):
-        findings.extend(_work_problems(candidate, project))
+        findings.extend(_work_findings(candidate, project))
+        notes.extend(_reuse_notes(candidate, project))
         for scenario in SCENARIOS:
             base_runs, cand_runs = baseline.projects[project][scenario], candidate.projects[project][scenario]
             reference = references[project][scenario]

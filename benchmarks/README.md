@@ -82,7 +82,10 @@ change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results
 (ignored by git).
 
 - **cold**: a fresh copy of the pinned tree, no `.gremlins_cache`, a full run.
-- **edit loop**: the cache the cold run left, then the manifest's one-line edit, then a re-run.
+- **edit loop**: the cache the cold run left, then the manifest's one-line edit, then a re-run. It fails only when the
+  re-run re-tested 0 gremlins, because then it timed nothing. Re-testing every gremlin is legitimate when every test
+  file imports the edited module, so it passes, and `run` and `compare` print it plainly, for example "re-tested 276
+  of 276 (nothing reused)".
 - **Parity**: every run's verdicts are compared with the reference: cold against a reference of the unedited tree,
   edit loop against a reference of the *edited* tree, each made sequentially, uncached and unbatched, three runs, with
   disagreeing gremlins marked `unstable`. A changed, missing or extra gremlin fails the score. Gremlins are keyed by
@@ -94,7 +97,8 @@ change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results
   verdict. `compare` recomputes parity from the stored verdicts, so editing a result file does not help.
 - **gremlins re-tested**: the report holds no count of child test executions and does not mark cached results, so the
   scorer reports the cache misses of the run's `Cache:` line instead: how many gremlins were sent to child test runs.
-  It is not a count of test executions.
+  It is not a count of test executions. A run with `--gremlin-cache` that prints no `Cache:` line is an error, not a
+  full re-test.
 - **Environment**: the same command must score the same in any shell, so the scorer drops these inherited variables
   before it runs pytest-gremlins: every `PYTEST_*`, `COVERAGE_*`, `GREMLIN_*` and `HYPOTHESIS_*` variable, `ACTIVE_GREMLIN`,
   the colour switches `PY_COLORS`, `NO_COLOR` and `FORCE_COLOR`, and the interpreter variables `PYTHONPATH`,
@@ -117,6 +121,10 @@ suggests it did not matter.
 | ---------- | --------- | --------------------- | --------------------- | ------------------ |
 | cachetools | cold      | 30.8 s (0.5 s)        | 31.0 s (0.9 s)        | 275 of 275         |
 | cachetools | edit loop | 18.3 s (0.3 s)        | 18.4 s (1.2 s)        | 184 of 276         |
+
+The 184 of 276 on main is partly the #1302 bug (stale warm-cache verdicts when an imported file changes), so main's
+18.3 s edit loop is not a fair target once #1302 lands: a correct import-aware cache re-tests all 276 here (32.6 s
+on #1302's head, one repeat).
 
 `compare` of the two runs reports "no significant change" for both scenarios. With every test call delayed by 5 ms
 (a test-only plugin, not shipped), `compare` reports "significantly slower": cold 30.8 s to 40.0 s, edit loop 18.3 s

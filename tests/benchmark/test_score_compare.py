@@ -199,10 +199,16 @@ class DescribeCompareResults:
         assert not comparison.ok
         assert any('edit_loop' in problem and 'did no work' in problem for problem in comparison.problems)
 
-    def it_fails_an_edit_loop_that_retested_as_much_as_the_cold_run(self) -> None:
+    def it_passes_an_edit_loop_that_retested_everything_and_says_nothing_was_reused(self) -> None:
         comparison = compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS, edit_tested=3), REFERENCES)
 
-        assert not comparison.ok
+        assert comparison.ok
+        assert any('re-tested 3 of 3 (nothing reused)' in note for note in comparison.notes)
+
+    def it_keeps_the_work_failure_out_of_the_parity_rows(self) -> None:
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS, edit_tested=0), REFERENCES)
+
+        assert any('did no work' in finding for finding in comparison.findings)
 
 
 @pytest.mark.small
