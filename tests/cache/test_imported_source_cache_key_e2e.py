@@ -303,3 +303,92 @@ class DescribeAnUnchangedProject:
         warm = run(pytester_with_markers, f'--gremlin-targets={targets}', '-n', '2')
 
         assert (warm.hits, warm.misses) == (cold.misses, 0)
+
+
+_SITE_CUSTOMIZE = 'import site\n\nsite.addsitedir({site_dir!r})\n'
+_EDITABLE_FINDER = """
+from importlib.machinery import PathFinder
+import sys
+
+
+class _EditableFinder:
+    @classmethod
+    def find_spec(cls, fullname, path=None, target=None):
+        if fullname == 'pkg':
+            return PathFinder.find_spec(fullname, [{src!r}])
+        return None
+
+
+def install():
+    sys.meta_path.append(_EditableFinder)
+"""
+_TEST_OVER_THE_LIMIT_IT_IMPORTS = """
+from pkg import b
+from pkg.a import over
+
+
+def test_not_over():
+    assert over(20, b.limit()) is False
+"""
+_EDITABLE_PROJECT = {
+    'src/pkg/__init__.py': '',
+    'src/pkg/b.py': _LIMIT_30,
+    'src/pkg/a.py': 'def over(x, limit):\n    return x > limit\n',
+    'tests/test_a.py': _TEST_OVER_THE_LIMIT_IT_IMPORTS,
+}
+
+
+def _install_editable(project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, pth_line: str) -> None:
+    """Put ``src`` on the import path the way an editable install does: a ``.pth`` file in a site directory."""
+    site_dir = project.path.parent / f'{project.path.name}-editable-site'
+    startup_dir = project.path.parent / f'{project.path.name}-editable-startup'
+    site_dir.mkdir()
+    startup_dir.mkdir()
+    (site_dir / '_editable_pkg.pth').write_text(pth_line, encoding='utf-8')
+    (site_dir / '_editable_finder.py').write_text(
+        _EDITABLE_FINDER.format(src=str(project.path / 'src')), encoding='utf-8'
+    )
+    (startup_dir / 'sitecustomize.py').write_text(_SITE_CUSTOMIZE.format(site_dir=str(site_dir)), encoding='utf-8')
+    monkeypatch.setenv('PYTHONPATH', str(startup_dir))
+
+
+@pytest.mark.medium
+class DescribeASrcLayoutThroughAnEditableInstall:
+    @pytest.mark.parametrize(
+        'pth_line',
+        [
+            pytest.param('{src}\n', id='a path entry'),
+            pytest.param('import _editable_finder; _editable_finder.install()\n', id='a finder'),
+        ],
+    )
+    def it_reports_the_verdicts_of_a_run_without_the_cache(
+        self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, pth_line: str
+    ) -> None:
+        write(pytester_with_markers, _EDITABLE_PROJECT)
+        _install_editable(pytester_with_markers, monkeypatch, pth_line.format(src=pytester_with_markers.path / 'src'))
+        cold = run(pytester_with_markers, '--gremlin-targets=src/pkg/a.py')
+        write(pytester_with_markers, {'src/pkg/b.py': _LIMIT_20})
+
+        warm = run(pytester_with_markers, '--gremlin-targets=src/pkg/a.py')
+        uncached = run(pytester_with_markers, '--gremlin-targets=src/pkg/a.py', cache=False)
+
+        assert cold.verdicts != uncached.verdicts
+        assert warm.verdicts == uncached.verdicts
+
+    @pytest.mark.parametrize(
+        'pth_line',
+        [
+            pytest.param('{src}\n', id='a path entry'),
+            pytest.param('import _editable_finder; _editable_finder.install()\n', id='a finder'),
+        ],
+    )
+    def it_serves_every_gremlin_from_a_cache_written_without_xdist_when_run_with_xdist(
+        self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, pth_line: str
+    ) -> None:
+        write(pytester_with_markers, _EDITABLE_PROJECT)
+        _install_editable(pytester_with_markers, monkeypatch, pth_line.format(src=pytester_with_markers.path / 'src'))
+        cold = run(pytester_with_markers, '--gremlin-targets=src/pkg/a.py')
+
+        warm = run(pytester_with_markers, '--gremlin-targets=src/pkg/a.py', '-n', '2')
+
+        assert (warm.hits, warm.misses) == (cold.misses, 0)

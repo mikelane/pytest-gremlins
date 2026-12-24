@@ -40,6 +40,7 @@ class _FakeConfig:
         self.rootpath = tmp_path
         self.invocation_params = _FakeInvocationParams(tmp_path / 'invoked')
         self.known_args_namespace = _FakeKnownArgs(confcutdir)
+        self.stash = pytest.Stash()
 
     def getini(self, name: str) -> object:
         return self._ini[name]
@@ -97,6 +98,15 @@ class DescribePythonpathEntriesReading:
         config = _config(tmp_path, {'pythonpath': ['src', 'lib']})
 
         assert plugin._pythonpath_entries(_session(), config) == (tmp_path / 'src', tmp_path / 'lib')
+
+    def it_adds_each_configure_time_import_path_entry_under_the_rootdir(self, tmp_path: Path) -> None:
+        config = _config(tmp_path, {'pythonpath': ['src']})
+        config.stash[plugin._configured_import_path_key] = (str(tmp_path / 'lib'), str(tmp_path.parent), '')
+
+        entries = plugin._pythonpath_entries(_session(), config)
+
+        assert entries[:2] == (tmp_path / 'src', tmp_path / 'lib')
+        assert tmp_path.parent not in entries
 
     @pytest.mark.parametrize('configured', [None, 'src', 5])
     def it_returns_no_entries_when_the_ini_value_is_not_a_list(self, tmp_path: Path, configured: object) -> None:

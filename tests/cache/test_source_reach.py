@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from importlib.machinery import (
+    ModuleSpec,
+    PathFinder,
+)
 from pathlib import Path
 
 import pytest
@@ -183,3 +187,70 @@ class DescribeImportsTheWalkCannotName:
         plugin._hash_sources_and_tests_for_cache(session, {}, tmp_path)
 
         assert session.test_hashes['tests/test_dynamic.py'] != before['tests/test_dynamic.py']
+
+
+class _MappingFinder:
+    """A finder like a setuptools editable install's: it maps one top-level name to a directory."""
+
+    def __init__(self, name: str, directory: Path) -> None:
+        self._name = name
+        self._directory = directory
+
+    def find_spec(self, fullname: str, *_: object) -> ModuleSpec | None:
+        return PathFinder.find_spec(fullname, [str(self._directory)]) if fullname == self._name else None
+
+
+class _BrokenFinder:
+    def find_spec(self, fullname: str, *_: object) -> ModuleSpec | None:
+        raise RuntimeError(fullname)
+
+
+@pytest.mark.medium
+class DescribeAnEditableInstallFinder:
+    @pytest.mark.parametrize(
+        ('files', 'name', 'test_source', 'reached'),
+        [
+            pytest.param(
+                {'src/pkg/__init__.py': '', 'src/pkg/b.py': ''},
+                'pkg',
+                'from pkg import b\n',
+                'src/pkg/b.py',
+                id='a package',
+            ),
+            pytest.param({'src/b.py': ''}, 'b', 'import b\n', 'src/b.py', id='a module'),
+        ],
+    )
+    def it_resolves_a_top_level_name_where_the_finder_places_it(
+        self, tmp_path: Path, files: dict[str, str], name: str, test_source: str, reached: str
+    ) -> None:
+        _write(tmp_path, {**files, 'tests/test_x.py': test_source})
+        memo = plugin._KeyMemo(import_finders=(_MappingFinder(name, tmp_path / 'src'),))
+
+        found = plugin._project_reach(tmp_path, [tmp_path / 'tests' / 'test_x.py'], memo)
+
+        assert tmp_path / reached in found
+
+    def it_ignores_a_finder_that_raises(self, tmp_path: Path) -> None:
+        _write(tmp_path, {'tests/test_x.py': 'import b\n'})
+        memo = plugin._KeyMemo(import_finders=(_BrokenFinder(),))
+
+        found = plugin._project_reach(tmp_path, [tmp_path / 'tests' / 'test_x.py'], memo)
+
+        assert found == {tmp_path / 'tests' / 'test_x.py'}
+
+    def it_ignores_a_place_outside_rootdir(self, tmp_path: Path) -> None:
+        _write(tmp_path, {'outside/b.py': '', 'root/tests/test_x.py': 'import b\n'})
+        memo = plugin._KeyMemo(import_finders=(_MappingFinder('b', tmp_path / 'outside'),))
+        test_file = tmp_path / 'root' / 'tests' / 'test_x.py'
+
+        assert plugin._project_reach(tmp_path / 'root', [test_file], memo) == {test_file}
+
+    @pytest.mark.parametrize(
+        ('finder', 'kept'),
+        [
+            pytest.param(PathFinder, False, id='the standard path finder'),
+            pytest.param(_MappingFinder('pkg', Path()), True, id='an editable install finder'),
+        ],
+    )
+    def it_keeps_only_the_finders_an_install_added(self, finder: object, kept: bool) -> None:
+        assert (finder in plugin._finders_an_install_added((finder,))) is kept

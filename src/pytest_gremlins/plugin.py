@@ -23,6 +23,7 @@ import difflib
 from enum import Enum
 import fnmatch
 import functools
+import importlib.machinery
 import importlib.util
 import inspect
 from itertools import pairwise
@@ -484,6 +485,10 @@ class GremlinSession:
 
 _gremlin_session: GremlinSession | None = None
 _displaced_session_key = pytest.StashKey[GremlinSession | None]()
+# sys.path as pytest_configure sees it: the same in an xdist controller and a plain run, before collection
+# inserts test directories (#1302).
+_configured_import_path_key = pytest.StashKey[tuple[str, ...]]()
+_configured_import_finders_key = pytest.StashKey[tuple[object, ...]]()
 _own_session_key = pytest.StashKey[GremlinSession]()
 _notice_handler_key = pytest.StashKey[TerminalNoticeHandler]()
 _configured_configs: list[pytest.Config] = []
@@ -1260,6 +1265,8 @@ def pytest_configure(config: pytest.Config) -> None:
     3. Built-in defaults (all operators, src/ directory, console report, batch-size 10)
     """
     config.stash[_displaced_session_key] = _get_session()
+    config.stash[_configured_import_path_key] = tuple(sys.path)
+    config.stash[_configured_import_finders_key] = tuple(sys.meta_path)
     _configured_configs.append(config)
     _install_session(config, GremlinSession(enabled=False))
     config.pluginmanager.register(_BaselineRecorder(config))
@@ -1573,6 +1580,7 @@ def pytest_collection_finish(session: pytest.Session) -> None:
         rootdir,
         _test_file_patterns(gremlin_session, session.config),
         _pythonpath_entries(gremlin_session, session.config),
+        import_finders=_editable_install_finders(gremlin_session, session.config),
     )
 
     if gremlin_session.xdist_active and not session.items:
@@ -1601,6 +1609,8 @@ def _hash_sources_and_tests_for_cache(
     rootdir: Path,
     test_file_patterns: tuple[str, ...] = DEFAULT_TEST_FILE_PATTERNS,
     pythonpath: tuple[Path, ...] = (),
+    *,
+    import_finders: tuple[object, ...] = (),
 ) -> None:
     """Record content hashes of the source and test files that key the incremental cache.
 
@@ -1608,13 +1618,16 @@ def _hash_sources_and_tests_for_cache(
     Test hashes are keyed by the file part of the normalized node ids, so a test binds to its own file's
     hash by exact lookup and the keys are the same with or without xdist. ``test_file_patterns`` are the
     ``python_files`` globs that tell a test file from a helper; ``pythonpath`` holds the directories the ini
-    ``pythonpath`` setting puts on ``sys.path``, where an import can resolve.
+    ``pythonpath`` setting puts on ``sys.path``, where an import can resolve; ``import_finders`` are the
+    ``sys.meta_path`` finders an editable install added, asked where a top-level module lives.
     """
     if not gremlin_session.cache_enabled:
         return
     hasher = ContentHasher()
     test_files = {node_id.split('::')[0] for node_id in gremlin_session.test_node_ids}
-    memo = _KeyMemo(pythonpath=tuple(Path(os.path.normpath(entry)) for entry in pythonpath))
+    memo = _KeyMemo(
+        pythonpath=tuple(Path(os.path.normpath(entry)) for entry in pythonpath), import_finders=import_finders
+    )
     # A file part pytest left empty (a test outside rootdir) cannot say which file the test lives in.
     hashed_test_files = [test_file for test_file in test_files if test_file and (rootdir / test_file).is_file()]
     for test_file in hashed_test_files:
@@ -1697,13 +1710,41 @@ def _test_file_patterns(gremlin_session: GremlinSession, config: pytest.Config) 
 
 
 def _pythonpath_entries(gremlin_session: GremlinSession, config: pytest.Config) -> tuple[Path, ...]:
-    """Return the ini ``pythonpath`` directories, resolved against rootdir; only the cache key needs them."""
+    """Return the directories under rootdir an import can resolve in; only the cache key needs them.
+
+    These are the ini ``pythonpath`` entries and every ``sys.path`` entry under rootdir when pytest was configured,
+    which holds ``PYTHONPATH`` and the directories a path-style editable install's ``.pth`` file adds (#1302).
+    """
     if not gremlin_session.cache_enabled:
         return ()
     entries = config.getini('pythonpath')
-    if not isinstance(entries, list):
+    ini_entries = [config.rootpath / str(entry) for entry in entries] if isinstance(entries, list) else []
+    import_path = [Path(entry or os.curdir).absolute() for entry in config.stash.get(_configured_import_path_key, ())]
+    under_rootdir = [entry for entry in import_path if entry.is_relative_to(config.rootpath)]
+    return tuple(dict.fromkeys([*ini_entries, *under_rootdir]))
+
+
+_STANDARD_FINDER_MODULES = ('_frozen_importlib', 'importlib', '_pytest', 'pytest_gremlins', 'six', '_virtualenv')
+
+
+def _editable_install_finders(gremlin_session: GremlinSession, config: pytest.Config) -> tuple[object, ...]:
+    """Return the ``sys.meta_path`` finders at configure time that are not Python's, pytest's or ours.
+
+    A finder-style editable install (setuptools, hatch, scikit-build) maps a top-level name to its source tree with
+    one of these instead of a ``sys.path`` entry (#1302). Only the cache key needs them.
+    """
+    if not gremlin_session.cache_enabled:
         return ()
-    return tuple(config.rootpath / str(entry) for entry in entries)
+    return _finders_an_install_added(config.stash.get(_configured_import_finders_key, ()))
+
+
+def _finders_an_install_added(finders: tuple[object, ...]) -> tuple[object, ...]:
+    return tuple(finder for finder in finders if not _finder_module(finder).startswith(_STANDARD_FINDER_MODULES))
+
+
+def _finder_module(finder: object) -> str:
+    owner = finder if isinstance(finder, type) else type(finder)
+    return owner.__module__ or ''
 
 
 @dataclass
@@ -1711,6 +1752,8 @@ class _KeyMemo:
     """Per-run memo: each test root is swept once, each file is parsed and hashed once, each import resolved once."""
 
     pythonpath: tuple[Path, ...] = ()
+    import_finders: tuple[object, ...] = ()
+    finder_bases: dict[str, tuple[Path, ...]] = field(default_factory=dict)
     helpers_by_sweep: dict[tuple[Path, bool], tuple[Path, ...]] = field(default_factory=dict)
     helper_reach_by_sweep: dict[tuple[Path, bool], frozenset[Path]] = field(default_factory=dict)
     import_targets_by_file: dict[Path, frozenset[Path]] = field(default_factory=dict)
@@ -2162,10 +2205,47 @@ def _module_files(rootdir: Path, importer: Path, module: list[str], level: int, 
             ancestors = [importer.parent, *importer.parent.parents]
             bases: list[Path] = ancestors[level - 1 : level]
         else:
-            bases = [*_directories_to_rootdir(rootdir, importer.parent, memo), *memo.pythonpath]
+            bases = [
+                *_directories_to_rootdir(rootdir, importer.parent, memo),
+                *memo.pythonpath,
+                *_finder_bases(rootdir, module[0], memo),
+            ]
         candidates = [candidate for base in bases for candidate in _module_candidates(str(base), module)]
         memo.module_files[key] = tuple(Path(candidate) for candidate in candidates if _is_listed_file(candidate, memo))
     return memo.module_files[key]
+
+
+def _finder_bases(rootdir: Path, top_level: str, memo: _KeyMemo) -> tuple[Path, ...]:
+    """Return the directories under rootdir that an editable install's finder places ``top_level`` in.
+
+    Each finder is asked once per name, the way the import system asks it. A finder that raises answers nothing.
+    """
+    if top_level not in memo.finder_bases:
+        bases: list[Path] = []
+        for finder in memo.import_finders:
+            bases.extend(_spec_bases(_find_spec(finder, top_level)))
+        memo.finder_bases[top_level] = tuple(dict.fromkeys(base for base in bases if base.is_relative_to(rootdir)))
+    return memo.finder_bases[top_level]
+
+
+def _find_spec(finder: object, name: str) -> importlib.machinery.ModuleSpec | None:
+    find_spec = getattr(finder, 'find_spec', None)
+    if find_spec is None:
+        return None
+    try:
+        spec = find_spec(name, None)
+    except Exception:  # A third-party finder may fail any way; the key then ignores that finder.
+        return None
+    return spec if isinstance(spec, importlib.machinery.ModuleSpec) else None
+
+
+def _spec_bases(spec: importlib.machinery.ModuleSpec | None) -> list[Path]:
+    """Return the directory a module's spec puts its top-level name in: a package's parent, or a module's."""
+    if spec is None:
+        return []
+    if spec.submodule_search_locations is not None:
+        return [Path(location).parent for location in spec.submodule_search_locations]
+    return [Path(spec.origin).parent] if spec.origin is not None and spec.has_location else []
 
 
 def _module_candidates(base: str, module: list[str]) -> list[str]:
@@ -3259,6 +3339,7 @@ def _rebuild_state_from_xdist_workers(
         rootdir,
         _test_file_patterns(gremlin_session, session.config),
         _pythonpath_entries(gremlin_session, session.config),
+        import_finders=_editable_install_finders(gremlin_session, session.config),
     )
     logger.debug('pytest_sessionfinish: xdist Phase 2 discovered %d source files', len(source_files))
     _generate_gremlins(gremlin_session, source_files, rootdir)
