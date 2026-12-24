@@ -23,6 +23,23 @@ _TEST_OVER = 'from pkg.a import over\n\n\ndef test_not_over():\n    assert over(
 
 _FLAG_FALSE = 'def flag():\n    return False\n'
 _FLAG_TRUE = 'def flag():\n    return True\n'
+_LIMIT_FIXTURE_PLUGIN = """
+import pytest
+
+from pkg import b
+
+
+@pytest.fixture
+def limit():
+    return b.limit()
+"""
+_TEST_OVER_WITH_FIXTURE = """
+from pkg.a import over
+
+
+def test_not_over(limit):
+    assert over(20, limit) is False
+"""
 _OVER_ONLY_WHEN_MUTATED = """
 def over(x):
     if x > 100:
@@ -116,6 +133,19 @@ _DEPENDENCY_PATHS = [
         'pkg',
         {'pkg/b.py': _FLAG_TRUE},
         id='a branch only the gremlin takes',
+    ),
+    pytest.param(
+        {
+            'pytest.ini': '[pytest]\naddopts = -p tests.fixtures_plugin\n',
+            'pkg/__init__.py': '',
+            'pkg/b.py': _LIMIT_30,
+            'pkg/a.py': 'def over(x, limit):\n    return x > limit\n',
+            'tests/fixtures_plugin.py': _LIMIT_FIXTURE_PLUGIN,
+            'tests/test_a.py': _TEST_OVER_WITH_FIXTURE,
+        },
+        'pkg',
+        {'pkg/b.py': _LIMIT_20},
+        id='a helper in the test root that no test imports',
     ),
 ]
 

@@ -1664,7 +1664,8 @@ class _KeyMemo:
     """Per-run memo: each test root is swept once, each file is parsed and hashed once, each import resolved once."""
 
     pythonpath: tuple[Path, ...] = ()
-    helper_parts_by_sweep: dict[tuple[Path, bool], list[str]] = field(default_factory=dict)
+    helpers_by_sweep: dict[tuple[Path, bool], tuple[Path, ...]] = field(default_factory=dict)
+    helper_reach_by_sweep: dict[tuple[Path, bool], frozenset[Path]] = field(default_factory=dict)
     import_targets_by_file: dict[Path, frozenset[Path]] = field(default_factory=dict)
     import_targets_under_root: dict[tuple[Path, Path | None], frozenset[Path]] = field(default_factory=dict)
     reachable_from: dict[tuple[Path, Path | None], frozenset[Path]] = field(default_factory=dict)
@@ -1729,14 +1730,22 @@ def _hash_test_file_with_conftests(
     conftests = _conftests_on_path(rootdir, test_path.parent, memo)
     parts.extend(_hash_part(hasher, rootdir, conftest, memo) for conftest in conftests)
     sweep = _helper_sweep(rootdir, test_file)
-    if sweep not in memo.helper_parts_by_sweep:
-        memo.helper_parts_by_sweep[sweep] = _helper_module_hash_parts(hasher, rootdir, sweep, test_file_patterns)
-    parts.extend(memo.helper_parts_by_sweep[sweep])
+    helpers = _helper_modules(sweep, test_file_patterns, memo)
+    parts.extend(_hash_part(hasher, rootdir, helper, memo) for helper in helpers)
     imported = _imported_test_files(rootdir, sweep[0], [test_path, *conftests], test_file_patterns, memo)
     parts.extend(sorted(_hash_part(hasher, rootdir, path, memo) for path in imported - {test_path}))
-    reached = _project_reach(rootdir, [test_path, *conftests], memo)
+    reached = _project_reach(rootdir, [test_path, *conftests], memo) | _helper_reach(rootdir, sweep, helpers, memo)
     parts.extend(sorted(_hash_part(hasher, rootdir, path, memo) for path in reached - {test_path}))
     return hasher.hash_string('|'.join(parts)) if len(parts) > 1 else parts[0]
+
+
+def _helper_reach(
+    rootdir: Path, sweep: tuple[Path, bool], helpers: tuple[Path, ...], memo: _KeyMemo
+) -> frozenset[Path]:
+    """Return what the swept helpers reach; a ``pytest_plugins`` entry or ``-p`` can load one no test imports."""
+    if sweep not in memo.helper_reach_by_sweep:
+        memo.helper_reach_by_sweep[sweep] = _project_reach(rootdir, helpers, memo)
+    return memo.helper_reach_by_sweep[sweep]
 
 
 def _project_reach(rootdir: Path, entry_points: Iterable[Path], memo: _KeyMemo) -> frozenset[Path]:
@@ -1760,10 +1769,8 @@ def _helper_sweep(rootdir: Path, test_file: str) -> tuple[Path, bool]:
     return (rootdir / test_file).parent, False
 
 
-def _helper_module_hash_parts(
-    hasher: ContentHasher, rootdir: Path, sweep: tuple[Path, bool], test_file_patterns: tuple[str, ...]
-) -> list[str]:
-    """Hash every helper ``.py`` file in the swept directory, in sorted path order (#760).
+def _helper_modules(sweep: tuple[Path, bool], test_file_patterns: tuple[str, ...], memo: _KeyMemo) -> tuple[Path, ...]:
+    """Return every helper ``.py`` file in the swept directory, in sorted path order (#760).
 
     A ``pytest_plugins`` module or a helper a test or conftest imports is not named by the test file, so the
     coarse rule hashes every helper there: an edit re-runs gremlins for every test file under that root, never
@@ -1771,10 +1778,13 @@ def _helper_module_hash_parts(
     not a ``conftest.py`` and is not under ``__pycache__``. Which files pytest collected in this run decides
     nothing (#910); test files reach a key only through the imports that name them.
     """
-    directory, recursive = sweep
-    candidates = directory.rglob('*.py') if recursive else directory.glob('*.py')
-    helpers = sorted(path for path in candidates if path.is_file() and _is_helper_module(path, test_file_patterns))
-    return [f'{path.relative_to(rootdir).as_posix()}:{hasher.hash_file(path)}' for path in helpers]
+    if sweep not in memo.helpers_by_sweep:
+        directory, recursive = sweep
+        candidates = directory.rglob('*.py') if recursive else directory.glob('*.py')
+        memo.helpers_by_sweep[sweep] = tuple(
+            sorted(path for path in candidates if path.is_file() and _is_helper_module(path, test_file_patterns))
+        )
+    return memo.helpers_by_sweep[sweep]
 
 
 def _is_test_file_name(path: Path, test_file_patterns: tuple[str, ...]) -> bool:
