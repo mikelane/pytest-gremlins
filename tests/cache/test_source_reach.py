@@ -197,6 +197,21 @@ class DescribeImportsTheWalkCannotName:
     def it_does_not_record_a_file_whose_imports_it_names(self, tmp_path: Path, source: str) -> None:
         assert not _flags_a_computed_import(tmp_path, source)
 
+    def it_widens_the_key_of_a_target_whose_only_import_is_computed(self, tmp_path: Path) -> None:
+        _write(
+            tmp_path,
+            {
+                'pkg/__init__.py': '',
+                'pkg/a.py': 'import importlib\nNAME = "pkg.b"\nimportlib.import_module(NAME)\n',
+                'pkg/b.py': 'X = 1\n',
+                'tests/test_a.py': 'import pkg.a\nimport pkg.b\n',
+            },
+        )
+        before = _keys_with_record(tmp_path, {})
+        _write(tmp_path, {'pkg/b.py': 'X = 2\n'})
+
+        assert _keys_with_record(tmp_path, {})[0] != before[0]
+
     def it_widens_a_key_that_reaches_a_computed_import_to_the_run_s_static_reach(self, tmp_path: Path) -> None:
         _write(
             tmp_path,
@@ -349,6 +364,22 @@ class DescribeAnImportAPathChangeCanRedirect:
 
     def it_keeps_the_keys_when_no_reached_file_changes_the_import_path(self, tmp_path: Path) -> None:
         before, after = _key_after_editing(tmp_path, 'from pkg.a import over\n', 'scripts/tools/limits.py')
+
+        assert before == after
+
+    def it_changes_the_key_when_a_file_only_the_redirected_module_imports_changes(self, tmp_path: Path) -> None:
+        _write(tmp_path, {'vendor/extra.py': ''})
+        _write(tmp_path, {**_BRANCH_IMPORT_OF_A_PACKAGE_MODULE, 'tests/test_a.py': _TEST_ADDING_SCRIPTS})
+        _write(tmp_path, {'scripts/tools/limits.py': 'from extra import flag\n'})
+        before = _keys_with_record(tmp_path, {})
+        _write(tmp_path, {'vendor/extra.py': '# edited\n'})
+
+        assert _keys_with_record(tmp_path, {})[0] != before[0]
+
+    def it_keeps_the_keys_when_a_file_of_the_same_name_in_another_package_changes(self, tmp_path: Path) -> None:
+        _write(tmp_path, {'other/limits.py': ''})
+
+        before, after = _key_after_editing(tmp_path, _TEST_ADDING_SCRIPTS, 'other/limits.py')
 
         assert before == after
 
@@ -516,6 +547,22 @@ class DescribeAModuleThePreScanLoaded:
 
         assert _keys_with_record(tmp_path, record)[0] != before[0]
 
+    def it_puts_a_loaded_module_no_walk_names_in_a_key_a_computed_import_widens(self, tmp_path: Path) -> None:
+        _write(
+            tmp_path,
+            {
+                'pkg/__init__.py': '',
+                'pkg/a.py': 'import importlib\nNAME = "entry_1302"\nimportlib.import_module(NAME)\n',
+                'tests/test_a.py': 'import pkg.a\n',
+                'hidden/entry.py': 'LIMIT = 30\n',
+            },
+        )
+        record = {'entry_1302': frozenset({tmp_path / 'hidden' / 'entry.py'})}
+        before = _keys_with_record(tmp_path, record)
+        _write(tmp_path, {'hidden/entry.py': 'LIMIT = 20\n'})
+
+        assert _keys_with_record(tmp_path, record)[0] != before[0]
+
     def it_keeps_the_keys_when_a_loaded_module_nothing_reaches_is_unchanged(self, tmp_path: Path) -> None:
         _write(tmp_path, {**_SYS_PATH_PROJECT, 'scripts/limits.py': 'LIMIT = 30\n', 'other.py': ''})
         record = {'limits': frozenset({tmp_path / 'scripts' / 'limits.py'})}
@@ -523,6 +570,28 @@ class DescribeAModuleThePreScanLoaded:
         _write(tmp_path, {'other.py': 'X = 1\n'})
 
         assert _keys_with_record(tmp_path, record) == before
+
+
+@pytest.mark.medium
+class DescribeTheRecordedPaths:
+    def it_spells_a_file_under_a_symlinked_rootdir_through_the_rootdir(self, tmp_path: Path) -> None:
+        _write(tmp_path, {'real/scripts/limits.py': ''})
+        rootdir = tmp_path / 'link'
+        rootdir.symlink_to(tmp_path / 'real')
+        recorded = {'limits': frozenset({(str(tmp_path / 'real' / 'scripts' / 'limits.py'), 'd1')})}
+
+        files_by_name, digests = plugin._recorded_paths(rootdir, recorded)
+
+        assert files_by_name == {'limits': frozenset({rootdir / 'scripts' / 'limits.py'})}
+        assert digests == {rootdir / 'scripts' / 'limits.py': 'd1'}
+
+    def it_keeps_every_digest_the_pre_scan_processes_took_of_one_file(self, tmp_path: Path) -> None:
+        file = tmp_path / 'limits.py'
+        recorded = {'limits': frozenset({(str(file), 'd2'), (str(file), 'd1')})}
+
+        _files_by_name, digests = plugin._recorded_paths(tmp_path, recorded)
+
+        assert list(digests.values()) == ['d1+d2']
 
 
 def _hashes_without_a_record(root: Path, files: dict[str, str]) -> tuple[set[str], set[str]]:
@@ -572,8 +641,26 @@ class DescribeARunWithoutAPreScanRecord:
 
         assert sources == set()
 
-    def it_hashes_a_project_that_leaves_the_import_path_alone(self, tmp_path: Path) -> None:
-        assert _hashes_without_a_record(tmp_path, {'tests/test_other.py': 'import os\nos.path.join("a")\n'}) == (
+    def it_leaves_out_a_test_file_with_a_computed_import_when_another_test_changes_the_import_path(
+        self, tmp_path: Path
+    ) -> None:
+        computed = 'import importlib\nNAME = "pkg.a"\nimportlib.import_module(NAME)\n'
+
+        _sources, tests = _hashes_without_a_record(
+            tmp_path, {'tests/test_a.py': computed, 'tests/test_other.py': _IMPORT_PATH_EDIT}
+        )
+
+        assert tests == set()
+
+    @pytest.mark.parametrize(
+        'source',
+        [
+            pytest.param('import os\nos.path.join("a")\n', id='os.path'),
+            pytest.param('from os import path\npath.join("a")\n', id='path imported from os'),
+        ],
+    )
+    def it_hashes_a_project_that_leaves_the_import_path_alone(self, tmp_path: Path, source: str) -> None:
+        assert _hashes_without_a_record(tmp_path, {'tests/test_other.py': source}) == (
             {'a.py'},
             {'tests/test_a.py', 'tests/test_other.py'},
         )
@@ -689,10 +776,60 @@ class DescribeAReachedFileThatMoves:
 
         assert _test_hash(tmp_path) != before
 
+    def it_changes_the_key_when_two_files_of_one_name_swap_contents(self, tmp_path: Path) -> None:
+        _write(tmp_path, {'one/limits.py': 'X = 1\n', 'two/limits.py': 'X = 2\n'})
+        _write(tmp_path, {'tests/test_x.py': 'import one.limits\nimport two.limits\n'})
+        before = _test_hash(tmp_path)
+        _write(tmp_path, {'one/limits.py': 'X = 2\n', 'two/limits.py': 'X = 1\n'})
+
+        assert _test_hash(tmp_path) != before
+
     def it_reaches_every_file_an_import_could_name(self, tmp_path: Path) -> None:
         _write(tmp_path, {'dep.py': '', 'tests/dep.py': '', 'tests/test_x.py': 'import dep\n'})
 
         assert _reach(tmp_path, 'tests/test_x.py') == {'tests/test_x.py', 'tests/dep.py', 'dep.py'}
+
+
+@pytest.mark.medium
+class DescribeATargetOutsideTheRootdir:
+    def it_changes_the_key_of_the_other_targets_when_it_changes(self, tmp_path: Path) -> None:
+        root = tmp_path / 'root'
+        inside, outside = root / 'a.py', tmp_path / 'outside.py'
+        _write(tmp_path, {'root/a.py': '', 'outside.py': 'X = 1\n', 'root/tests/test_x.py': 'import a\n'})
+
+        def key_of_the_inside_target() -> str:
+            session = plugin.GremlinSession(enabled=True, cache_enabled=True)
+            session.test_node_ids = {'tests/test_x.py::t': ''}
+            targets = {str(path): path.read_text(encoding='utf-8') for path in (inside, outside)}
+            plugin._hash_sources_and_tests_for_cache(session, targets, root)
+            return session.source_hashes[str(inside)]
+
+        before = key_of_the_inside_target()
+        _write(tmp_path, {'outside.py': 'X = 2\n'})
+
+        assert key_of_the_inside_target() != before
+
+
+@pytest.mark.small
+class DescribeTheSweepsOfARootdir:
+    def it_never_descends_from_the_filesystem_root(self, tmp_path: Path) -> None:
+        filesystem_root = Path(tmp_path.anchor)
+
+        assert plugin._sweeps_of_rootdir(filesystem_root) == [(filesystem_root, False)]
+
+
+@pytest.mark.small
+class DescribeCountingThePreScanProcesses:
+    @pytest.mark.parametrize(
+        ('workers', 'expected'),
+        [
+            pytest.param(1, 1, id='a serial pre-scan'),
+            pytest.param(2, 2, id='a worker per test file'),
+            pytest.param(4, 2, id='more workers than test files'),
+        ],
+    )
+    def it_counts_one_record_per_process_that_runs(self, workers: int, expected: int) -> None:
+        assert plugin._prescan_process_count(['a.py::t1', 'a.py::t2', 'b.py::t1'], workers) == expected
 
 
 class _MappingFinder:
@@ -769,7 +906,10 @@ class DescribeAnEditableInstallFinder:
 
         assert tmp_path / reached in found
 
-    def it_changes_a_target_s_key_when_a_module_of_a_renamed_package_directory_changes(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize('edited', ['lib/consts.py', 'lib/__init__.py'])
+    def it_changes_a_target_s_key_when_a_module_of_a_renamed_package_directory_changes(
+        self, tmp_path: Path, edited: str
+    ) -> None:
         _write(
             tmp_path,
             {
@@ -781,7 +921,7 @@ class DescribeAnEditableInstallFinder:
         )
         finder = _RenamingFinder('renamed', tmp_path / 'lib')
         before = _target_key(tmp_path, 'lib/core.py', finder)
-        _write(tmp_path, {'lib/consts.py': 'LIMIT = 20\n'})
+        _write(tmp_path, {edited: 'LIMIT = 20\n'})
 
         assert _target_key(tmp_path, 'lib/core.py', finder) != before
 
@@ -974,6 +1114,7 @@ class DescribeAStarImport:
         'all_source',
         [
             pytest.param('__all__ = ["a"] + ["b"]\n', id='a computed __all__'),
+            pytest.param('NAMES = ["b"]\n__all__ = ["a", *NAMES]\n', id='an __all__ that unpacks a variable'),
             pytest.param('__all__ = ["a"]\n__all__ += ["b"]\n', id='an __all__ added to'),
             pytest.param('__all__ = ["a"]\n__all__.extend(["b"])\n', id='an extended __all__'),
             pytest.param('NAMES = ["b"]\n__all__ = NAMES\n', id='an __all__ named by a variable'),

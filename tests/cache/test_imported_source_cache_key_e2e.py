@@ -653,8 +653,6 @@ _TEST_PUTTING_OTHER_ON_THE_PATH = (
     "sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / 'other'))\n\n"
     'import limits\n\n\ndef test_other():\n    assert limits.flag() is False\n'
 )
-_FLAG_FALSE = 'def flag():\n    return False\n'
-_FLAG_TRUE = 'def flag():\n    return True\n'
 _BRANCH_IMPORT_PROJECT = {
     'pyproject.toml': '[tool.pytest.ini_options]\npythonpath = ["."]\n',
     'pkg/__init__.py': '',

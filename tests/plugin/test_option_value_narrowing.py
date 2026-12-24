@@ -101,12 +101,18 @@ class DescribePythonpathEntriesReading:
 
     def it_adds_each_configure_time_import_path_entry_under_the_rootdir(self, tmp_path: Path) -> None:
         config = _config(tmp_path, {'pythonpath': ['src']})
-        config.stash[plugin._configured_import_path_key] = (str(tmp_path / 'lib'), str(tmp_path.parent), '')
+        config.stash[plugin._configured_import_path_key] = (str(tmp_path / 'lib'), str(tmp_path.parent))
 
-        entries = plugin._pythonpath_entries(_session(), config)
+        assert plugin._pythonpath_entries(_session(), config) == (tmp_path / 'src', tmp_path / 'lib')
 
-        assert entries[:2] == (tmp_path / 'src', tmp_path / 'lib')
-        assert tmp_path.parent not in entries
+    def it_reads_an_empty_import_path_entry_as_the_working_directory(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        config = _config(tmp_path, {'pythonpath': []})
+        config.stash[plugin._configured_import_path_key] = ('',)
+
+        assert plugin._pythonpath_entries(_session(), config) == (tmp_path,)
 
     @pytest.mark.parametrize('configured', [None, 'src', 5])
     def it_returns_no_entries_when_the_ini_value_is_not_a_list(self, tmp_path: Path, configured: object) -> None:

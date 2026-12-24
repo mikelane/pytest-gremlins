@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import sysconfig
 import types
@@ -23,6 +24,11 @@ def _module(file: str | None) -> types.ModuleType:
 class DescribeAProjectFile:
     def it_keeps_a_module_outside_any_install(self, tmp_path: Path) -> None:
         file = str(tmp_path / 'scripts' / 'limits.py')
+
+        assert module_record.project_file_of(_module(file)) == file
+
+    def it_keeps_a_module_in_a_directory_whose_name_starts_with_this_plugin_s(self) -> None:
+        file = f'{Path(module_record.__file__).parents[1]}_extra{os.sep}limits.py'
 
         assert module_record.project_file_of(_module(file)) == file
 
@@ -88,6 +94,7 @@ class DescribeReadingTheRecords:
         ('record', 'expected_processes'),
         [
             pytest.param('{"modules": []}', 2, id='a process left none'),
+            pytest.param('{"modules": []}', 0, id='more records than processes'),
             pytest.param('{"modules": [', 1, id='a truncated record'),
             pytest.param('{"modules": [["limits", "/a/limits.py"]]}', 1, id='an entry without a digest'),
             pytest.param('[]', 1, id='no modules key'),

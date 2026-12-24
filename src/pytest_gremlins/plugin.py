@@ -1632,8 +1632,8 @@ def _cache_key_inputs(
         rootdir=rootdir,
         test_file_patterns=_test_file_patterns(gremlin_session, config),
         pythonpath=_pythonpath_entries(gremlin_session, config),
-        import_finders=_editable_install_finders(gremlin_session, config),
-        plugin_modules=_plugin_manager_modules(gremlin_session, config),
+        import_finders=_editable_install_finders(config),
+        plugin_modules=_plugin_manager_modules(config),
     )
 
 
@@ -1753,8 +1753,8 @@ def _project_files_by_module_name(rootdir: Path, memo: _KeyMemo) -> dict[str, tu
 
 def _report_an_uncacheable_run() -> None:
     _report_diagnostic(
-        'pytest-gremlins: the coverage pre-scan left no record of the modules it loaded, so no gremlin result is '
-        'read from or written to the cache in this run.'
+        'pytest-gremlins: the coverage pre-scan left no complete record of the modules it loaded, so no gremlin result '
+        'is read from or written to the cache in this run. Verdicts are not affected; every gremlin is run again.'
     )
 
 
@@ -1879,15 +1879,13 @@ def _holds_a_computed_import(reached: frozenset[Path], memo: _KeyMemo) -> bool:
     return not reached.isdisjoint(memo.files_with_computed_imports)
 
 
-def _plugin_manager_modules(gremlin_session: GremlinSession, config: pytest.Config) -> tuple[str, ...]:
+def _plugin_manager_modules(config: pytest.Config) -> tuple[str, ...]:
     """Return the modules the plugin manager imports by name; only cache keys need them.
 
     These are the ``-p`` and ``PYTEST_PLUGINS`` names, then the ``pytest11`` entry-point plugins pytest loaded, so
     ``PYTEST_DISABLE_PLUGIN_AUTOLOAD`` and ``-p no:<name>`` are respected. Only names that resolve to project files
     are walked, so a plugin installed in site-packages adds nothing to a key.
     """
-    if not gremlin_session.cache_enabled:
-        return ()
     named = _plugin_manager_module_names(getattr(config.option, 'plugins', None), os.environ)
     return tuple(dict.fromkeys([*named, *_entry_point_plugin_modules(config)]))
 
@@ -2002,7 +2000,7 @@ _STANDARD_FINDER_MODULES = (
 )
 
 
-def _editable_install_finders(gremlin_session: GremlinSession, config: pytest.Config) -> tuple[object, ...]:
+def _editable_install_finders(config: pytest.Config) -> tuple[object, ...]:
     """Return the ``sys.meta_path`` finders at configure time that are not Python's, pytest's or ours.
 
     A finder-style editable install (setuptools, hatch, scikit-build) maps a top-level name to its source tree with
@@ -2010,8 +2008,6 @@ def _editable_install_finders(gremlin_session: GremlinSession, config: pytest.Co
     finder is not an install's and swaps distutils in or out when asked about ``distutils`` or ``pip``, so it is never
     asked.
     """
-    if not gremlin_session.cache_enabled:
-        return ()
     return _finders_an_install_added(config.stash.get(_configured_import_finders_key, ()))
 
 
@@ -2328,7 +2324,6 @@ class _ReachClosure:
         self._order: dict[Path, int] = {}
         self._lowest: dict[Path, int] = {}
         self._open: list[Path] = []
-        self._is_open: set[Path] = set()
         self._walk: list[tuple[Path, collections.abc.Iterator[Path]]] = []
 
     def close_from(self, start: Path) -> None:
@@ -2352,24 +2347,24 @@ class _ReachClosure:
     def _enter(self, path: Path) -> None:
         self._order[path] = self._lowest[path] = len(self._order)
         self._open.append(path)
-        self._is_open.add(path)
         self._walk.append((path, iter(self._imports(path))))
 
     def _needs_visit(self, path: Path, target: Path) -> bool:
-        """Whether ``target`` is new to the walk; an open one lowers ``path``'s cycle marker instead."""
+        """Whether ``target`` is new to the walk; an open one lowers ``path``'s cycle marker instead.
+
+        A file is open from its visit until its cycle's reach is recorded, so a visited one with no reach is open.
+        """
         if (target, self._scope) in self._memo.reachable_from:
             return False
         if target not in self._order:
             return True
-        if target in self._is_open:
-            self._lowest[path] = min(self._lowest[path], self._order[target])
+        self._lowest[path] = min(self._lowest[path], self._order[target])
         return False
 
     def _record_cycle_ending_at(self, path: Path) -> None:
         cycle: set[Path] = set()
         while True:
             member = self._open.pop()
-            self._is_open.discard(member)
             cycle.add(member)
             if member == path:
                 break

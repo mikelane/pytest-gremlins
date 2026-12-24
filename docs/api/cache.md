@@ -185,8 +185,8 @@ in every run, with or without a pre-scan.
 **When nothing is cached.** If the pre-scan ran but a process left no readable record (it timed out, could not start,
 crashed, or a shard failed), no gremlin result is read from or written to the cache in that run, and the run says so
 on stderr:
-`the coverage pre-scan left no record of the modules it loaded, so no gremlin result is read from or written to the
-cache in this run.`
+`the coverage pre-scan left no complete record of the modules it loaded, so no gremlin result is read from or written
+to the cache in this run. Verdicts are not affected; every gremlin is run again.`
 
 **Limits.** The key does not cover:
 
