@@ -7,13 +7,17 @@ from importlib.machinery import (
     ModuleSpec,
     PathFinder,
 )
+import importlib.metadata
 import importlib.util
 import os
 from pathlib import Path
 import sys
 import types
 from typing import TYPE_CHECKING
-from unittest.mock import create_autospec
+from unittest.mock import (
+    MagicMock,
+    create_autospec,
+)
 import warnings
 
 import pytest
@@ -578,6 +582,29 @@ class DescribeARunWithoutAPreScanRecord:
 _IMPORT_PATH_EDIT = 'import sys\nsys.path.insert(0, "scripts")\n'
 
 
+class _AgePlugin:
+    pass
+
+
+_AgePlugin.__module__ = 'agelimits.impl'
+
+
+def _config_with_entry_points(entry_points: list[tuple[str, str, object]], loaded: list[str]) -> MagicMock:
+    """Return a config whose plugin manager loaded the named ``pytest11`` entry points of one distribution."""
+    distribution = types.SimpleNamespace(
+        entry_points=[importlib.metadata.EntryPoint(name, value, 'pytest11') for name, value, _ in entry_points]
+    )
+    plugins = {name: plugin_object for name, _, plugin_object in entry_points if name in loaded}
+    names = {id(plugin_object): name for name, plugin_object in plugins.items()}
+    config = MagicMock(spec=pytest.Config)
+    config.pluginmanager = create_autospec(pytest.PytestPluginManager, instance=True)
+    config.pluginmanager.list_plugin_distinfo.return_value = [
+        (plugin_object, distribution) for plugin_object in plugins.values()
+    ]
+    config.pluginmanager.get_name.side_effect = lambda plugin_object: names[id(plugin_object)]
+    return config
+
+
 @pytest.mark.small
 class DescribeThePluginManagerModuleNames:
     @pytest.mark.parametrize(
@@ -594,32 +621,30 @@ class DescribeThePluginManagerModuleNames:
     ) -> None:
         assert plugin._plugin_manager_module_names(option_plugins, environment) == expected
 
-    def it_returns_the_module_names_of_the_entry_point_plugins_pytest_loaded(self) -> None:
-        config = create_autospec(pytest.Config, instance=True)
-        config.pluginmanager = create_autospec(pytest.PytestPluginManager, instance=True)
-        config.pluginmanager.list_plugin_distinfo.return_value = [
-            (types.ModuleType('agelimits.plugin'), object()),
-        ]
+    @pytest.mark.parametrize(
+        ('value', 'loaded'),
+        [
+            pytest.param('agelimits.plugin', types.ModuleType('agelimits.plugin'), id='a module'),
+            pytest.param('agelimits.plugin:AgePlugin', _AgePlugin, id='a class from another module'),
+            pytest.param('agelimits.plugin:PLUGIN', _AgePlugin(), id='an instance of a class from another module'),
+        ],
+    )
+    def it_returns_the_module_each_loaded_entry_point_names(self, value: str, loaded: object) -> None:
+        config = _config_with_entry_points([('agelimits', value, loaded)], loaded=['agelimits'])
 
         assert plugin._entry_point_plugin_modules(config) == ['agelimits.plugin']
 
-    def it_returns_the_module_of_an_entry_point_that_names_an_object(self) -> None:
-        class AgePlugin:
-            pass
+    def it_returns_only_the_entry_points_pytest_loaded_from_a_distribution(self) -> None:
+        config = _config_with_entry_points(
+            [('first', 'twoplugins.first', object()), ('second', 'twoplugins.second', object())], loaded=['second']
+        )
 
-        AgePlugin.__module__ = 'agelimits.classes'
-        config = create_autospec(pytest.Config, instance=True)
-        config.pluginmanager = create_autospec(pytest.PytestPluginManager, instance=True)
-        config.pluginmanager.list_plugin_distinfo.return_value = [(AgePlugin(), object())]
-
-        assert plugin._entry_point_plugin_modules(config) == ['agelimits.classes']
+        assert plugin._entry_point_plugin_modules(config) == ['twoplugins.second']
 
     def it_leaves_out_the_entry_points_of_pytest_gremlins_itself(self) -> None:
-        config = create_autospec(pytest.Config, instance=True)
-        config.pluginmanager = create_autospec(pytest.PytestPluginManager, instance=True)
-        config.pluginmanager.list_plugin_distinfo.return_value = [
-            (types.ModuleType('pytest_gremlins.plugin'), object())
-        ]
+        config = _config_with_entry_points(
+            [('gremlins', 'pytest_gremlins.plugin', types.ModuleType('pytest_gremlins.plugin'))], loaded=['gremlins']
+        )
 
         assert plugin._entry_point_plugin_modules(config) == []
 

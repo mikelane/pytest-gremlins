@@ -51,6 +51,20 @@ ENTRY_POINT_PLUGIN = {
     'plugsrc/agelimits_1302-0.dist-info/METADATA': 'Metadata-Version: 2.1\nName: agelimits_1302\nVersion: 0\n',
     'plugsrc/agelimits_1302-0.dist-info/entry_points.txt': '[pytest11]\nagelimits_1302 = agelimits_1302.plugin\n',
 }
+INSTANCE_ENTRY_POINT_PLUGIN = {
+    **ENTRY_POINT_PLUGIN,
+    'plugsrc/agelimits_1302/impl.py': (
+        'import pytest\n\n\nclass AgePlugin:\n    def __init__(self, value):\n        self.value = value\n\n'
+        '    @pytest.fixture\n    def age(self):\n        return self.value\n'
+    ),
+    'plugsrc/agelimits_1302/plugin.py': (
+        'from agelimits_1302 import limits\nfrom agelimits_1302.impl import AgePlugin\n\n'
+        'PLUGIN = AgePlugin(limits.AGE)\n'
+    ),
+    'plugsrc/agelimits_1302-0.dist-info/entry_points.txt': (
+        '[pytest11]\nagelimits_1302 = agelimits_1302.plugin:PLUGIN\n'
+    ),
+}
 
 pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
@@ -73,11 +87,18 @@ class DescribeAnAllExplicitPlan:
         assert cold.verdicts() != uncached.verdicts()
         assert warm.verdicts() == uncached.verdicts()
 
+    @pytest.mark.parametrize(
+        'plugin_files',
+        [
+            pytest.param(ENTRY_POINT_PLUGIN, id='a module entry point'),
+            pytest.param(INSTANCE_ENTRY_POINT_PLUGIN, id='an entry point naming an instance of a class from elsewhere'),
+        ],
+    )
     def it_reports_the_verdicts_of_a_run_without_the_cache_when_an_entry_point_plugin_changes(
-        self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+        self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, plugin_files: dict[str, str]
     ) -> None:
         # A path-style editable install puts its source directory, dist-info included, on the import path.
-        for relative, text in ENTRY_POINT_PLUGIN.items():
+        for relative, text in plugin_files.items():
             (pytester_with_markers.path / relative).parent.mkdir(parents=True, exist_ok=True)
             (pytester_with_markers.path / relative).write_text(text, encoding='utf-8')
         monkeypatch.setenv('PYTHONPATH', str(pytester_with_markers.path / 'plugsrc'))

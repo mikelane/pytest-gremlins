@@ -158,8 +158,9 @@ without `__all__` loads none. Two cases widen the key instead:
 - **A plugin the plugin manager loads by name.** A module named by `-p` (on the command line or in `addopts`) or in
   `PYTEST_PLUGINS`, and a `pytest11` entry-point plugin pytest loaded from a project or editable install, is imported
   by pytest itself, so it and what it imports are part of every gremlin's key, whether or not a test imports the same
-  files. An entry-point plugin that `PYTEST_DISABLE_PLUGIN_AUTOLOAD` or `-p no:<name>` keeps from loading adds nothing,
-  and neither does one installed in `site-packages`, which is keyed by nothing like any third-party package.
+  files. For an entry point that names an object (`pkg.plugin:PLUGIN`), that is the module before the colon. An
+  entry-point plugin that `PYTEST_DISABLE_PLUGIN_AUTOLOAD` or `-p no:<name>` keeps from loading adds nothing, and
+  neither does one installed in `site-packages`, which is keyed by nothing like any third-party package.
 - **An import the walk cannot name.** When a reached file calls one of those functions with a computed or relative
   name, calls `__import__` with a fromlist or a level, passes one of the functions around or looks it up with
   `getattr`, star-imports a package whose `__all__` is not one literal list of strings (built, added to, extended or imported),

@@ -42,7 +42,6 @@ import subprocess
 import sys
 import tempfile
 import tokenize
-import types
 from typing import (
     TYPE_CHECKING,
     Protocol,
@@ -1896,16 +1895,19 @@ def _plugin_manager_modules(gremlin_session: GremlinSession, config: pytest.Conf
 def _entry_point_plugin_modules(config: pytest.Config) -> list[str]:
     """Return the modules of the ``pytest11`` entry-point plugins the plugin manager loaded, other than ours.
 
-    An entry point may name an object in a module rather than the module, so an object gives its ``__module__``.
-    pytest-gremlins' own modules are left out, as the pre-scan record leaves them out.
+    The module is the part of the entry point's value before the colon, so an entry point that names an object
+    (``pkg.plugin:PLUGIN``) gives the module that builds it, wherever the object's class lives. pluggy registers each
+    entry-point plugin under the entry point's name, and lists only those it loaded, so one that ``-p no:<name>``
+    blocks is left out. pytest-gremlins' own modules are left out too, as the pre-scan record leaves them out.
     """
-    names = (_module_name_of(plugin) for plugin, _ in config.pluginmanager.list_plugin_distinfo())
-    return [name for name in names if name is not None and name.partition('.')[0] != 'pytest_gremlins']
-
-
-def _module_name_of(plugin: object) -> str | None:
-    name = getattr(plugin, '__name__', None) if isinstance(plugin, types.ModuleType) else type(plugin).__module__
-    return name if isinstance(name, str) else None
+    plugin_manager = config.pluginmanager
+    modules = [
+        entry_point.module
+        for plugin, distribution in plugin_manager.list_plugin_distinfo()
+        for entry_point in distribution.entry_points
+        if entry_point.group == 'pytest11' and entry_point.name == plugin_manager.get_name(plugin)
+    ]
+    return [module for module in modules if module.partition('.')[0] != 'pytest_gremlins']
 
 
 def _plugin_manager_module_names(
