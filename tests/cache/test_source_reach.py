@@ -7,10 +7,14 @@ from importlib.machinery import (
     PathFinder,
 )
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from pytest_gremlins import plugin
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def _write(root: Path, files: dict[str, str]) -> None:
@@ -187,6 +191,35 @@ class DescribeImportsTheWalkCannotName:
         plugin._hash_sources_and_tests_for_cache(session, {}, tmp_path)
 
         assert session.test_hashes['tests/test_dynamic.py'] != before['tests/test_dynamic.py']
+
+
+def _test_hash(root: Path) -> str:
+    session = plugin.GremlinSession(enabled=True, cache_enabled=True)
+    session.test_node_ids = {'tests/test_x.py::t': ''}
+    plugin._hash_sources_and_tests_for_cache(session, {}, root)
+    return session.test_hashes['tests/test_x.py']
+
+
+@pytest.mark.medium
+class DescribeAReachedFileThatMoves:
+    @pytest.mark.parametrize(
+        'move',
+        [
+            pytest.param(lambda root: (root / 'pkg' / 'b.py').unlink(), id='deleting it'),
+            pytest.param(lambda root: (root / 'pkg' / 'b.py').rename(root / 'pkg' / 'c.py'), id='renaming it'),
+        ],
+    )
+    def it_changes_the_key_of_a_test_that_imports_it(self, tmp_path: Path, move: Callable[[Path], object]) -> None:
+        _write(tmp_path, {'pkg/__init__.py': '', 'pkg/b.py': 'X = 1\n', 'tests/test_x.py': 'from pkg import b\n'})
+        before = _test_hash(tmp_path)
+        move(tmp_path)
+
+        assert _test_hash(tmp_path) != before
+
+    def it_reaches_every_file_an_import_could_name(self, tmp_path: Path) -> None:
+        _write(tmp_path, {'dep.py': '', 'tests/dep.py': '', 'tests/test_x.py': 'import dep\n'})
+
+        assert _reach(tmp_path, 'tests/test_x.py') == {'tests/test_x.py', 'tests/dep.py', 'dep.py'}
 
 
 class _MappingFinder:
