@@ -15,7 +15,7 @@ from tests.cache.source_reach_runs import (
 
 pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
-_LIMIT_30 = 'def limit():\n    return 30\n'
+_LIMIT_300 = 'def limit():\n    return 300\n'
 _LIMIT_20 = 'def limit():\n    return 20\n'
 _OVER = 'from pkg import b\n\n\ndef over(x):\n    return x > b.limit()\n'
 _TEST_OVER = 'from pkg.a import over\n\n\ndef test_not_over():\n    assert over(20) is False\n'
@@ -48,7 +48,7 @@ _TOOLS_PLUGIN_PROJECT = {
     'pkg/__init__.py': '',
     'pkg/a.py': 'def over(x, limit):\n    return x > limit\n',
     'tools/__init__.py': '',
-    'tools/limits.py': 'LIMIT = 30\n',
+    'tools/limits.py': 'LIMIT = 300\n',
     'tools/fixtures.py': _LIMIT_FIXTURE_FROM_TOOLS,
     'tests/test_a.py': _TEST_OVER_WITH_FIXTURE,
 }
@@ -84,7 +84,7 @@ _DEPENDENCY_PATHS = [
     pytest.param(
         {
             'pkg/__init__.py': '',
-            'pkg/b.py': _LIMIT_30,
+            'pkg/b.py': _LIMIT_300,
             'pkg/c.py': 'from pkg import b\n\n\ndef limit():\n    return b.limit()\n',
             'pkg/a.py': 'from pkg import c\n\n\ndef over(x):\n    return x > c.limit()\n',
             'tests/test_a.py': _TEST_OVER,
@@ -96,7 +96,7 @@ _DEPENDENCY_PATHS = [
     pytest.param(
         {
             'pkg/__init__.py': '',
-            'pkg/b.py': _LIMIT_30,
+            'pkg/b.py': _LIMIT_300,
             'pkg/a.py': 'from . import b\n\n\ndef over(x):\n    return x > b.limit()\n',
             'tests/test_a.py': _TEST_OVER,
         },
@@ -107,7 +107,7 @@ _DEPENDENCY_PATHS = [
     pytest.param(
         {
             'pkg/__init__.py': '',
-            'pkg/b.py': _LIMIT_30,
+            'pkg/b.py': _LIMIT_300,
             'pkg/a.py': 'def over(x):\n    from pkg import b\n\n    return x > b.limit()\n',
             'tests/test_a.py': _TEST_OVER,
         },
@@ -118,7 +118,7 @@ _DEPENDENCY_PATHS = [
     pytest.param(
         {
             'pkg/__init__.py': '',
-            'pkg/b.py': 'LIMIT = 30\n',
+            'pkg/b.py': 'LIMIT = 300\n',
             'pkg/a.py': 'from pkg.b import LIMIT\n\n\ndef over(x):\n    return x > LIMIT\n',
             'tests/test_a.py': _TEST_OVER,
         },
@@ -128,7 +128,7 @@ _DEPENDENCY_PATHS = [
     ),
     pytest.param(
         {
-            'pkg/__init__.py': 'LIMIT = 30\n',
+            'pkg/__init__.py': 'LIMIT = 300\n',
             'pkg/a.py': "import sys\n\n\ndef over(x):\n    return x > sys.modules['pkg'].LIMIT\n",
             'tests/test_a.py': _TEST_OVER,
         },
@@ -137,7 +137,7 @@ _DEPENDENCY_PATHS = [
         id='a package __init__.py that sets the value',
     ),
     pytest.param(
-        {'pkg/__init__.py': '', 'pkg/b.py': _LIMIT_30, 'pkg/a.py': _OVER, 'tests/test_a.py': _TEST_OVER},
+        {'pkg/__init__.py': '', 'pkg/b.py': _LIMIT_300, 'pkg/a.py': _OVER, 'tests/test_a.py': _TEST_OVER},
         'pkg/a.py',
         {'pkg/b.py': _LIMIT_20},
         id='a dependency outside the targets',
@@ -146,7 +146,7 @@ _DEPENDENCY_PATHS = [
         {
             'pytest.ini': '[pytest]\npythonpath = src\n',
             'src/pkg/__init__.py': '',
-            'src/pkg/b.py': _LIMIT_30,
+            'src/pkg/b.py': _LIMIT_300,
             'src/pkg/a.py': _OVER,
             'tests/test_a.py': _TEST_OVER,
         },
@@ -157,7 +157,7 @@ _DEPENDENCY_PATHS = [
     pytest.param(
         {
             'pkg/__init__.py': '',
-            'pkg/b.py': _LIMIT_30,
+            'pkg/b.py': _LIMIT_300,
             'pkg/a.py': _OVER_THROUGH_A_COMPUTED_NAME,
             'tests/test_a.py': _TEST_OVER,
             'tests/test_b.py': 'from pkg import b\n\n\ndef test_limit():\n    assert b.limit() > 0\n',
@@ -181,7 +181,7 @@ _DEPENDENCY_PATHS = [
         {
             'pytest.ini': '[pytest]\naddopts = -p tests.fixtures_plugin\n',
             'pkg/__init__.py': '',
-            'pkg/b.py': _LIMIT_30,
+            'pkg/b.py': _LIMIT_300,
             'pkg/a.py': 'def over(x, limit):\n    return x > limit\n',
             'tests/fixtures_plugin.py': _LIMIT_FIXTURE_PLUGIN,
             'tests/test_a.py': _TEST_OVER_WITH_FIXTURE,
@@ -193,7 +193,7 @@ _DEPENDENCY_PATHS = [
     pytest.param(
         {
             'pkg/__init__.py': '',
-            'pkg/b.py': _LIMIT_30,
+            'pkg/b.py': _LIMIT_300,
             'pkg/a.py': _OVER,
             'tests/test_a.py': _TEST_LOADING_A_UNSEEN,
         },
@@ -204,7 +204,7 @@ _DEPENDENCY_PATHS = [
     pytest.param(
         {
             'pkg/__init__.py': '',
-            'pkg/b.py': _LIMIT_30,
+            'pkg/b.py': _LIMIT_300,
             'pkg/a.py': _OVER,
             'tests/test_a.py': _TEST_LOADING_A_UNSEEN,
             'tests/test_imports.py': 'import pkg.a\n\n\ndef test_imports():\n    assert pkg.a\n',
@@ -249,7 +249,7 @@ class DescribeADependencyReachedAnyWay:
 def issue_project(pytester_with_markers: pytest.Pytester) -> pytest.Pytester:
     write(
         pytester_with_markers,
-        {'pkg/__init__.py': '', 'pkg/b.py': _LIMIT_30, 'pkg/a.py': _OVER, 'tests/test_a.py': _TEST_OVER},
+        {'pkg/__init__.py': '', 'pkg/b.py': _LIMIT_300, 'pkg/a.py': _OVER, 'tests/test_a.py': _TEST_OVER},
     )
     return pytester_with_markers
 
@@ -272,7 +272,7 @@ _UNDER = 'def under(x):\n    return x < 5\n'
 _TEST_UNDER = 'from pkg.other import under\n\n\ndef test_under():\n    assert under(4) is True\n'
 _FLAT_PROJECT = {
     'pkg/__init__.py': '',
-    'pkg/b.py': _LIMIT_30,
+    'pkg/b.py': _LIMIT_300,
     'pkg/a.py': _OVER,
     'pkg/other.py': _UNDER,
     'tests/test_a.py': _TEST_OVER,
@@ -281,7 +281,7 @@ _FLAT_PROJECT = {
 _SRC_PROJECT = {
     'pytest.ini': '[pytest]\npythonpath = src\n',
     'src/pkg/__init__.py': '',
-    'src/pkg/b.py': _LIMIT_30,
+    'src/pkg/b.py': _LIMIT_300,
     'src/pkg/a.py': _OVER,
     'src/pkg/other.py': _UNDER,
     'tests/test_a.py': _TEST_OVER,
@@ -399,7 +399,7 @@ def test_not_over():
 """
 _EDITABLE_PROJECT = {
     'src/pkg/__init__.py': '',
-    'src/pkg/b.py': _LIMIT_30,
+    'src/pkg/b.py': _LIMIT_300,
     'src/pkg/a.py': 'def over(x, limit):\n    return x > limit\n',
     'tests/test_a.py': _TEST_OVER_THE_LIMIT_IT_IMPORTS,
 }
@@ -480,7 +480,7 @@ _PATH_ENTRY_PROJECTS = [
             'pyproject.toml': '[tool.pytest.ini_options]\npythonpath = ["."]\n',
             'pkg/__init__.py': '',
             'pkg/a.py': 'def over(x, limit):\n    return x > limit\n',
-            'scripts/limits.py': 'LIMIT = 30\n',
+            'scripts/limits.py': 'LIMIT = 300\n',
             'tests/test_a.py': _TEST_INSERTING_SCRIPTS,
         },
         {'scripts/limits.py': 'LIMIT = 20\n'},
@@ -491,7 +491,7 @@ _PATH_ENTRY_PROJECTS = [
             'pyproject.toml': '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n',
             'pkg/__init__.py': '',
             'pkg/a.py': 'def over(x, limit):\n    return x > limit\n',
-            'libs/limits.py': 'LIMIT = 30\n',
+            'libs/limits.py': 'LIMIT = 300\n',
             'tests/sub/conftest.py': _CONFTEST_INSERTING_LIBS,
             'tests/sub/test_a.py': _TEST_IMPORTING_LIMITS,
         },
@@ -533,7 +533,7 @@ def _test_importing_a_module_written_to(directory: str, module: str) -> str:
         'import pathlib\nimport sys\nimport tempfile\n\nfrom pkg.a import over\n\n\n'
         'def test_not_over(tmp_path):\n'
         f'    where = pathlib.Path({directory})\n'
-        f"    (where / '{module}.py').write_text('LIMIT = 30\\n')\n"
+        f"    (where / '{module}.py').write_text('LIMIT = 300\\n')\n"
         '    sys.path.insert(0, str(where))\n'
         f'    import {module}\n\n'
         f'    assert over(20, {module}.LIMIT) is False\n'
@@ -552,7 +552,7 @@ _GONE_BY_SESSION_END = (
     'import pathlib\nimport sys\nimport tempfile\n\nfrom pkg.a import over\n\n\n'
     'def test_not_over():\n'
     '    with tempfile.TemporaryDirectory() as where:\n'
-    "        (pathlib.Path(where) / 'gone_1302.py').write_text('LIMIT = 30\\n')\n"
+    "        (pathlib.Path(where) / 'gone_1302.py').write_text('LIMIT = 300\\n')\n"
     '        sys.path.insert(0, where)\n'
     '        import gone_1302\n\n'
     '    assert over(20, gone_1302.LIMIT) is False\n'
@@ -611,12 +611,12 @@ _GENERATED_MODULE_IMPORTING_A_HIDDEN_FILE = (
 )
 _WRITTEN_MODULE_DEPENDENCIES = [
     pytest.param(
-        {'data/plugin_1302.py': 'LIMIT = 30\n', 'tests/test_a.py': _TEST_COPYING_A_PROJECT_MODULE},
+        {'data/plugin_1302.py': 'LIMIT = 300\n', 'tests/test_a.py': _TEST_COPYING_A_PROJECT_MODULE},
         {'data/plugin_1302.py': 'LIMIT = 20\n'},
         id='a project module a test copies outside the rootdir',
     ),
     pytest.param(
-        {'hidden/helper_1302.py': 'LIMIT = 30\n', 'tests/test_a.py': _GENERATED_MODULE_IMPORTING_A_HIDDEN_FILE},
+        {'hidden/helper_1302.py': 'LIMIT = 300\n', 'tests/test_a.py': _GENERATED_MODULE_IMPORTING_A_HIDDEN_FILE},
         {'hidden/helper_1302.py': 'LIMIT = 20\n'},
         id='a project file only a written module imports',
     ),

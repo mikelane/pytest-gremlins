@@ -66,6 +66,33 @@ INSTANCE_ENTRY_POINT_PLUGIN = {
     ),
 }
 
+FINDER_STYLE_INSTALL = """
+import importlib.util
+import pathlib
+import sys
+
+SOURCE = pathlib.Path(__file__).resolve().parents[1] / 'vendored' / 'limits_1302.py'
+
+
+class LimitsFinder:
+    def find_spec(self, name, path=None, target=None):
+        return importlib.util.spec_from_file_location(name, SOURCE) if name == 'limits_1302' else None
+
+
+LimitsFinder.__module__ = '__editable___limits_1302_finder'
+sys.meta_path.append(LimitsFinder())
+"""
+
+TEST_IMPORTING_A_FINDER_MAPPED_MODULE = """
+from limits_1302 import AGE
+
+from calc import is_adult
+
+
+def test_limit_is_adult():
+    assert is_adult(AGE)
+"""
+
 pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
 
@@ -77,7 +104,7 @@ class DescribeAnAllExplicitPlan:
         pytester_with_markers.makepyfile(test_limits=TEST_IMPORTING_FROM_AN_INSERTED_PATH)
         limits = pytester_with_markers.path / 'scripts' / 'limits.py'
         limits.parent.mkdir()
-        limits.write_text('AGE = 30\n', encoding='utf-8')
+        limits.write_text('AGE = 300\n', encoding='utf-8')
         cold = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
         limits.write_text('AGE = 18\n', encoding='utf-8')
 
@@ -104,12 +131,33 @@ class DescribeAnAllExplicitPlan:
         monkeypatch.setenv('PYTHONPATH', str(pytester_with_markers.path / 'plugsrc'))
         pytester_with_markers.makepyfile(test_age=TEST_USING_AN_ENTRY_POINT_FIXTURE)
         limits = pytester_with_markers.path / 'plugsrc' / 'agelimits_1302' / 'limits.py'
-        limits.write_text('AGE = 30\n', encoding='utf-8')
+        limits.write_text('AGE = 300\n', encoding='utf-8')
         cold = run_api(pytester_with_markers, AGE_TEST_PLAN, extra_args=CACHE_ARGS)
         limits.write_text('AGE = 18\n', encoding='utf-8')
 
         warm = run_api(pytester_with_markers, AGE_TEST_PLAN, extra_args=CACHE_ARGS)
         uncached = run_api(pytester_with_markers, AGE_TEST_PLAN)
+
+        assert cold.verdicts() != uncached.verdicts()
+        assert warm.verdicts() == uncached.verdicts()
+
+    def it_reports_the_verdicts_of_a_run_without_the_cache_when_a_module_a_finder_style_install_maps_changes(
+        self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A finder-style editable install adds its finder to sys.meta_path when the interpreter starts.
+        site = pytester_with_markers.path / 'site'
+        site.mkdir()
+        (site / 'sitecustomize.py').write_text(FINDER_STYLE_INSTALL, encoding='utf-8')
+        monkeypatch.setenv('PYTHONPATH', str(site))
+        pytester_with_markers.makepyfile(test_limits=TEST_IMPORTING_A_FINDER_MAPPED_MODULE)
+        limits = pytester_with_markers.path / 'vendored' / 'limits_1302.py'
+        limits.parent.mkdir()
+        limits.write_text('AGE = 300\n', encoding='utf-8')
+        cold = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
+        limits.write_text('AGE = 18\n', encoding='utf-8')
+
+        warm = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
+        uncached = run_api(pytester_with_markers, LIMITS_TEST_PLAN)
 
         assert cold.verdicts() != uncached.verdicts()
         assert warm.verdicts() == uncached.verdicts()
