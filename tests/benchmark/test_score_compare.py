@@ -109,6 +109,18 @@ class DescribeClassify:
 
 
 @pytest.mark.small
+class DescribeClassifyWithFewRepeats:
+    def it_gives_no_verdict_for_one_repeat_on_each_side(self) -> None:
+        assert classify(summarize([30.0]), summarize([29.7])) == 'no significance verdict'
+
+    def it_gives_no_verdict_when_either_side_has_two_repeats(self) -> None:
+        assert classify(summarize([30.0, 30.1, 30.0]), summarize([20.0, 20.1])) == 'no significance verdict'
+
+    def it_gives_a_verdict_from_three_repeats_on_both_sides(self) -> None:
+        assert classify(summarize([30.0, 30.1, 30.0]), summarize([20.0, 20.1, 20.0])) == 'significantly faster'
+
+
+@pytest.mark.small
 class DescribeCompareResults:
     def it_reports_a_speedup_when_parity_passes_and_the_candidate_is_faster(self) -> None:
         comparison = compare_results(_doc(COLD, COLD), _doc(COLD, EDIT_SECONDS), REFERENCES)
@@ -191,6 +203,16 @@ class DescribeCompareResults:
         comparison = compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS, edit_tested=3), REFERENCES)
 
         assert not comparison.ok
+
+
+@pytest.mark.small
+class DescribeFewRepeatsInAComparison:
+    def it_says_why_there_is_no_verdict(self) -> None:
+        comparison = compare_results(_doc([30.0], [20.0]), _doc([29.7], [19.9]), REFERENCES)
+
+        assert {row.change for row in comparison.rows} == {'no significance verdict'}
+        assert any('fewer than 3 repeats' in note for note in comparison.notes)
+        assert comparison.ok
 
 
 @pytest.mark.small

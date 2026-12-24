@@ -134,6 +134,8 @@ FASTER = 'significantly faster'
 SLOWER = 'significantly slower'
 UNCHANGED = 'no significant change'
 PARITY_FAILED = 'parity failed'
+NO_VERDICT = 'no significance verdict'
+MIN_REPEATS_FOR_VERDICT = 3
 
 
 @dataclass(frozen=True)
@@ -143,6 +145,7 @@ class Timing:
     median: float
     low: float
     high: float
+    count: int
 
     @property
     def spread(self) -> float:
@@ -154,11 +157,17 @@ def summarize(seconds: Sequence[float]) -> Timing:
     """Reduce repeated wall times to a median and a range."""
     if not seconds:
         raise ValueError('a timing needs at least one measurement')
-    return Timing(median=statistics.median(seconds), low=min(seconds), high=max(seconds))
+    return Timing(median=statistics.median(seconds), low=min(seconds), high=max(seconds), count=len(seconds))
 
 
 def classify(baseline: Timing, candidate: Timing) -> str:
-    """Call the candidate faster or slower only when the medians differ by more than the noisier run's spread."""
+    """Call the candidate faster or slower only when the medians differ by more than the noisier run's spread.
+
+    Fewer than ``MIN_REPEATS_FOR_VERDICT`` repeats on either side give no verdict: a spread of one or two samples
+    says nothing about the noise.
+    """
+    if min(baseline.count, candidate.count) < MIN_REPEATS_FOR_VERDICT:
+        return NO_VERDICT
     noise = max(baseline.spread, candidate.spread)
     difference = candidate.median - baseline.median
     if difference < -noise:
@@ -280,6 +289,11 @@ def compare_results(
                 )
                 continue
             change = classify(base_timing, cand_timing)
+            if change == NO_VERDICT:
+                notes.append(
+                    f'{project} {scenario}: {NO_VERDICT}, fewer than {MIN_REPEATS_FOR_VERDICT} repeats '
+                    f'(baseline {base_timing.count}, candidate {cand_timing.count})'
+                )
             speedup = base_timing.median / cand_timing.median
             rows.append(ComparisonRow(project, scenario, base_timing, cand_timing, change, speedup))
     return Comparison(rows=tuple(rows), problems=(*findings, *problems), findings=tuple(findings), notes=tuple(notes))

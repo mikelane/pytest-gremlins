@@ -395,6 +395,30 @@ class DescribeCannotRunExitCodes:
         assert code == score.EXIT_CANNOT_RUN
         assert 'unstable' in capsys.readouterr().err
 
+    @pytest.mark.parametrize('repeats', ['0', '-2'])
+    def it_rejects_repeats_below_one_before_running_anything(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], repeats: str
+    ) -> None:
+        fake = _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+
+        code = score.main(
+            [
+                'run',
+                '--ref',
+                'HEAD',
+                '--repeats',
+                repeats,
+                '--corpus',
+                str(_corpus(tmp_path)),
+                '--reference-dir',
+                str(_reference_dir(tmp_path)),
+            ]
+        )
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert '--repeats must be at least 1' in capsys.readouterr().err
+        assert fake.calls == 0
+
     def it_exits_two_when_a_reference_file_is_missing(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         baseline, candidate = _result(tmp_path / 'a.json'), _result(tmp_path / 'b.json')
 

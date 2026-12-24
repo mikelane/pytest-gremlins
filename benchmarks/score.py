@@ -347,6 +347,8 @@ def _score_document(score: ScoreFile) -> dict[str, object]:
 
 
 def _run_command(args: argparse.Namespace) -> int:
+    if args.repeats < 1:
+        raise ScorerError('--repeats must be at least 1')
     manifest = load_corpus(args.corpus)
     corpus = _selected(manifest, args.project)
     sha = resolve_ref(args.ref)
