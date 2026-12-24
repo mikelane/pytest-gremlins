@@ -543,7 +543,8 @@ def _compare_command(args: argparse.Namespace) -> int:
         speedup = f'{row.speedup:.2f}x' if row.speedup is not None else 'no speedup reported'
         print(
             f'{row.project} {row.scenario}: {row.change} ({speedup}); baseline {row.baseline.median:.1f}s '
-            f'+/-{row.baseline.spread:.1f}, candidate {row.candidate.median:.1f}s +/-{row.candidate.spread:.1f}'
+            f'spread {row.baseline.spread:.1f}s, candidate {row.candidate.median:.1f}s '
+            f'spread {row.candidate.spread:.1f}s'
         )
         for problem in row.parity_problems:
             print(f'  {problem}')

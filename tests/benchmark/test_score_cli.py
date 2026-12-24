@@ -192,7 +192,9 @@ class DescribeCompareCommand:
         )
 
         assert code == 0
-        assert capsys.readouterr().out.count('no significant change') == 2
+        output = capsys.readouterr().out
+        assert output.count('no significant change') == 2
+        assert 'baseline 10.0s spread 0.0s, candidate 10.0s spread 0.0s' in output
 
     def it_fails_a_faster_candidate_with_one_flipped_verdict_and_names_it(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
