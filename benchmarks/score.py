@@ -160,6 +160,11 @@ def resolve_ref(ref: str) -> str:
     return _run([GIT, 'rev-parse', '--verify', f'{ref}^{{commit}}'], REPO_ROOT).strip()
 
 
+def describe_commit(sha: str) -> str:
+    """Return git's short version name for ``sha``, such as ``v1.18.0-4-g0acbf382104f``."""
+    return _run([GIT, 'describe', '--tags', '--abbrev=12', sha], REPO_ROOT).strip()
+
+
 def _fetch(project: Project, checkout: Path) -> None:
     """Clone and check out in a sibling directory, then rename, so a failure leaves no half-made checkout."""
     staging = checkout.with_name(f'{checkout.name}.partial')
@@ -516,13 +521,13 @@ def _edit_document(edit: Edit) -> dict[str, str]:
 
 
 def _reference_document(
-    name: str, project: Project, ref: str, scenarios: dict[str, ReferenceVerdicts]
+    name: str, project: Project, baseline_name: str, scenarios: dict[str, ReferenceVerdicts]
 ) -> dict[str, object]:
     return {
         'schema': 1,
         'project': name,
         'tag': project.tag,
-        'generated_from': ref,
+        'generated_from': baseline_name,
         'configuration': 'sequential, no cache, no batch',
         'runs': REFERENCE_RUNS,
         'edit': _edit_document(project.edit),
@@ -535,6 +540,7 @@ def _reference_document(
 
 def _regenerate_command(args: argparse.Namespace) -> int:
     sha = resolve_ref(args.ref)
+    baseline_name = describe_commit(sha)
     for name, project in _selected(load_corpus(args.corpus), args.project).items():
         interpreter, work = ensure_environment(name, project, sha, args.python)
         checkout = ensure_checkout(name, project)
@@ -543,7 +549,7 @@ def _regenerate_command(args: argparse.Namespace) -> int:
             'edit_loop': build_reference(_reference_runs(interpreter, work, project, checkout, edited=True)),
         }
         target = args.reference_dir / f'{name}.json'
-        fresh = _reference_document(name, project, sha, scenarios)
+        fresh = _reference_document(name, project, baseline_name, scenarios)
         if target.is_file():
             old = load_reference_document(target)
             differences = [

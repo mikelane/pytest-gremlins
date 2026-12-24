@@ -23,6 +23,7 @@ from benchmarks.score_files import (  # noqa: E402
     Edit,
     Project,
     RunRecord,
+    ScorerError,
 )
 
 VERDICTS = {'a.py:1 comparison: < to <=': 'zapped', 'a.py:2 return: return value to None': 'survived'}
@@ -214,6 +215,7 @@ class _FakeRuns:
         self.calls = 0
         interpreter = tmp_path / 'python'
         monkeypatch.setattr(score, 'resolve_ref', lambda _ref: 'f' * 40)
+        monkeypatch.setattr(score, 'describe_commit', lambda _sha: 'v1.0.0-2-gffffffffffff')
         monkeypatch.setattr(score, 'ensure_environment', lambda *_a, **_k: (interpreter, tmp_path / 'work'))
         monkeypatch.setattr(score, 'ensure_checkout', lambda *_a, **_k: tmp_path / 'checkout')
         monkeypatch.setattr(score, 'interpreter_version', lambda _: '3.13.0')
@@ -358,7 +360,23 @@ class DescribeRegenerateCommand:
         score.main(['regenerate', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(reference_dir)])
 
         written = json.loads((reference_dir / 'proj.json').read_text(encoding='utf-8'))
-        assert written['generated_from'] == 'f' * 40
+        assert written['generated_from'] == 'v1.0.0-2-gffffffffffff'
+
+    def it_leaves_no_reference_when_git_cannot_describe_the_commit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+
+        def refuse(_sha: str) -> str:
+            raise ScorerError('git describe failed')
+
+        monkeypatch.setattr(score, 'describe_commit', refuse)
+        reference_dir = tmp_path / 'fresh'
+
+        code = score.main(['regenerate', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(reference_dir)])
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert not (reference_dir / 'proj.json').exists()
 
     def it_writes_a_new_reference_without_force_when_none_exists(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -89,7 +89,9 @@ change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results
 - **Parity**: every run's verdicts are compared with the reference: cold against a reference of the unedited tree,
   edit loop against a reference of the *edited* tree, each made sequentially, uncached and unbatched, three runs, with
   disagreeing gremlins marked `unstable`. A changed, missing or extra gremlin fails the score. Gremlins are keyed by
-  path, line, operator and description (the report has no column), not by raw id.
+  path, line, operator and description (the report has no column), not by raw id. A reference records the pytest-gremlins
+  build that made it as `generated_from`, git's short version name of that commit (`git describe --tags --abbrev=12`,
+  for example a tag, a commit count and a 12-character abbreviation), never the full hash.
 - **Noise**: `compare` calls a change faster or slower only when the medians differ by more than the larger of the two
   runs' ranges (max minus min). It refuses files from another machine or Python unless `--allow-cross-machine` is
   given. It always refuses files scored from a different project commit, a different edit or different installed

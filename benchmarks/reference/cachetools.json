@@ -6,7 +6,7 @@
   "new": "            self.__currsize = self.__currsize - 1\n        else:\n            itemsize = size.pop(key)",
   "old": "            self.__currsize -= 1\n        else:\n            itemsize = size.pop(key)"
  },
- "generated_from": "origin/main",
+ "generated_from": "v1.18.0-4-g0acbf382104f",
  "project": "cachetools",
  "runs": 3,
  "scenarios": {
