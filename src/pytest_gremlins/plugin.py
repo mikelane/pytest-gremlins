@@ -2186,7 +2186,7 @@ def _import_calls(tree: ast.Module, source: bytes) -> tuple[list[str], bool]:
         if isinstance(node, ast.Call) and _names_an_import_function(node.func):
             module = _literal_absolute_module(node)
             if module is not None:
-                named.append(module)
+                named.extend(_modules_a_call_loads(node, module))
                 resolved_functions.add(id(node.func))
     return named, any(id(use) not in resolved_functions for use in uses)
 
@@ -2218,6 +2218,13 @@ def _literal_absolute_module(call: ast.Call) -> str | None:
     if isinstance(first, ast.Constant) and isinstance(first.value, str) and first.value and first.value[0] != '.':
         return first.value
     return None
+
+
+def _modules_a_call_loads(call: ast.Call, module: str) -> list[str]:
+    """Return ``module``, and for ``run_module`` also ``module.__main__``, which it runs for a package."""
+    if _called_name(call) == 'run_module':
+        return [module, f'{module}.__main__']
+    return [module]
 
 
 def _called_name(call: ast.Call) -> str | None:

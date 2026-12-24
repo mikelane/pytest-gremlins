@@ -111,8 +111,9 @@ ini `pythonpath`, `PYTHONPATH` or an editable install alike. For a finder-style 
 and others map a top-level name with a `sys.meta_path` finder), each finder the install added is asked where the
 top-level name lives. The lookup is the same with and without xdist, so a cache written by one is read by the other.
 
-`importlib.import_module`, `pytest.importorskip` and `runpy.run_module` with a string literal resolve like an import,
-and so does `__import__` when the literal is its only argument. Two cases widen the key instead:
+`importlib.import_module`, `pytest.importorskip` and `runpy.run_module` with a string literal resolve like an import
+(`run_module` on a package also reaches its `__main__.py`), and so does `__import__` when the literal is its only
+argument. Two cases widen the key instead:
 
 - **A target no test reaches.** A target that no test file, `conftest.py` or helper reaches through static imports is
   loaded some way the walk cannot see, so it and what it imports are part of every gremlin's key. Every test file in

@@ -383,3 +383,28 @@ class DescribeAFileThePythonCompilerWarnsAbout:
             flagged = _flags_a_computed_import(tmp_path, _INVALID_ESCAPE)
 
         assert not flagged
+
+
+def _key_after_edit(root: Path, files: dict[str, str], edited: str) -> tuple[str, str]:
+    """Return the key of ``tests/test_x.py`` before and after appending a line to ``edited``."""
+    _write(root, files)
+    before = _test_hash(root)
+    _write(root, {edited: files[edited] + 'EDITED = True\n'})
+    return before, _test_hash(root)
+
+
+_RUN_A_PACKAGE = {
+    'pkg/__init__.py': '',
+    'pkg/__main__.py': 'import pkg.c\n',
+    'pkg/c.py': '',
+    'tests/test_x.py': 'import runpy\nrunpy.run_module("pkg")\n',
+}
+
+
+@pytest.mark.medium
+class DescribeRunningAPackageAsAModule:
+    @pytest.mark.parametrize('edited', ['pkg/__main__.py', 'pkg/c.py'])
+    def it_changes_the_key_when_the_package_s_main_or_its_imports_change(self, tmp_path: Path, edited: str) -> None:
+        before, after = _key_after_edit(tmp_path, _RUN_A_PACKAGE, edited)
+
+        assert after != before
