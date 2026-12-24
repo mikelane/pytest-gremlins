@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import (
     Future,
     wait,
@@ -76,13 +77,50 @@ def run_child_and_hang_when_named_hung(
     return WorkerResult(gremlin_id=gremlin_id, status=GremlinResultStatus.SURVIVED)
 
 
-def _watched_pool() -> PersistentWorkerPool:
+FIRST_SLOW = 'slow-0'
+SHORT_GRACE_SECONDS = 0.1
+SLOW_HEAD_START_SECONDS = 1.5
+
+
+def run_child_holding_the_first_attempt_of_the_first_slow_gremlin(
+    gremlin_id: str,
+    test_command: list[str],  # noqa: ARG001
+    rootdir: str,
+    env_vars: dict[str, str],  # noqa: ARG001
+    timeout: int,  # noqa: ARG001
+) -> WorkerResult:
+    """Start a long-lived child (a stand-in test command); hold it until the pool kills it, or return at once.
+
+    ``hung*`` always holds. ``slow-0`` holds on its first attempt, which only a rebuild can end, so the rebuild
+    always finds a live command to kill. Every other gremlin, and every later attempt, returns at once.
+    Every start writes ``<rootdir>/<gremlin_id>.<child pid>.child``.
+    """
+    attempt = len(list(Path(rootdir).glob(f'{gremlin_id}.*.child'))) + 1
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(3600)'])
+    Path(rootdir, f'{gremlin_id}.{child.pid}.child').write_text(str(child.pid))
+    if gremlin_id.startswith('hung') or (gremlin_id == FIRST_SLOW and attempt == 1):
+        time.sleep(3600.0)
+    child.kill()
+    child.wait()
+    return WorkerResult(gremlin_id=gremlin_id, status=GremlinResultStatus.SURVIVED)
+
+
+WorkerTarget = Callable[[str, list[str], str, dict[str, str], int], WorkerResult]
+
+
+def _watched_pool(
+    worker_target: WorkerTarget = run_child_and_hang_when_named_hung, grace_seconds: float = GRACE_SECONDS
+) -> PersistentWorkerPool:
     return PersistentWorkerPool(
-        max_workers=2,
-        timeout=TIMEOUT_SECONDS,
-        grace_seconds=GRACE_SECONDS,
-        worker_target=run_child_and_hang_when_named_hung,
+        max_workers=2, timeout=TIMEOUT_SECONDS, grace_seconds=grace_seconds, worker_target=worker_target
     )
+
+
+def _wait_until_a_child_of(gremlin_id: str, rootdir: Path) -> None:
+    """Block until ``gremlin_id`` has recorded a live test command, so a rebuild cannot come before it."""
+    deadline = time.monotonic() + HARD_DEADLINE_SECONDS
+    while not any(rootdir.glob(f'{gremlin_id}.*.child')) and time.monotonic() < deadline:
+        time.sleep(0.05)
 
 
 def _submit(
@@ -107,13 +145,18 @@ def _all_gone(pids: list[int]) -> bool:
 @pytest.mark.medium
 class DescribeAHealthyWorkerCaughtInARebuild:
     def it_leaves_no_test_command_of_any_attempt_running(self, tmp_path: Path) -> None:
-        with _watched_pool() as pool:
-            futures = [
-                _submit(pool, ['hung'], '0', tmp_path),
-                _submit(pool, [f'slow-{n}' for n in range(12)], '0.4', tmp_path),
-            ]
-            _drive(pool, futures)
-            slow_results = futures[1].result()
+        # The pool scores any gremlin that has run for the whole timeout TIMEOUT, so slow-0 has to start after the
+        # hung gremlin, but must be running when the hung one goes overdue. Nothing calls service() (the only thing
+        # that rebuilds) until slow-0 has a live command, so a late start cannot miss the rebuild; the head start
+        # keeps an early one from running out its own timeout first.
+        with _watched_pool(run_child_holding_the_first_attempt_of_the_first_slow_gremlin, SHORT_GRACE_SECONDS) as pool:
+            hung = _submit(pool, ['hung'], '0', tmp_path)
+            _wait_until_a_child_of('hung', tmp_path)
+            time.sleep(SLOW_HEAD_START_SECONDS)
+            slow = _submit(pool, [f'slow-{n}' for n in range(12)], '0', tmp_path)
+            _wait_until_a_child_of(FIRST_SLOW, tmp_path)
+            _drive(pool, [hung, slow])
+            slow_results = slow.result()
 
         assert [result.gremlin_id for result in slow_results] == [f'slow-{n}' for n in range(12)]
         assert {result.status for result in slow_results} == {GremlinResultStatus.SURVIVED}
