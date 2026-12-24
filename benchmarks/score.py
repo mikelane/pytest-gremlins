@@ -379,10 +379,9 @@ def _run_command(args: argparse.Namespace) -> int:
     print(f'wrote {out}')
     ok = _print_scores(score, references)
     comparison = compare_results(score, score, references)
-    for problem in comparison.problems:
-        if 'did no work' in problem:
-            print(problem)
-            ok = False
+    for finding in comparison.findings:
+        print(finding)
+        ok = False
     return 0 if ok else EXIT_FAILED
 
 
@@ -409,9 +408,10 @@ def _compare_command(args: argparse.Namespace) -> int:
         )
         for problem in row.parity_problems:
             print(f'  {problem}')
-    for problem in comparison.problems:
-        if 'did no work' in problem:
-            print(problem)
+    for finding in comparison.findings:
+        print(finding)
+    for note in comparison.notes:
+        print(f'note: {note}')
     return 0 if comparison.ok else EXIT_FAILED
 
 

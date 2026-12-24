@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+import dataclasses
 from pathlib import Path
 import sys
 
@@ -190,6 +191,35 @@ class DescribeCompareResults:
         comparison = compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS, edit_tested=3), REFERENCES)
 
         assert not comparison.ok
+
+
+@pytest.mark.small
+class DescribeProjectCoverage:
+    def it_fails_a_candidate_that_scored_nothing(self) -> None:
+        empty = dataclasses.replace(_doc(COLD, EDIT_SECONDS), projects={})
+
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), empty, REFERENCES)
+
+        assert not comparison.ok
+        assert any('proj' in finding and 'candidate' in finding for finding in comparison.findings)
+
+    def it_fails_when_the_two_files_share_no_project(self) -> None:
+        other = _doc(COLD, EDIT_SECONDS)
+        renamed = dataclasses.replace(other, projects={'elsewhere': other.projects['proj']})
+
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), renamed, REFERENCES)
+
+        assert not comparison.ok
+        assert any('no project is in both' in finding for finding in comparison.findings)
+
+    def it_notes_a_project_only_the_candidate_has_and_still_passes(self) -> None:
+        base = _doc(COLD, EDIT_SECONDS)
+        extra = dataclasses.replace(base, projects={**base.projects, 'new': base.projects['proj']})
+
+        comparison = compare_results(base, extra, REFERENCES)
+
+        assert comparison.ok
+        assert any('new' in note and 'not compared' in note for note in comparison.notes)
 
 
 @pytest.mark.small

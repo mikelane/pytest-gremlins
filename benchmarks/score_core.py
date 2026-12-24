@@ -187,6 +187,8 @@ class Comparison:
 
     rows: tuple[ComparisonRow, ...] = ()
     problems: tuple[str, ...] = ()
+    findings: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
     refusal: str | None = None
 
     @property
@@ -217,6 +219,20 @@ def _parity_problems(reference: ReferenceVerdicts, runs: Sequence[RunRecord]) ->
     return problems
 
 
+def _coverage_findings(baseline: ScoreFile, candidate: ScoreFile) -> tuple[list[str], list[str]]:
+    findings = [
+        f'{project} is in the baseline but the candidate has no results for it'
+        for project in sorted(baseline.projects.keys() - candidate.projects.keys())
+    ]
+    if not baseline.projects.keys() & candidate.projects.keys():
+        findings.append('no project is in both files, so nothing was compared')
+    notes = [
+        f'{project} is only in the candidate: not compared'
+        for project in sorted(candidate.projects.keys() - baseline.projects.keys())
+    ]
+    return findings, notes
+
+
 def _work_problems(candidate: ScoreFile, project: str) -> list[str]:
     cold_tested = max(run.gremlins_tested for run in candidate.projects[project]['cold'])
     return [
@@ -245,8 +261,9 @@ def compare_results(
         return Comparison(refusal=refusal)
     rows: list[ComparisonRow] = []
     problems: list[str] = []
+    findings, notes = _coverage_findings(baseline, candidate)
     for project in sorted(baseline.projects.keys() & candidate.projects.keys()):
-        problems.extend(_work_problems(candidate, project))
+        findings.extend(_work_problems(candidate, project))
         for scenario in SCENARIOS:
             base_runs, cand_runs = baseline.projects[project][scenario], candidate.projects[project][scenario]
             reference = references[project][scenario]
@@ -265,7 +282,7 @@ def compare_results(
             change = classify(base_timing, cand_timing)
             speedup = base_timing.median / cand_timing.median
             rows.append(ComparisonRow(project, scenario, base_timing, cand_timing, change, speedup))
-    return Comparison(rows=tuple(rows), problems=tuple(problems))
+    return Comparison(rows=tuple(rows), problems=(*findings, *problems), findings=tuple(findings), notes=tuple(notes))
 
 
 class EditError(Exception):

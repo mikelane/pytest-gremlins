@@ -176,6 +176,33 @@ class DescribeCompareCommand:
         assert 'regenerate' in capsys.readouterr().err
 
 
+@pytest.mark.medium
+class DescribeCompareCoverage:
+    def it_exits_one_when_the_candidate_scored_no_project(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        baseline = _result(tmp_path / 'a.json')
+        candidate = _result(tmp_path / 'b.json')
+        document = json.loads(candidate.read_text(encoding='utf-8'))
+        document['projects'] = {}
+        candidate.write_text(json.dumps(document), encoding='utf-8')
+
+        code = score.main(
+            [
+                'compare',
+                str(baseline),
+                str(candidate),
+                '--corpus',
+                str(_corpus(tmp_path)),
+                '--reference-dir',
+                str(_reference_dir(tmp_path)),
+            ]
+        )
+
+        assert code == score.EXIT_FAILED
+        assert 'proj is in the baseline but the candidate has no results for it' in capsys.readouterr().out
+
+
 class _FakeRuns:
     """Stands in for the clone, venv and pytest-gremlins runs; edited trees return ``edited_verdicts``."""
 
