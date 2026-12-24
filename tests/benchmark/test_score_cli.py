@@ -5,6 +5,7 @@ The slow parts (cloning, venvs, real pytest-gremlins runs) are replaced by a fak
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import contextlib
 import dataclasses
 import json
@@ -289,7 +290,11 @@ class DescribeCompareCoverage:
 
 
 class _FakeRuns:
-    """Stands in for the clone, venv and pytest-gremlins runs; edited trees return ``edited_verdicts``."""
+    """Stands in for the clone, venv and pytest-gremlins runs.
+
+    Every run returns ``verdicts``. A run with gremlins arguments on an edited tree reports one gremlin re-tested
+    instead of two, as a warm cache would.
+    """
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, verdicts: dict[str, str]) -> None:
         self.edited = False
@@ -825,7 +830,10 @@ class DescribeProjectEnvironment:
 
         assert environment['PYTEST_ADDOPTS'] == '--hypothesis-seed=0'
 
-    @posix_only
+
+@posix_only
+@pytest.mark.medium
+class DescribeRunGremlins:
     def it_refuses_a_cached_run_whose_output_has_no_cache_line(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -840,7 +848,6 @@ class DescribeProjectEnvironment:
         with pytest.raises(score.ScorerError, match='no "Cache:" line'):
             score.run_gremlins(Path('python'), tmp_path, _project(), ['--gremlin-cache'])
 
-    @posix_only
     def it_counts_every_gremlin_as_tested_for_an_uncached_run(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -850,7 +857,6 @@ class DescribeProjectEnvironment:
 
         assert (run.gremlins_tested, run.cache_hits) == (2, 0)
 
-    @posix_only
     def it_reads_the_hits_and_the_misses_from_the_cache_line(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -860,7 +866,6 @@ class DescribeProjectEnvironment:
 
         assert (run.cache_hits, run.gremlins_tested) == (5, 7)
 
-    @posix_only
     def it_refuses_to_score_the_report_an_earlier_run_left_behind(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -874,7 +879,6 @@ class DescribeProjectEnvironment:
         with pytest.raises(score.ScorerError, match=r'wrote no report \(exit 3\)'):
             score.run_gremlins(Path('python'), tmp_path, _project(), [])
 
-    @posix_only
     def it_reaches_the_gremlins_subprocess(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         seen: dict[str, object] = {}
 
@@ -906,37 +910,65 @@ class DescribeRunGremlinsTimeout:
         return fake, pidfile
 
     @staticmethod
-    def _is_running(pidfile: Path) -> bool:
-        pid = int(pidfile.read_text(encoding='utf-8').strip())
+    def _wait_until(condition: Callable[[], bool], seconds: float = 10.0) -> bool:
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if condition():
+                return True
+            time.sleep(0.02)
+        return condition()
+
+    @staticmethod
+    def _grandchild_pid(pidfile: Path) -> int | None:
+        text = pidfile.read_text(encoding='utf-8') if pidfile.is_file() else ''
+        return int(text) if text.endswith('\n') else None
+
+    def _alive(self, pidfile: Path) -> bool:
+        pid = self._grandchild_pid(pidfile)
+        assert pid is not None
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
             return False
-        os.kill(pid, signal.SIGKILL)
         return True
+
+    def _assert_tree_ends(self, pidfile: Path) -> None:
+        pid = self._grandchild_pid(pidfile)
+        try:
+            assert self._wait_until(lambda: not self._alive(pidfile))
+        finally:
+            if pid is not None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+
+    def _interrupt_once_started(self, pidfile: Path) -> threading.Thread:
+        def interrupt() -> None:
+            if self._wait_until(lambda: self._grandchild_pid(pidfile) is not None):
+                os.kill(os.getpid(), signal.SIGINT)
+
+        thread = threading.Thread(target=interrupt)
+        thread.start()
+        return thread
 
     def it_ends_the_whole_process_tree_on_a_timeout(self, tmp_path: Path) -> None:
         fake, pidfile = self._tree_script(tmp_path)
 
         with pytest.raises(score.ScorerError, match='exceeded'):
             score.run_gremlins(fake, tmp_path, dataclasses.replace(_project(), timeout_seconds=1), [])
-        time.sleep(0.3)
 
-        assert not self._is_running(pidfile)
+        self._assert_tree_ends(pidfile)
 
     def it_ends_the_whole_process_tree_when_the_run_is_interrupted(self, tmp_path: Path) -> None:
         fake, pidfile = self._tree_script(tmp_path)
-        interrupt = threading.Timer(1.0, lambda: os.kill(os.getpid(), signal.SIGINT))
-        interrupt.start()
+        interrupter = self._interrupt_once_started(pidfile)
 
         try:
             with pytest.raises(KeyboardInterrupt):
                 score.run_gremlins(fake, tmp_path, dataclasses.replace(_project(), timeout_seconds=30), [])
         finally:
-            interrupt.cancel()
-        time.sleep(0.3)
+            interrupter.join()
 
-        assert not self._is_running(pidfile)
+        self._assert_tree_ends(pidfile)
 
 
 @posix_only
@@ -1340,3 +1372,52 @@ class DescribeMalformedGremlinsReport:
             score.run_gremlins(Path('python'), tmp_path, _project(), [])
 
         assert str(tmp_path / score.REPORT_PATH) in str(caught.value)
+
+
+@posix_only
+@pytest.mark.medium
+class DescribeEnsureEnvironment:
+    @staticmethod
+    def _fake_build(monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[str]], list[Path]]:
+        commands: list[list[str]] = []
+        materialized: list[Path] = []
+
+        def run(command: list[str], _cwd: Path | None = None) -> str:
+            commands.append(list(command))
+            if command[1] == 'venv':
+                Path(command[-1]).mkdir(parents=True)
+            return ''
+
+        monkeypatch.setattr(score, '_run', run)
+        monkeypatch.setattr(score, 'materialize', lambda _checkout, work: materialized.append(work))
+        monkeypatch.setattr(score, 'ensure_checkout', lambda *_a, **_k: Path('checkout'))
+        return commands, materialized
+
+    @staticmethod
+    def _venv() -> Path:
+        tag = score.environment_tag('proj', _project(), 'f' * 40, '3.13')
+        return score.cache_root() / 'venvs' / tag
+
+    def it_reuses_a_ready_venv_without_building_anything(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        commands, materialized = self._fake_build(monkeypatch)
+        venv = self._venv()
+        venv.mkdir(parents=True)
+        (venv / '.ready').write_text('f' * 40, encoding='utf-8')
+
+        interpreter, _work = score.ensure_environment('proj', _project(), 'f' * 40, '3.13')
+
+        assert interpreter == venv / 'bin' / 'python'
+        assert (commands, materialized) == ([], [])
+
+    def it_rebuilds_a_half_built_venv_and_marks_it_ready(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        commands, materialized = self._fake_build(monkeypatch)
+        venv = self._venv()
+        venv.mkdir(parents=True)
+        (venv / 'left-by-a-killed-build').write_text('x', encoding='utf-8')
+
+        _interpreter, work = score.ensure_environment('proj', _project(), 'f' * 40, '3.13')
+
+        assert not (venv / 'left-by-a-killed-build').exists()
+        assert [command[1] for command in commands] == ['venv', 'pip']
+        assert materialized == [work]
+        assert (venv / '.ready').read_text(encoding='utf-8') == 'f' * 40
