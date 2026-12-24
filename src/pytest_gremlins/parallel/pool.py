@@ -34,6 +34,7 @@ from typing import (
 
 from pytest_gremlins import process_tree
 from pytest_gremlins.instrumentation.spawn_hook import export_spawn_hook
+from pytest_gremlins.parallel import fork_server
 from pytest_gremlins.parallel.lightweight import (
     build_lightweight_command,
     describe_timeout_output,
@@ -174,7 +175,13 @@ def _run_gremlin_test(  # pragma: no cover
     effective_command = lightweight_cmd if lightweight_cmd is not None else test_command
 
     try:
-        scored = run_and_score(effective_command, cwd=rootdir, env=env, timeout=timeout)
+        try:
+            scored = run_and_score(
+                effective_command, cwd=rootdir, env=env, timeout=timeout, runner=fork_server.run_bounded
+            )
+        except fork_server.ForkUnavailableError:
+            # A fresh run_and_score: a fresh first-failure file, so nothing the forked attempt recorded is read.
+            scored = run_and_score(effective_command, cwd=rootdir, env=env, timeout=timeout)
         return worker_result_of(gremlin_id, scored, (time.monotonic() - start_time) * 1000)
     except subprocess.TimeoutExpired as expired:
         execution_time_ms = (time.monotonic() - start_time) * 1000

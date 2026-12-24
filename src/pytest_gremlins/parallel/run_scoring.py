@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import logging
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 from typing import TYPE_CHECKING
 
@@ -32,6 +33,7 @@ from pytest_gremlins.reporting.results import GremlinResultStatus
 
 if TYPE_CHECKING:
     from collections.abc import (
+        Callable,
         Mapping,
         Sequence,
     )
@@ -105,7 +107,14 @@ def score_returncode(returncode: int, stderr: bytes | None, recorded_failure: Re
     )
 
 
-def run_and_score(command: Sequence[str], *, cwd: str, env: Mapping[str, str], timeout: float) -> ScoredRun:
+def run_and_score(
+    command: Sequence[str],
+    *,
+    cwd: str,
+    env: Mapping[str, str],
+    timeout: float,
+    runner: Callable[..., subprocess.CompletedProcess[bytes]] = process_tree.run_bounded,
+) -> ScoredRun:
     """Run a gremlin's test command and score it, giving the child a fresh file to record its first failure in.
 
     Args:
@@ -113,6 +122,7 @@ def run_and_score(command: Sequence[str], *, cwd: str, env: Mapping[str, str], t
         cwd: The directory to run it in.
         env: The environment for the child; the record file's variable is added to a copy.
         timeout: Seconds the command may run.
+        runner: Runs the command; :func:`process_tree.run_bounded` or the fork-server equivalent.
 
     Returns:
         The scored run.
@@ -126,9 +136,7 @@ def run_and_score(command: Sequence[str], *, cwd: str, env: Mapping[str, str], t
     record_dir = tempfile.mkdtemp(prefix='pytest_gremlins_failure_')
     try:
         record_file = Path(record_dir) / _RECORD_FILE_NAME
-        completed = process_tree.run_bounded(
-            command, cwd=cwd, env={**env, FIRST_FAILURE_FILE_ENV_VAR: str(record_file)}, timeout=timeout
-        )
+        completed = runner(command, cwd=cwd, env={**env, FIRST_FAILURE_FILE_ENV_VAR: str(record_file)}, timeout=timeout)
         return score_returncode(completed.returncode, completed.stderr, read_first_failure(record_file))
     finally:
         shutil.rmtree(record_dir, ignore_errors=True)
