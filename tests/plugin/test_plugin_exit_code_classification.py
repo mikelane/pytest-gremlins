@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import subprocess
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import create_autospec
 
@@ -96,7 +97,8 @@ class DescribeGremlinExitCodeClassification:
         monkeypatch.setattr(
             'pytest_gremlins.process_tree.run_bounded', create_autospec(process_tree.run_bounded, side_effect=fake_run)
         )
-        monkeypatch.setattr('pytest_gremlins.verdicts.time.monotonic', lambda: next(clock))
+        # Swap the module's own `time` name, not the global `time.monotonic`: no other thread can draw from the clock.
+        monkeypatch.setattr('pytest_gremlins.verdicts.time', SimpleNamespace(monotonic=lambda: next(clock)))
 
         result = _test_gremlin(sample_gremlin, ['pytest'], tmp_path, instrumented_dir=None, timeout=30)
 
