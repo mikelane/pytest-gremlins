@@ -1742,14 +1742,24 @@ def _pythonpath_entries(gremlin_session: GremlinSession, config: pytest.Config) 
     return tuple(dict.fromkeys([*ini_entries, *under_rootdir]))
 
 
-_STANDARD_FINDER_MODULES = ('_frozen_importlib', 'importlib', '_pytest', 'pytest_gremlins', 'six', '_virtualenv')
+_STANDARD_FINDER_MODULES = (
+    '_frozen_importlib',
+    'importlib',
+    '_pytest',
+    'pytest_gremlins',
+    'six',
+    '_virtualenv',
+    '_distutils_hack',
+)
 
 
 def _editable_install_finders(gremlin_session: GremlinSession, config: pytest.Config) -> tuple[object, ...]:
     """Return the ``sys.meta_path`` finders at configure time that are not Python's, pytest's or ours.
 
     A finder-style editable install (setuptools, hatch, scikit-build) maps a top-level name to its source tree with
-    one of these instead of a ``sys.path`` entry (#1302). Only the cache key needs them.
+    one of these instead of a ``sys.path`` entry (#1302). Only the cache key needs them. setuptools' distutils
+    finder is not an install's and swaps distutils in or out when asked about ``distutils`` or ``pip``, so it is never
+    asked.
     """
     if not gremlin_session.cache_enabled:
         return ()

@@ -253,6 +253,15 @@ class _MappingFinder:
         return PathFinder.find_spec(fullname, [str(self._directory)]) if fullname == self._name else None
 
 
+class _DistutilsMetaFinder:
+    """Stands in for setuptools' finder, which swaps distutils in and out when asked about it or pip."""
+
+    __module__ = '_distutils_hack'
+
+    def find_spec(self, fullname: str, *_: object) -> ModuleSpec | None:
+        raise AssertionError(fullname)
+
+
 class _BrokenFinder:
     def find_spec(self, fullname: str, *_: object) -> ModuleSpec | None:
         raise RuntimeError(fullname)
@@ -303,6 +312,7 @@ class DescribeAnEditableInstallFinder:
         [
             pytest.param(PathFinder, False, id='the standard path finder'),
             pytest.param(_MappingFinder('pkg', Path()), True, id='an editable install finder'),
+            pytest.param(_DistutilsMetaFinder(), False, id="setuptools' distutils finder"),
         ],
     )
     def it_keeps_only_the_finders_an_install_added(self, finder: object, kept: bool) -> None:
