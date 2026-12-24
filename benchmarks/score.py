@@ -502,7 +502,7 @@ def _regenerate_command(args: argparse.Namespace) -> int:
             'edit_loop': build_reference(_reference_runs(interpreter, work, project, checkout, edited=True)),
         }
         target = args.reference_dir / f'{name}.json'
-        fresh = _reference_document(name, project, args.ref, scenarios)
+        fresh = _reference_document(name, project, sha, scenarios)
         if target.is_file():
             old = load_reference_document(target)
             differences = [

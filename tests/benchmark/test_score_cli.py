@@ -347,6 +347,17 @@ class DescribeRegenerateCommand:
         assert code == score.EXIT_FAILED
         assert 'the manifest pins v1' in capsys.readouterr().out
 
+    def it_records_the_resolved_commit_the_reference_was_generated_from(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        reference_dir = tmp_path / 'fresh'
+
+        score.main(['regenerate', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(reference_dir)])
+
+        written = json.loads((reference_dir / 'proj.json').read_text(encoding='utf-8'))
+        assert written['generated_from'] == 'f' * 40
+
     def it_writes_a_new_reference_without_force_when_none_exists(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
