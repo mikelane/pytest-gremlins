@@ -140,7 +140,7 @@ fidelity marker. [Incremental Analysis](incremental-analysis.md#what-the-key-con
 
 | What Changed | What Gets Re-analyzed |
 |--------------|----------------------|
-| Source file modified | Mutations in that file |
+| Source file modified | Mutations in that file, and mutations whose file or tests reach it through imports (a plugin's files are in every key) |
 | Test file modified | Mutations covered by those tests |
 | New test added | Mutations the new test covers |
 | Test deleted | Mutations that test was zapping |
