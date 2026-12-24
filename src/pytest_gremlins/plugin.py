@@ -1653,7 +1653,7 @@ def _key_the_cache(gremlin_session: GremlinSession, recorded_modules: Mapping[st
         inputs.pythonpath,
         import_finders=inputs.import_finders,
         plugin_modules=inputs.plugin_modules,
-        recorded_modules=_recorded_paths(inputs.rootdir, recorded_modules or {}),
+        recorded_modules=None if recorded_modules is None else _recorded_paths(inputs.rootdir, recorded_modules),
     )
     _prune_stale_cache_rows(gremlin_session)
 
@@ -1708,6 +1708,7 @@ def _hash_sources_and_tests_for_cache(
         import_finders=import_finders,
         recorded_files_by_name=dict(recorded_modules or {}),
         recorded_files=frozenset[Path]().union(*(recorded_modules or {}).values()),
+        static_only=recorded_modules is None,
     )
     # A file part pytest left empty (a test outside rootdir) cannot say which file the test lives in.
     hashed_test_files = [test_file for test_file in test_files if test_file and (rootdir / test_file).is_file()]
@@ -1717,6 +1718,8 @@ def _hash_sources_and_tests_for_cache(
         rootdir, [*(Path(file_path) for file_path in source_files), *memo.plugin_files], memo
     ).union(*memo.reach_by_test_file.values())
     for test_file in hashed_test_files:
+        if _needs_the_record(_test_file_reach(rootdir, test_file, test_file_patterns, memo), memo):
+            continue
         gremlin_session.test_hashes[test_file] = _hash_test_file_with_conftests(
             hasher, rootdir, test_file, test_file_patterns, memo
         )
@@ -1762,12 +1765,26 @@ def _hash_sources_with_their_reach(
         target = Path(file_path)
         # A whole import cycle shares one reach, so its targets share one digest; the target's own part is harmless.
         reached = _project_reach(rootdir, [target], memo) | in_every_key
+        if _needs_the_record(reached, memo):
+            continue
         content_hash = hasher.hash_string(source)
         gremlin_session.source_hashes[file_path] = (
             hasher.hash_string(f'{content_hash}|{_widened_reach_digest(hasher, rootdir, reached, reached, memo)}')
             if reached - {target} or (_holds_a_computed_import(reached, memo) and not memo.static_reach <= {target})
             else content_hash
         )
+
+
+def _needs_the_record(reached: frozenset[Path], memo: _KeyMemo) -> bool:
+    """Whether a key over ``reached`` would be unsound without the pre-scan's record, so it must not be computed.
+
+    A file that changes the import path can make an import load a file no static walk names. A reach that holds a
+    computed import is widened to the whole static reach, so a change anywhere in it counts.
+    """
+    if not memo.static_only or not memo.files_changing_the_import_path:
+        return False
+    widened = reached | memo.static_reach if _holds_a_computed_import(reached, memo) else reached
+    return not widened.isdisjoint(memo.files_changing_the_import_path)
 
 
 def _holds_a_computed_import(reached: frozenset[Path], memo: _KeyMemo) -> bool:
@@ -1914,6 +1931,8 @@ class _KeyMemo:
     reach_by_test_file: dict[Path, frozenset[Path]] = field(default_factory=dict)
     reach_digests: dict[frozenset[Path], str] = field(default_factory=dict)
     files_with_computed_imports: set[Path] = field(default_factory=set)
+    files_changing_the_import_path: set[Path] = field(default_factory=set)
+    static_only: bool = False
     static_reach: frozenset[Path] = frozenset()
     test_file_names: dict[Path, bool] = field(default_factory=dict)
     module_files: dict[tuple[Path, tuple[str, ...], int], tuple[Path, ...]] = field(default_factory=dict)
@@ -2295,8 +2314,7 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
         memo.files_with_computed_imports.add(path)
         return set()
     named_modules, computes_a_name = _import_calls(tree, source)
-    if computes_a_name:
-        memo.files_with_computed_imports.add(path)
+    _note_what_the_walk_cannot_follow(path, tree, source, memo, computes_a_name=computes_a_name)
     targets: set[Path] = set()
     for named_module in named_modules:
         targets.update(_module_files(rootdir, path, named_module.split('.'), 0, memo))
@@ -2317,7 +2335,44 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
     return targets
 
 
+def _note_what_the_walk_cannot_follow(
+    path: Path, tree: ast.Module, source: bytes, memo: _KeyMemo, *, computes_a_name: bool
+) -> None:
+    if computes_a_name:
+        memo.files_with_computed_imports.add(path)
+    if _changes_the_import_path(tree, source):
+        memo.files_changing_the_import_path.add(path)
+
+
 _UNPARSABLE = (SyntaxError, OSError, ValueError, RecursionError, MemoryError)
+_IMPORT_PATH_CHANGERS = frozenset({'addsitedir', 'syspath_prepend'})
+
+
+def _changes_the_import_path(tree: ast.Module, source: bytes) -> bool:
+    """Whether a file may change where imports resolve, so only the pre-scan's record can say what they load (#1302).
+
+    It may when it touches ``sys.path``, ``site.addsitedir`` or ``monkeypatch.syspath_prepend``.
+    """
+    if b'path' not in source and b'addsitedir' not in source:
+        return False
+    sys_names = {'sys'} | {
+        alias.asname
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+        if alias.name == 'sys' and alias.asname is not None
+    }
+    return any(_touches_the_import_path(node, sys_names) for node in ast.walk(tree))
+
+
+def _touches_the_import_path(node: ast.AST, sys_names: set[str]) -> bool:
+    if isinstance(node, ast.ImportFrom):
+        return node.module in {'sys', 'site'} and any(alias.name in {'path', 'addsitedir'} for alias in node.names)
+    if not isinstance(node, ast.Attribute):
+        return False
+    if node.attr in _IMPORT_PATH_CHANGERS:
+        return True
+    return node.attr == 'path' and isinstance(node.value, ast.Name) and node.value.id in sys_names
 
 
 def _star_import_targets(rootdir: Path, importer: Path, module: list[str], level: int, memo: _KeyMemo) -> set[Path]:

@@ -1,0 +1,51 @@
+"""A plan that names every gremlin's tests skips the pre-scan, so its cache keys come from the static walk (#1302)."""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.api._driver import run_api
+
+CACHE_ARGS = ('--gremlin-cache',)
+
+LIMITS_TEST_PLAN = """
+def plan(inventory):
+    return [api.GremlinPlan(gremlin.gremlin_id, tests=('test_limits.py::test_limit_is_adult',))
+            for gremlin in inventory.gremlins]
+"""
+
+TEST_IMPORTING_FROM_AN_INSERTED_PATH = """
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent / 'scripts'))
+
+from limits import AGE
+
+from calc import is_adult
+
+
+def test_limit_is_adult():
+    assert is_adult(AGE)
+"""
+
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
+
+@pytest.mark.medium
+class DescribeAnAllExplicitPlan:
+    def it_reports_the_verdicts_of_a_run_without_the_cache_when_a_test_changes_the_import_path(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        pytester_with_markers.makepyfile(test_limits=TEST_IMPORTING_FROM_AN_INSERTED_PATH)
+        limits = pytester_with_markers.path / 'scripts' / 'limits.py'
+        limits.parent.mkdir()
+        limits.write_text('AGE = 30\n', encoding='utf-8')
+        cold = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
+        limits.write_text('AGE = 18\n', encoding='utf-8')
+
+        warm = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
+        uncached = run_api(pytester_with_markers, LIMITS_TEST_PLAN)
+
+        assert cold.verdicts() != uncached.verdicts()
+        assert warm.verdicts() == uncached.verdicts()

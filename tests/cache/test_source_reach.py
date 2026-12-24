@@ -348,6 +348,63 @@ class DescribeAModuleThePreScanLoaded:
         assert _keys_with_record(tmp_path, record) == before
 
 
+def _hashes_without_a_record(root: Path, files: dict[str, str]) -> tuple[set[str], set[str]]:
+    """Hash ``pkg/a.py`` against ``tests/test_a.py`` with no pre-scan record; return the hashed sources and tests."""
+    _write(root, {'pkg/__init__.py': '', 'pkg/a.py': 'X = 1\n', 'tests/test_a.py': 'import pkg.a\n', **files})
+    target = root / 'pkg' / 'a.py'
+    session = plugin.GremlinSession(enabled=True, cache_enabled=True)
+    session.test_node_ids = {'tests/test_a.py::t': '', 'tests/test_other.py::t': '', 'tests/sub/test_a.py::t': ''}
+    plugin._hash_sources_and_tests_for_cache(session, {str(target): target.read_text(encoding='utf-8')}, root)
+    return {Path(file).name for file in session.source_hashes}, set(session.test_hashes)
+
+
+_IMPORT_PATH_EDITS = [
+    pytest.param('import sys\nsys.path.insert(0, "scripts")\n', id='sys.path.insert'),
+    pytest.param('import sys\nsys.path[:0] = ["scripts"]\n', id='a slice assignment to sys.path'),
+    pytest.param('import sys as s\ns.path.append("scripts")\n', id='an alias of sys'),
+    pytest.param('from sys import path\npath.append("scripts")\n', id='path imported from sys'),
+    pytest.param('import site\nsite.addsitedir("scripts")\n', id='site.addsitedir'),
+    pytest.param('from site import addsitedir\naddsitedir("scripts")\n', id='addsitedir imported from site'),
+    pytest.param(
+        'def test_x(monkeypatch):\n    monkeypatch.syspath_prepend("scripts")\n', id='monkeypatch.syspath_prepend'
+    ),
+]
+
+
+@pytest.mark.medium
+class DescribeARunWithoutAPreScanRecord:
+    @pytest.mark.parametrize('edit', _IMPORT_PATH_EDITS)
+    def it_leaves_out_a_test_file_that_changes_the_import_path(self, tmp_path: Path, edit: str) -> None:
+        _sources, tests = _hashes_without_a_record(
+            tmp_path, {'tests/test_a.py': f'{edit}import pkg.a\n', 'tests/test_other.py': 'import pkg\n'}
+        )
+
+        assert tests == {'tests/test_other.py'}
+
+    def it_leaves_out_a_test_file_whose_conftest_changes_the_import_path(self, tmp_path: Path) -> None:
+        _sources, tests = _hashes_without_a_record(
+            tmp_path, {'tests/sub/conftest.py': _IMPORT_PATH_EDIT, 'tests/sub/test_a.py': 'import pkg.a\n'}
+        )
+
+        assert tests == {'tests/test_a.py'}
+
+    def it_leaves_out_a_target_that_reaches_a_file_changing_the_import_path(self, tmp_path: Path) -> None:
+        sources, _tests = _hashes_without_a_record(
+            tmp_path, {'pkg/a.py': 'from pkg import paths\n', 'pkg/paths.py': _IMPORT_PATH_EDIT}
+        )
+
+        assert sources == set()
+
+    def it_hashes_a_project_that_leaves_the_import_path_alone(self, tmp_path: Path) -> None:
+        assert _hashes_without_a_record(tmp_path, {'tests/test_other.py': 'import os\nos.path.join("a")\n'}) == (
+            {'a.py'},
+            {'tests/test_a.py', 'tests/test_other.py'},
+        )
+
+
+_IMPORT_PATH_EDIT = 'import sys\nsys.path.insert(0, "scripts")\n'
+
+
 @pytest.mark.small
 class DescribeThePluginManagerModuleNames:
     @pytest.mark.parametrize(

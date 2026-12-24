@@ -86,7 +86,7 @@ name (see [Imported source files](#imported-source-files)).
 
 ### Imported source files
 
-<!-- cspell:ignore pyvenv fromlist importorskip monkeypatch -->
+<!-- cspell:ignore pyvenv fromlist importorskip monkeypatch syspath -->
 
 A verdict also depends on the project code the mutated file and its tests import: a constant the mutated comparison
 reads, a function the test calls to build its input, a package `__init__.py` that sets a value. Since
@@ -146,6 +146,14 @@ without `__all__` loads none. Two cases widen the key instead:
 Coverage data is deliberately not used: a branch that only the gremlin takes can import a module the unmutated run
 never loads. For the same reason the pre-scan's record only adds files to a key; the static walk still decides the
 rest.
+
+**A run without a pre-scan.** When an `api.run` plan names the tests of every gremlin, no pre-scan runs and so
+there is no record; the keys come from the static walk alone. A gremlin is then not cached (nothing is read or written
+for it) when the files its tests or its target reach include one that may change where imports resolve: one that
+touches `sys.path` (also through an alias of `sys` or `from sys import path`), `site.addsitedir` or
+`monkeypatch.syspath_prepend`. A reach that holds an import the walk cannot name counts every file the run reaches
+statically. Plugin modules named by `-p` or `PYTEST_PLUGINS` are in every key in every run, with or without a
+pre-scan.
 
 **When nothing is cached.** If the pre-scan ran but a process left no readable record (it timed out, could not start,
 crashed, or a shard failed), no gremlin result is read from or written to the cache in that run, and the run says so
