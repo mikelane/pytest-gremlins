@@ -2097,7 +2097,7 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
     """Resolve every import in ``path`` to the ``.py`` files it names; unreadable source yields none.
 
     A string in a module-level ``pytest_plugins`` assignment names a module pytest imports, so it counts as an
-    import, and so does a string literal passed to ``importlib.import_module`` or ``__import__``. A file the walk
+    import, and so does a string literal passed to an import function (see ``_import_calls``). A file the walk
     cannot read or parse, or one that imports a name it computes, is recorded in
     ``memo.files_with_computed_imports``. Parsing the raw bytes lets ``ast`` honor a BOM or a ``coding:`` declaration.
     """
@@ -2128,17 +2128,21 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
 
 
 _STATEMENT_BLOCKS = ('body', 'orelse', 'finalbody', 'handlers', 'cases')
-_IMPORT_FUNCTIONS = frozenset({'import_module', '__import__'})
+_IMPORT_FUNCTIONS = frozenset({'import_module', '__import__', 'importorskip', 'run_module'})
+_IMPORT_FUNCTION_BYTES = tuple(name.encode() for name in _IMPORT_FUNCTIONS)
+_FUNCTIONS_WITH_INERT_ARGUMENTS = frozenset({'importorskip', 'run_module'})
 
 
 def _import_calls(tree: ast.Module, source: bytes) -> tuple[list[str], bool]:
-    """Return the modules ``import_module`` or ``__import__`` name by string literal, and whether any other use exists.
+    """Return the modules an import function names by string literal, and whether any other use exists.
 
-    Another use is a computed or relative name, or the function passed around or looked up by name.
+    The import functions are ``importlib.import_module``, ``__import__``, ``pytest.importorskip`` and
+    ``runpy.run_module``. Another use is a computed or relative name, or a function passed around or looked up by
+    name.
 
     Only a file whose bytes name one of them is walked in full, so the common file costs a substring search.
     """
-    if b'import_module' not in source and b'__import__' not in source:
+    if not any(name in source for name in _IMPORT_FUNCTION_BYTES):
         return [], False
     named: list[str] = []
     resolved_functions: set[int] = set()
@@ -2155,7 +2159,7 @@ def _import_calls(tree: ast.Module, source: bytes) -> tuple[list[str], bool]:
 
 
 def _names_an_import_function(node: ast.AST) -> bool:
-    """Whether ``node`` names ``import_module`` or ``__import__``, or imports either under another name."""
+    """Whether ``node`` names an import function, or imports one under another name."""
     if isinstance(node, ast.alias):
         return node.name in _IMPORT_FUNCTIONS and node.asname not in {None, node.name}
     if isinstance(node, ast.Name):
@@ -2169,11 +2173,13 @@ def _literal_absolute_module(call: ast.Call) -> str | None:
     """Return the module a call names with one absolute string literal, or None when the name is not one.
 
     ``__import__`` resolves only as a sole argument: a fromlist imports submodules and a level makes the name
-    relative, and the walk cannot name either.
+    relative, and the walk cannot name either. The other arguments of ``importorskip`` (a version, a reason, an
+    exception type) and of ``run_module`` (globals, a run name) do not change which module loads.
     """
-    if not call.args or call.keywords:
+    function = _called_name(call)
+    if not call.args or (call.keywords and function not in _FUNCTIONS_WITH_INERT_ARGUMENTS):
         return None
-    if _called_name(call) == '__import__' and len(call.args) > 1:
+    if function == '__import__' and len(call.args) > 1:
         return None
     first = call.args[0]
     if isinstance(first, ast.Constant) and isinstance(first.value, str) and first.value and first.value[0] != '.':

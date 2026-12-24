@@ -139,6 +139,13 @@ class DescribeImportsTheWalkCannotName:
             pytest.param('import importlib\nimportlib.import_module("dep")\n', id='importlib.import_module'),
             pytest.param('from importlib import import_module\nimport_module("dep")\n', id='a bare import_module'),
             pytest.param('__import__("dep")\n', id='__import__'),
+            pytest.param('import pytest\npytest.importorskip("dep")\n', id='pytest.importorskip'),
+            pytest.param(
+                'import pytest\npytest.importorskip("dep", minversion="1", reason="r", exc_type=ImportError)\n',
+                id='pytest.importorskip with its keywords',
+            ),
+            pytest.param('import runpy\nrunpy.run_module("dep")\n', id='runpy.run_module'),
+            pytest.param('import runpy\nrunpy.run_module("dep", run_name="__main__")\n', id='run_module with keywords'),
         ],
     )
     def it_follows_a_module_named_by_a_string_literal(self, tmp_path: Path, source: str) -> None:
@@ -161,6 +168,8 @@ class DescribeImportsTheWalkCannotName:
             pytest.param('__import__("dep", globals(), locals(), ["b"])\n', id='__import__ with a fromlist'),
             pytest.param('__import__("dep", None, None, [], 1)\n', id='__import__ with a level'),
             pytest.param('__import__("dep", fromlist=["b"])\n', id='__import__ with a keyword'),
+            pytest.param('import pytest\nname = "dep"\npytest.importorskip(name)\n', id='importorskip a computed name'),
+            pytest.param('import runpy\nname = "dep"\nrunpy.run_module(name)\n', id='run_module a computed name'),
         ],
     )
     def it_records_a_file_whose_imports_it_cannot_name(self, tmp_path: Path, source: str) -> None:
