@@ -120,6 +120,11 @@ change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results
   `PYTEST_GREMLINS_SCORER_CACHE` says otherwise. If another scorer holds it, the command exits 2 at once and names the
   lock; it never waits, because a wait would overlap the other scorer's timed runs. The OS releases the lock when the
   process ends, so a kill leaves nothing stale.
+- **Regenerate and writes**: `regenerate` refuses to overwrite a readable reference without `--force` after its runs,
+  because its per-gremlin difference listing needs them. A reference it cannot read (truncated, or with no gremlins)
+  is refused with exit 2 before any run starts, and `--force` replaces it with a note that no differences could be
+  listed. Score and reference files are written to a temporary file in the same directory and then moved into place,
+  so a kill never leaves half a file.
 - **Exit codes**: 0 means the command succeeded and, for `run` and `compare`, parity and the work checks held. 1 means a
   score failed: parity, the work checks, or `regenerate` refusing to overwrite a readable reference. 2 means the
   command could not run: a bad or missing file, a refused comparison, a filesystem error, or another scorer holding the

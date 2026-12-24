@@ -46,6 +46,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 
@@ -109,6 +110,24 @@ def _read_text(path: Path) -> str:
         return path.read_text(encoding='utf-8')
     except OSError as error:
         raise ScorerError(f'cannot read {path}: {error.strerror or error}') from error
+
+
+def write_atomically(path: Path, text: str) -> None:
+    """Write ``text`` to ``path`` so a reader, or a kill mid-write, never sees half a file.
+
+    The text goes to a temporary file in the same directory, which ``os.replace`` then moves over ``path``.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        'w', encoding='utf-8', dir=path.parent, prefix=f'.{path.name}.', delete=False
+    ) as tmp:
+        temporary = Path(tmp.name)
+        tmp.write(text)
+    try:
+        temporary.replace(path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def _read_json(path: Path) -> object:
@@ -467,8 +486,7 @@ def _run_command(args: argparse.Namespace) -> int:
         projects=projects,
     )
     out = args.out or RESULTS_DIR / f'score_{args.ref.replace("/", "-")}_{time.strftime("%Y%m%d-%H%M%S")}.json'
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(_score_document(score), indent=1, sort_keys=True), encoding='utf-8')
+    write_atomically(out, json.dumps(_score_document(score), indent=1, sort_keys=True))
     print(f'wrote {out}')
     ok = _print_scores(score, references)
     comparison = compare_results(score, score, references, check_baseline_work=False)
@@ -552,16 +570,32 @@ def _reference_document(
     }
 
 
+def _unreadable_reason(target: Path) -> str | None:
+    """Why the reference at ``target`` cannot be read, or ``None`` when it is absent or readable."""
+    if not target.is_file():
+        return None
+    try:
+        load_reference_document(target)
+    except ScorerError as error:
+        return str(error)
+    return None
+
+
 def _regenerate_project(name: str, project: Project, sha: str, baseline_name: str, args: argparse.Namespace) -> int:
+    target = args.reference_dir / f'{name}.json'
+    unreadable = _unreadable_reason(target)
+    if unreadable is not None and not args.force:
+        raise ScorerError(f'{target} cannot be read ({unreadable}); pass --force to replace it')
     interpreter, work = ensure_environment(name, project, sha, args.python)
     checkout = ensure_checkout(name, project)
     scenarios = {
         'cold': build_reference(_reference_runs(interpreter, work, project, checkout, edited=False)),
         'edit_loop': build_reference(_reference_runs(interpreter, work, project, checkout, edited=True)),
     }
-    target = args.reference_dir / f'{name}.json'
     fresh = _reference_document(name, project, baseline_name, scenarios)
-    if target.is_file():
+    if unreadable is not None:
+        print(f'{name}: the old reference was unreadable, so no differences could be listed: {unreadable}')
+    elif target.is_file():
         old = load_reference_document(target)
         differences = [
             f'{scenario}: {line}'
@@ -577,8 +611,7 @@ def _regenerate_project(name: str, project: Project, sha: str, baseline_name: st
         if not args.force:
             print(f'refusing to overwrite {target} without --force', file=sys.stderr)
             return EXIT_FAILED
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(fresh, indent=1, sort_keys=True) + '\n', encoding='utf-8')
+    write_atomically(target, json.dumps(fresh, indent=1, sort_keys=True) + '\n')
     print(f'wrote {target}')
     return 0
 

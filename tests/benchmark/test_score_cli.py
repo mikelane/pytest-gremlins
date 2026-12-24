@@ -879,3 +879,109 @@ class DescribeExclusiveUse:
 
         with lock_file.open('a', encoding='utf-8') as handle:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+TRUNCATED = '{"project": "proj", "tag": "v1"'
+EMPTY_SCENARIO = {'verdicts': {}, 'unstable': []}
+EMPTY_REFERENCE = json.dumps(
+    {'project': 'proj', 'tag': 'v1', 'edit': EDIT, 'scenarios': {'cold': EMPTY_SCENARIO, 'edit_loop': EMPTY_SCENARIO}}
+)
+
+
+def _reference_with(tmp_path: Path, text: str) -> Path:
+    directory = tmp_path / 'reference'
+    directory.mkdir()
+    (directory / 'proj.json').write_text(text, encoding='utf-8')
+    return directory
+
+
+@pytest.mark.medium
+class DescribeRegenerateOverAnUnreadableReference:
+    @pytest.mark.parametrize('existing', [TRUNCATED, EMPTY_REFERENCE], ids=['truncated', 'no-gremlins'])
+    def it_refuses_without_force_before_any_run_starts(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        existing: str,
+    ) -> None:
+        runs = _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        directory = _reference_with(tmp_path, existing)
+
+        code = score.main(['regenerate', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(directory)])
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert runs.calls == 0
+        assert '--force' in capsys.readouterr().err
+        assert (directory / 'proj.json').read_text(encoding='utf-8') == existing
+
+    @pytest.mark.parametrize('existing', [TRUNCATED, EMPTY_REFERENCE], ids=['truncated', 'no-gremlins'])
+    def it_replaces_it_with_force_and_says_no_differences_could_be_listed(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        existing: str,
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        directory = _reference_with(tmp_path, existing)
+
+        code = score.main(
+            ['regenerate', '--force', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(directory)]
+        )
+
+        written = json.loads((directory / 'proj.json').read_text(encoding='utf-8'))
+        assert code == 0
+        assert written['scenarios']['cold']['verdicts'] == VERDICTS
+        assert 'the old reference was unreadable, so no differences could be listed' in capsys.readouterr().out
+
+
+@pytest.mark.medium
+class DescribeAtomicWrites:
+    def it_leaves_the_old_reference_whole_when_the_replace_fails(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        directory = _reference_dir(tmp_path)
+        before = (directory / 'proj.json').read_text(encoding='utf-8')
+
+        def fail(_source: object, _target: object) -> None:
+            raise OSError('disk full')
+
+        monkeypatch.setattr(score.os, 'replace', fail)
+        code = score.main(
+            ['regenerate', '--force', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(directory)]
+        )
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert (directory / 'proj.json').read_text(encoding='utf-8') == before
+        assert [path.name for path in directory.iterdir()] == ['proj.json']
+
+    def it_leaves_no_partial_score_file_when_the_replace_fails(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        out = tmp_path / 'results' / 'out.json'
+
+        def fail(_source: object, _target: object) -> None:
+            raise OSError('disk full')
+
+        monkeypatch.setattr(score.os, 'replace', fail)
+        code = score.main(
+            [
+                'run',
+                '--ref',
+                'HEAD',
+                '--repeats',
+                '1',
+                '--out',
+                str(out),
+                '--corpus',
+                str(_corpus(tmp_path)),
+                '--reference-dir',
+                str(_reference_dir(tmp_path)),
+            ]
+        )
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert list(out.parent.iterdir()) == []
