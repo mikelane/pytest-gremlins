@@ -56,7 +56,21 @@ class ContentHasher:
         Raises:
             FileNotFoundError: If the file does not exist.
         """
-        return hashlib.sha256(path.read_bytes()).hexdigest()
+        return self.hash_bytes(path.read_bytes())
+
+    def hash_bytes(self, content: bytes) -> str:
+        """Hash raw bytes and return their hex digest, the same digest :meth:`hash_file` gives a file holding them.
+
+        Args:
+            content: The bytes to hash.
+
+        Returns:
+            A 64-character hexadecimal string (SHA-256 digest).
+
+        >>> ContentHasher().hash_bytes(b'x') == ContentHasher().hash_string('x')
+        True
+        """
+        return hashlib.sha256(content).hexdigest()
 
     def hash_files(self, paths: list[Path]) -> dict[str, str]:
         """Hash multiple files and return a mapping of path to hash.
