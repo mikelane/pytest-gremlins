@@ -5,11 +5,16 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import types
 from typing import TYPE_CHECKING
 
 import pytest
 
 from pytest_gremlins.coverage import prescan_main
+from pytest_gremlins.coverage.module_record import (
+    RECORD_DIR_OPTION,
+    read_module_records,
+)
 from pytest_gremlins.node_id_file import (
     NODE_IDS_FILE_OPTION,
     write_node_ids_file,
@@ -53,6 +58,33 @@ class DescribePrescanMain:
         prescan_main.main(['-p', 'no:gremlins', '--tb=no', option, '-q'])
 
         assert received == [['-p', 'no:gremlins', '--tb=no', '-q', 'a.py::t1', 'b.py::t2']]
+
+    def it_keeps_the_record_directory_option_from_pytest(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        received = _record_pytest_main(monkeypatch)
+
+        prescan_main.main(['-q', f'{RECORD_DIR_OPTION}={tmp_path}'])
+
+        assert received == [['-q']]
+
+    def it_records_the_project_modules_loaded_when_the_session_ends(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        loaded = tmp_path / 'scripts' / 'limits.py'
+
+        def load_a_module(_args: list[str]) -> int:
+            module = types.ModuleType('limits_1302')
+            module.__file__ = str(loaded)
+            monkeypatch.setitem(sys.modules, 'limits_1302', module)
+            return 1
+
+        monkeypatch.setattr(pytest, 'main', load_a_module)
+
+        prescan_main.main(['-q', f'{RECORD_DIR_OPTION}={tmp_path}'])
+
+        records = read_module_records(str(tmp_path), 1)
+
+        assert records is not None
+        assert records['limits_1302'] == frozenset({str(loaded)})
 
     def it_returns_the_exit_code_of_pytest(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _record_pytest_main(monkeypatch, exit_code=5)
