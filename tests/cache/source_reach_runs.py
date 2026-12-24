@@ -39,6 +39,7 @@ def run(project: pytest.Pytester, *args: str, cache: bool = True) -> Run:
         for entry in report['results']
     }
     counts = re.search(r'Cache: (\d+) hits, (\d+) misses', output)
+    assert (counts is not None) is cache, output
     hits, misses = (int(counts.group(1)), int(counts.group(2))) if counts else (0, 0)
     return Run(verdicts=verdicts, hits=hits, misses=misses)
 

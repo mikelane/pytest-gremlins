@@ -154,6 +154,9 @@ class DescribeImportsTheWalkCannotName:
             pytest.param('import importlib\nimportlib.import_module(".dep", "pkg")\n', id='a relative name'),
             pytest.param('import importlib\nload = importlib.import_module\n', id='the function passed around'),
             pytest.param('import importlib\nload = getattr(importlib, "import_module")\n', id='a getattr lookup'),
+            pytest.param(
+                'from importlib import import_module as load\nload("dep")\n', id='import_module under another name'
+            ),
             pytest.param('def broken(:\n', id='a file that does not parse'),
         ],
     )

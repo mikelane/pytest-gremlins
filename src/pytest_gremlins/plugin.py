@@ -1630,8 +1630,7 @@ def _hash_sources_and_tests_for_cache(
     )
     # A file part pytest left empty (a test outside rootdir) cannot say which file the test lives in.
     hashed_test_files = [test_file for test_file in test_files if test_file and (rootdir / test_file).is_file()]
-    for test_file in hashed_test_files:
-        _test_file_reach(rootdir, test_file, test_file_patterns, memo)
+    _record_the_reach_of_every_test_file_in_their_roots(rootdir, hashed_test_files, test_file_patterns, memo)
     memo.static_reach = _project_reach(rootdir, [Path(file_path) for file_path in source_files], memo).union(
         *memo.reach_by_test_file.values()
     )
@@ -1641,6 +1640,24 @@ def _hash_sources_and_tests_for_cache(
         )
     _hash_sources_with_their_reach(gremlin_session, source_files, rootdir, hasher, memo)
     _prune_stale_cache_rows(gremlin_session)
+
+
+def _record_the_reach_of_every_test_file_in_their_roots(
+    rootdir: Path, test_files: list[str], test_file_patterns: tuple[str, ...], memo: _KeyMemo
+) -> None:
+    """Walk every test file the selected tests' test roots hold by name, not just the selected ones (#1302).
+
+    Which targets no test reaches, and the static reach a computed-name import widens a key to, then do not depend
+    on which tests a run selected, so a run of one test file reads the keys a full run wrote.
+    """
+    sweeps = sorted({_helper_sweep(rootdir, test_file) for test_file in test_files})
+    swept = [
+        path.relative_to(rootdir).as_posix()
+        for sweep in sweeps
+        for path in _swept_test_files(sweep, test_file_patterns, memo)
+    ]
+    for test_file in dict.fromkeys([*test_files, *swept]):
+        _test_file_reach(rootdir, test_file, test_file_patterns, memo)
 
 
 def _hash_sources_with_their_reach(
@@ -1755,6 +1772,7 @@ class _KeyMemo:
     import_finders: tuple[object, ...] = ()
     finder_bases: dict[str, tuple[Path, ...]] = field(default_factory=dict)
     helpers_by_sweep: dict[tuple[Path, bool], tuple[Path, ...]] = field(default_factory=dict)
+    files_by_sweep: dict[tuple[Path, bool], tuple[Path, ...]] = field(default_factory=dict)
     helper_reach_by_sweep: dict[tuple[Path, bool], frozenset[Path]] = field(default_factory=dict)
     import_targets_by_file: dict[Path, frozenset[Path]] = field(default_factory=dict)
     import_targets_under_root: dict[tuple[Path, Path | None], frozenset[Path]] = field(default_factory=dict)
@@ -1902,12 +1920,26 @@ def _helper_modules(sweep: tuple[Path, bool], test_file_patterns: tuple[str, ...
     nothing (#910); test files reach a key only through the imports that name them.
     """
     if sweep not in memo.helpers_by_sweep:
-        directory, recursive = sweep
-        candidates = directory.rglob('*.py') if recursive else directory.glob('*.py')
         memo.helpers_by_sweep[sweep] = tuple(
-            sorted(path for path in candidates if path.is_file() and _is_helper_module(path, test_file_patterns))
+            path for path in _swept_files(sweep, memo) if _is_helper_module(path, test_file_patterns)
         )
     return memo.helpers_by_sweep[sweep]
+
+
+def _swept_test_files(sweep: tuple[Path, bool], test_file_patterns: tuple[str, ...], memo: _KeyMemo) -> list[Path]:
+    """Return every test file in the swept directory by name, whether or not this run selected it (#1302)."""
+    return [path for path in _swept_files(sweep, memo) if _is_test_file_name(path, test_file_patterns)]
+
+
+def _swept_files(sweep: tuple[Path, bool], memo: _KeyMemo) -> tuple[Path, ...]:
+    """Return every ``.py`` file in the swept directory outside ``__pycache__``, in sorted path order."""
+    if sweep not in memo.files_by_sweep:
+        directory, recursive = sweep
+        candidates = directory.rglob('*.py') if recursive else directory.glob('*.py')
+        memo.files_by_sweep[sweep] = tuple(
+            sorted(path for path in candidates if path.is_file() and '__pycache__' not in path.parts)
+        )
+    return memo.files_by_sweep[sweep]
 
 
 def _is_test_file_name(path: Path, test_file_patterns: tuple[str, ...]) -> bool:
@@ -2123,6 +2155,9 @@ def _import_calls(tree: ast.Module, source: bytes) -> tuple[list[str], bool]:
 
 
 def _names_an_import_function(node: ast.AST) -> bool:
+    """Whether ``node`` names ``import_module`` or ``__import__``, or imports either under another name."""
+    if isinstance(node, ast.alias):
+        return node.name in _IMPORT_FUNCTIONS and node.asname not in {None, node.name}
     if isinstance(node, ast.Name):
         return node.id in _IMPORT_FUNCTIONS
     if isinstance(node, ast.Attribute):

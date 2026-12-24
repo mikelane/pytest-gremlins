@@ -281,6 +281,28 @@ class DescribeAnEditNoGremlinDependsOn:
 
 
 @pytest.mark.medium
+class DescribeANarrowerTestSelection:
+    def it_serves_the_selected_tests_gremlins_from_a_full_run_s_cache(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        write(pytester_with_markers, _FLAT_PROJECT)
+        run(pytester_with_markers, '--gremlin-targets=pkg')
+
+        narrow = run(pytester_with_markers, '--gremlin-targets=pkg', 'tests/test_a.py')
+
+        assert (narrow.hits, narrow.misses) == (2, 2)
+
+    def it_leaves_the_full_run_s_cache_whole(self, pytester_with_markers: pytest.Pytester) -> None:
+        write(pytester_with_markers, _FLAT_PROJECT)
+        cold = run(pytester_with_markers, '--gremlin-targets=pkg')
+        run(pytester_with_markers, '--gremlin-targets=pkg', 'tests/test_a.py')
+
+        full = run(pytester_with_markers, '--gremlin-targets=pkg')
+
+        assert (full.hits, full.misses) == (cold.misses, 0)
+
+
+@pytest.mark.medium
 class DescribeAnUnchangedProject:
     @pytest.mark.parametrize(('files', 'targets'), _LAYOUTS)
     def it_serves_every_gremlin_from_the_cache(

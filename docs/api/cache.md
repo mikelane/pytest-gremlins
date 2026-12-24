@@ -79,7 +79,8 @@ test root, and follows them transitively (import cycles are safe). A module name
 assignment (a string, or a list or tuple of strings) counts as an import, so a test-named fixture module loaded that way
 is in the key. An absolute import is looked up from rootdir, from each directory between the importing file and
 rootdir, and from each `pythonpath` entry in your pytest ini (resolved against rootdir). Source with a byte-order mark
-or a `coding:` declaration is read correctly. A file that cannot be parsed contributes nothing.
+or a `coding:` declaration is read correctly. A file that cannot be parsed widens the key as
+[Imported source files](#imported-source-files) describes.
 A test file that nothing imports does not affect other files' keys.
 
 ### Imported source files
@@ -113,7 +114,9 @@ top-level name lives. The lookup is the same with and without xdist, so a cache 
 instead:
 
 - **A target no test reaches.** A target that no test file, `conftest.py` or helper reaches through static imports is
-  loaded some way the walk cannot see, so it and what it imports are part of every gremlin's key.
+  loaded some way the walk cannot see, so it and what it imports are part of every gremlin's key. Every test file in
+  the selected tests' test roots counts here, chosen by its name as for helpers, so a run of one test file reads the
+  keys a full run wrote.
 - **An import the walk cannot name.** When a reached file calls `importlib.import_module` or `__import__` with a
   computed or relative name, passes either function around or looks it up with `getattr`, or cannot be read or parsed,
   the key of every gremlin that reaches it covers every target and every project file the run reaches statically.
