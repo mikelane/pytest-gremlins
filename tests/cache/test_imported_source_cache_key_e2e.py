@@ -49,6 +49,15 @@ load = getattr(importlib, 'import_module')
 def test_not_over():
     assert load('pkg.a').over(20) is False
 """
+_OVER_THROUGH_A_COMPUTED_NAME = """
+import importlib
+
+_NAME = '.'.join(['pkg', 'b'])
+
+
+def over(x):
+    return x > importlib.import_module(_NAME).limit()
+"""
 _OVER_ONLY_WHEN_MUTATED = """
 def over(x):
     if x > 100:
@@ -131,6 +140,18 @@ _DEPENDENCY_PATHS = [
         'src/pkg',
         {'src/pkg/b.py': _LIMIT_20},
         id='a src layout on the ini pythonpath',
+    ),
+    pytest.param(
+        {
+            'pkg/__init__.py': '',
+            'pkg/b.py': _LIMIT_30,
+            'pkg/a.py': _OVER_THROUGH_A_COMPUTED_NAME,
+            'tests/test_a.py': _TEST_OVER,
+            'tests/test_b.py': 'from pkg import b\n\n\ndef test_limit():\n    assert b.limit() > 0\n',
+        },
+        'pkg/a.py',
+        {'pkg/b.py': _LIMIT_20},
+        id='importlib.import_module with a computed name',
     ),
     pytest.param(
         {

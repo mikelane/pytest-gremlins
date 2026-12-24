@@ -114,3 +114,72 @@ class DescribeProjectReach:
         _write(tmp_path, {'dep.py': '', 'test_x.py': source})
 
         assert _reach(tmp_path, 'test_x.py') == {'test_x.py', 'dep.py'}
+
+
+def _flags_a_computed_import(root: Path, source: str) -> bool:
+    _write(root, {'dep.py': '', 'mod.py': source})
+    memo = plugin._KeyMemo()
+    plugin._project_reach(root, [root / 'mod.py'], memo)
+    return root / 'mod.py' in memo.files_with_computed_imports
+
+
+@pytest.mark.medium
+class DescribeImportsTheWalkCannotName:
+    @pytest.mark.parametrize(
+        'source',
+        [
+            pytest.param('import importlib\nimportlib.import_module("dep")\n', id='importlib.import_module'),
+            pytest.param('from importlib import import_module\nimport_module("dep")\n', id='a bare import_module'),
+            pytest.param('__import__("dep")\n', id='__import__'),
+        ],
+    )
+    def it_follows_a_module_named_by_a_string_literal(self, tmp_path: Path, source: str) -> None:
+        _write(tmp_path, {'dep.py': '', 'mod.py': source})
+
+        assert _reach(tmp_path, 'mod.py') == {'mod.py', 'dep.py'}
+
+    @pytest.mark.parametrize(
+        'source',
+        [
+            pytest.param('import importlib\nname = "dep"\nimportlib.import_module(name)\n', id='a computed name'),
+            pytest.param('name = "dep"\n__import__(name)\n', id='__import__ with a computed name'),
+            pytest.param('import importlib\nimportlib.import_module(".dep", "pkg")\n', id='a relative name'),
+            pytest.param('import importlib\nload = importlib.import_module\n', id='the function passed around'),
+            pytest.param('import importlib\nload = getattr(importlib, "import_module")\n', id='a getattr lookup'),
+            pytest.param('def broken(:\n', id='a file that does not parse'),
+        ],
+    )
+    def it_records_a_file_whose_imports_it_cannot_name(self, tmp_path: Path, source: str) -> None:
+        assert _flags_a_computed_import(tmp_path, source)
+
+    @pytest.mark.parametrize(
+        'source',
+        [
+            pytest.param('import dep\n', id='a plain import'),
+            pytest.param('import importlib\nimportlib.import_module("dep")\n', id='a literal name'),
+        ],
+    )
+    def it_does_not_record_a_file_whose_imports_it_names(self, tmp_path: Path, source: str) -> None:
+        assert not _flags_a_computed_import(tmp_path, source)
+
+    def it_widens_a_key_that_reaches_a_computed_import_to_the_run_s_static_reach(self, tmp_path: Path) -> None:
+        _write(
+            tmp_path,
+            {
+                'pkg/__init__.py': '',
+                'pkg/dynamic.py': 'import importlib\nNAME = "pkg.other"\nimportlib.import_module(NAME)\n',
+                'pkg/other.py': '',
+                'tests/test_dynamic.py': 'import pkg.dynamic\n',
+                'tests/test_other.py': 'import pkg.other\n',
+            },
+        )
+        session = plugin.GremlinSession(enabled=True, cache_enabled=True)
+        session.test_node_ids = {'tests/test_dynamic.py::t': '', 'tests/test_other.py::t': ''}
+        plugin._hash_sources_and_tests_for_cache(session, {}, tmp_path)
+        before = dict(session.test_hashes)
+        _write(tmp_path, {'pkg/other.py': 'X = 1\n'})
+        session.test_hashes.clear()
+
+        plugin._hash_sources_and_tests_for_cache(session, {}, tmp_path)
+
+        assert session.test_hashes['tests/test_dynamic.py'] != before['tests/test_dynamic.py']

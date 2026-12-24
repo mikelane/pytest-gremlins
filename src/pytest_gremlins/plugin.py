@@ -1615,12 +1615,17 @@ def _hash_sources_and_tests_for_cache(
     hasher = ContentHasher()
     test_files = {node_id.split('::')[0] for node_id in gremlin_session.test_node_ids}
     memo = _KeyMemo(pythonpath=tuple(Path(os.path.normpath(entry)) for entry in pythonpath))
-    for test_file in test_files:
-        # A file part pytest left empty (a test outside rootdir) cannot say which file the test lives in.
-        if test_file and (rootdir / test_file).is_file():
-            gremlin_session.test_hashes[test_file] = _hash_test_file_with_conftests(
-                hasher, rootdir, test_file, test_file_patterns, memo
-            )
+    # A file part pytest left empty (a test outside rootdir) cannot say which file the test lives in.
+    hashed_test_files = [test_file for test_file in test_files if test_file and (rootdir / test_file).is_file()]
+    for test_file in hashed_test_files:
+        _test_file_reach(rootdir, test_file, test_file_patterns, memo)
+    memo.static_reach = _project_reach(rootdir, [Path(file_path) for file_path in source_files], memo).union(
+        *memo.reach_by_test_file.values()
+    )
+    for test_file in hashed_test_files:
+        gremlin_session.test_hashes[test_file] = _hash_test_file_with_conftests(
+            hasher, rootdir, test_file, test_file_patterns, memo
+        )
     _hash_sources_with_their_reach(gremlin_session, source_files, rootdir, hasher, memo)
     _prune_stale_cache_rows(gremlin_session)
 
@@ -1635,7 +1640,8 @@ def _hash_sources_with_their_reach(
     """Hash each target with the project files it reaches and with every target no test reaches (#1302).
 
     A target that no test file, conftest or helper reaches through static imports is loaded some way the walk
-    cannot see, so it and its own reach go into every key.
+    cannot see, so it and its own reach go into every key. A reach that holds a computed-name import also
+    holds every target and every file the run reaches statically.
     """
     reached_by_tests = frozenset[Path]().union(*memo.reach_by_test_file.values())
     unreached_targets = [Path(file_path) for file_path in source_files if Path(file_path) not in reached_by_tests]
@@ -1643,13 +1649,20 @@ def _hash_sources_with_their_reach(
     for file_path, source in source_files.items():
         target = Path(file_path)
         # A whole import cycle shares one reach, so its targets share one digest; the target's own part is harmless.
-        reached = _project_reach(rootdir, [target], memo) | in_every_key
+        reached = _widened_past_computed_imports(_project_reach(rootdir, [target], memo) | in_every_key, memo)
         content_hash = hasher.hash_string(source)
         gremlin_session.source_hashes[file_path] = (
             hasher.hash_string(f'{content_hash}|{_reach_digest(hasher, rootdir, reached, memo)}')
             if reached - {target}
             else content_hash
         )
+
+
+def _widened_past_computed_imports(reached: frozenset[Path], memo: _KeyMemo) -> frozenset[Path]:
+    """Return ``reached``, or with the run's whole static reach when a file in it imports what the walk cannot name."""
+    if reached.isdisjoint(memo.files_with_computed_imports):
+        return reached
+    return reached | memo.static_reach
 
 
 def _reach_digest(hasher: ContentHasher, rootdir: Path, reached: frozenset[Path], memo: _KeyMemo) -> str:
@@ -1708,6 +1721,8 @@ class _KeyMemo:
     files_by_directory: dict[str, frozenset[str]] = field(default_factory=dict)
     reach_by_test_file: dict[Path, frozenset[Path]] = field(default_factory=dict)
     reach_digests: dict[frozenset[Path], str] = field(default_factory=dict)
+    files_with_computed_imports: set[Path] = field(default_factory=set)
+    static_reach: frozenset[Path] = frozenset()
     test_file_names: dict[Path, bool] = field(default_factory=dict)
     module_files: dict[tuple[Path, tuple[str, ...], int], tuple[Path, ...]] = field(default_factory=dict)
     directories_to_rootdir: dict[Path, tuple[Path, ...]] = field(default_factory=dict)
@@ -1782,12 +1797,26 @@ def _hash_test_file_with_conftests(
     parts.extend(_hash_part(hasher, rootdir, helper, memo) for helper in helpers)
     imported = _imported_test_files(rootdir, sweep[0], [test_path, *conftests], test_file_patterns, memo)
     parts.extend(sorted(_hash_part(hasher, rootdir, path, memo) for path in imported - {test_path}))
-    reached = _project_reach(rootdir, [test_path, *conftests], memo) | _helper_reach(rootdir, sweep, helpers, memo)
-    memo.reach_by_test_file[test_path] = reached
+    reached = _widened_past_computed_imports(_test_file_reach(rootdir, test_file, test_file_patterns, memo), memo)
     imports = reached - {test_path}
     if imports:
         parts.append(_reach_digest(hasher, rootdir, imports, memo))
     return hasher.hash_string('|'.join(parts)) if len(parts) > 1 else parts[0]
+
+
+def _test_file_reach(
+    rootdir: Path, test_file: str, test_file_patterns: tuple[str, ...], memo: _KeyMemo
+) -> frozenset[Path]:
+    """Return the project files a test file, its conftests and its test root's helpers reach (#1302)."""
+    test_path = rootdir / test_file
+    if test_path not in memo.reach_by_test_file:
+        conftests = _conftests_on_path(rootdir, test_path.parent, memo)
+        sweep = _helper_sweep(rootdir, test_file)
+        helpers = _helper_modules(sweep, test_file_patterns, memo)
+        memo.reach_by_test_file[test_path] = _project_reach(rootdir, [test_path, *conftests], memo) | _helper_reach(
+            rootdir, sweep, helpers, memo
+        )
+    return memo.reach_by_test_file[test_path]
 
 
 def _helper_reach(
@@ -1993,13 +2022,22 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
     """Resolve every import in ``path`` to the ``.py`` files it names; unreadable source yields none.
 
     A string in a module-level ``pytest_plugins`` assignment names a module pytest imports, so it counts as an
-    import. Parsing the raw bytes lets ``ast`` honor a BOM or a ``coding:`` declaration.
+    import, and so does a string literal passed to ``importlib.import_module`` or ``__import__``. A file the walk
+    cannot read or parse, or one that imports a name it computes, is recorded in
+    ``memo.files_with_computed_imports``. Parsing the raw bytes lets ``ast`` honor a BOM or a ``coding:`` declaration.
     """
     try:
-        tree = ast.parse(_file_bytes(path, memo))
+        source = _file_bytes(path, memo)
+        tree = ast.parse(source)
     except (SyntaxError, OSError, ValueError):
+        memo.files_with_computed_imports.add(path)
         return set()
+    named_modules, computes_a_name = _import_calls(tree, source)
+    if computes_a_name:
+        memo.files_with_computed_imports.add(path)
     targets: set[Path] = set()
+    for named_module in named_modules:
+        targets.update(_module_files(rootdir, path, named_module.split('.'), 0, memo))
     for node in _import_statements(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -2015,6 +2053,48 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
 
 
 _STATEMENT_BLOCKS = ('body', 'orelse', 'finalbody', 'handlers', 'cases')
+_IMPORT_FUNCTIONS = frozenset({'import_module', '__import__'})
+
+
+def _import_calls(tree: ast.Module, source: bytes) -> tuple[list[str], bool]:
+    """Return the modules ``import_module`` or ``__import__`` name by string literal, and whether any other use exists.
+
+    Another use is a computed or relative name, or the function passed around or looked up by name.
+
+    Only a file whose bytes name one of them is walked in full, so the common file costs a substring search.
+    """
+    if b'import_module' not in source and b'__import__' not in source:
+        return [], False
+    named: list[str] = []
+    resolved_functions: set[int] = set()
+    uses: list[ast.AST] = []
+    for node in ast.walk(tree):
+        if _names_an_import_function(node):
+            uses.append(node)
+        if isinstance(node, ast.Call) and _names_an_import_function(node.func):
+            module = _literal_absolute_module(node)
+            if module is not None:
+                named.append(module)
+                resolved_functions.add(id(node.func))
+    return named, any(id(use) not in resolved_functions for use in uses)
+
+
+def _names_an_import_function(node: ast.AST) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in _IMPORT_FUNCTIONS
+    if isinstance(node, ast.Attribute):
+        return node.attr in _IMPORT_FUNCTIONS
+    return isinstance(node, ast.Constant) and node.value in _IMPORT_FUNCTIONS
+
+
+def _literal_absolute_module(call: ast.Call) -> str | None:
+    """Return the module a call names with one absolute string literal, or None when the name is not one."""
+    if not call.args or call.keywords:
+        return None
+    first = call.args[0]
+    if isinstance(first, ast.Constant) and isinstance(first.value, str) and first.value and first.value[0] != '.':
+        return first.value
+    return None
 
 
 def _import_statements(tree: ast.Module) -> collections.abc.Iterator[ast.Import | ast.ImportFrom]:
