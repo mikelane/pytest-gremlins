@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import collections.abc
 from importlib.machinery import (
     ModuleSpec,
     PathFinder,
 )
+import os
 from pathlib import Path
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -325,3 +328,26 @@ class DescribeAFileThatWouldCrashTheWalk:
 
     def it_records_a_file_too_deeply_nested_to_parse(self, tmp_path: Path) -> None:
         assert _flags_a_computed_import(tmp_path, 'X = ' + '+'.join(['1'] * _DEEPER_THAN_THE_PARSER_GOES) + '\n')
+
+
+@pytest.fixture
+def unreadable_module(tmp_path: Path) -> collections.abc.Iterator[Path]:
+    _write(tmp_path, {'pkg/__init__.py': '', 'pkg/b.py': 'X = 1\n', 'tests/test_x.py': 'from pkg import b\n'})
+    yield tmp_path / 'pkg' / 'b.py'
+    (tmp_path / 'pkg' / 'b.py').chmod(0o644)
+
+
+@pytest.mark.medium
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no mode bits that deny reading')
+@pytest.mark.skipif(getattr(os, 'geteuid', lambda: 1)() == 0, reason='root reads a file whatever its mode')
+class DescribeAReachedFileThatCannotBeRead:
+    def it_keys_the_file_apart_from_its_content(self, tmp_path: Path, unreadable_module: Path) -> None:
+        readable = _test_hash(tmp_path)
+        unreadable_module.chmod(0)
+
+        assert _test_hash(tmp_path) != readable
+
+    def it_keys_the_file_the_same_way_on_every_run(self, tmp_path: Path, unreadable_module: Path) -> None:
+        unreadable_module.chmod(0)
+
+        assert _test_hash(tmp_path) == _test_hash(tmp_path)

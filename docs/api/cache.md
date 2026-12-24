@@ -102,7 +102,7 @@ A project file is a `.py` file under the rootdir that is not in a virtual enviro
 `pyvenv.cfg`), `site-packages`, `dist-packages` or `__pycache__`. It counts whether or not it is a target, so editing a
 module outside `--gremlin-targets` re-runs the gremlins that depend on it. Importing `pkg.sub.mod` also reaches
 `pkg/__init__.py` and `pkg/sub/__init__.py`. When a name could resolve to several files, all of them count. Deleting or
-renaming a reached file changes the key too.
+renaming a reached file changes the key too, and so does making it unreadable.
 
 An absolute import is looked up from rootdir, from each directory between the importing file and rootdir, from each ini
 `pythonpath` entry, and from every `sys.path` entry under the rootdir when pytest was configured. That last set holds

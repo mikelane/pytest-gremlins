@@ -1793,10 +1793,20 @@ class _KeyMemo:
     hash_parts: dict[Path, str] = field(default_factory=dict)
 
 
+_UNREADABLE_FILE_HASH = 'unreadable'
+
+
 def _file_hash(hasher: ContentHasher, path: Path, memo: _KeyMemo) -> str:
-    """Hash ``path`` from the bytes the import walk read, so a file is read once and both see the same content."""
+    """Hash ``path`` from the bytes the import walk read, so a file is read once and both see the same content.
+
+    A file that cannot be read gets a marker no content hash can equal, so the key changes when it becomes
+    unreadable and again when it is readable.
+    """
     if path not in memo.file_hashes:
-        memo.file_hashes[path] = hasher.hash_bytes(_file_bytes(path, memo))
+        try:
+            memo.file_hashes[path] = hasher.hash_bytes(_file_bytes(path, memo))
+        except OSError:
+            memo.file_hashes[path] = _UNREADABLE_FILE_HASH
     return memo.file_hashes[path]
 
 
