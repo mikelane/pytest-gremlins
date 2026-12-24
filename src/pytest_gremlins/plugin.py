@@ -2188,7 +2188,8 @@ def _literal_all(path: Path, memo: _KeyMemo) -> tuple[str, ...] | None:
 def _read_literal_all(path: Path, memo: _KeyMemo) -> tuple[str, ...] | None:
     """Return the names of a module's ``__all__``: empty without one, None unless it is one literal assignment.
 
-    Any other mention of ``__all__`` (``+=``, ``.extend``, a second assignment, a lookup by string) may change it.
+    Any other mention of ``__all__`` (``+=``, ``.extend``, a second assignment, a lookup by string, an import that
+    binds it, an attribute write) may change it.
     """
     try:
         tree = _parse_quietly(_file_bytes(path, memo))
@@ -2204,9 +2205,12 @@ def _read_literal_all(path: Path, memo: _KeyMemo) -> tuple[str, ...] | None:
 
 
 def _mentions_all(node: ast.AST) -> bool:
-    return (isinstance(node, ast.Name) and node.id == '__all__') or (
-        isinstance(node, ast.Constant) and node.value == '__all__'
-    )
+    """Whether any field of ``node`` is the name ``__all__``: a variable, a string, an import alias, an attribute."""
+    for field_name in node._fields:
+        value = getattr(node, field_name, None)
+        if value == '__all__' or (isinstance(value, list) and '__all__' in value):
+            return True
+    return False
 
 
 def _literal_all_assignment(body: list[ast.stmt]) -> tuple[ast.Name, tuple[str, ...]] | None:

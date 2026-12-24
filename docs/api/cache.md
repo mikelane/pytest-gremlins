@@ -122,7 +122,7 @@ without `__all__` loads none. Two cases widen the key instead:
   keys a full run wrote.
 - **An import the walk cannot name.** When a reached file calls one of those functions with a computed or relative
   name, calls `__import__` with a fromlist or a level, passes one of the functions around or looks it up with
-  `getattr`, star-imports a package whose `__all__` is not one literal list of strings (built, added to or extended),
+  `getattr`, star-imports a package whose `__all__` is not one literal list of strings (built, added to, extended or imported),
   or cannot be read or parsed, the key of every gremlin that reaches it covers every target and every project file
   the run reaches statically.
 
@@ -138,7 +138,9 @@ never loads.
 - a non-target module loaded by file path (`importlib.util.spec_from_file_location`, `runpy.run_path`) rather than
   imported by name,
 - a module named only in a string given to `mock.patch`, `monkeypatch.setattr` or `pkgutil.resolve_name`, which
-  imports it at run time without an import statement.
+  imports it at run time without an import statement,
+- a package's `__all__` that another module sets (`pkg.__all__ = [...]`) or that the package's `__init__.py` takes
+  from its own star import of a module whose `__all__` lists `"__all__"`.
 
 Each key covers whole files, not the functions a gremlin reaches, so editing any function of a reached module re-runs
 every gremlin that reaches it. Finer keys are not implemented.

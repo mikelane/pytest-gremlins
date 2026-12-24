@@ -484,11 +484,16 @@ class DescribeAStarImport:
             pytest.param('__all__ = ["a"]\n__all__ += ["b"]\n', id='an __all__ added to'),
             pytest.param('__all__ = ["a"]\n__all__.extend(["b"])\n', id='an extended __all__'),
             pytest.param('NAMES = ["b"]\n__all__ = NAMES\n', id='an __all__ named by a variable'),
+            pytest.param('from ._names import __all__\n', id='an imported __all__'),
+            pytest.param('from ._names import NAMES as __all__\n', id='an __all__ imported under that name'),
+            pytest.param('import sys\nsys.modules[__name__].__all__ = ["b"]\n', id='an __all__ set as an attribute'),
+            pytest.param('def _export():\n    global __all__\n    __all__ = ["b"]\n', id='a global __all__'),
         ],
     )
     def it_widens_the_key_when_the_package_builds_its_all(self, tmp_path: Path, all_source: str) -> None:
         files = {
             'pkg/__init__.py': all_source,
+            'pkg/_names.py': '__all__ = ["b"]\nNAMES = ["b"]\n',
             'pkg/other.py': '',
             'tests/test_x.py': 'from pkg import *\n',
             'tests/test_other.py': 'import pkg.other\n',
