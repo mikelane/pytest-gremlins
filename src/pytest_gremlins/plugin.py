@@ -45,6 +45,7 @@ from typing import (
     TYPE_CHECKING,
     Protocol,
 )
+import warnings
 import zlib
 
 from coverage.exceptions import CoverageException
@@ -2114,7 +2115,7 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
     """
     try:
         source = _file_bytes(path, memo)
-        tree = ast.parse(source)
+        tree = _parse_quietly(source)
     except (SyntaxError, OSError, ValueError, RecursionError, MemoryError):
         memo.files_with_computed_imports.add(path)
         return set()
@@ -2136,6 +2137,17 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
     for plugin_module in _pytest_plugins_modules(tree):
         targets.update(_module_files(rootdir, path, plugin_module.split('.'), 0, memo))
     return targets
+
+
+def _parse_quietly(source: bytes) -> ast.Module:
+    """Parse ``source`` without the compiler's warnings (an invalid escape, say).
+
+    The walk parses every project file, so a warning would reach the user's summary under ``<unknown>``, and under a
+    ``filterwarnings = error`` setting it would become a ``SyntaxError`` that widens the key.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')
+        return ast.parse(source)
 
 
 _STATEMENT_BLOCKS = ('body', 'orelse', 'finalbody', 'handlers', 'cases')

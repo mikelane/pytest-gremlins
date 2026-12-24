@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import sys
 from typing import TYPE_CHECKING
+import warnings
 
 import pytest
 
@@ -351,3 +352,24 @@ class DescribeAReachedFileThatCannotBeRead:
         unreadable_module.chmod(0)
 
         assert _test_hash(tmp_path) == _test_hash(tmp_path)
+
+
+_INVALID_ESCAPE = 'import re\nPATTERN = re.compile("\\d")\n'
+
+
+@pytest.mark.medium
+class DescribeAFileThePythonCompilerWarnsAbout:
+    def it_does_not_pass_the_warning_on(self, tmp_path: Path) -> None:
+        _write(tmp_path, {'mod.py': _INVALID_ESCAPE})
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            _reach(tmp_path, 'mod.py')
+
+        assert caught == []
+
+    def it_reads_the_file_s_imports_when_warnings_are_errors(self, tmp_path: Path) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter('error')
+            flagged = _flags_a_computed_import(tmp_path, _INVALID_ESCAPE)
+
+        assert not flagged
