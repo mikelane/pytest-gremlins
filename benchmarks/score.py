@@ -43,11 +43,12 @@ import subprocess
 import sys
 import time
 import tomllib
-from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from benchmarks.score_core import (
     SCENARIOS,
+    Corpus,
+    JsonDict,
     ReferenceVerdicts,
     apply_edit,
     build_reference,
@@ -84,9 +85,9 @@ def cache_root() -> Path:
     return Path(override) if override is not None else Path.home() / '.cache' / 'pytest-gremlins-scorer'
 
 
-def load_corpus(path: Path = CORPUS) -> dict[str, dict[str, Any]]:
+def load_corpus(path: Path = CORPUS) -> Corpus:
     """Read the manifest's projects."""
-    projects: dict[str, dict[str, Any]] = tomllib.loads(path.read_text(encoding='utf-8'))['projects']
+    projects: Corpus = tomllib.loads(path.read_text(encoding='utf-8'))['projects']
     return projects
 
 
@@ -102,7 +103,7 @@ def resolve_ref(ref: str) -> str:
     return _run([GIT, 'rev-parse', '--verify', f'{ref}^{{commit}}'], REPO_ROOT).strip()
 
 
-def ensure_checkout(name: str, project: dict[str, Any]) -> Path:
+def ensure_checkout(name: str, project: JsonDict) -> Path:
     """Fetch the project at its pinned commit once; later calls need no network."""
     checkout = cache_root() / 'checkouts' / f'{name}-{project["commit"]}'
     if not (checkout / '.git').is_dir():
@@ -122,7 +123,7 @@ def materialize(checkout: Path, work: Path) -> None:
     shutil.copytree(checkout, work, ignore=shutil.ignore_patterns('.git'))
 
 
-def ensure_environment(name: str, project: dict[str, Any], gremlins_sha: str, python: str) -> tuple[Path, Path]:
+def ensure_environment(name: str, project: JsonDict, gremlins_sha: str, python: str) -> tuple[Path, Path]:
     """Build the venv for this ref and project once; return its interpreter and the project's work tree."""
     tag = f'{gremlins_sha[:12]}-py{python}-{name}'
     venv = cache_root() / 'venvs' / tag
@@ -156,15 +157,13 @@ def interpreter_version(interpreter: Path) -> str:
     return _run([str(interpreter), '-c', 'import platform; print(platform.python_version())']).strip()
 
 
-def project_environment(project: dict[str, Any], base: Mapping[str, str]) -> dict[str, str]:
+def project_environment(project: JsonDict, base: Mapping[str, str]) -> dict[str, str]:
     """Return ``base`` with the manifest's optional ``env`` table applied, e.g. a fixed hypothesis seed."""
     overrides = {str(key): str(value) for key, value in project.get('env', {}).items()}
     return {**base, **overrides}
 
 
-def run_gremlins(
-    interpreter: Path, work: Path, project: dict[str, Any], gremlins_args: Sequence[str]
-) -> dict[str, Any]:
+def run_gremlins(interpreter: Path, work: Path, project: JsonDict, gremlins_args: Sequence[str]) -> JsonDict:
     """Run pytest-gremlins once in ``work`` and return its timing, cache evidence and verdicts.
 
     Raises:
@@ -205,7 +204,7 @@ def run_gremlins(
     }
 
 
-def apply_manifest_edit(work: Path, project: dict[str, Any]) -> None:
+def apply_manifest_edit(work: Path, project: JsonDict) -> None:
     """Apply the project's scripted one-line edit to ``work``."""
     edit = project['edit']
     target = work / edit['file']
@@ -213,7 +212,7 @@ def apply_manifest_edit(work: Path, project: dict[str, Any]) -> None:
 
 
 def load_references(
-    names: Sequence[str], directory: Path = REFERENCE_DIR, corpus: dict[str, dict[str, Any]] | None = None
+    names: Sequence[str], directory: Path = REFERENCE_DIR, corpus: Corpus | None = None
 ) -> dict[str, dict[str, ReferenceVerdicts]]:
     """Read the checked-in reference verdicts of each project.
 
@@ -240,11 +239,17 @@ def load_references(
 
 
 def score_project(
-    name: str, project: dict[str, Any], interpreter: Path, work: Path, *, repeats: int, gremlins_args: Sequence[str]
-) -> dict[str, Any]:
+    name: str,
+    project: JsonDict,
+    interpreter: Path,
+    work: Path,
+    *,
+    repeats: int,
+    gremlins_args: Sequence[str],
+) -> JsonDict:
     """Run both scenarios ``repeats`` times; each repeat is a fresh tree, a cold run, the edit, then a warm re-run."""
     checkout = ensure_checkout(name, project)
-    runs: dict[str, list[dict[str, Any]]] = {scenario: [] for scenario in SCENARIOS}
+    runs: dict[str, list[JsonDict]] = {scenario: [] for scenario in SCENARIOS}
     for repeat in range(repeats):
         materialize(checkout, work)
         runs['cold'].append(run_gremlins(interpreter, work, project, gremlins_args))
@@ -258,14 +263,14 @@ def score_project(
     return {'scenarios': {scenario: {'runs': runs[scenario]} for scenario in SCENARIOS}}
 
 
-def _selected(corpus: dict[str, dict[str, Any]], only: Sequence[str] | None) -> dict[str, dict[str, Any]]:
+def _selected(corpus: Corpus, only: Sequence[str] | None) -> Corpus:
     unknown = set(only or ()) - corpus.keys()
     if unknown:
         raise ScorerError(f'unknown project: {", ".join(sorted(unknown))}')
     return {name: project for name, project in corpus.items() if only is None or name in only}
 
 
-def _print_scores(document: dict[str, Any], references: dict[str, dict[str, ReferenceVerdicts]]) -> bool:
+def _print_scores(document: JsonDict, references: dict[str, dict[str, ReferenceVerdicts]]) -> bool:
     ok = True
     for name, scored in document['projects'].items():
         for scenario in SCENARIOS:
@@ -289,7 +294,7 @@ def _run_command(args: argparse.Namespace) -> int:
     corpus = _selected(load_corpus(args.corpus), args.project)
     sha = resolve_ref(args.ref)
     references = load_references(list(corpus), args.reference_dir, load_corpus(args.corpus))
-    document: dict[str, Any] = {
+    document: JsonDict = {
         'schema': 1,
         'ref': args.ref,
         'ref_sha': sha,
@@ -360,7 +365,7 @@ def _prepare_command(args: argparse.Namespace) -> int:
 
 
 def _reference_runs(
-    interpreter: Path, work: Path, project: dict[str, Any], checkout: Path, *, edited: bool
+    interpreter: Path, work: Path, project: JsonDict, checkout: Path, *, edited: bool
 ) -> list[dict[str, str]]:
     runs: list[dict[str, str]] = []
     for _ in range(REFERENCE_RUNS):
@@ -371,9 +376,7 @@ def _reference_runs(
     return runs
 
 
-def _reference_document(
-    name: str, project: dict[str, Any], ref: str, scenarios: dict[str, ReferenceVerdicts]
-) -> dict[str, Any]:
+def _reference_document(name: str, project: JsonDict, ref: str, scenarios: dict[str, ReferenceVerdicts]) -> JsonDict:
     return {
         'schema': 1,
         'project': name,

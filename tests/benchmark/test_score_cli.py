@@ -9,7 +9,6 @@ import json
 from pathlib import Path
 import sys
 from types import SimpleNamespace
-from typing import Any
 
 import pytest
 
@@ -46,7 +45,7 @@ def _reference_dir(tmp_path: Path, tag: str = 'v1', verdicts: dict[str, str] | N
 
 
 def _result(path: Path, *, seconds: float = 10.0, verdicts: dict[str, str] | None = None, node: str = 'box') -> Path:
-    def runs(tested: int) -> dict[str, Any]:
+    def runs(tested: int) -> dict[str, object]:
         run = {'seconds': seconds, 'gremlins_tested': tested, 'verdicts': verdicts or VERDICTS}
         return {'runs': [run, run, run]}
 
@@ -162,10 +161,10 @@ class _FakeRuns:
     def _materialize(self, _checkout: Path, _work: Path) -> None:
         self.edited = False
 
-    def _edit(self, _work: Path, _project: dict[str, Any]) -> None:
+    def _edit(self, _work: Path, _project: dict[str, object]) -> None:
         self.edited = True
 
-    def _run(self, _interpreter: Path, _work: Path, _project: dict[str, Any], args: list[str]) -> dict[str, Any]:
+    def _run(self, _interpreter: Path, _work: Path, _project: dict[str, object], args: list[str]) -> dict[str, object]:
         self.calls += 1
         tested = 1 if self.edited and args else 2
         return {'seconds': 1.0, 'gremlins_tested': tested, 'cache_hits': 0, 'load_avg': 0.5, 'verdicts': self.verdicts}
@@ -289,7 +288,7 @@ class DescribeProjectEnvironment:
         assert score.project_environment({}, {'PATH': '/bin'}) == {'PATH': '/bin'}
 
     def it_reaches_the_gremlins_subprocess(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        seen: dict[str, Any] = {}
+        seen: dict[str, object] = {}
 
         def fake_subprocess_run(_command: list[str], *, env: dict[str, str], **_rest: object) -> SimpleNamespace:
             seen.update(env)

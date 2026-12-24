@@ -22,6 +22,10 @@ import sys
 from types import ModuleType
 from typing import Any
 
+JsonValue = Any  # any: parsed JSON and TOML documents have no fixed shape
+JsonDict = dict[str, JsonValue]  # any: the same documents, as the mutable mappings they are parsed into
+JsonMap = Mapping[str, JsonValue]  # any: the same documents, as read-only inputs
+Corpus = dict[str, JsonDict]
 MAX_UNSTABLE_FRACTION = 0.02
 _VERDICT_CHANGE_SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'check_verdict_change.py'
 
@@ -40,7 +44,7 @@ def _load_verdict_change() -> ModuleType:
 
 
 def verdicts_from_report(
-    report: Mapping[str, Any],  # any: a pytest-gremlins report is parsed JSON with no fixed shape
+    report: JsonMap,
     project_root: Path,
 ) -> dict[str, str]:
     """Map each gremlin in a pytest-gremlins JSON report to its verdict, keyed by location rather than raw id.
@@ -198,7 +202,7 @@ class Comparison:
         return self.refusal is None and not self.problems
 
 
-def _refusal(baseline: Mapping[str, Any], candidate: Mapping[str, Any]) -> str | None:
+def _refusal(baseline: JsonMap, candidate: JsonMap) -> str | None:
     for field, label in (('node', 'machine'), ('python', 'Python version')):
         if baseline.get(field) != candidate.get(field):
             return (
@@ -208,11 +212,11 @@ def _refusal(baseline: Mapping[str, Any], candidate: Mapping[str, Any]) -> str |
     return None
 
 
-def _runs(doc: Mapping[str, Any], project: str, scenario: str) -> list[Mapping[str, Any]]:
+def _runs(doc: JsonMap, project: str, scenario: str) -> list[JsonMap]:
     return list(doc['projects'][project]['scenarios'][scenario]['runs'])
 
 
-def _parity_problems(reference: ReferenceVerdicts, runs: Sequence[Mapping[str, Any]]) -> list[str]:
+def _parity_problems(reference: ReferenceVerdicts, runs: Sequence[JsonMap]) -> list[str]:
     problems: list[str] = []
     for run in runs:
         for problem in check_parity(reference, run['verdicts']).problems():
@@ -221,7 +225,7 @@ def _parity_problems(reference: ReferenceVerdicts, runs: Sequence[Mapping[str, A
     return problems
 
 
-def _work_problems(candidate: Mapping[str, Any], project: str) -> list[str]:
+def _work_problems(candidate: JsonMap, project: str) -> list[str]:
     cold_tested = max(run['gremlins_tested'] for run in _runs(candidate, project, 'cold'))
     return [
         f'{project} edit_loop did no work: it re-tested {run["gremlins_tested"]} gremlins '
@@ -232,8 +236,8 @@ def _work_problems(candidate: Mapping[str, Any], project: str) -> list[str]:
 
 
 def compare_results(
-    baseline: Mapping[str, Any],  # any: score files are parsed JSON
-    candidate: Mapping[str, Any],
+    baseline: JsonMap,
+    candidate: JsonMap,
     references: Mapping[str, Mapping[str, ReferenceVerdicts]],
     *,
     allow_cross_machine: bool = False,
