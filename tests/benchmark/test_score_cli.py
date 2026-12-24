@@ -17,6 +17,7 @@ if _REPO not in sys.path:
     sys.path.insert(0, _REPO)
 
 from benchmarks import score  # noqa: E402
+from benchmarks.score_core import EditError  # noqa: E402
 from benchmarks.score_files import (  # noqa: E402
     Edit,
     Project,
@@ -356,6 +357,89 @@ class DescribeRegenerateCommand:
 
         assert code == 0
         assert (reference_dir / 'proj.json').is_file()
+
+
+@pytest.mark.medium
+class DescribeCannotRunExitCodes:
+    def it_exits_two_when_the_manifest_edit_does_not_apply(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+
+        def refuse(_work: Path, _project: Project) -> None:
+            raise EditError('the edit text was not found')
+
+        monkeypatch.setattr(score, 'apply_manifest_edit', refuse)
+
+        code = score.main(
+            ['regenerate', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(tmp_path / 'fresh')]
+        )
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert 'the edit text was not found' in capsys.readouterr().err
+
+    def it_exits_two_when_the_reference_runs_disagree_too_much(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+
+        def unstable(*_a: object, **_k: object) -> list[dict[str, str]]:
+            return [{'g': 'zapped'}, {'g': 'survived'}, {'g': 'zapped'}]
+
+        monkeypatch.setattr(score, '_reference_runs', unstable)
+
+        code = score.main(
+            ['regenerate', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(tmp_path / 'fresh')]
+        )
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert 'unstable' in capsys.readouterr().err
+
+    def it_exits_two_when_a_reference_file_is_missing(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        baseline, candidate = _result(tmp_path / 'a.json'), _result(tmp_path / 'b.json')
+
+        code = score.main(
+            [
+                'compare',
+                str(baseline),
+                str(candidate),
+                '--corpus',
+                str(_corpus(tmp_path)),
+                '--reference-dir',
+                str(tmp_path / 'none'),
+            ]
+        )
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert 'cannot read' in capsys.readouterr().err
+
+    def it_exits_two_when_a_score_file_is_missing(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        code = score.main(['compare', str(tmp_path / 'gone.json'), str(_result(tmp_path / 'b.json'))])
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert 'gone.json' in capsys.readouterr().err
+
+    def it_exits_two_when_a_score_file_is_not_json(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        broken = tmp_path / 'broken.json'
+        broken.write_text('{not json', encoding='utf-8')
+
+        code = score.main(['compare', str(broken), str(_result(tmp_path / 'b.json'))])
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert 'not valid JSON' in capsys.readouterr().err
+
+    def it_exits_two_and_names_the_field_of_a_malformed_score_file(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        malformed = _result(tmp_path / 'm.json')
+        document = json.loads(malformed.read_text(encoding='utf-8'))
+        del document['node']
+        malformed.write_text(json.dumps(document), encoding='utf-8')
+
+        code = score.main(['compare', str(malformed), str(_result(tmp_path / 'b.json'))])
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert "missing field 'node'" in capsys.readouterr().err
 
 
 @pytest.mark.medium
