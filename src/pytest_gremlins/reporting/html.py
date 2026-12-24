@@ -125,6 +125,21 @@ def _readable_number(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def _without_unreadable_numbers(value: object) -> object:
+    """*value* with every number the report cannot read (``NaN``, infinity, a huge integer) replaced by ``None``.
+
+    Dicts and lists are walked; every other value, readable numbers and booleans included, is kept as it is. The
+    result always serializes as strict JSON, so the browser's ``JSON.parse`` accepts the trend chart's data.
+    """
+    if isinstance(value, dict):
+        return {key: _without_unreadable_numbers(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_without_unreadable_numbers(item) for item in value]
+    if isinstance(value, int | float) and not isinstance(value, bool) and _readable_number(value) is None:
+        return None
+    return value
+
+
 def _has_score(entry: HistoryEntry) -> bool:
     """Whether a history entry carries a plottable score: a failed run's is ``None``, an edited file's may be absent."""
     return _readable_number(entry.get('score')) is not None
@@ -1287,7 +1302,7 @@ class HtmlReporter:
         if len(plotted) < _HISTORY_MIN_ENTRIES_FOR_CHART:
             chart_html = '<p class="no-history">Not enough scored runs to plot a trend yet.</p>'
         else:
-            history_json = self._escape_html(json.dumps(entries))
+            history_json = self._escape_html(json.dumps(_without_unreadable_numbers(entries), allow_nan=False))
             chart_html = f"""<div class="chart-container-tall">
                 <canvas id="historyChart" role="img" data-history="{history_json}"
                     aria-label="Historical mutation score trend">
