@@ -1713,13 +1713,21 @@ class _KeyMemo:
     directories_to_rootdir: dict[Path, tuple[Path, ...]] = field(default_factory=dict)
     conftests_by_directory: dict[Path, tuple[Path, ...]] = field(default_factory=dict)
     file_hashes: dict[Path, str] = field(default_factory=dict)
+    file_bytes: dict[Path, bytes] = field(default_factory=dict)
     hash_parts: dict[Path, str] = field(default_factory=dict)
 
 
 def _file_hash(hasher: ContentHasher, path: Path, memo: _KeyMemo) -> str:
+    """Hash ``path`` from the bytes the import walk read, so a file is read once and both see the same content."""
     if path not in memo.file_hashes:
-        memo.file_hashes[path] = hasher.hash_file(path)
+        memo.file_hashes[path] = hasher.hash_bytes(_file_bytes(path, memo))
     return memo.file_hashes[path]
+
+
+def _file_bytes(path: Path, memo: _KeyMemo) -> bytes:
+    if path not in memo.file_bytes:
+        memo.file_bytes[path] = path.read_bytes()
+    return memo.file_bytes[path]
 
 
 def _hash_part(hasher: ContentHasher, rootdir: Path, path: Path, memo: _KeyMemo) -> str:
@@ -1988,7 +1996,7 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
     import. Parsing the raw bytes lets ``ast`` honor a BOM or a ``coding:`` declaration.
     """
     try:
-        tree = ast.parse(path.read_bytes())
+        tree = ast.parse(_file_bytes(path, memo))
     except (SyntaxError, OSError, ValueError):
         return set()
     targets: set[Path] = set()

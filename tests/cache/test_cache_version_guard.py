@@ -77,7 +77,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'cache/__init__.py': '62df21d4f76d4423b6066843acd9402dc17a026cadba50937fa4efe3841ae428',  # pragma: allowlist secret
     # --
-    'cache/hasher.py': 'c9dc2acff727bf1c552ddbecf312ea6b55091c1c442f8cdf0096a91e227ac2b7',  # pragma: allowlist secret
+    'cache/hasher.py': '2e78ceccabcabf182c208f0ec6ba04b8db55518053083618ede01434c671e12c',  # pragma: allowlist secret
     # --
     'cache/incremental.py': 'babb21d50dcfa2d4aa3929acb75e5bf1bee6937f5d4480535caff5c34f299e8b',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -185,7 +185,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': '2b2cd914a19b87efcd51d0529b6e5aed95185dc8e1d441b2887f059827081dc4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': '26015f00ff31f092d73e14b17aa3a8107a1d75f2bd25334d202361273700f7a5',  # pragma: allowlist secret
+    'plugin.py': 'bb63499ccf26c30d2a3ed51af5c4868675ae5b4897d6b757dbb6acea0eede0c5',  # pragma: allowlist secret
     # --
     'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
     # --
