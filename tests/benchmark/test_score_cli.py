@@ -624,6 +624,10 @@ class DescribeProjectEnvironment:
             'PYTEST_PLUGINS',
             'COVERAGE_PROCESS_START',
             'PYTHONPATH',
+            'PYTHONDONTWRITEBYTECODE',
+            'PYTHONPYCACHEPREFIX',
+            'PYTHONTRACEMALLOC',
+            'PYTHONPROFILEIMPORTTIME',
             'ACTIVE_GREMLIN',
             'GREMLIN_ROOTDIR',
         ],
@@ -632,6 +636,11 @@ class DescribeProjectEnvironment:
         environment = score.project_environment(_project(), {name: 'inherited', 'PATH': '/bin'})
 
         assert environment == {'PATH': '/bin'}
+
+    def it_lets_the_manifest_set_an_interpreter_variable_on_purpose(self) -> None:
+        environment = score.project_environment(_project({'PYTHONHASHSEED': '0'}), {'PYTHONHASHSEED': 'random'})
+
+        assert environment['PYTHONHASHSEED'] == '0'
 
     def it_lets_the_manifest_set_a_dropped_variable_on_purpose(self) -> None:
         environment = score.project_environment(

@@ -104,11 +104,10 @@ change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results
   It is not a count of test executions. A run with `--gremlin-cache` that prints no `Cache:` line is an error, not a
   full re-test.
 - **Environment**: the same command must score the same in any shell, so the scorer drops these inherited variables
-  before it runs pytest-gremlins: every `PYTEST_*`, `COVERAGE_*`, `GREMLIN_*` and `HYPOTHESIS_*` variable, `ACTIVE_GREMLIN`,
-  the colour switches `PY_COLORS`, `NO_COLOR` and `FORCE_COLOR`, and the interpreter variables `PYTHONPATH`,
-  `PYTHONHOME` and `PYTHONOPTIMIZE` plus five more for start-up, warnings, hashing and import-path behavior (the exact
-  list is `DROPPED_ENVIRONMENT_NAMES` in `score.py`). A project may set an `env` table in the manifest (for example
-  `PYTEST_ADDOPTS`); it is applied after the drop, to every run including `regenerate`.
+  before it runs pytest-gremlins: every `PYTEST_*`, `COVERAGE_*`, `GREMLIN_*`, `HYPOTHESIS_*` and `PYTHON*` variable
+  (the interpreter's own switches, so a new one is dropped too), `ACTIVE_GREMLIN`, and the colour switches `PY_COLORS`,
+  `NO_COLOR` and `FORCE_COLOR`. A project may set an `env` table in the manifest (for example `PYTEST_ADDOPTS`);
+  it is applied after the drop, to every run including `regenerate`.
 
 Run the scorer under whatever timing lock the machine uses (a file lock around `uv run python benchmarks/score.py
 run ...`); the scorer takes none itself. **The numbers compare only within one machine, one Python and one session.**

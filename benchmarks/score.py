@@ -88,24 +88,8 @@ REPORT_PATH = Path('coverage') / 'gremlins' / 'gremlins.json'
 CACHE_SUMMARY = re.compile(r'^Cache: (\d+) hits, (\d+) misses', re.MULTILINE)
 UV = shutil.which('uv') or 'uv'
 GIT = shutil.which('git') or 'git'
-DROPPED_ENVIRONMENT_PREFIXES = ('PYTEST_', 'COVERAGE_', 'GREMLIN_', 'HYPOTHESIS_')
-DROPPED_ENVIRONMENT_NAMES = frozenset(
-    {
-        'ACTIVE_GREMLIN',
-        'PYTHONPATH',
-        'PYTHONHOME',
-        'PYTHONSTARTUP',
-        'PYTHONOPTIMIZE',
-        'PYTHONWARNINGS',
-        'PYTHONDEVMODE',
-        'PYTHONHASHSEED',
-        'PYTHONINSPECT',
-        'PYTHONSAFEPATH',
-        'PY_COLORS',
-        'NO_COLOR',
-        'FORCE_COLOR',
-    }
-)
+DROPPED_ENVIRONMENT_PREFIXES = ('PYTEST_', 'COVERAGE_', 'GREMLIN_', 'HYPOTHESIS_', 'PYTHON')
+DROPPED_ENVIRONMENT_NAMES = frozenset({'ACTIVE_GREMLIN', 'PY_COLORS', 'NO_COLOR', 'FORCE_COLOR'})
 EXIT_FAILED = 1
 EXIT_CANNOT_RUN = 2
 
