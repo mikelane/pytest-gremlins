@@ -1642,9 +1642,22 @@ def _hash_sources_with_their_reach(
     in_every_key = _project_reach(rootdir, unreached_targets, memo)
     for file_path, source in source_files.items():
         target = Path(file_path)
-        reached = (_project_reach(rootdir, [target], memo) | in_every_key) - {target}
-        parts = [hasher.hash_string(source), *sorted(_hash_part(hasher, rootdir, path, memo) for path in reached)]
-        gremlin_session.source_hashes[file_path] = hasher.hash_string('|'.join(parts)) if len(parts) > 1 else parts[0]
+        # A whole import cycle shares one reach, so its targets share one digest; the target's own part is harmless.
+        reached = _project_reach(rootdir, [target], memo) | in_every_key
+        content_hash = hasher.hash_string(source)
+        gremlin_session.source_hashes[file_path] = (
+            hasher.hash_string(f'{content_hash}|{_reach_digest(hasher, rootdir, reached, memo)}')
+            if reached - {target}
+            else content_hash
+        )
+
+
+def _reach_digest(hasher: ContentHasher, rootdir: Path, reached: frozenset[Path], memo: _KeyMemo) -> str:
+    """Hash the paths and contents of ``reached``; tests that reach the same files share one digest."""
+    if reached not in memo.reach_digests:
+        parts = sorted(_hash_part(hasher, rootdir, path, memo) for path in reached)
+        memo.reach_digests[reached] = hasher.hash_string('|'.join(parts))
+    return memo.reach_digests[reached]
 
 
 def _prune_stale_cache_rows(gremlin_session: GremlinSession) -> None:
@@ -1691,7 +1704,10 @@ class _KeyMemo:
     import_targets_under_root: dict[tuple[Path, Path | None], frozenset[Path]] = field(default_factory=dict)
     reachable_from: dict[tuple[Path, Path | None], frozenset[Path]] = field(default_factory=dict)
     virtual_environments: dict[Path, bool] = field(default_factory=dict)
+    project_files: dict[Path, bool] = field(default_factory=dict)
+    files_by_directory: dict[str, frozenset[str]] = field(default_factory=dict)
     reach_by_test_file: dict[Path, frozenset[Path]] = field(default_factory=dict)
+    reach_digests: dict[frozenset[Path], str] = field(default_factory=dict)
     test_file_names: dict[Path, bool] = field(default_factory=dict)
     module_files: dict[tuple[Path, tuple[str, ...], int], tuple[Path, ...]] = field(default_factory=dict)
     directories_to_rootdir: dict[Path, tuple[Path, ...]] = field(default_factory=dict)
@@ -1760,7 +1776,9 @@ def _hash_test_file_with_conftests(
     parts.extend(sorted(_hash_part(hasher, rootdir, path, memo) for path in imported - {test_path}))
     reached = _project_reach(rootdir, [test_path, *conftests], memo) | _helper_reach(rootdir, sweep, helpers, memo)
     memo.reach_by_test_file[test_path] = reached
-    parts.extend(sorted(_hash_part(hasher, rootdir, path, memo) for path in reached - {test_path}))
+    imports = reached - {test_path}
+    if imports:
+        parts.append(_reach_digest(hasher, rootdir, imports, memo))
     return hasher.hash_string('|'.join(parts)) if len(parts) > 1 else parts[0]
 
 
@@ -1844,25 +1862,79 @@ def _imported_test_files(
 def _reachable_from(rootdir: Path, scope: Path | None, start: Path, memo: _KeyMemo) -> frozenset[Path]:
     """Return ``start`` and every file it reaches through imports under ``scope``, or to any project file for None.
 
-    A file whose own reach is already known contributes it whole, so a long import chain is walked once.
+    Every file the walk visits gets its own reach recorded, so a file many entry points import is walked once.
     """
-    key = (start, scope)
-    if key not in memo.reachable_from:
-        visited: set[Path] = {start}
-        pending = [start]
-        while pending:
-            current = pending.pop()
-            for target in _import_targets_under(rootdir, scope, current, memo):
-                if target in visited:
-                    continue
-                known = memo.reachable_from.get((target, scope))
-                if known is None:
-                    visited.add(target)
-                    pending.append(target)
-                else:
-                    visited |= known
-        memo.reachable_from[key] = frozenset(visited)
-    return memo.reachable_from[key]
+    if (start, scope) not in memo.reachable_from:
+        _ReachClosure(rootdir, scope, memo).close_from(start)
+    return memo.reachable_from[start, scope]
+
+
+class _ReachClosure:
+    """Record the reach of every file reachable from a start, one import cycle at a time (Tarjan's algorithm).
+
+    The files of one cycle reach the same files, and a cycle closes only after every cycle it imports, so its
+    reach is its own files plus the recorded reach of what they import. Each file and import is visited once.
+    """
+
+    def __init__(self, rootdir: Path, scope: Path | None, memo: _KeyMemo) -> None:
+        self._rootdir = rootdir
+        self._scope = scope
+        self._memo = memo
+        self._order: dict[Path, int] = {}
+        self._lowest: dict[Path, int] = {}
+        self._open: list[Path] = []
+        self._is_open: set[Path] = set()
+        self._walk: list[tuple[Path, collections.abc.Iterator[Path]]] = []
+
+    def close_from(self, start: Path) -> None:
+        self._enter(start)
+        while self._walk:
+            path, imports = self._walk[-1]
+            unvisited = next((target for target in imports if self._needs_visit(path, target)), None)
+            if unvisited is not None:
+                self._enter(unvisited)
+                continue
+            self._walk.pop()
+            if self._walk:
+                parent = self._walk[-1][0]
+                self._lowest[parent] = min(self._lowest[parent], self._lowest[path])
+            if self._lowest[path] == self._order[path]:
+                self._record_cycle_ending_at(path)
+
+    def _imports(self, path: Path) -> frozenset[Path]:
+        return _import_targets_under(self._rootdir, self._scope, path, self._memo)
+
+    def _enter(self, path: Path) -> None:
+        self._order[path] = self._lowest[path] = len(self._order)
+        self._open.append(path)
+        self._is_open.add(path)
+        self._walk.append((path, iter(self._imports(path))))
+
+    def _needs_visit(self, path: Path, target: Path) -> bool:
+        """Whether ``target`` is new to the walk; an open one lowers ``path``'s cycle marker instead."""
+        if (target, self._scope) in self._memo.reachable_from:
+            return False
+        if target not in self._order:
+            return True
+        if target in self._is_open:
+            self._lowest[path] = min(self._lowest[path], self._order[target])
+        return False
+
+    def _record_cycle_ending_at(self, path: Path) -> None:
+        cycle: set[Path] = set()
+        while True:
+            member = self._open.pop()
+            self._is_open.discard(member)
+            cycle.add(member)
+            if member == path:
+                break
+        reach = set(cycle)
+        for member in cycle:
+            for target in self._imports(member) - cycle:
+                reach |= self._memo.reachable_from[target, self._scope]
+        frozen = frozenset(reach)
+        for member in cycle:
+            self._memo.reachable_from[member, self._scope] = frozen
 
 
 def _is_known_test_file(path: Path, test_file_patterns: tuple[str, ...], memo: _KeyMemo) -> bool:
@@ -1888,13 +1960,13 @@ _ENVIRONMENT_DIRECTORY_NAMES = frozenset({'site-packages', 'dist-packages', '__p
 
 def _is_project_file(rootdir: Path, path: Path, memo: _KeyMemo) -> bool:
     """Whether ``path`` is project code: under rootdir and in no virtual environment, ``site-packages`` or cache."""
-    if not path.is_relative_to(rootdir):
-        return False
-    if _ENVIRONMENT_DIRECTORY_NAMES.intersection(path.relative_to(rootdir).parts):
-        return False
-    return not any(
-        _is_virtual_environment(directory, memo) for directory in _directories_to_rootdir(rootdir, path.parent, memo)
-    )
+    if path not in memo.project_files:
+        chain = _directories_to_rootdir(rootdir, path.parent, memo)
+        memo.project_files[path] = bool(chain) and not any(
+            directory.name in _ENVIRONMENT_DIRECTORY_NAMES or _is_virtual_environment(directory, memo)
+            for directory in chain[:-1]
+        )
+    return memo.project_files[path]
 
 
 def _is_virtual_environment(directory: Path, memo: _KeyMemo) -> bool:
@@ -1920,11 +1992,11 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
     except (SyntaxError, OSError, ValueError):
         return set()
     targets: set[Path] = set()
-    for node in ast.walk(tree):
+    for node in _import_statements(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 targets.update(_module_files(rootdir, path, alias.name.split('.'), 0, memo))
-        elif isinstance(node, ast.ImportFrom):
+        else:
             module = node.module.split('.') if node.module is not None else []
             targets.update(_module_files(rootdir, path, module, node.level, memo))
             for alias in node.names:
@@ -1932,6 +2004,26 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
     for plugin_module in _pytest_plugins_modules(tree):
         targets.update(_module_files(rootdir, path, plugin_module.split('.'), 0, memo))
     return targets
+
+
+_STATEMENT_BLOCKS = ('body', 'orelse', 'finalbody', 'handlers', 'cases')
+
+
+def _import_statements(tree: ast.Module) -> collections.abc.Iterator[ast.Import | ast.ImportFrom]:
+    """Yield every import statement, in function and class bodies too, without visiting any expression.
+
+    An import is always a statement, so walking statement blocks alone finds them all in a fraction of the nodes.
+    """
+    pending: list[ast.AST] = list(tree.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            yield node
+            continue
+        for block_name in _STATEMENT_BLOCKS:
+            block = getattr(node, block_name, None)
+            if isinstance(block, list):
+                pending.extend(block)
 
 
 def _module_level_statements(body: list[ast.stmt]) -> collections.abc.Iterator[ast.stmt]:
@@ -1983,15 +2075,46 @@ def _module_files(rootdir: Path, importer: Path, module: list[str], level: int, 
             bases: list[Path] = ancestors[level - 1 : level]
         else:
             bases = [*_directories_to_rootdir(rootdir, importer.parent, memo), *memo.pythonpath]
-        stems = [base.joinpath(*module) for base in bases]
-        candidates = [candidate for stem in stems for candidate in (stem.with_suffix('.py'), stem / '__init__.py')]
-        parent_packages = [
-            base.joinpath(*module[:depth], '__init__.py') for base in bases for depth in range(1, len(module))
-        ]
-        memo.module_files[key] = tuple(
-            candidate for candidate in [*candidates, *parent_packages] if _is_file(candidate)
-        )
+        candidates = [candidate for base in bases for candidate in _module_candidates(str(base), module)]
+        memo.module_files[key] = tuple(Path(candidate) for candidate in candidates if _is_listed_file(candidate, memo))
     return memo.module_files[key]
+
+
+def _module_candidates(base: str, module: list[str]) -> list[str]:
+    """Return the files ``module`` can be under ``base``: a module, a package, and each parent package it runs.
+
+    Plain strings, not paths: a run builds these for every import of every file it walks.
+    """
+    stem = os.path.join(base, *module)  # noqa: PTH118 - pathlib is the cost being avoided here
+    parents = [os.path.join(base, *module[:depth], '__init__.py') for depth in range(1, len(module))]  # noqa: PTH118
+    return [f'{stem}.py', os.path.join(stem, '__init__.py'), *parents]  # noqa: PTH118
+
+
+def _is_listed_file(candidate: str, memo: _KeyMemo) -> bool:
+    """Return whether ``candidate`` is a file, from one listing per directory instead of one stat per candidate.
+
+    The name must match exactly, as the import system requires even on a case-insensitive filesystem.
+    """
+    directory, name = os.path.split(candidate)
+    return name in _files_in(directory, memo)
+
+
+def _files_in(directory: str, memo: _KeyMemo) -> frozenset[str]:
+    """Return the names of the files in ``directory``; a directory that cannot be listed holds none."""
+    if directory not in memo.files_by_directory:
+        try:
+            with os.scandir(directory) as entries:
+                memo.files_by_directory[directory] = frozenset(entry.name for entry in entries if _is_file_entry(entry))
+        except OSError:
+            memo.files_by_directory[directory] = frozenset()
+    return memo.files_by_directory[directory]
+
+
+def _is_file_entry(entry: os.DirEntry[str]) -> bool:
+    try:
+        return entry.is_file()
+    except OSError:
+        return False
 
 
 def _is_file(candidate: Path) -> bool:

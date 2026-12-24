@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+)
 
 import pytest
 
@@ -65,3 +67,28 @@ class DescribeProjectReach:
         _write(tmp_path, {'a.py': 'import b\n', 'b.py': 'import a\n', 'test_x.py': 'import a\n'})
 
         assert _reach(tmp_path, 'test_x.py') == {'test_x.py', 'a.py', 'b.py'}
+
+    def it_gives_every_file_of_a_cycle_what_the_cycle_imports(self, tmp_path: Path) -> None:
+        _write(tmp_path, {'a.py': 'import b\n', 'b.py': 'import a\nimport c\n', 'c.py': '', 'test_x.py': 'import a\n'})
+        memo = plugin._KeyMemo()
+        plugin._project_reach(tmp_path, [tmp_path / 'test_x.py'], memo)
+
+        reached_from_a = plugin._project_reach(tmp_path, [tmp_path / 'a.py'], memo)
+
+        assert reached_from_a == {tmp_path / 'a.py', tmp_path / 'b.py', tmp_path / 'c.py'}
+
+    def it_parses_a_module_many_entry_points_reach_once(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        _write(tmp_path, {'shared.py': 'import leaf\n', 'leaf.py': ''})
+        _write(tmp_path, {f'test_{index}.py': 'import shared\n' for index in range(20)})
+        parsed: list[Path] = []
+        real_parse = plugin._parse_import_targets
+
+        def counting_parse(rootdir: Path, path: Path, memo: plugin._KeyMemo) -> set[Path]:
+            parsed.append(path)
+            return real_parse(rootdir, path, memo)
+
+        monkeypatch.setattr(plugin, '_parse_import_targets', counting_parse)
+
+        plugin._project_reach(tmp_path, [tmp_path / f'test_{index}.py' for index in range(20)], plugin._KeyMemo())
+
+        assert parsed.count(tmp_path / 'shared.py') == 1
