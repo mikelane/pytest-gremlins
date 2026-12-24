@@ -1582,6 +1582,7 @@ def pytest_collection_finish(session: pytest.Session) -> None:
         _test_file_patterns(gremlin_session, session.config),
         _pythonpath_entries(gremlin_session, session.config),
         import_finders=_editable_install_finders(gremlin_session, session.config),
+        plugin_modules=_plugin_manager_modules(gremlin_session, session.config),
     )
 
     if gremlin_session.xdist_active and not session.items:
@@ -1612,6 +1613,7 @@ def _hash_sources_and_tests_for_cache(
     pythonpath: tuple[Path, ...] = (),
     *,
     import_finders: tuple[object, ...] = (),
+    plugin_modules: tuple[str, ...] = (),
 ) -> None:
     """Record content hashes of the source and test files that key the incremental cache.
 
@@ -1620,7 +1622,8 @@ def _hash_sources_and_tests_for_cache(
     hash by exact lookup and the keys are the same with or without xdist. ``test_file_patterns`` are the
     ``python_files`` globs that tell a test file from a helper; ``pythonpath`` holds the directories the ini
     ``pythonpath`` setting puts on ``sys.path``, where an import can resolve; ``import_finders`` are the
-    ``sys.meta_path`` finders an editable install added, asked where a top-level module lives.
+    ``sys.meta_path`` finders an editable install added, asked where a top-level module lives; ``plugin_modules``
+    are the modules the plugin manager imports by name (``-p``, ``PYTEST_PLUGINS``), whose reach is in every key.
     """
     if not gremlin_session.cache_enabled:
         return
@@ -1632,9 +1635,10 @@ def _hash_sources_and_tests_for_cache(
     # A file part pytest left empty (a test outside rootdir) cannot say which file the test lives in.
     hashed_test_files = [test_file for test_file in test_files if test_file and (rootdir / test_file).is_file()]
     _record_the_reach_of_every_test_file_in_their_roots(rootdir, hashed_test_files, test_file_patterns, memo)
-    memo.static_reach = _project_reach(rootdir, [Path(file_path) for file_path in source_files], memo).union(
-        *memo.reach_by_test_file.values()
-    )
+    memo.plugin_files = _plugin_module_files(rootdir, plugin_modules, memo)
+    memo.static_reach = _project_reach(
+        rootdir, [*(Path(file_path) for file_path in source_files), *memo.plugin_files], memo
+    ).union(*memo.reach_by_test_file.values())
     for test_file in hashed_test_files:
         gremlin_session.test_hashes[test_file] = _hash_test_file_with_conftests(
             hasher, rootdir, test_file, test_file_patterns, memo
@@ -1671,12 +1675,12 @@ def _hash_sources_with_their_reach(
     """Hash each target with the project files it reaches and with every target no test reaches (#1302).
 
     A target that no test file, conftest or helper reaches through static imports is loaded some way the walk
-    cannot see, so it and its own reach go into every key. A reach that holds a computed-name import also
-    holds every target and every file the run reaches statically.
+    cannot see, so it and its own reach go into every key, as does a plugin module the plugin manager imports. A
+    reach that holds a computed-name import also holds every target and every file the run reaches statically.
     """
     reached_by_tests = frozenset[Path]().union(*memo.reach_by_test_file.values())
     unreached_targets = [Path(file_path) for file_path in source_files if Path(file_path) not in reached_by_tests]
-    in_every_key = _project_reach(rootdir, unreached_targets, memo)
+    in_every_key = _project_reach(rootdir, [*unreached_targets, *memo.plugin_files], memo)
     for file_path, source in source_files.items():
         target = Path(file_path)
         # A whole import cycle shares one reach, so its targets share one digest; the target's own part is harmless.
@@ -1691,6 +1695,32 @@ def _hash_sources_with_their_reach(
 
 def _holds_a_computed_import(reached: frozenset[Path], memo: _KeyMemo) -> bool:
     return not reached.isdisjoint(memo.files_with_computed_imports)
+
+
+def _plugin_manager_modules(gremlin_session: GremlinSession, config: pytest.Config) -> tuple[str, ...]:
+    """Return the modules the plugin manager imports by name (``-p``, ``PYTEST_PLUGINS``); only cache keys need them."""
+    if not gremlin_session.cache_enabled:
+        return ()
+    return _plugin_manager_module_names(getattr(config.option, 'plugins', None), os.environ)
+
+
+def _plugin_manager_module_names(
+    option_plugins: Sequence[str] | None, environment: Mapping[str, str]
+) -> tuple[str, ...]:
+    """Return the ``-p`` names that are not ``no:`` blocks, then the ``PYTEST_PLUGINS`` names, each once."""
+    named = [name for name in option_plugins or () if not name.startswith('no:')]
+    from_environment = [name.strip() for name in environment.get('PYTEST_PLUGINS', '').split(',')]
+    return tuple(dict.fromkeys(name for name in [*named, *from_environment] if name))
+
+
+def _plugin_module_files(rootdir: Path, plugin_modules: tuple[str, ...], memo: _KeyMemo) -> tuple[Path, ...]:
+    """Return the project files the plugin manager's module names resolve to, looked up as rootdir would."""
+    importer = rootdir / '__plugin_manager__.py'
+    return tuple(
+        dict.fromkeys(
+            path for name in plugin_modules for path in _module_files(rootdir, importer, name.split('.'), 0, memo)
+        )
+    )
 
 
 def _widened_reach_digest(
@@ -1816,6 +1846,7 @@ class _KeyMemo:
     file_bytes: dict[Path, bytes] = field(default_factory=dict)
     all_names: dict[Path, tuple[str, ...] | None] = field(default_factory=dict)
     hash_parts: dict[Path, str] = field(default_factory=dict)
+    plugin_files: tuple[Path, ...] = ()
 
 
 _UNREADABLE_FILE_HASH = 'unreadable'
@@ -3590,6 +3621,7 @@ def _rebuild_state_from_xdist_workers(
         _test_file_patterns(gremlin_session, session.config),
         _pythonpath_entries(gremlin_session, session.config),
         import_finders=_editable_install_finders(gremlin_session, session.config),
+        plugin_modules=_plugin_manager_modules(gremlin_session, session.config),
     )
     logger.debug('pytest_sessionfinish: xdist Phase 2 discovered %d source files', len(source_files))
     _generate_gremlins(gremlin_session, source_files, rootdir)

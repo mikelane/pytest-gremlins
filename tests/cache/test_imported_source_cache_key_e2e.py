@@ -40,6 +40,19 @@ from pkg.a import over
 def test_not_over(limit):
     assert over(20, limit) is False
 """
+_LIMIT_FIXTURE_FROM_TOOLS = (
+    'import pytest\n\nfrom tools import limits\n\n\n@pytest.fixture\ndef limit():\n    return limits.LIMIT\n'
+)
+_TOOLS_PLUGIN_PROJECT = {
+    'pytest.ini': '[pytest]\npythonpath = .\naddopts = -p tools.fixtures\n',
+    'pkg/__init__.py': '',
+    'pkg/a.py': 'def over(x, limit):\n    return x > limit\n',
+    'tools/__init__.py': '',
+    'tools/limits.py': 'LIMIT = 30\n',
+    'tools/fixtures.py': _LIMIT_FIXTURE_FROM_TOOLS,
+    'tests/test_a.py': _TEST_OVER_WITH_FIXTURE,
+}
+_TEST_READING_THE_LIMIT = 'from tools import limits\n\n\ndef test_limit():\n    assert limits.LIMIT > 0\n'
 _TEST_LOADING_A_UNSEEN = """
 import importlib
 
@@ -199,6 +212,18 @@ _DEPENDENCY_PATHS = [
         'pkg',
         {'pkg/b.py': _LIMIT_20},
         id='a target its covering test does not import',
+    ),
+    pytest.param(
+        {**_TOOLS_PLUGIN_PROJECT},
+        'pkg',
+        {'tools/limits.py': 'LIMIT = 20\n'},
+        id='a -p plugin outside the test root',
+    ),
+    pytest.param(
+        {**_TOOLS_PLUGIN_PROJECT, 'tests/test_b.py': _TEST_READING_THE_LIMIT},
+        'pkg',
+        {'tools/limits.py': 'LIMIT = 20\n'},
+        id='a -p plugin whose import another test imports',
     ),
 ]
 

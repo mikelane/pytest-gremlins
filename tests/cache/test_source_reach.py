@@ -236,6 +236,61 @@ def _key_of_a_after_editing_b(root: Path, files: dict[str, str]) -> tuple[str, s
     return before, _key_of_a(root)
 
 
+_PLUGIN_PROJECT = {
+    'pkg/__init__.py': '',
+    'pkg/a.py': 'def over(x, limit):\n    return x > limit\n',
+    'tools/__init__.py': '',
+    'tools/limits.py': 'LIMIT = 30\n',
+    'tools/fixtures.py': 'from tools import limits\n',
+    'tests/test_a.py': 'from pkg.a import over\n',
+    'tests/test_b.py': 'from tools import limits\n',
+}
+
+
+def _key_with_plugins(root: Path, plugin_modules: tuple[str, ...]) -> str:
+    target = root / 'pkg' / 'a.py'
+    session = plugin.GremlinSession(enabled=True, cache_enabled=True)
+    session.test_node_ids = {'tests/test_a.py::t': '', 'tests/test_b.py::t': ''}
+    plugin._hash_sources_and_tests_for_cache(
+        session, {str(target): target.read_text(encoding='utf-8')}, root, plugin_modules=plugin_modules
+    )
+    return session.source_hashes[str(target)]
+
+
+@pytest.mark.medium
+class DescribeAProjectPluginThePluginManagerLoads:
+    def it_changes_every_key_when_a_module_the_plugin_imports_changes(self, tmp_path: Path) -> None:
+        _write(tmp_path, _PLUGIN_PROJECT)
+        before = _key_with_plugins(tmp_path, ('tools.fixtures',))
+        _write(tmp_path, {'tools/limits.py': 'LIMIT = 20\n'})
+
+        assert _key_with_plugins(tmp_path, ('tools.fixtures',)) != before
+
+    def it_keeps_the_key_when_the_plugin_is_not_loaded(self, tmp_path: Path) -> None:
+        _write(tmp_path, _PLUGIN_PROJECT)
+        before = _key_with_plugins(tmp_path, ())
+        _write(tmp_path, {'tools/limits.py': 'LIMIT = 20\n'})
+
+        assert _key_with_plugins(tmp_path, ()) == before
+
+
+@pytest.mark.small
+class DescribeThePluginManagerModuleNames:
+    @pytest.mark.parametrize(
+        ('option_plugins', 'environment', 'expected'),
+        [
+            pytest.param(['tools.fixtures'], {}, ('tools.fixtures',), id='a -p name'),
+            pytest.param(['no:cacheprovider', 'x'], {}, ('x',), id='a no: name is a block, not a module'),
+            pytest.param(None, {'PYTEST_PLUGINS': 'a.b, c'}, ('a.b', 'c'), id='PYTEST_PLUGINS'),
+            pytest.param(['a'], {'PYTEST_PLUGINS': 'a,,'}, ('a',), id='each name once'),
+        ],
+    )
+    def it_returns_the_modules_it_imports_by_name(
+        self, option_plugins: list[str] | None, environment: dict[str, str], expected: tuple[str, ...]
+    ) -> None:
+        assert plugin._plugin_manager_module_names(option_plugins, environment) == expected
+
+
 @pytest.mark.medium
 class DescribeATestRootTheRunLeftOut:
     def it_counts_a_target_its_test_files_import_as_reached(self, tmp_path: Path) -> None:
