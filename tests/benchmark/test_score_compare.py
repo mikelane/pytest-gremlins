@@ -216,6 +216,36 @@ class DescribeCompareResults:
 
 
 @pytest.mark.small
+class DescribeAllowedCrossMachineComparison:
+    def it_notes_both_machines_when_they_differ(self) -> None:
+        comparison = compare_results(
+            _doc(COLD, EDIT_SECONDS, node='laptop'),
+            _doc(COLD, EDIT_SECONDS, node='ci-runner'),
+            REFERENCES,
+            allow_cross_machine=True,
+        )
+
+        assert any('laptop' in note and 'ci-runner' in note and 'machine' in note for note in comparison.notes)
+
+    def it_notes_both_pythons_when_they_differ(self) -> None:
+        comparison = compare_results(
+            _doc(COLD, EDIT_SECONDS, python='3.12.1'),
+            _doc(COLD, EDIT_SECONDS, python='3.13.1'),
+            REFERENCES,
+            allow_cross_machine=True,
+        )
+
+        assert any('3.12.1' in note and '3.13.1' in note and 'Python' in note for note in comparison.notes)
+
+    def it_adds_no_note_when_nothing_differs(self) -> None:
+        comparison = compare_results(
+            _doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS), REFERENCES, allow_cross_machine=True
+        )
+
+        assert not any('machine' in note or 'Python' in note for note in comparison.notes)
+
+
+@pytest.mark.small
 class DescribeFewRepeatsInAComparison:
     def it_says_why_there_is_no_verdict(self) -> None:
         comparison = compare_results(_doc([30.0], [20.0]), _doc([29.7], [19.9]), REFERENCES)

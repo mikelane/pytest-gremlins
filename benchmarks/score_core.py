@@ -212,16 +212,24 @@ class Comparison:
         return self.refusal is None and not self.problems
 
 
+def _environment_differences(baseline: ScoreFile, candidate: ScoreFile) -> list[tuple[str, str, str]]:
+    """The ways the two files' environments differ, as (what, baseline value, candidate value)."""
+    return [
+        (label, base, cand)
+        for label, base, cand in (
+            ('machine', baseline.node, candidate.node),
+            ('Python version', baseline.python, candidate.python),
+        )
+        if base != cand
+    ]
+
+
 def _refusal(baseline: ScoreFile, candidate: ScoreFile) -> str | None:
-    for label, base, cand in (
-        ('machine', baseline.node, candidate.node),
-        ('Python version', baseline.python, candidate.python),
-    ):
-        if base != cand:
-            return (
-                f'refusing to compare: the baseline ran on {label} {base!r} and the candidate on '
-                f'{cand!r}; pass --allow-cross-machine to override'
-            )
+    for label, base, cand in _environment_differences(baseline, candidate)[:1]:
+        return (
+            f'refusing to compare: the baseline ran on {label} {base!r} and the candidate on '
+            f'{cand!r}; pass --allow-cross-machine to override'
+        )
     return None
 
 
@@ -340,6 +348,11 @@ def compare_results(
     rows: list[ComparisonRow] = []
     problems: list[str] = []
     findings, notes = _coverage_findings(baseline, candidate)
+    if allow_cross_machine:
+        notes.extend(
+            f'compared across {label}s: the baseline ran on {base!r}, the candidate on {cand!r}'
+            for label, base, cand in _environment_differences(baseline, candidate)
+        )
     if baseline.gremlins_args != candidate.gremlins_args:
         notes.append(f'gremlins arguments differ: {baseline.gremlins_args} vs {candidate.gremlins_args}')
     for project in sorted(baseline.projects.keys() & candidate.projects.keys()):
