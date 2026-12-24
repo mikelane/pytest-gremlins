@@ -274,6 +274,80 @@ class DescribeAProjectPluginThePluginManagerLoads:
         assert _key_with_plugins(tmp_path, ()) == before
 
 
+def _keys_with_record(root: Path, record: dict[str, frozenset[Path]]) -> tuple[str, str]:
+    """Return the key parts of the gremlins in ``pkg/a.py`` covered by ``tests/test_a.py``: source, then test."""
+    target = root / 'pkg' / 'a.py'
+    session = plugin.GremlinSession(enabled=True, cache_enabled=True)
+    session.test_node_ids = {'tests/test_a.py::t': ''}
+    plugin._hash_sources_and_tests_for_cache(
+        session, {str(target): target.read_text(encoding='utf-8')}, root, recorded_modules=record
+    )
+    return session.source_hashes[str(target)], session.test_hashes['tests/test_a.py']
+
+
+_SYS_PATH_PROJECT = {
+    'pkg/__init__.py': '',
+    'pkg/a.py': 'def over(x, limit):\n    return x > limit\n',
+    'tests/test_a.py': 'from pkg.a import over\nfrom limits import LIMIT\n',
+}
+
+
+@pytest.mark.medium
+class DescribeAModuleThePreScanLoaded:
+    def it_changes_the_key_of_a_test_that_imports_it_by_a_name_the_walk_cannot_place(self, tmp_path: Path) -> None:
+        _write(tmp_path, {**_SYS_PATH_PROJECT, 'scripts/limits.py': 'LIMIT = 30\n'})
+        record = {'limits': frozenset({tmp_path / 'scripts' / 'limits.py'})}
+        before = _keys_with_record(tmp_path, record)
+        _write(tmp_path, {'scripts/limits.py': 'LIMIT = 20\n'})
+
+        assert _keys_with_record(tmp_path, record)[1] != before[1]
+
+    def it_follows_the_imports_of_a_loaded_module_outside_the_rootdir(self, tmp_path: Path) -> None:
+        root = tmp_path / 'project'
+        _write(root, _SYS_PATH_PROJECT)
+        _write(tmp_path, {'libs/limits.py': 'from consts import LIMIT\n', 'libs/consts.py': 'LIMIT = 30\n'})
+        record = {
+            'limits': frozenset({tmp_path / 'libs' / 'limits.py'}),
+            'consts': frozenset({tmp_path / 'libs' / 'consts.py'}),
+        }
+        before = _keys_with_record(root, record)
+        _write(tmp_path, {'libs/consts.py': 'LIMIT = 20\n'})
+
+        assert _keys_with_record(root, record)[1] != before[1]
+
+    def it_follows_every_file_one_name_was_loaded_from(self, tmp_path: Path) -> None:
+        _write(tmp_path, {**_SYS_PATH_PROJECT, 'one/limits.py': 'LIMIT = 30\n', 'two/limits.py': 'LIMIT = 30\n'})
+        record = {'limits': frozenset({tmp_path / 'one' / 'limits.py', tmp_path / 'two' / 'limits.py'})}
+        before = _keys_with_record(tmp_path, record)
+        _write(tmp_path, {'two/limits.py': 'LIMIT = 20\n'})
+
+        assert _keys_with_record(tmp_path, record)[1] != before[1]
+
+    def it_puts_a_loaded_module_no_walk_names_and_its_reach_in_every_key(self, tmp_path: Path) -> None:
+        _write(
+            tmp_path,
+            {
+                **_SYS_PATH_PROJECT,
+                'tests/test_a.py': 'from pkg.a import over\n',
+                'hidden/entry.py': 'import helper\n',
+                'hidden/helper.py': 'LIMIT = 30\n',
+            },
+        )
+        record = {'entry_1302': frozenset({tmp_path / 'hidden' / 'entry.py'})}
+        before = _keys_with_record(tmp_path, record)
+        _write(tmp_path, {'hidden/helper.py': 'LIMIT = 20\n'})
+
+        assert _keys_with_record(tmp_path, record)[0] != before[0]
+
+    def it_keeps_the_keys_when_a_loaded_module_nothing_reaches_is_unchanged(self, tmp_path: Path) -> None:
+        _write(tmp_path, {**_SYS_PATH_PROJECT, 'scripts/limits.py': 'LIMIT = 30\n', 'other.py': ''})
+        record = {'limits': frozenset({tmp_path / 'scripts' / 'limits.py'})}
+        before = _keys_with_record(tmp_path, record)
+        _write(tmp_path, {'other.py': 'X = 1\n'})
+
+        assert _keys_with_record(tmp_path, record) == before
+
+
 @pytest.mark.small
 class DescribeThePluginManagerModuleNames:
     @pytest.mark.parametrize(

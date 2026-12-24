@@ -1614,6 +1614,7 @@ def _hash_sources_and_tests_for_cache(
     *,
     import_finders: tuple[object, ...] = (),
     plugin_modules: tuple[str, ...] = (),
+    recorded_modules: Mapping[str, frozenset[Path]] | None = None,
 ) -> None:
     """Record content hashes of the source and test files that key the incremental cache.
 
@@ -1623,14 +1624,19 @@ def _hash_sources_and_tests_for_cache(
     ``python_files`` globs that tell a test file from a helper; ``pythonpath`` holds the directories the ini
     ``pythonpath`` setting puts on ``sys.path``, where an import can resolve; ``import_finders`` are the
     ``sys.meta_path`` finders an editable install added, asked where a top-level module lives; ``plugin_modules``
-    are the modules the plugin manager imports by name (``-p``, ``PYTEST_PLUGINS``), whose reach is in every key.
+    are the modules the plugin manager imports by name (``-p``, ``PYTEST_PLUGINS``), whose reach is in every key;
+    ``recorded_modules`` holds each module name the coverage pre-scan loaded with the project files it came from.
+    An import of a recorded name also reaches those files, and a recorded file no walk reaches is in every key.
     """
     if not gremlin_session.cache_enabled:
         return
     hasher = ContentHasher()
     test_files = {node_id.split('::')[0] for node_id in gremlin_session.test_node_ids}
     memo = _KeyMemo(
-        pythonpath=tuple(Path(os.path.normpath(entry)) for entry in pythonpath), import_finders=import_finders
+        pythonpath=tuple(Path(os.path.normpath(entry)) for entry in pythonpath),
+        import_finders=import_finders,
+        recorded_files_by_name=dict(recorded_modules or {}),
+        recorded_files=frozenset[Path]().union(*(recorded_modules or {}).values()),
     )
     # A file part pytest left empty (a test outside rootdir) cannot say which file the test lives in.
     hashed_test_files = [test_file for test_file in test_files if test_file and (rootdir / test_file).is_file()]
@@ -1680,7 +1686,8 @@ def _hash_sources_with_their_reach(
     """
     reached_by_tests = frozenset[Path]().union(*memo.reach_by_test_file.values())
     unreached_targets = [Path(file_path) for file_path in source_files if Path(file_path) not in reached_by_tests]
-    in_every_key = _project_reach(rootdir, [*unreached_targets, *memo.plugin_files], memo)
+    loaded_unseen = sorted(memo.recorded_files - memo.static_reach)
+    in_every_key = _project_reach(rootdir, [*unreached_targets, *memo.plugin_files, *loaded_unseen], memo)
     for file_path, source in source_files.items():
         target = Path(file_path)
         # A whole import cycle shares one reach, so its targets share one digest; the target's own part is harmless.
@@ -1847,6 +1854,8 @@ class _KeyMemo:
     all_names: dict[Path, tuple[str, ...] | None] = field(default_factory=dict)
     hash_parts: dict[Path, str] = field(default_factory=dict)
     plugin_files: tuple[Path, ...] = ()
+    recorded_files_by_name: dict[str, frozenset[Path]] = field(default_factory=dict)
+    recorded_files: frozenset[Path] = frozenset()
 
 
 _UNREADABLE_FILE_HASH = 'unreadable'
@@ -2176,7 +2185,9 @@ _ENVIRONMENT_DIRECTORY_NAMES = frozenset({'site-packages', 'dist-packages', '__p
 
 
 def _is_project_file(rootdir: Path, path: Path, memo: _KeyMemo) -> bool:
-    """Whether ``path`` is project code: under rootdir and in no virtual environment, ``site-packages`` or cache."""
+    """Whether ``path`` is project code: a file the pre-scan loaded, or under rootdir outside venvs and caches."""
+    if path in memo.recorded_files:
+        return True
     if path not in memo.project_files:
         chain = _directories_to_rootdir(rootdir, path.parent, memo)
         memo.project_files[path] = bool(chain) and not any(
@@ -2471,8 +2482,15 @@ def _module_files(rootdir: Path, importer: Path, module: list[str], level: int, 
         candidates = [candidate for base in bases for candidate in _module_candidates(str(base), module)]
         if not level:
             candidates.extend(_finder_candidates(rootdir, module, memo))
+            candidates.extend(_recorded_candidates(module, memo))
         memo.module_files[key] = tuple(Path(candidate) for candidate in candidates if _is_listed_file(candidate, memo))
     return memo.module_files[key]
+
+
+def _recorded_candidates(module: list[str], memo: _KeyMemo) -> list[str]:
+    """Return the files the pre-scan loaded ``module`` and each parent package from, whatever put them on the path."""
+    names = ['.'.join(module[:depth]) for depth in range(1, len(module) + 1)]
+    return [str(path) for name in names for path in memo.recorded_files_by_name.get(name, ())]
 
 
 def _finder_candidates(rootdir: Path, module: list[str], memo: _KeyMemo) -> list[str]:
