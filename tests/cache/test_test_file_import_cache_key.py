@@ -176,7 +176,7 @@ class DescribeImportedTestFilesFoldedIntoTestHash:
 
         assert _test_hash(tmp_path) == before
 
-    def it_does_not_follow_a_dynamic_import(self, tmp_path: Path) -> None:
+    def it_changes_the_key_when_a_file_a_computed_import_could_name_changes(self, tmp_path: Path) -> None:
         _write(
             tmp_path,
             {
@@ -187,6 +187,23 @@ class DescribeImportedTestFilesFoldedIntoTestHash:
         before = _test_hash(tmp_path)
 
         (tmp_path / 'tests' / 'test_b.py').write_text('X = 2\n')
+
+        assert _test_hash(tmp_path) != before
+
+    def it_keeps_the_key_of_a_test_file_without_a_computed_import_when_another_test_file_changes(
+        self, tmp_path: Path
+    ) -> None:
+        _write(
+            tmp_path,
+            {
+                'tests/test_a.py': 'X = 0\n',
+                'tests/test_b.py': 'import importlib\nimportlib.import_module("tests." + "test_c")\n',
+                'tests/test_c.py': 'X = 1\n',
+            },
+        )
+        before = _test_hash(tmp_path)
+
+        (tmp_path / 'tests' / 'test_c.py').write_text('X = 2\n')
 
         assert _test_hash(tmp_path) == before
 

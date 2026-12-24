@@ -81,7 +81,8 @@ is in the key. An absolute import is looked up from rootdir, from each directory
 rootdir, and from each `pythonpath` entry in your pytest ini (resolved against rootdir). Source with a byte-order mark
 or a `coding:` declaration is read correctly. A file that cannot be parsed widens the key as
 [Imported source files](#imported-source-files) describes.
-A test file that nothing imports does not affect other files' keys.
+A test file that nothing imports does not affect other files' keys, unless a reached file imports a computed module
+name (see [Imported source files](#imported-source-files)).
 
 ### Imported source files
 
