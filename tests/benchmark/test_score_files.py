@@ -139,6 +139,14 @@ class DescribeParseReference:
         assert reference.scenarios['cold'].unstable == ('b',)
         assert reference.tag == 'v1'
 
+    def it_refuses_a_reference_with_no_gremlins_in_a_scenario(self) -> None:
+        empty = {'verdicts': {}, 'unstable': []}
+        full = {'verdicts': {'a': 'zapped'}, 'unstable': []}
+        document = {'project': 'proj', 'tag': 'v1', 'edit': EDIT, 'scenarios': {'cold': full, 'edit_loop': empty}}
+
+        with pytest.raises(ScorerError, match=r'edit_loop\.verdicts: the reference has no gremlins'):
+            parse_reference(document, 'proj.json')
+
     def it_names_the_missing_scenario(self) -> None:
         document = {'project': 'proj', 'tag': 'v1', 'edit': EDIT, 'scenarios': {}}
 

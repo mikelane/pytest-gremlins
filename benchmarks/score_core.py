@@ -69,11 +69,14 @@ def build_reference(
 
     Raises:
         ValueError: When no run is given.
-        ReferenceRejectedError: When more than ``max_unstable_fraction`` of the gremlins are unstable.
+        ReferenceRejectedError: When the runs found no gremlins, or more than ``max_unstable_fraction`` of the
+            gremlins are unstable.
     """
     if not runs:
         raise ValueError('a reference needs at least one run')
     every_gremlin = sorted(set().union(*(run.keys() for run in runs)))
+    if not every_gremlin:
+        raise ReferenceRejectedError(f'the {len(runs)} runs found no gremlins, so there is nothing to compare against')
     stable: dict[str, str] = {}
     unstable: list[str] = []
     for gremlin in every_gremlin:
@@ -98,15 +101,17 @@ class ParityResult:
     missing: tuple[str, ...] = ()
     extra: tuple[str, ...] = ()
     unstable_excluded: tuple[str, ...] = ()
+    empty: bool = False
 
     @property
     def passed(self) -> bool:
-        """Whether every reference gremlin is present with its reference verdict and none is extra."""
-        return not (self.changed or self.missing or self.extra)
+        """Whether the run found gremlins, every reference gremlin is present with its verdict and none is extra."""
+        return not (self.empty or self.changed or self.missing or self.extra)
 
     def problems(self) -> list[str]:
         """One line per mismatch, prefixed with its kind."""
         return [
+            *(['empty: the run found no gremlins'] if self.empty else []),
             *(f'changed: {change}' for change in self.changed),
             *(f'missing: {gremlin}' for gremlin in self.missing),
             *(f'extra: {gremlin}' for gremlin in self.extra),
@@ -127,6 +132,7 @@ def check_parity(reference: ReferenceVerdicts, run: Mapping[str, str]) -> Parity
         missing=tuple(sorted(expected.keys() - seen.keys())),
         extra=tuple(sorted(seen.keys() - expected.keys())),
         unstable_excluded=tuple(sorted(unstable)),
+        empty=not run,
     )
 
 

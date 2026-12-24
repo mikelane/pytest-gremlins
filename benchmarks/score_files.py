@@ -261,10 +261,10 @@ def parse_reference(document: object, where: str) -> ReferenceDocument:
     for scenario in SCENARIOS:
         at = f'{where}.scenarios.{scenario}'
         entry = as_object(_member(scenarios, scenario, f'{where}.scenarios'), at)
-        parsed[scenario] = ReferenceVerdicts(
-            verdicts=_string_map(_member(entry, 'verdicts', at), f'{at}.verdicts'),
-            unstable=_strings(entry, 'unstable', at),
-        )
+        verdicts = _string_map(_member(entry, 'verdicts', at), f'{at}.verdicts')
+        if not verdicts:
+            raise ScorerError(f'{at}.verdicts: the reference has no gremlins; regenerate it')
+        parsed[scenario] = ReferenceVerdicts(verdicts=verdicts, unstable=_strings(entry, 'unstable', at))
     return ReferenceDocument(
         project=_text(obj, 'project', where),
         tag=_text(obj, 'tag', where),

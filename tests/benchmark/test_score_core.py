@@ -52,6 +52,10 @@ class DescribeVerdictKeys:
 
 @pytest.mark.small
 class DescribeBuildReference:
+    def it_refuses_runs_that_found_no_gremlins(self) -> None:
+        with pytest.raises(ReferenceRejectedError, match='found no gremlins'):
+            build_reference([{}, {}, {}])
+
     def it_keeps_a_verdict_all_runs_agree_on(self) -> None:
         runs = [{'a': 'zapped', 'b': 'survived'}] * 3
 
@@ -107,6 +111,17 @@ def _reference(verdicts: Mapping[str, str], unstable: tuple[str, ...] = ()) -> R
 
 @pytest.mark.small
 class DescribeCheckParity:
+    def it_fails_a_run_that_found_no_gremlins_even_against_an_empty_reference(self) -> None:
+        result = check_parity(_reference({}), {})
+
+        assert not result.passed
+        assert result.problems() == ['empty: the run found no gremlins']
+
+    def it_fails_a_run_that_found_no_gremlins_against_a_full_reference(self) -> None:
+        result = check_parity(_reference({'a': 'zapped'}), {})
+
+        assert 'empty: the run found no gremlins' in result.problems()
+
     def it_passes_when_every_verdict_matches(self) -> None:
         result = check_parity(_reference({'a': 'zapped', 'b': 'survived'}), {'a': 'zapped', 'b': 'survived'})
 
