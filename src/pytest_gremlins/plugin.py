@@ -1844,7 +1844,7 @@ def _reach_digest(hasher: ContentHasher, rootdir: Path, reached: frozenset[Path]
 def _prune_stale_cache_rows(gremlin_session: GremlinSession) -> None:
     """Drop cached rows that an edit stranded: same file, older source hash (#930).
 
-    Runs in the controller only; xdist workers return from ``pytest_collection_finish`` before this point.
+    Runs in the controller only, after the coverage pre-scan, once the keys are computed (see ``_key_the_cache``).
     """
     if gremlin_session.cache is None:
         return
