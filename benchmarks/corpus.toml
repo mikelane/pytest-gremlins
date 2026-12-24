@@ -1,0 +1,23 @@
+# The scorer's corpus (#1109). Add a project by adding a table here; no code change is needed.
+# Each project is pinned to an exact commit and fetched once into a local cache keyed by that commit.
+#
+# edit: the scripted one-line change of the edit-loop scenario. `old` must occur exactly once in `file`. It must
+# change the body of a function the tests cover and that has gremlins; a comment-only edit does not qualify.
+
+schema = 1
+
+[projects.cachetools]
+url = "https://github.com/tkem/cachetools.git"
+tag = "v8.0.5"
+commit = "b8a9bd911937cfaa590fd9d5c768bcff72ccd4ae"  # pragma: allowlist secret
+holdout = false
+requirements = ["pytest"]
+gremlin_targets = "src/cachetools"
+pytest_args = []
+timeout_seconds = 1500
+
+[projects.cachetools.edit]
+file = "src/cachetools/__init__.py"
+old = "            self.__currsize -= 1\n        else:\n            itemsize = size.pop(key)"
+new = "            self.__currsize = self.__currsize - 1\n        else:\n            itemsize = size.pop(key)"
+description = "Cache.__delitem__: rewrite `-= 1` as `= x - 1` (same behavior, changed function body)"
