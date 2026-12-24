@@ -54,16 +54,22 @@ The key is one string built from these parts, in this order (`IncrementalCache` 
 | Part | What it covers |
 |------|----------------|
 | Gremlin id | Which mutation (for example `auth_1a2b_g034`) |
-| Source hash | Content hash of the file being mutated |
-| Test hash | Hash of the covering tests' names and contents, plus the `conftest.py` files above them |
+| Source hash | Content hash of the file being mutated, plus the project files it reaches through imports |
+| Test hash | Hash of the covering tests' names and contents, plus the `conftest.py` files above them, the helpers in their test root and the project files all of these reach through imports |
 | `opt=` | The interpreter's optimize level (`PYTHONOPTIMIZE`) |
 | `reruns=` and `rr=` | The rerun budget and the other resolved rerun settings |
 | Operators | The active operator sequence; absent for the five built-in operators in their default order |
 | `v=` | Cache version and the versions of packages that supply operators |
 | Markers | Parts that appear only when the session loads pytester, loads xdist, or forwards a config file |
-| Runner marker | `rf22`, raised when a release changes how gremlins run |
+| Runner marker | `rf23`, raised when a release changes how gremlins run |
 
 If any part changes, the gremlin misses the cache.
+
+The imports are read statically with `ast` and followed transitively through every project file: a `.py` file under
+the rootdir outside virtual environments, `site-packages` and `__pycache__`, target or not. A target that no test
+reaches through imports, and a reached file that imports a computed module name, widen the keys so that no edit can
+replay a stale verdict. The rules and the limits (data files, third-party packages, child processes, whole-file
+granularity) are in [Imported source files](../api/cache.md#imported-source-files).
 
 ## Cache Invalidation Rules
 
