@@ -1613,9 +1613,6 @@ def _hash_sources_and_tests_for_cache(
     if not gremlin_session.cache_enabled:
         return
     hasher = ContentHasher()
-    for file_path, source in source_files.items():
-        gremlin_session.source_hashes[file_path] = hasher.hash_string(source)
-    _prune_stale_cache_rows(gremlin_session)
     test_files = {node_id.split('::')[0] for node_id in gremlin_session.test_node_ids}
     memo = _KeyMemo(pythonpath=tuple(Path(os.path.normpath(entry)) for entry in pythonpath))
     for test_file in test_files:
@@ -1624,6 +1621,30 @@ def _hash_sources_and_tests_for_cache(
             gremlin_session.test_hashes[test_file] = _hash_test_file_with_conftests(
                 hasher, rootdir, test_file, test_file_patterns, memo
             )
+    _hash_sources_with_their_reach(gremlin_session, source_files, rootdir, hasher, memo)
+    _prune_stale_cache_rows(gremlin_session)
+
+
+def _hash_sources_with_their_reach(
+    gremlin_session: GremlinSession,
+    source_files: dict[str, str],
+    rootdir: Path,
+    hasher: ContentHasher,
+    memo: _KeyMemo,
+) -> None:
+    """Hash each target with the project files it reaches and with every target no test reaches (#1302).
+
+    A target that no test file, conftest or helper reaches through static imports is loaded some way the walk
+    cannot see, so it and its own reach go into every key.
+    """
+    reached_by_tests = frozenset[Path]().union(*memo.reach_by_test_file.values())
+    unreached_targets = [Path(file_path) for file_path in source_files if Path(file_path) not in reached_by_tests]
+    in_every_key = _project_reach(rootdir, unreached_targets, memo)
+    for file_path, source in source_files.items():
+        target = Path(file_path)
+        reached = (_project_reach(rootdir, [target], memo) | in_every_key) - {target}
+        parts = [hasher.hash_string(source), *sorted(_hash_part(hasher, rootdir, path, memo) for path in reached)]
+        gremlin_session.source_hashes[file_path] = hasher.hash_string('|'.join(parts)) if len(parts) > 1 else parts[0]
 
 
 def _prune_stale_cache_rows(gremlin_session: GremlinSession) -> None:
@@ -1670,6 +1691,7 @@ class _KeyMemo:
     import_targets_under_root: dict[tuple[Path, Path | None], frozenset[Path]] = field(default_factory=dict)
     reachable_from: dict[tuple[Path, Path | None], frozenset[Path]] = field(default_factory=dict)
     virtual_environments: dict[Path, bool] = field(default_factory=dict)
+    reach_by_test_file: dict[Path, frozenset[Path]] = field(default_factory=dict)
     test_file_names: dict[Path, bool] = field(default_factory=dict)
     module_files: dict[tuple[Path, tuple[str, ...], int], tuple[Path, ...]] = field(default_factory=dict)
     directories_to_rootdir: dict[Path, tuple[Path, ...]] = field(default_factory=dict)
@@ -1685,8 +1707,10 @@ def _file_hash(hasher: ContentHasher, path: Path, memo: _KeyMemo) -> str:
 
 
 def _hash_part(hasher: ContentHasher, rootdir: Path, path: Path, memo: _KeyMemo) -> str:
+    """Return ``<path>:<content hash>``, the path relative to rootdir when it is under it (a target may not be)."""
     if path not in memo.hash_parts:
-        memo.hash_parts[path] = f'{path.relative_to(rootdir).as_posix()}:{_file_hash(hasher, path, memo)}'
+        shown = path.relative_to(rootdir) if path.is_relative_to(rootdir) else path
+        memo.hash_parts[path] = f'{shown.as_posix()}:{_file_hash(hasher, path, memo)}'
     return memo.hash_parts[path]
 
 
@@ -1735,6 +1759,7 @@ def _hash_test_file_with_conftests(
     imported = _imported_test_files(rootdir, sweep[0], [test_path, *conftests], test_file_patterns, memo)
     parts.extend(sorted(_hash_part(hasher, rootdir, path, memo) for path in imported - {test_path}))
     reached = _project_reach(rootdir, [test_path, *conftests], memo) | _helper_reach(rootdir, sweep, helpers, memo)
+    memo.reach_by_test_file[test_path] = reached
     parts.extend(sorted(_hash_part(hasher, rootdir, path, memo) for path in reached - {test_path}))
     return hasher.hash_string('|'.join(parts)) if len(parts) > 1 else parts[0]
 

@@ -40,6 +40,15 @@ from pkg.a import over
 def test_not_over(limit):
     assert over(20, limit) is False
 """
+_TEST_LOADING_A_UNSEEN = """
+import importlib
+
+load = getattr(importlib, 'import_module')
+
+
+def test_not_over():
+    assert load('pkg.a').over(20) is False
+"""
 _OVER_ONLY_WHEN_MUTATED = """
 def over(x):
     if x > 100:
@@ -146,6 +155,29 @@ _DEPENDENCY_PATHS = [
         'pkg',
         {'pkg/b.py': _LIMIT_20},
         id='a helper in the test root that no test imports',
+    ),
+    pytest.param(
+        {
+            'pkg/__init__.py': '',
+            'pkg/b.py': _LIMIT_30,
+            'pkg/a.py': _OVER,
+            'tests/test_a.py': _TEST_LOADING_A_UNSEEN,
+        },
+        'pkg',
+        {'pkg/b.py': _LIMIT_20},
+        id='a target that no test imports',
+    ),
+    pytest.param(
+        {
+            'pkg/__init__.py': '',
+            'pkg/b.py': _LIMIT_30,
+            'pkg/a.py': _OVER,
+            'tests/test_a.py': _TEST_LOADING_A_UNSEEN,
+            'tests/test_imports.py': 'import pkg.a\n\n\ndef test_imports():\n    assert pkg.a\n',
+        },
+        'pkg',
+        {'pkg/b.py': _LIMIT_20},
+        id='a target its covering test does not import',
     ),
 ]
 
