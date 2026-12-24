@@ -159,14 +159,26 @@ def resolve_ref(ref: str) -> str:
     return _run([GIT, 'rev-parse', '--verify', f'{ref}^{{commit}}'], REPO_ROOT).strip()
 
 
+def _fetch(project: Project, checkout: Path) -> None:
+    """Clone and check out in a sibling directory, then rename, so a failure leaves no half-made checkout."""
+    staging = checkout.with_name(f'{checkout.name}.partial')
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        _run([GIT, 'clone', '--quiet', '--no-checkout', project.url, str(staging)])
+        _run([GIT, 'checkout', '--quiet', '--detach', project.commit], staging)
+    except ScorerError:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    shutil.rmtree(checkout, ignore_errors=True)
+    staging.rename(checkout)
+
+
 def ensure_checkout(name: str, project: Project) -> Path:
     """Fetch the project at its pinned commit once; later calls need no network."""
     checkout = cache_root() / 'checkouts' / f'{name}-{project.commit}'
     if not (checkout / '.git').is_dir():
-        shutil.rmtree(checkout, ignore_errors=True)
-        checkout.parent.mkdir(parents=True, exist_ok=True)
-        _run([GIT, 'clone', '--quiet', '--no-checkout', project.url, str(checkout)])
-        _run([GIT, 'checkout', '--quiet', '--detach', project.commit], checkout)
+        _fetch(project, checkout)
     head = _run([GIT, 'rev-parse', 'HEAD'], checkout).strip()
     if head != project.commit:
         raise ScorerError(f'{name} checkout is at {head}, not the pinned {project.commit}')
@@ -217,8 +229,8 @@ def project_environment(project: Project, base: Mapping[str, str]) -> dict[str, 
     """Return ``base`` without the variables that change a run, plus the manifest's optional ``env`` table.
 
     The same command must score the same in any shell, so inherited pytest, coverage, interpreter and gremlins
-    variables are dropped (``DROPPED_ENVIRONMENT``). The manifest may set any of them on purpose, e.g. a fixed
-    hypothesis seed in ``PYTEST_ADDOPTS``.
+    variables are dropped (``DROPPED_ENVIRONMENT_NAMES``, ``DROPPED_ENVIRONMENT_PREFIXES``). The manifest may set
+    any of them on purpose, e.g. a fixed hypothesis seed in ``PYTEST_ADDOPTS``.
     """
     kept = {key: value for key, value in base.items() if not _changes_a_run(key)}
     return {**kept, **project.env}

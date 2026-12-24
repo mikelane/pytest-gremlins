@@ -478,6 +478,60 @@ class DescribeCannotRunExitCodes:
 
 
 @pytest.mark.medium
+class DescribeEnsureCheckout:
+    """A fetch that fails halfway must leave nothing that later calls mistake for a finished checkout."""
+
+    def _fake_git(self, monkeypatch: pytest.MonkeyPatch, *, head: str, fail_checkout: bool) -> list[list[str]]:
+        calls: list[list[str]] = []
+
+        def fake_run(command: list[str], _cwd: Path | None = None) -> str:
+            calls.append(command)
+            if 'clone' in command:
+                (Path(command[-1]) / '.git').mkdir(parents=True)
+            if fail_checkout and 'checkout' in command:
+                raise score.ScorerError('git checkout failed')
+            return f'{head}\n'
+
+        monkeypatch.setattr(score, '_run', fake_run)
+        return calls
+
+    def it_leaves_no_checkout_behind_when_the_checkout_step_fails(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('PYTEST_GREMLINS_SCORER_CACHE', str(tmp_path))
+        self._fake_git(monkeypatch, head='c', fail_checkout=True)
+
+        with pytest.raises(score.ScorerError, match='git checkout failed'):
+            score.ensure_checkout('proj', _project())
+
+        assert list((tmp_path / 'checkouts').iterdir()) == []
+
+    def it_fetches_again_after_a_failed_fetch(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv('PYTEST_GREMLINS_SCORER_CACHE', str(tmp_path))
+        self._fake_git(monkeypatch, head='c', fail_checkout=True)
+        with pytest.raises(score.ScorerError):
+            score.ensure_checkout('proj', _project())
+        self._fake_git(monkeypatch, head='c', fail_checkout=False)
+
+        checkout = score.ensure_checkout('proj', _project())
+
+        assert (checkout / '.git').is_dir()
+        assert checkout.name == 'proj-c'
+
+    def it_removes_a_partial_directory_a_killed_fetch_left_behind(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('PYTEST_GREMLINS_SCORER_CACHE', str(tmp_path))
+        stale = tmp_path / 'checkouts' / 'proj-c.partial'
+        (stale / '.git').mkdir(parents=True)
+        self._fake_git(monkeypatch, head='c', fail_checkout=False)
+
+        score.ensure_checkout('proj', _project())
+
+        assert not stale.exists()
+
+
+@pytest.mark.medium
 class DescribeProjectEnvironment:
     def it_adds_the_manifest_env_table_to_the_base_environment(self) -> None:
         project = _project({'PYTEST_ADDOPTS': '--hypothesis-seed=0'})
