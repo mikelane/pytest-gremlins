@@ -78,13 +78,14 @@ def project_file_of(module: object) -> str | None:
     """Return the absolute ``.py`` file of a project module, or None for the stdlib, installed code and this plugin.
 
     A project module may live anywhere: under the rootdir, in a ``sys.path`` entry a test or conftest added, or in a
-    directory an editable install maps a name to under another name.
+    directory an editable install maps a name to under another name. A relative ``__file__`` naming no existing file is
+    not a project file.
 
     Raises:
         UnknownModuleFileError: when every lookup of the module's file raises.
     """
     file = _declared_file(module)
-    if not isinstance(file, str) or not file.endswith('.py'):
+    if not isinstance(file, str) or not file.endswith('.py') or _names_no_file(file):
         return None
     path = os.path.normpath(str(Path(file).absolute()))
     if _INSTALLED_CODE_DIRECTORY_NAMES.intersection(Path(path).parts) or _is_under(path, _OWN_PACKAGE_DIRECTORY):
@@ -92,6 +93,16 @@ def project_file_of(module: object) -> str | None:
     if any(_is_under(path, directory) for directory in _standard_library_directories()):
         return None
     return path
+
+
+def _names_no_file(file: str) -> bool:
+    """Whether ``file`` is a made-up relative name (``types.ModuleType`` with ``__file__ = "_ops.py"``).
+
+    Such a name is relative to no directory the module was loaded from. An absolute file that is gone is still a
+    project module (a test wrote it to a temporary directory), so only a relative name that exists nowhere is dropped.
+    """
+    path = Path(file)
+    return not path.is_absolute() and not path.exists()
 
 
 def _declared_file(module: object) -> object:

@@ -117,14 +117,16 @@ change where imports resolve (see below): with a pre-scan, every file of that na
 without one, its gremlins are not cached. The lookup is the same with and without xdist, so a cache written by one is
 read by the other.
 
-The walk cannot see a `sys.path` entry that a test file or `conftest.py` adds while it runs
-(`sys.path.insert(0, "scripts")`, then `import limits`). So each coverage pre-scan process records, when its session
-ends, the name and file of every project module in `sys.modules`, and the keys are computed after the pre-scan from
-that record. An absolute import of a recorded name, or of a name inside a recorded package, also reaches the file that
-name was loaded from, and that file's own imports are followed in turn, wherever it lives. With a sharded pre-scan
-(`--gremlin-prescan-workers`) the records of all shards are combined, and a name loaded from different files in
-different shards reaches all of them. A recorded file that no walk reaches is part of every gremlin's key, with what it
-imports. That costs extra cache misses, never a stale verdict, and only in projects that load files no walk names.
+The walk cannot see a `sys.path` entry that a test file or `conftest.py` adds while it runs (`sys.path.insert(0,
+"scripts")`, then `import limits`). So each coverage pre-scan process records, when its session ends, the name and file
+of every project module in `sys.modules`, and the keys are computed after the pre-scan from that record. An absolute
+import of a recorded name, or of a name inside a recorded package, also reaches the file that name was loaded from, and
+that file's own imports are followed in turn, wherever it lives. With a sharded pre-scan (`--gremlin-prescan-workers`)
+the records of all shards are combined, and a name loaded from different files in different shards reaches all of them.
+A recorded file that no walk reaches is part of every gremlin's key, with what it imports. That costs extra cache
+misses, never a stale verdict, and only in projects that load files no walk names. A module whose `__file__` is a
+relative name that names no existing file (one a test builds with `types.ModuleType` and gives a made-up `__file__`) is
+not recorded, so it does not widen every key.
 
 A recorded file outside the rootdir, such as a module a test writes to `tmp_path` or `tempfile.mkdtemp()` and
 imports, or a project file it copies there, enters the key as its module name and a digest of its content, never as

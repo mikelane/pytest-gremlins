@@ -102,6 +102,11 @@ class DescribeAProjectFile:
 
         assert module_record.project_file_of(_module(file)) == file
 
+    def it_keeps_an_absolute_file_that_no_longer_exists(self, tmp_path: Path) -> None:
+        gone = str(tmp_path / 'gone.py')
+
+        assert module_record.project_file_of(_module(gone)) == gone
+
     def it_normalizes_a_path_through_a_parent_directory(self, tmp_path: Path) -> None:
         file = str(tmp_path / 'tests' / '..' / 'libs' / 'limits.py')
 
@@ -120,6 +125,22 @@ class DescribeAProjectFile:
     )
     def it_leaves_out(self, file: str | None) -> None:
         assert module_record.project_file_of(_module(file)) is None
+
+
+@pytest.mark.medium
+class DescribeARelativeModuleFile:
+    def it_leaves_out_a_relative_file_that_names_no_existing_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+
+        assert module_record.project_file_of(_module('_ops.py')) is None
+
+    def it_keeps_a_relative_file_that_exists(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / 'limits.py').write_text('', encoding='utf-8')
+
+        assert module_record.project_file_of(_module('limits.py')) == str(tmp_path / 'limits.py')
 
 
 @pytest.mark.small
