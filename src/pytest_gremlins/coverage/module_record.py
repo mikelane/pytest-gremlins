@@ -12,7 +12,9 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
+import contextlib
 import hashlib
+import importlib.machinery
 import json
 import os
 from pathlib import Path
@@ -43,9 +45,15 @@ def write_module_record(directory: str, modules: Mapping[str, object]) -> None:
 
     Each entry is the module name, its file and a digest of the file's content taken now, because a file a test
     wrote to a temporary directory may be gone by the time the cache keys are computed. A file already gone is
-    recorded with ``MISSING_SOURCE``.
+    recorded with ``MISSING_SOURCE``. When no lookup can say what a module's file is (see ``project_file_of``), no
+    record is written, so the run caches nothing rather than leave that module out.
     """
-    files = {(name, file) for name, module in list(modules.items()) if (file := project_file_of(module)) is not None}
+    try:
+        files = {
+            (name, file) for name, module in list(modules.items()) if (file := project_file_of(module)) is not None
+        }
+    except UnknownModuleFileError:
+        return
     entries = sorted((name, file, _content_digest(file)) for name, file in files)
     path = os.path.join(directory, f'{os.getpid()}.json')  # noqa: PTH118
     partial = f'{path}.partial'
@@ -62,13 +70,20 @@ def _content_digest(file: str) -> str:
         return MISSING_SOURCE
 
 
+class UnknownModuleFileError(Exception):
+    """No lookup of a module's ``__file__`` or ``__spec__`` gave an answer: each one raised."""
+
+
 def project_file_of(module: object) -> str | None:
     """Return the absolute ``.py`` file of a project module, or None for the stdlib, installed code and this plugin.
 
     A project module may live anywhere: under the rootdir, in a ``sys.path`` entry a test or conftest added, or in a
     directory an editable install maps a name to under another name.
+
+    Raises:
+        UnknownModuleFileError: when every lookup of the module's file raises.
     """
-    file = getattr(module, '__file__', None)
+    file = _declared_file(module)
     if not isinstance(file, str) or not file.endswith('.py'):
         return None
     path = os.path.normpath(str(Path(file).absolute()))
@@ -77,6 +92,31 @@ def project_file_of(module: object) -> str | None:
     if any(_is_under(path, directory) for directory in _standard_library_directories()):
         return None
     return path
+
+
+def _declared_file(module: object) -> object:
+    """Return what ``module`` says its file is: ``__file__``, else the origin of its ``__spec__``.
+
+    An object in ``sys.modules`` may raise on attribute lookup (a lazy-import placeholder's ``__getattr__``), so its
+    namespace is read next and its ``__spec__`` last.
+    """
+    with contextlib.suppress(Exception):
+        return getattr(module, '__file__', None)
+    try:
+        namespace = vars(module)
+    except Exception:  # A placeholder may fail any way; its spec is the last place to look.
+        namespace = None
+    if namespace is not None and '__file__' in namespace:
+        return namespace['__file__']
+    spec = namespace.get('__spec__') if namespace is not None else _spec_attribute(module)
+    return spec.origin if isinstance(spec, importlib.machinery.ModuleSpec) else None
+
+
+def _spec_attribute(module: object) -> object:
+    try:
+        return getattr(module, '__spec__', None)
+    except Exception as error:
+        raise UnknownModuleFileError from error
 
 
 def _standard_library_directories() -> list[str]:

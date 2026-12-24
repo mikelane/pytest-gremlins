@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import types
 
 import pytest
 
+from pytest_gremlins._typing_compat import override
 from pytest_gremlins.coverage import module_record
 
 
@@ -18,6 +20,74 @@ def _module(file: str | None) -> types.ModuleType:
     module = types.ModuleType('m')
     module.__file__ = file
     return module
+
+
+class _LazyModule:
+    """Stands in for a lazy-import placeholder in ``sys.modules`` whose ``__getattr__`` raises for every name."""
+
+    def __getattr__(self, name: str) -> object:
+        raise RuntimeError(name)
+
+
+class _GuardedModule(types.ModuleType):
+    """A module whose attribute lookup raises for every name, while its namespace still holds its values."""
+
+    @override
+    def __getattribute__(self, name: str) -> object:
+        if name == '__dict__':
+            return super().__getattribute__(name)
+        raise RuntimeError(name)
+
+
+class _SlottedGuard:
+    """An object in ``sys.modules`` with no namespace whose attribute lookup raises: nothing can say its file."""
+
+    __slots__ = ()
+
+    @override
+    def __getattribute__(self, name: str) -> object:
+        raise RuntimeError(name)
+
+
+def _guarded_module(namespace: dict[str, object]) -> _GuardedModule:
+    module = _GuardedModule('guarded')
+    vars(module).update(namespace)
+    return module
+
+
+@pytest.mark.small
+class DescribeAModuleWhoseAttributeLookupRaises:
+    def it_has_no_file_when_its_namespace_holds_none(self) -> None:
+        assert module_record.project_file_of(_LazyModule()) is None
+
+    def it_reads_the_file_from_its_namespace(self, tmp_path: Path) -> None:
+        file = str(tmp_path / 'limits.py')
+
+        assert module_record.project_file_of(_guarded_module({'__file__': file})) == file
+
+    def it_reads_the_origin_of_the_spec_in_its_namespace(self, tmp_path: Path) -> None:
+        file = str(tmp_path / 'limits.py')
+        spec = importlib.util.spec_from_file_location('limits', file)
+
+        assert module_record.project_file_of(_guarded_module({'__spec__': spec})) == file
+
+
+@pytest.mark.medium
+class DescribeWritingARecordPastAModuleWhoseAttributeLookupRaises:
+    def it_records_the_other_modules(self, tmp_path: Path) -> None:
+        source = tmp_path / 'limits.py'
+        source.write_bytes(b'LIMIT = 30\n')
+
+        module_record.write_module_record(str(tmp_path), {'lazy': _LazyModule(), 'limits': _module(str(source))})
+
+        assert module_record.read_module_records(str(tmp_path), 1) == {
+            'limits': frozenset({(str(source), hashlib.sha256(b'LIMIT = 30\n').hexdigest())})
+        }
+
+    def it_writes_no_record_when_nothing_can_say_a_module_s_file(self, tmp_path: Path) -> None:
+        module_record.write_module_record(str(tmp_path), {'guard': _SlottedGuard()})
+
+        assert module_record.read_module_records(str(tmp_path), 1) is None
 
 
 @pytest.mark.small
