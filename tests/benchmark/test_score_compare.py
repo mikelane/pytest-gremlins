@@ -41,8 +41,10 @@ EDIT = Edit('a.py', 'x', 'y', 'fixture edit')
 PIN = Pin('u', 'v1', 'c', EDIT, ('pytest==8.0.0', 'attrs==24.1.0'))
 
 
-def _runs(seconds: Sequence[float], tested: int, verdicts: dict[str, str] | None = None) -> tuple[RunRecord, ...]:
-    return tuple(RunRecord(value, tested, 0, 1.0, dict(verdicts or VERDICTS)) for value in seconds)
+def _runs(
+    seconds: Sequence[float], tested: int, verdicts: dict[str, str] | None = None, hits: int = 0
+) -> tuple[RunRecord, ...]:
+    return tuple(RunRecord(value, tested, hits, 1.0, dict(verdicts or VERDICTS)) for value in seconds)
 
 
 def _doc(
@@ -54,6 +56,7 @@ def _doc(
     cold_verdicts: dict[str, str] | None = None,
     edit_tested: int = 1,
     corpus: dict[str, Pin] | None = None,
+    cold_hits: int = 0,
 ) -> ScoreFile:
     return ScoreFile(
         schema=3,
@@ -66,7 +69,7 @@ def _doc(
         repeats=len(cold),
         gremlins_args=('--gremlin-cache',),
         corpus={'proj': PIN} if corpus is None else corpus,
-        projects={'proj': {'cold': _runs(cold, 3, cold_verdicts), 'edit_loop': _runs(edit, edit_tested)}},
+        projects={'proj': {'cold': _runs(cold, 3, cold_verdicts, cold_hits), 'edit_loop': _runs(edit, edit_tested)}},
     )
 
 
@@ -304,6 +307,35 @@ class DescribeColdRunsThatHitTheCache:
 
         assert not comparison.ok
         assert any('proj cold run read 4 results from a cache' in finding for finding in comparison.findings)
+
+    def it_fails_a_baseline_cold_run_that_read_results_from_a_cache_and_names_the_baseline(self) -> None:
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS, cold_hits=3), _doc(COLD, EDIT_SECONDS), REFERENCES)
+
+        assert not comparison.ok
+        assert any(
+            'baseline' in finding and 'proj cold run read 3 results from a cache' in finding
+            for finding in comparison.findings
+        )
+
+    def it_names_the_candidate_when_the_candidate_cold_run_hit_the_cache(self) -> None:
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS, cold_hits=3), REFERENCES)
+
+        assert any('candidate' in finding for finding in comparison.findings)
+        assert not any('baseline' in finding for finding in comparison.findings)
+
+    def it_fails_a_baseline_edit_loop_that_re_tested_nothing_and_names_the_baseline(self) -> None:
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS, edit_tested=0), _doc(COLD, EDIT_SECONDS), REFERENCES)
+
+        assert not comparison.ok
+        assert any('baseline' in finding and 'edit_loop did no work' in finding for finding in comparison.findings)
+
+    def it_checks_one_file_once_when_asked_not_to_check_the_baseline(self) -> None:
+        warm = _doc(COLD, EDIT_SECONDS, cold_hits=3)
+
+        comparison = compare_results(warm, warm, REFERENCES, check_baseline_work=False)
+
+        assert len(comparison.findings) == len(COLD)
+        assert not any('baseline' in finding for finding in comparison.findings)
 
     def it_passes_cold_runs_with_no_cache_hits(self) -> None:
         assert compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS), REFERENCES).findings == ()

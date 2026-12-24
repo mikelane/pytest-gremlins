@@ -442,7 +442,7 @@ def _run_command(args: argparse.Namespace) -> int:
     out.write_text(json.dumps(_score_document(score), indent=1, sort_keys=True), encoding='utf-8')
     print(f'wrote {out}')
     ok = _print_scores(score, references)
-    comparison = compare_results(score, score, references)
+    comparison = compare_results(score, score, references, check_baseline_work=False)
     for finding in comparison.findings:
         print(finding)
         ok = False

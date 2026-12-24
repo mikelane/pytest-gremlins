@@ -84,8 +84,8 @@ change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results
 - **cold**: a fresh copy of the pinned tree, no `.gremlins_cache`, a full run.
 - **edit loop**: the cache the cold run left, then the manifest's one-line edit, then a re-run. It fails only when the
   re-run re-tested 0 gremlins, because then it timed nothing. Re-testing every gremlin is legitimate when every test
-  file imports the edited module, so it passes, and `run` and `compare` print it plainly, for example "re-tested 276
-  of 276 (nothing reused)".
+  file imports the edited module, so it gets a note, not a failure: `run` and `compare` print it as a note, for example
+  "re-tested 276 of 276 (nothing reused)", and the exit code stays 0.
 - **Parity**: every run's verdicts are compared with the reference: cold against a reference of the unedited tree,
   edit loop against a reference of the *edited* tree, each made sequentially, uncached and unbatched, three runs, with
   disagreeing gremlins marked `unstable`. A changed, missing or extra gremlin fails the score, and so does a run that
@@ -100,10 +100,11 @@ change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results
   given (the difference is then printed as a note). It always refuses files scored from a different project commit, a
   different edit or different installed packages (each score file records the venv's `uv pip freeze` without
   pytest-gremlins and the project itself, and the refusal names the packages), and a file that has no pin for a project
-  it scored. It fails when the candidate lacks a project the baseline has, and when a cold run read from a cache. With
-  fewer than three repeats on either side it gives no significance verdict. `compare` recomputes parity from the stored
-  verdicts, so editing a result file does not help. A score file whose seconds are zero, negative, NaN or infinite is
-  refused with exit 2.
+  it scored. It fails when the candidate lacks a project the baseline has. It also checks the work of both files and
+  names the file in each finding: a cold run that read from a cache, or an edit loop that re-tested 0 gremlins, fails
+  whichever file it is in. With fewer than three repeats on either side it gives no significance verdict. `compare`
+  recomputes parity from the stored verdicts, so editing a result file does not help. A score file whose seconds are
+  zero, negative, NaN or infinite is refused with exit 2.
 - **gremlins re-tested**: the report holds no count of child test executions and does not mark cached results, so the
   scorer reports the cache misses of the run's `Cache:` line instead: how many gremlins were sent to child test runs.
   It is not a count of test executions. A run with `--gremlin-cache` that prints no `Cache:` line is an error, not a

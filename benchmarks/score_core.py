@@ -291,15 +291,15 @@ def _coverage_findings(baseline: ScoreFile, candidate: ScoreFile) -> tuple[list[
     return findings, notes
 
 
-def _work_findings(candidate: ScoreFile, project: str) -> list[str]:
+def _work_findings(score: ScoreFile, project: str, label: str) -> list[str]:
     not_cold = [
-        f'{project} cold run read {run.cache_hits} results from a cache, so it was not cold'
-        for run in candidate.projects[project]['cold']
+        f'{label}: {project} cold run read {run.cache_hits} results from a cache, so it was not cold'
+        for run in score.projects[project]['cold']
         if run.cache_hits > 0
     ]
     return not_cold + [
-        f'{project} edit_loop did no work: it re-tested 0 gremlins, so its timing measured nothing'
-        for run in candidate.projects[project]['edit_loop']
+        f'{label}: {project} edit_loop did no work: it re-tested 0 gremlins, so its timing measured nothing'
+        for run in score.projects[project]['edit_loop']
         if run.gremlins_tested == 0
     ]
 
@@ -319,12 +319,16 @@ def compare_results(
     *,
     allow_cross_machine: bool = False,
     allow_different_args: bool = False,
+    check_baseline_work: bool = True,
 ) -> Comparison:
     """Compare two score files per project and scenario.
 
     Parity is recomputed from the verdicts stored in each file, never read from a stored flag. A row whose
     candidate or baseline fails parity reports no speedup. Files from different machines or Pythons are refused
-    unless ``allow_cross_machine``, and files run with different gremlins arguments unless ``allow_different_args``.
+    unless ``allow_cross_machine``, and files run with different gremlins arguments unless
+    ``allow_different_args``. Each file's own work is checked (a cold run that read a cache, an edit loop that
+    re-tested nothing) and a finding names its file; ``check_baseline_work=False`` skips the baseline, for scoring
+    one file against itself.
     """
     refusal = _pin_refusal(baseline, candidate)
     if refusal is None and not allow_cross_machine:
@@ -339,7 +343,9 @@ def compare_results(
     if baseline.gremlins_args != candidate.gremlins_args:
         notes.append(f'gremlins arguments differ: {baseline.gremlins_args} vs {candidate.gremlins_args}')
     for project in sorted(baseline.projects.keys() & candidate.projects.keys()):
-        findings.extend(_work_findings(candidate, project))
+        if check_baseline_work:
+            findings.extend(_work_findings(baseline, project, 'baseline'))
+        findings.extend(_work_findings(candidate, project, 'candidate'))
         notes.extend(_reuse_notes(candidate, project))
         for scenario in SCENARIOS:
             base_runs, cand_runs = baseline.projects[project][scenario], candidate.projects[project][scenario]
