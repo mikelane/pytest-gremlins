@@ -602,8 +602,9 @@ pytest --gremlins --gremlin-cache
 
 The cache is stored in `.gremlins_cache/` in your project root. Cache keys include:
 
-- Source file content hash
-- Test file content hash
+- Content hash of the source file and of the project files it reaches through imports
+- Content hash of the covering test files, their `conftest.py` files and helpers, and of the project files they reach
+  (see [Imported source files](../api/cache.md#imported-source-files))
 - Gremlin ID
 - Effective mutant timeout, the optimize level and the pytest-rerunfailures budget (`reruns` and `reruns_delay`)
 - The other pytest-rerunfailures settings that can change a verdict: `reruns_delay_backoff_factor`, `only_rerun`,

@@ -38,9 +38,9 @@ the outer cache misses — but `restore-keys` finds the previous warm cache as a
 
 Inside `.gremlins_cache/`, results are keyed per-gremlin by `gremlin_id:source_hash:test_hash`.
 When the outer cache is restored, the inner cache hits on unchanged files and misses only on
-gremlins in the file you changed.
+gremlins whose file or tests reach the file you changed through imports.
 
-**Net result:** change one file, re-run only that file's gremlins. Everything else returns from
+**Net result:** change one file, re-run only the gremlins that reach it. Everything else returns from
 the inner cache instantly.
 
 ### Why `if: always()` on cache save

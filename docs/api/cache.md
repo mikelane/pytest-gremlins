@@ -139,12 +139,13 @@ A gremlin can take a branch the pre-scan never took and import a name the record
 may change where imports resolve (it touches `sys.path`, `site.addsitedir` or `monkeypatch.syspath_prepend`), every file
 under the rootdir that an absolute import in the run's reach could load by its name is part of every gremlin's key, with
 what it imports: `limits.py` and `limits/__init__.py` for `import limits`, and `tools/limits.py` with
-`tools/__init__.py` for `import tools.limits`, in any directory, even when the walk resolved the name to another file,
-because an inserted path entry can shadow it. The one exception is a file that every importer of the name resolved it
-to: it stays in the keys of the gremlins that reach it, so editing a module with one such file still leaves the cached
-verdicts of other gremlins in place. A file of that name added later changes the key too. An import that names no file
-under the rootdir (`try: import tomli`) adds nothing, so it never keeps a gremlin out of the cache. A module outside the
-rootdir that only a gremlin imports is not covered (see the limits below).
+`tools/__init__.py` for `import tools.limits`, in any directory a sweep reads (it skips hidden directories, virtual
+environments, `site-packages`, `dist-packages`, `node_modules` and `__pycache__`), even when the walk resolved the name
+to another file, because an inserted path entry can shadow it. The one exception is a file that every importer of the
+name resolved it to: it stays in the keys of the gremlins that reach it, so editing a module with one such file still
+leaves the cached verdicts of other gremlins in place. A file of that name added later changes the key too. An import
+that names no file under the rootdir (`try: import tomli`) adds nothing, so it never keeps a gremlin out of the cache. A
+module outside the rootdir that only a gremlin imports is not covered (see the limits below).
 
 `importlib.import_module`, `pytest.importorskip` and `runpy.run_module` with a string literal resolve like an import
 (`run_module` on a package also reaches its `__main__.py`), and so does `__import__` when the literal is its only
@@ -205,7 +206,9 @@ cache in this run.`
 - a module that only a child process loads (a test that starts `python -c ...` or a subprocess pool), since the
   record lists the pre-scan process's own modules,
 - a module outside the rootdir that only a gremlin imports, through a `sys.path` entry a test adds, since neither the
-  record nor the rootdir holds it.
+  record nor the rootdir holds it,
+- a module in a directory under the rootdir that a sweep skips, such as a hidden one (`.ci/limits.py`), that only a
+  gremlin imports through a `sys.path` entry a test adds, since neither the record nor the sweeps see it.
 
 Each key covers whole files, not the functions a gremlin reaches, so editing any function of a reached module re-runs
 every gremlin that reaches it. Finer keys are not implemented.
@@ -417,8 +420,8 @@ keyword arguments `loaded_conftests` and `config_file_forwarded`.
 | Operator that does not come from an installed distribution: a project-local helper module, a module loaded by file path or sharing a name with another module, a namespace-package module (unless an installed distribution owns its file, which for a regular install means the distribution's install record lists it), a class defined inside a function, a module with no file, or an editable install recorded only through a `.pth` file or a setuptools import finder | Every run misses the cache for every gremlin: the key carries a fresh random token, so the run is slower but never serves a stale verdict. The run also writes no results to the cache, since no later run could read them, so `results.db` does not grow. An operator keeps hits only when it is importable by its qualified name and an installed package owns its module. Restoring cache hits for the others is tracked in [#887](https://github.com/mikelane/pytest-gremlins/issues/887). An operator from an installed distribution still keys on that distribution's version |
 | Helper module under the test root edited, added or removed: a `pytest_plugins` fixture module, or a module a test or `conftest.py` imports | Miss for every gremlin covered by any test file under that test root. The key folds in every `.py` file there whose name matches no `python_files` pattern, other than a `conftest.py` or a file under `__pycache__` |
 | Helper code inside a test file edited, imported (statically) by another test file or its `conftest.py` | Miss for every gremlin covered by the importing test file. See [Helper modules under the test root](#helper-modules-under-the-test-root) |
-| Project source file edited, added, deleted or renamed that the mutated file, a covering test, a `conftest.py` on its path or a swept helper reaches through imports | Miss for every gremlin whose key reaches it. A target no test reaches, and a reached file with a computed-name import, widen the keys as [Imported source files](#imported-source-files) describes |
-| Python file under the rootdir edited that nothing reaches through imports, and not a target | No effect on the key |
+| Project source file edited, added, deleted or renamed that the mutated file, a covering test, a `conftest.py` on its path or a swept helper reaches through imports | Miss for every gremlin whose key reaches it. A target no test reaches, a reached file with a computed-name import, a plugin the plugin manager loads, a file the pre-scan recorded that no walk reaches, and a reached file that changes the import path widen the keys as [Imported source files](#imported-source-files) describes |
+| Python file under the rootdir edited that nothing reaches through imports, and not a target | No effect on the key, unless the pre-scan recorded it as loaded, or a reached file changes the import path and an imported name could load it: then it is in every key (see [Imported source files](#imported-source-files)) |
 | Data file, third-party package or standard-library module changed | No effect on the key |
 | Nothing changed | Hit (return cached result) |
 
