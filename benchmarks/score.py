@@ -34,6 +34,7 @@ from collections.abc import (
 )
 import dataclasses
 import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -191,9 +192,16 @@ def materialize(checkout: Path, work: Path) -> None:
     shutil.copytree(checkout, work, ignore=shutil.ignore_patterns('.git'))
 
 
+def environment_tag(name: str, project: Project, gremlins_sha: str, python: str) -> str:
+    """Name a venv by everything it was built from, so a changed pin or requirement never reuses an old one."""
+    built_from = json.dumps([project.commit, list(project.requirements)])
+    digest = hashlib.sha256(built_from.encode('utf-8')).hexdigest()[:8]
+    return f'{gremlins_sha[:12]}-py{python}-{name}-{digest}'
+
+
 def ensure_environment(name: str, project: Project, gremlins_sha: str, python: str) -> tuple[Path, Path]:
     """Build the venv for this ref and project once; return its interpreter and the project's work tree."""
-    tag = f'{gremlins_sha[:12]}-py{python}-{name}'
+    tag = environment_tag(name, project, gremlins_sha, python)
     venv = cache_root() / 'venvs' / tag
     work = cache_root() / 'work' / tag
     interpreter = venv / 'bin' / 'python'

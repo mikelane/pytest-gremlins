@@ -5,6 +5,7 @@ The slow parts (cloning, venvs, real pytest-gremlins runs) are replaced by a fak
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 import sys
@@ -475,6 +476,35 @@ class DescribeCannotRunExitCodes:
 
         assert code == score.EXIT_CANNOT_RUN
         assert "missing field 'node'" in capsys.readouterr().err
+
+
+@pytest.mark.medium
+class DescribeEnvironmentTag:
+    """A venv is reused only for the same gremlins ref, Python, project commit and requirements."""
+
+    def it_is_stable_for_the_same_inputs(self) -> None:
+        assert score.environment_tag('proj', _project(), 'a' * 40, '3.13') == score.environment_tag(
+            'proj', _project(), 'a' * 40, '3.13'
+        )
+
+    def it_changes_when_the_project_commit_changes(self) -> None:
+        moved = dataclasses.replace(_project(), commit='d')
+
+        assert score.environment_tag('proj', moved, 'a' * 40, '3.13') != score.environment_tag(
+            'proj', _project(), 'a' * 40, '3.13'
+        )
+
+    def it_changes_when_the_requirements_change(self) -> None:
+        wider = dataclasses.replace(_project(), requirements=('pytest', 'extra'))
+
+        assert score.environment_tag('proj', wider, 'a' * 40, '3.13') != score.environment_tag(
+            'proj', _project(), 'a' * 40, '3.13'
+        )
+
+    def it_still_names_the_ref_python_and_project(self) -> None:
+        tag = score.environment_tag('proj', _project(), 'abcdef1234567890' * 2, '3.13')
+
+        assert tag.startswith('abcdef123456-py3.13-proj-')
 
 
 @pytest.mark.medium
