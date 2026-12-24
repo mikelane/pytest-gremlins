@@ -349,6 +349,71 @@ class DescribeAnImportAPathChangeCanRedirect:
         assert before == after
 
 
+_TWO_IMPORTERS_OF_ONE_NAME = {
+    'pkg/__init__.py': '',
+    'b/__init__.py': '',
+    'b/user.py': 'from helpers import later\n',
+    'tests/test_a.py': _TEST_ADDING_SCRIPTS,
+    'tests/test_b.py': 'from b import user\n',
+}
+
+
+def _key_of_a_after_editing_b_helpers(root: Path, files: dict[str, str]) -> tuple[tuple[str, str], tuple[str, str]]:
+    _write(root, {**_TWO_IMPORTERS_OF_ONE_NAME, **files})
+    before = _keys_with_record(root, {})
+    _write(root, {'b/helpers.py': '# edited\n'})
+    return before, _keys_with_record(root, {})
+
+
+_SELECTIVE_PROJECT = {
+    'pkg/__init__.py': '',
+    'pkg/a.py': 'A = 1\n',
+    'pkg/b.py': 'B = 1\n',
+    'tests/conftest.py': 'import sys\n\nsys.path.insert(0, "scripts")\n',
+    'tests/test_a.py': 'from pkg.a import A\n',
+    'tests/test_b.py': 'from pkg.b import B\n',
+}
+
+
+@pytest.mark.medium
+class DescribeANameSeveralImportersResolve:
+    @pytest.mark.parametrize(
+        'files',
+        [
+            pytest.param(
+                {
+                    'pkg/a.py': 'def over(x):\n    if x > 100:\n        from helpers import later\n    return False\n',
+                    'pkg/helpers.py': 'later = 1\n',
+                    'b/helpers.py': 'later = 1\n',
+                },
+                id='to different files',
+            ),
+            pytest.param(
+                {
+                    'pkg/a.py': 'def over(x):\n    if x > 100:\n        from helpers import later\n    return False\n',
+                    'b/helpers.py': 'later = 1\n',
+                },
+                id='to a file and to nothing',
+            ),
+        ],
+    )
+    def it_changes_the_key_when_a_file_another_importer_resolved_changes(
+        self, tmp_path: Path, files: dict[str, str]
+    ) -> None:
+        before, after = _key_of_a_after_editing_b_helpers(tmp_path, files)
+
+        assert before[0] != after[0]
+
+    def it_keeps_the_keys_of_gremlins_that_do_not_reach_a_module_every_importer_resolves_alike(
+        self, tmp_path: Path
+    ) -> None:
+        _write(tmp_path, _SELECTIVE_PROJECT)
+        before = _keys_with_record(tmp_path, {})
+        _write(tmp_path, {'pkg/b.py': 'B = 2\n'})
+
+        assert _keys_with_record(tmp_path, {}) == before
+
+
 @pytest.mark.medium
 class DescribeALoadedModuleOutsideTheRootdir:
     def it_keeps_the_keys_when_the_same_content_is_loaded_from_another_directory(self, tmp_path: Path) -> None:

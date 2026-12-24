@@ -1704,9 +1704,10 @@ def _files_an_import_path_change_can_load(rootdir: Path, memo: _KeyMemo) -> froz
 
     When a reached file changes the import path, an import can load any file of its name, even one the walk resolved
     elsewhere or not at all, and a gremlin that takes a branch the pre-scan never took can import a name the record
-    does not hold (#1302). Every project file that an imported name could name, other than the files the walk resolved
-    it to, goes into every key with its reach; their own imports are followed in turn. An import that exists nowhere
-    adds nothing. Without a pre-scan record the gremlins whose reach changes the import path are not cached instead.
+    does not hold (#1302). Every project file that an imported name could name, other than a file every importer of
+    the name resolved it to, goes into every key with its reach; their own imports are followed in turn. An import
+    that exists nowhere adds nothing. Without a pre-scan record the gremlins whose reach changes the import path are
+    not cached instead.
     """
     if memo.static_only or not memo.files_changing_the_import_path:
         return frozenset()
@@ -1714,7 +1715,7 @@ def _files_an_import_path_change_can_load(rootdir: Path, memo: _KeyMemo) -> froz
     while True:
         alternatives = {
             path
-            for name, resolved in list(memo.files_by_import_name.items())
+            for name, resolved in list(memo.files_every_importer_resolved.items())
             for path in _project_files_named(rootdir, name, memo)
             if path not in resolved
         } - memo.shadowing_files
@@ -2056,7 +2057,7 @@ class _KeyMemo:
     recorded_files: frozenset[Path] = frozenset()
     recorded_digests: dict[Path, str] = field(default_factory=dict)
     names_outside_rootdir: dict[Path, str] = field(default_factory=dict)
-    files_by_import_name: dict[tuple[str, ...], set[Path]] = field(default_factory=dict)
+    files_every_importer_resolved: dict[tuple[str, ...], frozenset[Path]] = field(default_factory=dict)
     shadowing_files: set[Path] = field(default_factory=set)
     project_files_by_module_name: dict[str, tuple[Path, ...]] | None = None
 
@@ -2463,10 +2464,17 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
 
 
 def _imported_files(rootdir: Path, importer: Path, module: list[str], level: int, memo: _KeyMemo) -> tuple[Path, ...]:
-    """Resolve an import like ``_module_files``, noting each absolute name with the files it resolved to."""
+    """Resolve an import like ``_module_files``, noting each absolute name with the files every importer resolved.
+
+    Importers in different directories can resolve one name to different files, or to none; only a file every one of
+    them resolved is known not to be an alternative for any of them (#1302).
+    """
     found = _module_files(rootdir, importer, module, level, memo)
     if module and not level:
-        memo.files_by_import_name.setdefault(tuple(module), set()).update(found)
+        name = tuple(module)
+        resolved = frozenset(found)
+        known = memo.files_every_importer_resolved.get(name)
+        memo.files_every_importer_resolved[name] = resolved if known is None else known & resolved
     return found
 
 
