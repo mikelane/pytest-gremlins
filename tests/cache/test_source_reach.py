@@ -340,6 +340,14 @@ class DescribeAFileThatWouldCrashTheWalk:
     def it_records_a_file_too_deeply_nested_to_parse(self, tmp_path: Path) -> None:
         assert _flags_a_computed_import(tmp_path, 'X = ' + '+'.join(['1'] * _DEEPER_THAN_THE_PARSER_GOES) + '\n')
 
+    def it_records_a_file_too_complex_to_parse(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        def _out_of_memory(*_: object, **__: object) -> None:
+            raise MemoryError
+
+        monkeypatch.setattr(plugin.ast, 'parse', _out_of_memory)
+
+        assert _flags_a_computed_import(tmp_path, 'X = 1\n')
+
 
 @pytest.fixture
 def unreadable_module(tmp_path: Path) -> collections.abc.Iterator[Path]:
