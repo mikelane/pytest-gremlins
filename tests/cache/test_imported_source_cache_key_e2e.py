@@ -643,6 +643,11 @@ class DescribeWhatAModuleWrittenOutsideTheRootdirDependsOn:
 _OVER_WITH_A_BRANCH_IMPORT = (
     'def over(x):\n    if x > 100:\n        from limits import flag\n\n        return flag()\n    return False\n'
 )
+_OVER_WITH_A_BRANCH_STAR_IMPORT = (
+    'def over(x):\n    if x > 100:\n        from pkg import bridge\n\n'
+    '        return bridge.limits.flag()\n    return False\n'
+)
+_ALL_NAMING_LIMITS = "__all__ = ['limits']\n"
 _TEST_PUTTING_SCRIPTS_ON_THE_PATH = (
     'import pathlib\nimport sys\n\n'
     "sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / 'scripts'))\n\n"
@@ -679,6 +684,18 @@ _MODULES_ONLY_A_GREMLIN_IMPORTS = [
         },
         {'scripts/limits.py': _FLAG_TRUE},
         id='a module whose name the pre-scan loaded from another directory',
+    ),
+    pytest.param(
+        {
+            'pkg/a.py': _OVER_WITH_A_BRANCH_STAR_IMPORT,
+            'pkg/bridge.py': 'from helpers import *\n',
+            'helpers/__init__.py': _ALL_NAMING_LIMITS,
+            'helpers/limits.py': _FLAG_FALSE,
+            'scripts/helpers/__init__.py': _ALL_NAMING_LIMITS,
+            'scripts/helpers/limits.py': _FLAG_FALSE,
+        },
+        {'scripts/helpers/limits.py': _FLAG_TRUE},
+        id='a submodule a star import loads by its package __all__',
     ),
 ]
 

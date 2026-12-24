@@ -384,6 +384,36 @@ class DescribeAnImportAPathChangeCanRedirect:
         assert before == after
 
 
+_STAR_IMPORT_PROJECT = {
+    'pkg/__init__.py': '',
+    'pkg/a.py': 'def f(v):\n    if v > 1:\n        from pkg import bridge\n        return bridge.x.L\n    return 0\n',
+    'tests/test_a.py': 'import sys\n\nsys.path.insert(0, "alt")\n\nfrom pkg.a import f\n',
+    'helpers/__init__.py': '__all__ = ["x"]\n',
+    'helpers/x.py': 'L = 1\n',
+    'alt/helpers/__init__.py': '__all__ = ["x"]\n',
+    'alt/helpers/x.py': 'L = 1\n',
+}
+
+
+@pytest.mark.medium
+class DescribeASubmoduleAStarImportLoads:
+    @pytest.mark.parametrize(
+        'bridge',
+        [
+            pytest.param('from helpers import *\n', id='named by __all__'),
+            pytest.param('from helpers import x\n', id='named explicitly'),
+        ],
+    )
+    def it_changes_the_key_when_the_copy_an_import_path_change_can_load_changes(
+        self, tmp_path: Path, bridge: str
+    ) -> None:
+        _write(tmp_path, {**_STAR_IMPORT_PROJECT, 'pkg/bridge.py': bridge})
+        before = _keys_with_record(tmp_path, {})
+        _write(tmp_path, {'alt/helpers/x.py': 'L = 22\n'})
+
+        assert _keys_with_record(tmp_path, {}) != before
+
+
 _TWO_IMPORTERS_OF_ONE_NAME = {
     'pkg/__init__.py': '',
     'b/__init__.py': '',

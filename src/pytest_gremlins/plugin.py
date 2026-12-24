@@ -2528,7 +2528,7 @@ def _star_import_targets(rootdir: Path, importer: Path, module: list[str], level
             memo.files_with_computed_imports.add(importer)
             continue
         for name in names:
-            targets.update(_module_files(rootdir, importer, [*module, name], level, memo))
+            targets.update(_imported_files(rootdir, importer, [*module, name], level, memo))
     return targets
 
 
