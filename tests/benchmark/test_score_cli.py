@@ -17,9 +17,29 @@ if _REPO not in sys.path:
     sys.path.insert(0, _REPO)
 
 from benchmarks import score  # noqa: E402
+from benchmarks.score_files import (  # noqa: E402
+    Edit,
+    Project,
+    RunRecord,
+)
 
 VERDICTS = {'a.py:1 comparison: < to <=': 'zapped', 'a.py:2 return: return value to None': 'survived'}
 EDIT = {'file': 'a.py', 'old': 'x', 'new': 'y', 'description': 'fixture edit'}
+
+
+def _project(env: dict[str, str] | None = None) -> Project:
+    return Project(
+        url='u',
+        tag='v1',
+        commit='c',
+        requirements=(),
+        gremlin_targets='t',
+        pytest_args=(),
+        timeout_seconds=1,
+        env=env or {},
+        edit=Edit('a.py', 'x', 'y', 'fixture edit'),
+        holdout=False,
+    )
 
 
 def _corpus(tmp_path: Path, tag: str = 'v1') -> Path:
@@ -27,7 +47,7 @@ def _corpus(tmp_path: Path, tag: str = 'v1') -> Path:
     path.write_text(
         'schema = 1\n'
         '[projects.proj]\n'
-        f'url = "u"\ntag = "{tag}"\ncommit = "c"\ntimeout_seconds = 1\n'
+        f'url = "u"\ntag = "{tag}"\ncommit = "c"\ngremlin_targets = "t"\ntimeout_seconds = 1\n'
         '[projects.proj.edit]\n'
         'file = "a.py"\nold = "x"\nnew = "y"\ndescription = "fixture edit"\n',
         encoding='utf-8',
@@ -46,12 +66,26 @@ def _reference_dir(tmp_path: Path, tag: str = 'v1', verdicts: dict[str, str] | N
 
 def _result(path: Path, *, seconds: float = 10.0, verdicts: dict[str, str] | None = None, node: str = 'box') -> Path:
     def runs(tested: int) -> dict[str, object]:
-        run = {'seconds': seconds, 'gremlins_tested': tested, 'verdicts': verdicts or VERDICTS}
+        run = {
+            'seconds': seconds,
+            'gremlins_tested': tested,
+            'cache_hits': 0,
+            'load_avg': 0.5,
+            'verdicts': verdicts or VERDICTS,
+        }
         return {'runs': [run, run, run]}
 
     document = {
+        'schema': 2,
+        'ref': 'main',
+        'ref_sha': 'f' * 40,
         'node': node,
+        'system': 'mac',
         'python': '3.13.0',
+        'started_at': 'now',
+        'repeats': 3,
+        'gremlins_args': ['--gremlin-cache'],
+        'corpus': {'proj': {'url': 'u', 'tag': 'v1', 'commit': 'c', 'edit': EDIT}},
         'projects': {'proj': {'scenarios': {'cold': runs(2), 'edit_loop': runs(1)}}},
     }
     path.write_text(json.dumps(document), encoding='utf-8')
@@ -161,13 +195,13 @@ class _FakeRuns:
     def _materialize(self, _checkout: Path, _work: Path) -> None:
         self.edited = False
 
-    def _edit(self, _work: Path, _project: dict[str, object]) -> None:
+    def _edit(self, _work: Path, _project: Project) -> None:
         self.edited = True
 
-    def _run(self, _interpreter: Path, _work: Path, _project: dict[str, object], args: list[str]) -> dict[str, object]:
+    def _run(self, _interpreter: Path, _work: Path, _project: Project, args: list[str]) -> RunRecord:
         self.calls += 1
         tested = 1 if self.edited and args else 2
-        return {'seconds': 1.0, 'gremlins_tested': tested, 'cache_hits': 0, 'load_avg': 0.5, 'verdicts': self.verdicts}
+        return RunRecord(1.0, tested, 0, 0.5, self.verdicts)
 
 
 @pytest.mark.medium
@@ -200,6 +234,7 @@ class DescribeRunCommand:
         assert code == 0
         assert [len(scenarios[name]['runs']) for name in ('cold', 'edit_loop')] == [2, 2]
         assert result['python'] == '3.13.0'
+        assert score.load_score_file(out).projects['proj']['cold'][0].verdicts == VERDICTS
         assert 'parity PASS' in capsys.readouterr().out
 
     def it_exits_one_when_a_run_drops_a_gremlin(
@@ -273,19 +308,19 @@ class DescribeRegenerateCommand:
 @pytest.mark.medium
 class DescribeProjectEnvironment:
     def it_adds_the_manifest_env_table_to_the_base_environment(self) -> None:
-        project = {'env': {'PYTEST_ADDOPTS': '--hypothesis-seed=0'}}
+        project = _project({'PYTEST_ADDOPTS': '--hypothesis-seed=0'})
 
         environment = score.project_environment(project, {'PATH': '/bin'})
 
         assert environment == {'PATH': '/bin', 'PYTEST_ADDOPTS': '--hypothesis-seed=0'}
 
     def it_lets_the_manifest_override_an_inherited_variable(self) -> None:
-        environment = score.project_environment({'env': {'A': 'new'}}, {'A': 'old'})
+        environment = score.project_environment(_project({'A': 'new'}), {'A': 'old'})
 
         assert environment['A'] == 'new'
 
     def it_leaves_the_environment_alone_when_the_project_has_no_env_table(self) -> None:
-        assert score.project_environment({}, {'PATH': '/bin'}) == {'PATH': '/bin'}
+        assert score.project_environment(_project(), {'PATH': '/bin'}) == {'PATH': '/bin'}
 
     def it_reaches_the_gremlins_subprocess(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         seen: dict[str, object] = {}
@@ -298,8 +333,7 @@ class DescribeProjectEnvironment:
             return SimpleNamespace(returncode=0, stdout='')
 
         monkeypatch.setattr(score.subprocess, 'run', fake_subprocess_run)
-        project = {'gremlin_targets': 't', 'pytest_args': [], 'timeout_seconds': 1, 'env': {'MARK': 'seen'}}
 
-        score.run_gremlins(Path('python'), tmp_path, project, [])
+        score.run_gremlins(Path('python'), tmp_path, _project({'MARK': 'seen'}), [])
 
         assert seen['MARK'] == 'seen'

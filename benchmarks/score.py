@@ -32,6 +32,7 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
+import dataclasses
 import datetime
 import json
 import os
@@ -46,16 +47,30 @@ import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from benchmarks.score_core import (
-    SCENARIOS,
-    Corpus,
-    JsonDict,
-    ReferenceVerdicts,
+    EditError,
+    ReferenceRejectedError,
     apply_edit,
     build_reference,
     check_parity,
     compare_results,
     summarize,
     verdicts_from_report,
+)
+from benchmarks.score_files import (
+    SCENARIOS,
+    SCORE_SCHEMA,
+    Edit,
+    Pin,
+    Project,
+    ReferenceDocument,
+    ReferenceVerdicts,
+    RunRecord,
+    ScoreFile,
+    ScorerError,
+    as_object,
+    parse_corpus,
+    parse_reference,
+    parse_score_file,
 )
 
 BENCHMARKS = Path(__file__).resolve().parent
@@ -75,20 +90,43 @@ EXIT_FAILED = 1
 EXIT_CANNOT_RUN = 2
 
 
-class ScorerError(Exception):
-    """The scorer could not run; the message says why."""
-
-
 def cache_root() -> Path:
     """Where pinned checkouts, venvs and work trees live; ``PYTEST_GREMLINS_SCORER_CACHE`` overrides it."""
     override = os.environ.get('PYTEST_GREMLINS_SCORER_CACHE')
     return Path(override) if override is not None else Path.home() / '.cache' / 'pytest-gremlins-scorer'
 
 
-def load_corpus(path: Path = CORPUS) -> Corpus:
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding='utf-8')
+    except OSError as error:
+        raise ScorerError(f'cannot read {path}: {error.strerror or error}') from error
+
+
+def _read_json(path: Path) -> object:
+    try:
+        return json.loads(_read_text(path))
+    except json.JSONDecodeError as error:
+        raise ScorerError(f'{path} is not valid JSON: {error}') from error
+
+
+def load_corpus(path: Path = CORPUS) -> dict[str, Project]:
     """Read the manifest's projects."""
-    projects: Corpus = tomllib.loads(path.read_text(encoding='utf-8'))['projects']
-    return projects
+    try:
+        document: object = tomllib.loads(_read_text(path))
+    except tomllib.TOMLDecodeError as error:
+        raise ScorerError(f'{path} is not valid TOML: {error}') from error
+    return parse_corpus(document, str(path))
+
+
+def load_score_file(path: Path) -> ScoreFile:
+    """Read a score file written by ``run``."""
+    return parse_score_file(_read_json(path), str(path))
+
+
+def load_reference_document(path: Path) -> ReferenceDocument:
+    """Read one reference file without checking it against the manifest."""
+    return parse_reference(_read_json(path), str(path))
 
 
 def _run(command: Sequence[str], cwd: Path | None = None) -> str:
@@ -103,17 +141,17 @@ def resolve_ref(ref: str) -> str:
     return _run([GIT, 'rev-parse', '--verify', f'{ref}^{{commit}}'], REPO_ROOT).strip()
 
 
-def ensure_checkout(name: str, project: JsonDict) -> Path:
+def ensure_checkout(name: str, project: Project) -> Path:
     """Fetch the project at its pinned commit once; later calls need no network."""
-    checkout = cache_root() / 'checkouts' / f'{name}-{project["commit"]}'
+    checkout = cache_root() / 'checkouts' / f'{name}-{project.commit}'
     if not (checkout / '.git').is_dir():
         shutil.rmtree(checkout, ignore_errors=True)
         checkout.parent.mkdir(parents=True, exist_ok=True)
-        _run([GIT, 'clone', '--quiet', '--no-checkout', project['url'], str(checkout)])
-        _run([GIT, 'checkout', '--quiet', '--detach', project['commit']], checkout)
+        _run([GIT, 'clone', '--quiet', '--no-checkout', project.url, str(checkout)])
+        _run([GIT, 'checkout', '--quiet', '--detach', project.commit], checkout)
     head = _run([GIT, 'rev-parse', 'HEAD'], checkout).strip()
-    if head != project['commit']:
-        raise ScorerError(f'{name} checkout is at {head}, not the pinned {project["commit"]}')
+    if head != project.commit:
+        raise ScorerError(f'{name} checkout is at {head}, not the pinned {project.commit}')
     return checkout
 
 
@@ -123,7 +161,7 @@ def materialize(checkout: Path, work: Path) -> None:
     shutil.copytree(checkout, work, ignore=shutil.ignore_patterns('.git'))
 
 
-def ensure_environment(name: str, project: JsonDict, gremlins_sha: str, python: str) -> tuple[Path, Path]:
+def ensure_environment(name: str, project: Project, gremlins_sha: str, python: str) -> tuple[Path, Path]:
     """Build the venv for this ref and project once; return its interpreter and the project's work tree."""
     tag = f'{gremlins_sha[:12]}-py{python}-{name}'
     venv = cache_root() / 'venvs' / tag
@@ -144,7 +182,7 @@ def ensure_environment(name: str, project: JsonDict, gremlins_sha: str, python: 
                 str(interpreter),
                 '-e',
                 str(work),
-                *project['requirements'],
+                *project.requirements,
                 gremlins,
             ]
         )
@@ -157,13 +195,12 @@ def interpreter_version(interpreter: Path) -> str:
     return _run([str(interpreter), '-c', 'import platform; print(platform.python_version())']).strip()
 
 
-def project_environment(project: JsonDict, base: Mapping[str, str]) -> dict[str, str]:
+def project_environment(project: Project, base: Mapping[str, str]) -> dict[str, str]:
     """Return ``base`` with the manifest's optional ``env`` table applied, e.g. a fixed hypothesis seed."""
-    overrides = {str(key): str(value) for key, value in project.get('env', {}).items()}
-    return {**base, **overrides}
+    return {**base, **project.env}
 
 
-def run_gremlins(interpreter: Path, work: Path, project: JsonDict, gremlins_args: Sequence[str]) -> JsonDict:
+def run_gremlins(interpreter: Path, work: Path, project: Project, gremlins_args: Sequence[str]) -> RunRecord:
     """Run pytest-gremlins once in ``work`` and return its timing, cache evidence and verdicts.
 
     Raises:
@@ -173,7 +210,7 @@ def run_gremlins(interpreter: Path, work: Path, project: JsonDict, gremlins_args
     report_file.unlink(missing_ok=True)
     command = [
         str(interpreter), '-m', 'pytest', '-p', 'no:cacheprovider', '--gremlins',
-        f'--gremlin-targets={project["gremlin_targets"]}', *project['pytest_args'], *gremlins_args,
+        f'--gremlin-targets={project.gremlin_targets}', *project.pytest_args, *gremlins_args,
         '--gremlin-report=json', '-q',
     ]  # fmt: skip
     load = os.getloadavg()[0]
@@ -185,100 +222,106 @@ def run_gremlins(interpreter: Path, work: Path, project: JsonDict, gremlins_args
             capture_output=True,
             text=True,
             check=False,
-            timeout=project['timeout_seconds'],
+            timeout=project.timeout_seconds,
             env=project_environment(project, os.environ),
         )
     except subprocess.TimeoutExpired as error:
-        raise ScorerError(f'run exceeded {project["timeout_seconds"]}s') from error
+        raise ScorerError(f'run exceeded {project.timeout_seconds}s') from error
     seconds = time.monotonic() - started
     if not report_file.is_file():
         raise ScorerError(f'pytest-gremlins wrote no report (exit {completed.returncode}):\n{completed.stdout[-2000:]}')
-    verdicts = verdicts_from_report(json.loads(report_file.read_text(encoding='utf-8')), work)
+    report = as_object(_read_json(report_file), str(report_file))
+    verdicts = verdicts_from_report(report, work)
     cache = CACHE_SUMMARY.search(completed.stdout)
-    return {
-        'seconds': seconds,
-        'gremlins_tested': int(cache.group(2)) if cache else len(verdicts),
-        'cache_hits': int(cache.group(1)) if cache else 0,
-        'load_avg': load,
-        'verdicts': verdicts,
-    }
+    return RunRecord(
+        seconds=seconds,
+        gremlins_tested=int(cache.group(2)) if cache else len(verdicts),
+        cache_hits=int(cache.group(1)) if cache else 0,
+        load_avg=load,
+        verdicts=verdicts,
+    )
 
 
-def apply_manifest_edit(work: Path, project: JsonDict) -> None:
+def apply_manifest_edit(work: Path, project: Project) -> None:
     """Apply the project's scripted one-line edit to ``work``."""
-    edit = project['edit']
-    target = work / edit['file']
-    target.write_text(apply_edit(target.read_text(encoding='utf-8'), edit['old'], edit['new']), encoding='utf-8')
+    edit = project.edit
+    target = work / edit.file
+    target.write_text(apply_edit(_read_text(target), edit.old, edit.new), encoding='utf-8')
+
+
+def pin_problem(name: str, reference: ReferenceDocument, project: Project) -> str | None:
+    """Say how a reference differs from the manifest's pin, or ``None`` when it was made for it."""
+    if reference.tag != project.tag and reference.edit != project.edit:
+        return f'the {name} reference was made for {reference.tag} and another edit; the manifest pins {project.tag}'
+    if reference.tag != project.tag:
+        return f'the {name} reference was made for {reference.tag}; the manifest pins {project.tag}'
+    if reference.edit != project.edit:
+        return f'the {name} reference was made for another edit than the manifest pins'
+    return None
 
 
 def load_references(
-    names: Sequence[str], directory: Path = REFERENCE_DIR, corpus: Corpus | None = None
+    names: Sequence[str], directory: Path = REFERENCE_DIR, corpus: dict[str, Project] | None = None
 ) -> dict[str, dict[str, ReferenceVerdicts]]:
     """Read the checked-in reference verdicts of each project.
 
     Raises:
-        ScorerError: When a reference was made for another tag or another edit than the manifest pins now.
+        ScorerError: When a reference is missing or malformed, or was made for another tag or edit than the manifest.
     """
     pins = load_corpus() if corpus is None else corpus
     references: dict[str, dict[str, ReferenceVerdicts]] = {}
     for name in names:
-        document = json.loads((directory / f'{name}.json').read_text(encoding='utf-8'))
-        if document['tag'] != pins[name]['tag'] or document['edit'] != pins[name]['edit']:
-            raise ScorerError(
-                f'the {name} reference was made for {document["tag"]} and another edit than the manifest pins '
-                f'({pins[name]["tag"]}); regenerate it with `score.py regenerate --force`'
-            )
-        references[name] = {
-            scenario: ReferenceVerdicts(
-                verdicts=document['scenarios'][scenario]['verdicts'],
-                unstable=tuple(document['scenarios'][scenario]['unstable']),
-            )
-            for scenario in SCENARIOS
-        }
+        if name not in pins:
+            raise ScorerError(f'{name} is not in the manifest')
+        document = load_reference_document(directory / f'{name}.json')
+        problem = pin_problem(name, document, pins[name])
+        if problem is not None:
+            raise ScorerError(f'{problem}; regenerate it with `score.py regenerate --force`')
+        references[name] = document.scenarios
     return references
 
 
 def score_project(
     name: str,
-    project: JsonDict,
+    project: Project,
     interpreter: Path,
     work: Path,
     *,
     repeats: int,
     gremlins_args: Sequence[str],
-) -> JsonDict:
+) -> dict[str, tuple[RunRecord, ...]]:
     """Run both scenarios ``repeats`` times; each repeat is a fresh tree, a cold run, the edit, then a warm re-run."""
     checkout = ensure_checkout(name, project)
-    runs: dict[str, list[JsonDict]] = {scenario: [] for scenario in SCENARIOS}
+    runs: dict[str, list[RunRecord]] = {scenario: [] for scenario in SCENARIOS}
     for repeat in range(repeats):
         materialize(checkout, work)
         runs['cold'].append(run_gremlins(interpreter, work, project, gremlins_args))
         apply_manifest_edit(work, project)
         runs['edit_loop'].append(run_gremlins(interpreter, work, project, gremlins_args))
         print(
-            f'{name} repeat {repeat + 1}/{repeats}: cold {runs["cold"][-1]["seconds"]:.1f}s, '
-            f'edit loop {runs["edit_loop"][-1]["seconds"]:.1f}s',
+            f'{name} repeat {repeat + 1}/{repeats}: cold {runs["cold"][-1].seconds:.1f}s, '
+            f'edit loop {runs["edit_loop"][-1].seconds:.1f}s',
             flush=True,
         )
-    return {'scenarios': {scenario: {'runs': runs[scenario]} for scenario in SCENARIOS}}
+    return {scenario: tuple(runs[scenario]) for scenario in SCENARIOS}
 
 
-def _selected(corpus: Corpus, only: Sequence[str] | None) -> Corpus:
+def _selected(corpus: dict[str, Project], only: Sequence[str] | None) -> dict[str, Project]:
     unknown = set(only or ()) - corpus.keys()
     if unknown:
         raise ScorerError(f'unknown project: {", ".join(sorted(unknown))}')
     return {name: project for name, project in corpus.items() if only is None or name in only}
 
 
-def _print_scores(document: JsonDict, references: dict[str, dict[str, ReferenceVerdicts]]) -> bool:
+def _print_scores(score: ScoreFile, references: dict[str, dict[str, ReferenceVerdicts]]) -> bool:
     ok = True
-    for name, scored in document['projects'].items():
+    for name, scored in score.projects.items():
         for scenario in SCENARIOS:
-            runs = scored['scenarios'][scenario]['runs']
-            timing = summarize([run['seconds'] for run in runs])
-            problems = {p for run in runs for p in check_parity(references[name][scenario], run['verdicts']).problems()}
-            excluded = check_parity(references[name][scenario], runs[0]['verdicts']).unstable_excluded
-            tested = sorted({run['gremlins_tested'] for run in runs})
+            runs = scored[scenario]
+            timing = summarize([run.seconds for run in runs])
+            problems = {p for run in runs for p in check_parity(references[name][scenario], run.verdicts).problems()}
+            excluded = check_parity(references[name][scenario], runs[0].verdicts).unstable_excluded
+            tested = sorted({run.gremlins_tested for run in runs})
             print(
                 f'{name} {scenario}: median {timing.median:.1f}s spread {timing.spread:.1f}s '
                 f'({timing.low:.1f}-{timing.high:.1f}) gremlins re-tested (not test executions) {tested} '
@@ -290,34 +333,52 @@ def _print_scores(document: JsonDict, references: dict[str, dict[str, ReferenceV
     return ok
 
 
-def _run_command(args: argparse.Namespace) -> int:
-    corpus = _selected(load_corpus(args.corpus), args.project)
-    sha = resolve_ref(args.ref)
-    references = load_references(list(corpus), args.reference_dir, load_corpus(args.corpus))
-    document: JsonDict = {
-        'schema': 1,
-        'ref': args.ref,
-        'ref_sha': sha,
-        'node': platform.node(),
-        'system': platform.platform(),
-        'started_at': datetime.datetime.now(datetime.UTC).isoformat(timespec='seconds'),
-        'repeats': args.repeats,
-        'gremlins_args': list(args.gremlins_arg or DEFAULT_GREMLINS_ARGS),
-        'corpus': {name: {'url': p['url'], 'tag': p['tag'], 'commit': p['commit']} for name, p in corpus.items()},
-        'projects': {},
+def _score_document(score: ScoreFile) -> dict[str, object]:
+    document: dict[str, object] = dict(dataclasses.asdict(score))
+    document['projects'] = {
+        name: {
+            'scenarios': {
+                scenario: {'runs': [dataclasses.asdict(run) for run in runs]} for scenario, runs in by.items()
+            }
+        }
+        for name, by in score.projects.items()
     }
+    return document
+
+
+def _run_command(args: argparse.Namespace) -> int:
+    manifest = load_corpus(args.corpus)
+    corpus = _selected(manifest, args.project)
+    sha = resolve_ref(args.ref)
+    references = load_references(list(corpus), args.reference_dir, manifest)
+    gremlins_args = tuple(args.gremlins_arg or DEFAULT_GREMLINS_ARGS)
+    projects: dict[str, dict[str, tuple[RunRecord, ...]]] = {}
+    python = ''
     for name, project in corpus.items():
         interpreter, work = ensure_environment(name, project, sha, args.python)
-        document['python'] = interpreter_version(interpreter)
-        document['projects'][name] = score_project(
-            name, project, interpreter, work, repeats=args.repeats, gremlins_args=document['gremlins_args']
+        python = interpreter_version(interpreter)
+        projects[name] = score_project(
+            name, project, interpreter, work, repeats=args.repeats, gremlins_args=gremlins_args
         )
+    score = ScoreFile(
+        schema=SCORE_SCHEMA,
+        ref=args.ref,
+        ref_sha=sha,
+        node=platform.node(),
+        system=platform.platform(),
+        python=python,
+        started_at=datetime.datetime.now(datetime.UTC).isoformat(timespec='seconds'),
+        repeats=args.repeats,
+        gremlins_args=gremlins_args,
+        corpus={name: Pin(p.url, p.tag, p.commit, p.edit) for name, p in corpus.items()},
+        projects=projects,
+    )
     out = args.out or RESULTS_DIR / f'score_{args.ref.replace("/", "-")}_{time.strftime("%Y%m%d-%H%M%S")}.json'
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(document, indent=1, sort_keys=True), encoding='utf-8')
+    out.write_text(json.dumps(_score_document(score), indent=1, sort_keys=True), encoding='utf-8')
     print(f'wrote {out}')
-    ok = _print_scores(document, references)
-    comparison = compare_results(document, document, references)
+    ok = _print_scores(score, references)
+    comparison = compare_results(score, score, references)
     for problem in comparison.problems:
         if 'did no work' in problem:
             print(problem)
@@ -326,9 +387,9 @@ def _run_command(args: argparse.Namespace) -> int:
 
 
 def _compare_command(args: argparse.Namespace) -> int:
-    baseline = json.loads(args.baseline.read_text(encoding='utf-8'))
-    candidate = json.loads(args.candidate.read_text(encoding='utf-8'))
-    shared = sorted(baseline['projects'].keys() & candidate['projects'].keys())
+    baseline = load_score_file(args.baseline)
+    candidate = load_score_file(args.candidate)
+    shared = sorted(baseline.projects.keys() & candidate.projects.keys())
     comparison = compare_results(
         baseline,
         candidate,
@@ -338,10 +399,8 @@ def _compare_command(args: argparse.Namespace) -> int:
     if comparison.refusal is not None:
         print(comparison.refusal, file=sys.stderr)
         return EXIT_CANNOT_RUN
-    if baseline.get('gremlins_args') != candidate.get('gremlins_args'):
-        print(
-            f'warning: gremlins arguments differ: {baseline.get("gremlins_args")} vs {candidate.get("gremlins_args")}'
-        )
+    if baseline.gremlins_args != candidate.gremlins_args:
+        print(f'warning: gremlins arguments differ: {baseline.gremlins_args} vs {candidate.gremlins_args}')
     for row in comparison.rows:
         speedup = f'{row.speedup:.2f}x' if row.speedup is not None else 'no speedup reported'
         print(
@@ -365,26 +424,32 @@ def _prepare_command(args: argparse.Namespace) -> int:
 
 
 def _reference_runs(
-    interpreter: Path, work: Path, project: JsonDict, checkout: Path, *, edited: bool
+    interpreter: Path, work: Path, project: Project, checkout: Path, *, edited: bool
 ) -> list[dict[str, str]]:
     runs: list[dict[str, str]] = []
     for _ in range(REFERENCE_RUNS):
         materialize(checkout, work)
         if edited:
             apply_manifest_edit(work, project)
-        runs.append(run_gremlins(interpreter, work, project, [])['verdicts'])
+        runs.append(run_gremlins(interpreter, work, project, []).verdicts)
     return runs
 
 
-def _reference_document(name: str, project: JsonDict, ref: str, scenarios: dict[str, ReferenceVerdicts]) -> JsonDict:
+def _edit_document(edit: Edit) -> dict[str, str]:
+    return {'file': edit.file, 'old': edit.old, 'new': edit.new, 'description': edit.description}
+
+
+def _reference_document(
+    name: str, project: Project, ref: str, scenarios: dict[str, ReferenceVerdicts]
+) -> dict[str, object]:
     return {
         'schema': 1,
         'project': name,
-        'tag': project['tag'],
+        'tag': project.tag,
         'generated_from': ref,
         'configuration': 'sequential, no cache, no batch',
         'runs': REFERENCE_RUNS,
-        'edit': project['edit'],
+        'edit': _edit_document(project.edit),
         'scenarios': {
             scenario: {'verdicts': dict(sorted(ref.verdicts.items())), 'unstable': list(ref.unstable)}
             for scenario, ref in scenarios.items()
@@ -404,11 +469,11 @@ def _regenerate_command(args: argparse.Namespace) -> int:
         target = args.reference_dir / f'{name}.json'
         fresh = _reference_document(name, project, args.ref, scenarios)
         if target.is_file():
-            old = load_references([name], args.reference_dir, load_corpus(args.corpus))[name]
+            old = load_reference_document(target)
             differences = [
                 f'{scenario}: {line}'
                 for scenario in SCENARIOS
-                for line in check_parity(old[scenario], scenarios[scenario].verdicts).problems()
+                for line in check_parity(old.scenarios[scenario], scenarios[scenario].verdicts).problems()
             ]
             print(f'{name}: {len(differences)} per-gremlin differences from the checked-in reference')
             for line in differences:
@@ -468,7 +533,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         return int(args.handler(args))
-    except ScorerError as error:
+    except (ScorerError, EditError, ReferenceRejectedError) as error:
         print(f'score.py: {error}', file=sys.stderr)
         return EXIT_CANNOT_RUN
 

@@ -20,12 +20,14 @@ import importlib.util
 from pathlib import Path
 import sys
 from types import ModuleType
-from typing import Any
 
-JsonValue = Any  # any: parsed JSON and TOML documents have no fixed shape
-JsonDict = dict[str, JsonValue]  # any: the same documents, as the mutable mappings they are parsed into
-JsonMap = Mapping[str, JsonValue]  # any: the same documents, as read-only inputs
-Corpus = dict[str, JsonDict]
+from benchmarks.score_files import (
+    SCENARIOS,
+    ReferenceVerdicts,
+    RunRecord,
+    ScoreFile,
+)
+
 MAX_UNSTABLE_FRACTION = 0.02
 _VERDICT_CHANGE_SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'check_verdict_change.py'
 
@@ -44,7 +46,7 @@ def _load_verdict_change() -> ModuleType:
 
 
 def verdicts_from_report(
-    report: JsonMap,
+    report: Mapping[str, object],
     project_root: Path,
 ) -> dict[str, str]:
     """Map each gremlin in a pytest-gremlins JSON report to its verdict, keyed by location rather than raw id.
@@ -56,14 +58,6 @@ def verdicts_from_report(
 
 class ReferenceRejectedError(Exception):
     """A project has too many unstable gremlins to serve as a corpus project."""
-
-
-@dataclass(frozen=True)
-class ReferenceVerdicts:
-    """The verdicts a faithful run must reproduce, and the gremlins excluded because their verdict is unstable."""
-
-    verdicts: dict[str, str]
-    unstable: tuple[str, ...]
 
 
 def build_reference(
@@ -136,7 +130,6 @@ def check_parity(reference: ReferenceVerdicts, run: Mapping[str, str]) -> Parity
     )
 
 
-SCENARIOS = ('cold', 'edit_loop')
 FASTER = 'significantly faster'
 SLOWER = 'significantly slower'
 UNCHANGED = 'no significant change'
@@ -202,42 +195,41 @@ class Comparison:
         return self.refusal is None and not self.problems
 
 
-def _refusal(baseline: JsonMap, candidate: JsonMap) -> str | None:
-    for field, label in (('node', 'machine'), ('python', 'Python version')):
-        if baseline.get(field) != candidate.get(field):
+def _refusal(baseline: ScoreFile, candidate: ScoreFile) -> str | None:
+    for label, base, cand in (
+        ('machine', baseline.node, candidate.node),
+        ('Python version', baseline.python, candidate.python),
+    ):
+        if base != cand:
             return (
-                f'refusing to compare: the baseline ran on {label} {baseline.get(field)!r} and the candidate on '
-                f'{candidate.get(field)!r}; pass --allow-cross-machine to override'
+                f'refusing to compare: the baseline ran on {label} {base!r} and the candidate on '
+                f'{cand!r}; pass --allow-cross-machine to override'
             )
     return None
 
 
-def _runs(doc: JsonMap, project: str, scenario: str) -> list[JsonMap]:
-    return list(doc['projects'][project]['scenarios'][scenario]['runs'])
-
-
-def _parity_problems(reference: ReferenceVerdicts, runs: Sequence[JsonMap]) -> list[str]:
+def _parity_problems(reference: ReferenceVerdicts, runs: Sequence[RunRecord]) -> list[str]:
     problems: list[str] = []
     for run in runs:
-        for problem in check_parity(reference, run['verdicts']).problems():
+        for problem in check_parity(reference, run.verdicts).problems():
             if problem not in problems:
                 problems.append(problem)
     return problems
 
 
-def _work_problems(candidate: JsonMap, project: str) -> list[str]:
-    cold_tested = max(run['gremlins_tested'] for run in _runs(candidate, project, 'cold'))
+def _work_problems(candidate: ScoreFile, project: str) -> list[str]:
+    cold_tested = max(run.gremlins_tested for run in candidate.projects[project]['cold'])
     return [
-        f'{project} edit_loop did no work: it re-tested {run["gremlins_tested"]} gremlins '
+        f'{project} edit_loop did no work: it re-tested {run.gremlins_tested} gremlins '
         f'(a cold run tests {cold_tested}; it must be above 0 and below that)'
-        for run in _runs(candidate, project, 'edit_loop')
-        if not 0 < run['gremlins_tested'] < cold_tested
+        for run in candidate.projects[project]['edit_loop']
+        if not 0 < run.gremlins_tested < cold_tested
     ]
 
 
 def compare_results(
-    baseline: JsonMap,
-    candidate: JsonMap,
+    baseline: ScoreFile,
+    candidate: ScoreFile,
     references: Mapping[str, Mapping[str, ReferenceVerdicts]],
     *,
     allow_cross_machine: bool = False,
@@ -253,17 +245,17 @@ def compare_results(
         return Comparison(refusal=refusal)
     rows: list[ComparisonRow] = []
     problems: list[str] = []
-    for project in sorted(baseline['projects'].keys() & candidate['projects'].keys()):
+    for project in sorted(baseline.projects.keys() & candidate.projects.keys()):
         problems.extend(_work_problems(candidate, project))
         for scenario in SCENARIOS:
-            base_runs, cand_runs = _runs(baseline, project, scenario), _runs(candidate, project, scenario)
+            base_runs, cand_runs = baseline.projects[project][scenario], candidate.projects[project][scenario]
             reference = references[project][scenario]
             parity = [
                 *(f'baseline {problem}' for problem in _parity_problems(reference, base_runs)),
                 *_parity_problems(reference, cand_runs),
             ]
-            base_timing = summarize([run['seconds'] for run in base_runs])
-            cand_timing = summarize([run['seconds'] for run in cand_runs])
+            base_timing = summarize([run.seconds for run in base_runs])
+            cand_timing = summarize([run.seconds for run in cand_runs])
             if parity:
                 problems.extend(f'{project} {scenario} {problem}' for problem in parity)
                 rows.append(

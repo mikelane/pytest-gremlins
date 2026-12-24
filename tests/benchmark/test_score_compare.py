@@ -14,11 +14,17 @@ if _BENCHMARKS not in sys.path:
 
 from benchmarks.score_core import (  # noqa: E402
     EditError,
-    ReferenceVerdicts,
     apply_edit,
     classify,
     compare_results,
     summarize,
+)
+from benchmarks.score_files import (  # noqa: E402
+    Edit,
+    Pin,
+    ReferenceVerdicts,
+    RunRecord,
+    ScoreFile,
 )
 
 VERDICTS = {'a': 'zapped', 'b': 'survived', 'c': 'zapped'}
@@ -30,11 +36,12 @@ REFERENCES = {
 }
 
 
-def _runs(seconds: Sequence[float], tested: int, verdicts: dict[str, str] | None = None) -> list[dict[str, object]]:
-    return [
-        {'seconds': value, 'gremlins_tested': tested, 'load_avg': 1.0, 'verdicts': dict(verdicts or VERDICTS)}
-        for value in seconds
-    ]
+EDIT = Edit('a.py', 'x', 'y', 'fixture edit')
+PIN = Pin('u', 'v1', 'c', EDIT)
+
+
+def _runs(seconds: Sequence[float], tested: int, verdicts: dict[str, str] | None = None) -> tuple[RunRecord, ...]:
+    return tuple(RunRecord(value, tested, 0, 1.0, dict(verdicts or VERDICTS)) for value in seconds)
 
 
 def _doc(
@@ -45,24 +52,24 @@ def _doc(
     python: str = '3.13.1',
     cold_verdicts: dict[str, str] | None = None,
     edit_tested: int = 1,
-) -> dict[str, object]:
-    return {
-        'ref': 'main',
-        'node': node,
-        'python': python,
-        'projects': {
-            'proj': {
-                'scenarios': {
-                    'cold': {'runs': _runs(cold, 3, cold_verdicts)},
-                    'edit_loop': {'runs': _runs(edit, edit_tested)},
-                }
-            }
-        },
-    }
+) -> ScoreFile:
+    return ScoreFile(
+        schema=2,
+        ref='main',
+        ref_sha='f' * 40,
+        node=node,
+        system='mac',
+        python=python,
+        started_at='now',
+        repeats=len(cold),
+        gremlins_args=('--gremlin-cache',),
+        corpus={'proj': PIN},
+        projects={'proj': {'cold': _runs(cold, 3, cold_verdicts), 'edit_loop': _runs(edit, edit_tested)}},
+    )
 
 
 COLD = [100.0, 101.0, 99.0, 100.5, 100.2]
-EDIT = [20.0, 20.2, 19.9, 20.1, 20.0]
+EDIT_SECONDS = [20.0, 20.2, 19.9, 20.1, 20.0]
 
 
 @pytest.mark.small
@@ -86,7 +93,7 @@ class DescribeClassify:
         assert classify(summarize(COLD), summarize([100.4, 101.1, 99.2, 100.0, 100.6])) == 'no significant change'
 
     def it_calls_a_median_drop_larger_than_the_spread_faster(self) -> None:
-        assert classify(summarize(COLD), summarize(EDIT)) == 'significantly faster'
+        assert classify(summarize(COLD), summarize(EDIT_SECONDS)) == 'significantly faster'
 
     def it_calls_a_twenty_percent_rise_significantly_slower(self) -> None:
         slower = [value * 1.2 for value in COLD]
@@ -103,7 +110,7 @@ class DescribeClassify:
 @pytest.mark.small
 class DescribeCompareResults:
     def it_reports_a_speedup_when_parity_passes_and_the_candidate_is_faster(self) -> None:
-        comparison = compare_results(_doc(COLD, COLD), _doc(COLD, EDIT), REFERENCES)
+        comparison = compare_results(_doc(COLD, COLD), _doc(COLD, EDIT_SECONDS), REFERENCES)
 
         row = next(row for row in comparison.rows if row.scenario == 'edit_loop')
         assert row.change == 'significantly faster'
@@ -111,22 +118,24 @@ class DescribeCompareResults:
         assert comparison.ok
 
     def it_reports_no_significant_change_for_two_runs_of_the_same_ref(self) -> None:
-        comparison = compare_results(_doc(COLD, EDIT), _doc(COLD, EDIT), REFERENCES)
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS), REFERENCES)
 
         assert {row.change for row in comparison.rows} == {'no significant change'}
 
     def it_detects_a_real_slowdown_in_every_scenario(self) -> None:
         slower_cold = [value * 1.2 for value in COLD]
-        slower_edit = [value * 1.2 for value in EDIT]
+        slower_edit = [value * 1.2 for value in EDIT_SECONDS]
 
-        comparison = compare_results(_doc(COLD, EDIT), _doc(slower_cold, slower_edit), REFERENCES)
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), _doc(slower_cold, slower_edit), REFERENCES)
 
         assert {row.change for row in comparison.rows} == {'significantly slower'}
 
     def it_fails_a_faster_candidate_that_flips_one_verdict_and_names_the_gremlin(self) -> None:
         flipped = {**VERDICTS, 'b': 'zapped'}
 
-        comparison = compare_results(_doc(COLD, EDIT), _doc([50.0] * 5, EDIT, cold_verdicts=flipped), REFERENCES)
+        comparison = compare_results(
+            _doc(COLD, EDIT_SECONDS), _doc([50.0] * 5, EDIT_SECONDS, cold_verdicts=flipped), REFERENCES
+        )
 
         row = next(row for row in comparison.rows if row.scenario == 'cold')
         assert row.change == 'parity failed'
@@ -137,47 +146,48 @@ class DescribeCompareResults:
     def it_fails_a_candidate_that_dropped_gremlins_and_lists_them(self) -> None:
         dropped = {'a': 'zapped'}
 
-        comparison = compare_results(_doc(COLD, EDIT), _doc(COLD, EDIT, cold_verdicts=dropped), REFERENCES)
+        comparison = compare_results(
+            _doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS, cold_verdicts=dropped), REFERENCES
+        )
 
         row = next(row for row in comparison.rows if row.scenario == 'cold')
         assert 'missing: b' in row.parity_problems
         assert 'missing: c' in row.parity_problems
 
-    def it_checks_the_verdicts_stored_in_the_file_rather_than_a_stored_parity_flag(self) -> None:
-        tampered = _doc(COLD, EDIT, cold_verdicts={**VERDICTS, 'a': 'survived'})
-        tampered['parity'] = 'pass'
+    def it_checks_the_verdicts_stored_in_the_file(self) -> None:
+        tampered = _doc(COLD, EDIT_SECONDS, cold_verdicts={**VERDICTS, 'a': 'survived'})
 
-        assert not compare_results(_doc(COLD, EDIT), tampered, REFERENCES).ok
+        assert not compare_results(_doc(COLD, EDIT_SECONDS), tampered, REFERENCES).ok
 
     def it_refuses_a_baseline_from_another_machine(self) -> None:
-        comparison = compare_results(_doc(COLD, EDIT, node='ci-box'), _doc(COLD, EDIT), REFERENCES)
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS, node='ci-box'), _doc(COLD, EDIT_SECONDS), REFERENCES)
 
         assert comparison.refusal is not None
         assert 'ci-box' in comparison.refusal
         assert comparison.rows == ()
 
     def it_refuses_a_baseline_from_another_python(self) -> None:
-        comparison = compare_results(_doc(COLD, EDIT, python='3.12.2'), _doc(COLD, EDIT), REFERENCES)
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS, python='3.12.2'), _doc(COLD, EDIT_SECONDS), REFERENCES)
 
         assert comparison.refusal is not None
         assert '3.12.2' in comparison.refusal
 
     def it_compares_across_machines_when_allowed(self) -> None:
         comparison = compare_results(
-            _doc(COLD, EDIT, node='ci-box'), _doc(COLD, EDIT), REFERENCES, allow_cross_machine=True
+            _doc(COLD, EDIT_SECONDS, node='ci-box'), _doc(COLD, EDIT_SECONDS), REFERENCES, allow_cross_machine=True
         )
 
         assert comparison.refusal is None
         assert len(comparison.rows) == 2
 
     def it_fails_an_edit_loop_that_retested_nothing(self) -> None:
-        comparison = compare_results(_doc(COLD, EDIT), _doc(COLD, EDIT, edit_tested=0), REFERENCES)
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS, edit_tested=0), REFERENCES)
 
         assert not comparison.ok
         assert any('edit_loop' in problem and 'did no work' in problem for problem in comparison.problems)
 
     def it_fails_an_edit_loop_that_retested_as_much_as_the_cold_run(self) -> None:
-        comparison = compare_results(_doc(COLD, EDIT), _doc(COLD, EDIT, edit_tested=3), REFERENCES)
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS, edit_tested=3), REFERENCES)
 
         assert not comparison.ok
 
