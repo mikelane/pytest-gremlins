@@ -1781,7 +1781,7 @@ class _KeyMemo:
 
     pythonpath: tuple[Path, ...] = ()
     import_finders: tuple[object, ...] = ()
-    finder_bases: dict[str, tuple[Path, ...]] = field(default_factory=dict)
+    finder_locations: dict[str, tuple[Path, ...]] = field(default_factory=dict)
     helpers_by_sweep: dict[tuple[Path, bool], tuple[Path, ...]] = field(default_factory=dict)
     files_by_sweep: dict[tuple[Path, bool], tuple[Path, ...]] = field(default_factory=dict)
     helper_reach_by_sweep: dict[tuple[Path, bool], frozenset[Path]] = field(default_factory=dict)
@@ -2384,27 +2384,43 @@ def _module_files(rootdir: Path, importer: Path, module: list[str], level: int, 
             ancestors = [importer.parent, *importer.parent.parents]
             bases: list[Path] = ancestors[level - 1 : level]
         else:
-            bases = [
-                *_directories_to_rootdir(rootdir, importer.parent, memo),
-                *memo.pythonpath,
-                *_finder_bases(rootdir, module[0], memo),
-            ]
+            bases = [*_directories_to_rootdir(rootdir, importer.parent, memo), *memo.pythonpath]
         candidates = [candidate for base in bases for candidate in _module_candidates(str(base), module)]
+        if not level:
+            candidates.extend(_finder_candidates(rootdir, module, memo))
         memo.module_files[key] = tuple(Path(candidate) for candidate in candidates if _is_listed_file(candidate, memo))
     return memo.module_files[key]
 
 
-def _finder_bases(rootdir: Path, top_level: str, memo: _KeyMemo) -> tuple[Path, ...]:
-    """Return the directories under rootdir that an editable install's finder places ``top_level`` in.
+def _finder_candidates(rootdir: Path, module: list[str], memo: _KeyMemo) -> list[str]:
+    """Return the files ``module`` can be where an editable install's finder places its top-level name.
+
+    A package is looked up inside the directories its spec searches, which may not carry the import name (a
+    setuptools ``package-dir`` renames it), so the name is never joined back onto a parent directory.
+    """
+    candidates: list[str] = []
+    for location in _finder_locations(rootdir, module[0], memo):
+        if location.suffix == '.py':
+            candidates.extend([str(location)] if len(module) == 1 else [])
+        else:
+            candidates.append(os.path.join(location, '__init__.py'))  # noqa: PTH118
+            candidates.extend(_module_candidates(str(location), module[1:]) if module[1:] else [])
+    return candidates
+
+
+def _finder_locations(rootdir: Path, top_level: str, memo: _KeyMemo) -> tuple[Path, ...]:
+    """Return the package directories or module file under rootdir an editable install's finder gives ``top_level``.
 
     Each finder is asked once per name, the way the import system asks it. A finder that raises answers nothing.
     """
-    if top_level not in memo.finder_bases:
-        bases: list[Path] = []
+    if top_level not in memo.finder_locations:
+        locations: list[Path] = []
         for finder in memo.import_finders:
-            bases.extend(_spec_bases(_find_spec(finder, top_level)))
-        memo.finder_bases[top_level] = tuple(dict.fromkeys(base for base in bases if base.is_relative_to(rootdir)))
-    return memo.finder_bases[top_level]
+            locations.extend(_spec_locations(_find_spec(finder, top_level)))
+        memo.finder_locations[top_level] = tuple(
+            dict.fromkeys(location for location in locations if location.is_relative_to(rootdir))
+        )
+    return memo.finder_locations[top_level]
 
 
 def _find_spec(finder: object, name: str) -> importlib.machinery.ModuleSpec | None:
@@ -2418,13 +2434,13 @@ def _find_spec(finder: object, name: str) -> importlib.machinery.ModuleSpec | No
     return spec if isinstance(spec, importlib.machinery.ModuleSpec) else None
 
 
-def _spec_bases(spec: importlib.machinery.ModuleSpec | None) -> list[Path]:
-    """Return the directory a module's spec puts its top-level name in: a package's parent, or a module's."""
+def _spec_locations(spec: importlib.machinery.ModuleSpec | None) -> list[Path]:
+    """Return where a module's spec puts it: a package's own search directories, or a module's file."""
     if spec is None:
         return []
     if spec.submodule_search_locations is not None:
-        return [Path(location).parent for location in spec.submodule_search_locations]
-    return [Path(spec.origin).parent] if spec.origin is not None and spec.has_location else []
+        return [Path(location) for location in spec.submodule_search_locations]
+    return [Path(spec.origin)] if spec.origin is not None and spec.has_location else []
 
 
 def _module_candidates(base: str, module: list[str]) -> list[str]:

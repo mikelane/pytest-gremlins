@@ -7,6 +7,7 @@ from importlib.machinery import (
     ModuleSpec,
     PathFinder,
 )
+import importlib.util
 import os
 from pathlib import Path
 import sys
@@ -253,6 +254,30 @@ class _MappingFinder:
         return PathFinder.find_spec(fullname, [str(self._directory)]) if fullname == self._name else None
 
 
+class _RenamingFinder:
+    """A finder like setuptools' editable one under ``package-dir``: the package directory has another name."""
+
+    def __init__(self, name: str, package_dir: Path) -> None:
+        self._name = name
+        self._package_dir = package_dir
+
+    def find_spec(self, fullname: str, *_: object) -> ModuleSpec | None:
+        if fullname != self._name:
+            return None
+        init = self._package_dir / '__init__.py'
+        return importlib.util.spec_from_file_location(fullname, init, submodule_search_locations=[str(init.parent)])
+
+
+def _target_key(root: Path, target: str, finder: object) -> str:
+    session = plugin.GremlinSession(enabled=True, cache_enabled=True)
+    session.test_node_ids = {'tests/test_x.py::t': ''}
+    path = root / target
+    plugin._hash_sources_and_tests_for_cache(
+        session, {str(path): path.read_text(encoding='utf-8')}, root, import_finders=(finder,)
+    )
+    return session.source_hashes[str(path)]
+
+
 class _DistutilsMetaFinder:
     """Stands in for setuptools' finder, which swaps distutils in and out when asked about it or pip."""
 
@@ -291,6 +316,22 @@ class DescribeAnEditableInstallFinder:
         found = plugin._project_reach(tmp_path, [tmp_path / 'tests' / 'test_x.py'], memo)
 
         assert tmp_path / reached in found
+
+    def it_changes_a_target_s_key_when_a_module_of_a_renamed_package_directory_changes(self, tmp_path: Path) -> None:
+        _write(
+            tmp_path,
+            {
+                'lib/__init__.py': '',
+                'lib/core.py': 'from renamed.consts import LIMIT\n',
+                'lib/consts.py': 'LIMIT = 30\n',
+                'tests/test_x.py': 'from renamed.core import LIMIT\n',
+            },
+        )
+        finder = _RenamingFinder('renamed', tmp_path / 'lib')
+        before = _target_key(tmp_path, 'lib/core.py', finder)
+        _write(tmp_path, {'lib/consts.py': 'LIMIT = 20\n'})
+
+        assert _target_key(tmp_path, 'lib/core.py', finder) != before
 
     def it_ignores_a_finder_that_raises(self, tmp_path: Path) -> None:
         _write(tmp_path, {'tests/test_x.py': 'import b\n'})

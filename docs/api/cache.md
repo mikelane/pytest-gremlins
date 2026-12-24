@@ -109,7 +109,9 @@ An absolute import is looked up from rootdir, from each directory between the im
 `PYTHONPATH` and the directory a path-style editable install's `.pth` file adds, so a `src/` layout resolves through the
 ini `pythonpath`, `PYTHONPATH` or an editable install alike. For a finder-style editable install (setuptools, hatchling
 and others map a top-level name with a `sys.meta_path` finder), each finder the install added is asked where the
-top-level name lives. The lookup is the same with and without xdist, so a cache written by one is read by the other.
+top-level name lives, and its submodules are looked up in the directory the finder names, even when that directory has
+another name (a setuptools `package-dir` such as `{"pkg" = "lib"}`). The lookup is the same with and without xdist,
+so a cache written by one is read by the other.
 
 `importlib.import_module`, `pytest.importorskip` and `runpy.run_module` with a string literal resolve like an import
 (`run_module` on a package also reaches its `__main__.py`), and so does `__import__` when the literal is its only
