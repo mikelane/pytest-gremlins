@@ -62,7 +62,7 @@ class DescribeProjectReach:
 
     def it_stops_at_files_inside_a_virtual_environment_under_rootdir(self, tmp_path: Path) -> None:
         _write(tmp_path, {'env/pyvenv.cfg': '', 'env/lib/dep.py': '', 'test_x.py': 'import dep\n'})
-        memo = plugin._KeyMemo(pythonpath=(tmp_path / 'env' / 'lib',))
+        memo = plugin._KeyMemo(import_search_directories=(tmp_path / 'env' / 'lib',))
 
         reached = plugin._project_reach(tmp_path, [tmp_path / 'test_x.py'], memo)
 
@@ -71,7 +71,7 @@ class DescribeProjectReach:
     @pytest.mark.parametrize('directory', ['site-packages', 'dist-packages', '__pycache__'])
     def it_stops_at_files_in_an_installed_or_cache_directory(self, tmp_path: Path, directory: str) -> None:
         _write(tmp_path, {f'lib/{directory}/dep.py': '', 'test_x.py': 'import dep\n'})
-        memo = plugin._KeyMemo(pythonpath=(tmp_path / 'lib' / directory,))
+        memo = plugin._KeyMemo(import_search_directories=(tmp_path / 'lib' / directory,))
 
         reached = plugin._project_reach(tmp_path, [tmp_path / 'test_x.py'], memo)
 
@@ -105,13 +105,15 @@ class DescribeProjectReach:
 
         monkeypatch.setattr(Path, 'read_bytes', counting_read_bytes)
 
-        plugin._hash_sources_and_tests_for_cache(session, {str(tmp_path / 'pkg/leaf.py'): ''}, tmp_path, pythonpath=())
+        plugin._hash_sources_and_tests_for_cache(
+            session, {str(tmp_path / 'pkg/leaf.py'): ''}, tmp_path, import_search_directories=()
+        )
 
         assert reads.count(tmp_path / 'pkg' / 'shared.py') == 1
 
     def it_leaves_out_a_module_on_a_pythonpath_entry_outside_rootdir(self, tmp_path: Path) -> None:
         _write(tmp_path, {'outside/dep.py': '', 'root/test_x.py': 'import dep\n'})
-        memo = plugin._KeyMemo(pythonpath=(tmp_path / 'outside',))
+        memo = plugin._KeyMemo(import_search_directories=(tmp_path / 'outside',))
 
         reached = plugin._project_reach(tmp_path / 'root', [tmp_path / 'root' / 'test_x.py'], memo)
 
@@ -139,7 +141,7 @@ def _flags_a_computed_import(root: Path, source: str) -> bool:
     _write(root, {'dep.py': '', 'mod.py': source})
     memo = plugin._KeyMemo()
     plugin._project_reach(root, [root / 'mod.py'], memo)
-    return root / 'mod.py' in memo.files_with_computed_imports
+    return root / 'mod.py' in memo.files_with_unresolved_imports
 
 
 @pytest.mark.medium
@@ -268,7 +270,9 @@ _PLUGIN_PROJECT = {
 }
 
 
-def _key_with_plugins(root: Path, plugin_modules: tuple[str, ...], pythonpath: tuple[Path, ...] = ()) -> str:
+def _key_with_plugins(
+    root: Path, plugin_modules: tuple[str, ...], import_search_directories: tuple[Path, ...] = ()
+) -> str:
     target = root / 'pkg' / 'a.py'
     session = plugin.GremlinSession(enabled=True, cache_enabled=True)
     session.test_node_ids = {'tests/test_a.py::t': '', 'tests/test_b.py::t': ''}
@@ -276,7 +280,7 @@ def _key_with_plugins(root: Path, plugin_modules: tuple[str, ...], pythonpath: t
         session,
         {str(target): target.read_text(encoding='utf-8')},
         root,
-        pythonpath=pythonpath,
+        import_search_directories=import_search_directories,
         plugin_modules=plugin_modules,
     )
     return session.source_hashes[str(target)]

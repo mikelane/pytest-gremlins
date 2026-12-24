@@ -341,7 +341,7 @@ class _CacheKeyInputs:
     source_files: dict[str, str]
     rootdir: Path
     test_file_patterns: tuple[str, ...] = DEFAULT_TEST_FILE_PATTERNS
-    pythonpath: tuple[Path, ...] = ()
+    import_search_directories: tuple[Path, ...] = ()
     import_finders: tuple[object, ...] = ()
     plugin_modules: tuple[str, ...] = ()
 
@@ -1631,7 +1631,7 @@ def _cache_key_inputs(
         source_files=source_files,
         rootdir=rootdir,
         test_file_patterns=_test_file_patterns(gremlin_session, config),
-        pythonpath=_pythonpath_entries(gremlin_session, config),
+        import_search_directories=_import_search_directories(gremlin_session, config),
         import_finders=_editable_install_finders(config),
         plugin_modules=_plugin_manager_modules(config),
     )
@@ -1655,7 +1655,7 @@ def _key_the_cache(
         inputs.source_files,
         inputs.rootdir,
         inputs.test_file_patterns,
-        inputs.pythonpath,
+        inputs.import_search_directories,
         import_finders=inputs.import_finders,
         plugin_modules=inputs.plugin_modules,
         recorded_modules=files_by_name,
@@ -1708,7 +1708,7 @@ def _files_an_import_path_change_can_load(rootdir: Path, memo: _KeyMemo) -> froz
     that exists nowhere adds nothing. Without a pre-scan record the gremlins whose reach changes the import path are
     not cached instead.
     """
-    if memo.static_only or not memo.files_changing_the_import_path:
+    if memo.has_no_prescan_record or not memo.files_changing_the_import_path:
         return frozenset()
     reach: set[Path] = set()
     while True:
@@ -1717,10 +1717,10 @@ def _files_an_import_path_change_can_load(rootdir: Path, memo: _KeyMemo) -> froz
             for name, resolved in list(memo.files_every_importer_resolved.items())
             for path in _project_files_named(rootdir, name, memo)
             if path not in resolved
-        } - memo.shadowing_files
+        } - memo.alternative_import_files
         if not alternatives:
             return frozenset(reach)
-        memo.shadowing_files |= alternatives
+        memo.alternative_import_files |= alternatives
         reach |= _project_reach(rootdir, sorted(alternatives), memo)
 
 
@@ -1763,7 +1763,7 @@ def _hash_sources_and_tests_for_cache(
     source_files: dict[str, str],
     rootdir: Path,
     test_file_patterns: tuple[str, ...] = DEFAULT_TEST_FILE_PATTERNS,
-    pythonpath: tuple[Path, ...] = (),
+    import_search_directories: tuple[Path, ...] = (),
     *,
     import_finders: tuple[object, ...] = (),
     plugin_modules: tuple[str, ...] = (),
@@ -1772,36 +1772,41 @@ def _hash_sources_and_tests_for_cache(
 ) -> None:
     """Record content hashes of the source and test files that key the incremental cache.
 
-    Without these hashes the cache can neither store nor replay a verdict, so every gremlin runs again.
-    Test hashes are keyed by the file part of the normalized node ids, so a test binds to its own file's
-    hash by exact lookup and the keys are the same with or without xdist. ``test_file_patterns`` are the
-    ``python_files`` globs that tell a test file from a helper; ``pythonpath`` holds the directories the ini
-    ``pythonpath`` setting puts on ``sys.path``, where an import can resolve; ``import_finders`` are the
-    ``sys.meta_path`` finders an editable install added, asked where a top-level module lives; ``plugin_modules``
-    are the modules the plugin manager imports by name (``-p``, ``PYTEST_PLUGINS``), whose reach is in every key;
-    ``recorded_modules`` holds each module name the coverage pre-scan loaded with the project files it came from.
-    An import of a recorded name also reaches those files, and a recorded file no walk reaches is in every key.
-    ``recorded_digests`` holds the digest the pre-scan took of each recorded file. A recorded file outside rootdir
-    enters a key as its module names and that digest, never its path, which a temporary directory changes every run.
+    Without these hashes the cache can neither store nor replay a verdict, so every gremlin runs again. Test hashes are
+    keyed by the file part of the normalized node ids, so a test binds to its own file's hash by exact lookup and the
+    keys are the same with or without xdist. ``test_file_patterns`` are the ``python_files`` globs that tell a test file
+    from a helper; ``import_search_directories`` holds the directories under rootdir an absolute import can resolve in
+    besides rootdir itself: the ini ``pythonpath`` entries and the ``sys.path`` entries under rootdir when pytest was
+    configured (``PYTHONPATH``, a ``.pth`` file's directories); ``import_finders`` are the ``sys.meta_path`` finders an
+    editable install added, asked where a top-level module lives; ``plugin_modules`` are the modules the plugin manager
+    imports by name (``-p``, ``PYTEST_PLUGINS``), whose reach is in every key; ``recorded_modules`` holds each module
+    name the coverage pre-scan loaded with the project files it came from. An import of a recorded name also reaches
+    those files, and a recorded file no walk reaches is in every key. ``recorded_digests`` holds the digest the pre-scan
+    took of each recorded file. A recorded file outside rootdir enters a key as its module names and that digest, never
+    its path, which a temporary directory changes every run.
     """
     if not gremlin_session.cache_enabled:
         return
     hasher = ContentHasher()
     test_files = {node_id.split('::')[0] for node_id in gremlin_session.test_node_ids}
     memo = _KeyMemo(
-        pythonpath=tuple(Path(os.path.normpath(entry)) for entry in pythonpath),
+        import_search_directories=tuple(Path(os.path.normpath(entry)) for entry in import_search_directories),
         import_finders=import_finders,
         recorded_files_by_name=dict(recorded_modules or {}),
         recorded_files=frozenset[Path]().union(*(recorded_modules or {}).values()),
         recorded_digests=dict(recorded_digests or {}),
         names_outside_rootdir=_names_outside_rootdir(rootdir, recorded_modules or {}),
-        static_only=recorded_modules is None,
+        has_no_prescan_record=recorded_modules is None,
     )
     # A file part pytest left empty (a test outside rootdir) cannot say which file the test lives in.
     hashed_test_files = [test_file for test_file in test_files if test_file and (rootdir / test_file).is_file()]
-    _record_the_reach_of_every_test_file_in_their_roots(rootdir, hashed_test_files, test_file_patterns, memo)
+    # The order is required: test files, then plugin files, then the run's reach, then the keys. Every key reads
+    # what the whole walk noted (files with unresolved imports, files changing the import path, the files every
+    # importer of a name resolved), so no key may be computed before the last file is walked. The run's reach
+    # includes the plugin files and every test file's reach, so both are walked before it is taken.
+    _walk_every_test_file_under_rootdir(rootdir, hashed_test_files, test_file_patterns, memo)
     memo.plugin_files = _plugin_module_files(rootdir, plugin_modules, memo)
-    memo.static_reach = _project_reach(
+    memo.run_reach = _project_reach(
         rootdir, [*(Path(file_path) for file_path in source_files), *memo.plugin_files], memo
     ).union(*memo.reach_by_test_file.values())
     for test_file in hashed_test_files:
@@ -1813,7 +1818,7 @@ def _hash_sources_and_tests_for_cache(
     _hash_sources_with_their_reach(gremlin_session, source_files, rootdir, hasher, memo)
 
 
-def _record_the_reach_of_every_test_file_in_their_roots(
+def _walk_every_test_file_under_rootdir(
     rootdir: Path, test_files: list[str], test_file_patterns: tuple[str, ...], memo: _KeyMemo
 ) -> None:
     """Walk every test file under rootdir by name, not just the selected ones (#1302).
@@ -1846,7 +1851,7 @@ def _hash_sources_with_their_reach(
     """
     reached_by_tests = frozenset[Path]().union(*memo.reach_by_test_file.values())
     unreached_targets = [Path(file_path) for file_path in source_files if Path(file_path) not in reached_by_tests]
-    loaded_unseen = sorted(memo.recorded_files - memo.static_reach)
+    loaded_unseen = sorted(memo.recorded_files - memo.run_reach)
     in_every_key = _project_reach(rootdir, [*unreached_targets, *memo.plugin_files, *loaded_unseen], memo)
     in_every_key |= _files_an_import_path_change_can_load(rootdir, memo)
     for file_path, source in source_files.items():
@@ -1858,7 +1863,7 @@ def _hash_sources_with_their_reach(
         content_hash = hasher.hash_string(source)
         gremlin_session.source_hashes[file_path] = (
             hasher.hash_string(f'{content_hash}|{_widened_reach_digest(hasher, rootdir, reached, reached, memo)}')
-            if reached - {target} or (_holds_a_computed_import(reached, memo) and not memo.static_reach <= {target})
+            if reached - {target} or (_holds_an_unresolved_import(reached, memo) and not memo.run_reach <= {target})
             else content_hash
         )
 
@@ -1869,14 +1874,14 @@ def _needs_the_record(reached: frozenset[Path], memo: _KeyMemo) -> bool:
     A file that changes the import path can make an import load a file no static walk names. A reach that holds a
     computed import is widened to the whole static reach, so a change anywhere in it counts.
     """
-    if not memo.static_only or not memo.files_changing_the_import_path:
+    if not memo.has_no_prescan_record or not memo.files_changing_the_import_path:
         return False
-    widened = reached | memo.static_reach if _holds_a_computed_import(reached, memo) else reached
+    widened = reached | memo.run_reach if _holds_an_unresolved_import(reached, memo) else reached
     return not widened.isdisjoint(memo.files_changing_the_import_path)
 
 
-def _holds_a_computed_import(reached: frozenset[Path], memo: _KeyMemo) -> bool:
-    return not reached.isdisjoint(memo.files_with_computed_imports)
+def _holds_an_unresolved_import(reached: frozenset[Path], memo: _KeyMemo) -> bool:
+    return not reached.isdisjoint(memo.files_with_unresolved_imports)
 
 
 def _plugin_manager_modules(config: pytest.Config) -> tuple[str, ...]:
@@ -1934,13 +1939,13 @@ def _widened_reach_digest(
 
     The whole static reach is digested once per run and shared, so widening many keys costs one pass over it.
     """
-    if not _holds_a_computed_import(walked, memo):
+    if not _holds_an_unresolved_import(walked, memo):
         return _reach_digest(hasher, rootdir, reached, memo)
-    beyond_static_reach = reached - memo.static_reach
-    whole = _reach_digest(hasher, rootdir, memo.static_reach, memo)
-    if not beyond_static_reach:
+    beyond_run_reach = reached - memo.run_reach
+    whole = _reach_digest(hasher, rootdir, memo.run_reach, memo)
+    if not beyond_run_reach:
         return whole
-    return hasher.hash_string(f'{whole}|{_reach_digest(hasher, rootdir, beyond_static_reach, memo)}')
+    return hasher.hash_string(f'{whole}|{_reach_digest(hasher, rootdir, beyond_run_reach, memo)}')
 
 
 def _reach_digest(hasher: ContentHasher, rootdir: Path, reached: frozenset[Path], memo: _KeyMemo) -> str:
@@ -1974,7 +1979,7 @@ def _test_file_patterns(gremlin_session: GremlinSession, config: pytest.Config) 
     return tuple(str(pattern) for pattern in configured)
 
 
-def _pythonpath_entries(gremlin_session: GremlinSession, config: pytest.Config) -> tuple[Path, ...]:
+def _import_search_directories(gremlin_session: GremlinSession, config: pytest.Config) -> tuple[Path, ...]:
     """Return the directories under rootdir an import can resolve in; only the cache key needs them.
 
     These are the ini ``pythonpath`` entries and every ``sys.path`` entry under rootdir when pytest was configured,
@@ -2027,9 +2032,16 @@ def _finder_module(finder: object) -> str:
 
 @dataclass
 class _KeyMemo:
-    """Per-run memo: each test root is swept once, each file is parsed and hashed once, each import resolved once."""
+    """Per-run memo: each test root is swept once, each file is parsed and hashed once, each import resolved once.
 
-    pythonpath: tuple[Path, ...] = ()
+    Some fields are complete only after the walk in ``_hash_sources_and_tests_for_cache`` has visited every test
+    file, plugin file and target: ``files_with_unresolved_imports``, ``files_changing_the_import_path``,
+    ``files_every_importer_resolved``, ``names_a_finder_failed_on``, ``reach_by_test_file``, ``plugin_files`` and
+    ``run_reach``. ``alternative_import_files`` is complete only after the import-path pass that follows the walk.
+    Reading any of them earlier sees part of the run.
+    """
+
+    import_search_directories: tuple[Path, ...] = ()
     import_finders: tuple[object, ...] = ()
     finder_locations: dict[str, tuple[Path, ...]] = field(default_factory=dict)
     names_a_finder_failed_on: set[str] = field(default_factory=set)
@@ -2044,17 +2056,17 @@ class _KeyMemo:
     files_by_directory: dict[str, frozenset[str]] = field(default_factory=dict)
     reach_by_test_file: dict[Path, frozenset[Path]] = field(default_factory=dict)
     reach_digests: dict[frozenset[Path], str] = field(default_factory=dict)
-    files_with_computed_imports: set[Path] = field(default_factory=set)
+    files_with_unresolved_imports: set[Path] = field(default_factory=set)
     files_changing_the_import_path: set[Path] = field(default_factory=set)
-    static_only: bool = False
-    static_reach: frozenset[Path] = frozenset()
+    has_no_prescan_record: bool = False
+    run_reach: frozenset[Path] = frozenset()
     test_file_names: dict[Path, bool] = field(default_factory=dict)
     module_files: dict[tuple[Path, tuple[str, ...], int], tuple[Path, ...]] = field(default_factory=dict)
     directories_to_rootdir: dict[Path, tuple[Path, ...]] = field(default_factory=dict)
     conftests_by_directory: dict[Path, tuple[Path, ...]] = field(default_factory=dict)
     file_hashes: dict[Path, str] = field(default_factory=dict)
     file_bytes: dict[Path, bytes] = field(default_factory=dict)
-    all_names: dict[Path, tuple[str, ...] | None] = field(default_factory=dict)
+    dunder_all_by_file: dict[Path, tuple[str, ...] | None] = field(default_factory=dict)
     hash_parts: dict[Path, str] = field(default_factory=dict)
     plugin_files: tuple[Path, ...] = ()
     recorded_files_by_name: dict[str, frozenset[Path]] = field(default_factory=dict)
@@ -2062,7 +2074,7 @@ class _KeyMemo:
     recorded_digests: dict[Path, str] = field(default_factory=dict)
     names_outside_rootdir: dict[Path, str] = field(default_factory=dict)
     files_every_importer_resolved: dict[tuple[str, ...], frozenset[Path]] = field(default_factory=dict)
-    shadowing_files: set[Path] = field(default_factory=set)
+    alternative_import_files: set[Path] = field(default_factory=set)
     project_files_by_module_name: dict[str, tuple[Path, ...]] | None = None
 
 
@@ -2156,7 +2168,7 @@ def _hash_test_file_with_conftests(
     parts.extend(sorted(_hash_part(hasher, rootdir, path, memo) for path in imported - {test_path}))
     reached = _test_file_reach(rootdir, test_file, test_file_patterns, memo)
     imports = reached - {test_path}
-    widens_past_itself = _holds_a_computed_import(reached, memo) and not memo.static_reach <= {test_path}
+    widens_past_itself = _holds_an_unresolved_import(reached, memo) and not memo.run_reach <= {test_path}
     if imports or widens_past_itself:
         parts.append(_widened_reach_digest(hasher, rootdir, imports, reached, memo))
     return hasher.hash_string('|'.join(parts)) if len(parts) > 1 else parts[0]
@@ -2336,7 +2348,9 @@ class _ReachClosure:
         self._enter(start)
         while self._walk:
             path, imports = self._walk[-1]
-            unvisited = next((target for target in imports if self._needs_visit(path, target)), None)
+            unvisited = next(
+                (target for target in imports if self._note_import_and_check_unvisited(path, target)), None
+            )
             if unvisited is not None:
                 self._enter(unvisited)
                 continue
@@ -2355,7 +2369,7 @@ class _ReachClosure:
         self._open.append(path)
         self._walk.append((path, iter(self._imports(path))))
 
-    def _needs_visit(self, path: Path, target: Path) -> bool:
+    def _note_import_and_check_unvisited(self, path: Path, target: Path) -> bool:
         """Whether ``target`` is new to the walk; an open one lowers ``path``'s cycle marker instead.
 
         A file is open from its visit until its cycle's reach is recorded, so a visited one with no reach is open.
@@ -2406,7 +2420,7 @@ _ENVIRONMENT_DIRECTORY_NAMES = frozenset({'site-packages', 'dist-packages', '__p
 
 def _is_project_file(rootdir: Path, path: Path, memo: _KeyMemo) -> bool:
     """Whether ``path`` is project code: a file the pre-scan loaded, or under rootdir outside venvs and caches."""
-    if path in memo.recorded_files or path in memo.shadowing_files:
+    if path in memo.recorded_files or path in memo.alternative_import_files:
         return True
     if path not in memo.project_files:
         chain = _directories_to_rootdir(rootdir, path.parent, memo)
@@ -2435,14 +2449,14 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
     A string in a module-level ``pytest_plugins`` assignment names a module pytest imports, so it counts as an
     import, and so does a string literal passed to an import function (see ``_import_calls``). A file the walk
     cannot read or parse, or one that imports a name it computes, is recorded in
-    ``memo.files_with_computed_imports``; source nested too deeply raises ``RecursionError`` or ``MemoryError`` and
+    ``memo.files_with_unresolved_imports``; source nested too deeply raises ``RecursionError`` or ``MemoryError`` and
     counts as unparsable. Parsing the raw bytes lets ``ast`` honor a BOM or a ``coding:`` declaration.
     """
     try:
         source = _file_bytes(path, memo)
         tree = _parse_quietly(source)
     except _UNPARSABLE:
-        memo.files_with_computed_imports.add(path)
+        memo.files_with_unresolved_imports.add(path)
         return set()
     named_modules, computes_a_name = _import_calls(tree, source)
     _note_what_the_walk_cannot_follow(path, tree, source, memo, computes_a_name=computes_a_name)
@@ -2488,7 +2502,7 @@ def _note_what_the_walk_cannot_follow(
     path: Path, tree: ast.Module, source: bytes, memo: _KeyMemo, *, computes_a_name: bool
 ) -> None:
     if computes_a_name:
-        memo.files_with_computed_imports.add(path)
+        memo.files_with_unresolved_imports.add(path)
     if _changes_the_import_path(tree, source):
         memo.files_changing_the_import_path.add(path)
 
@@ -2528,13 +2542,13 @@ def _star_import_targets(rootdir: Path, importer: Path, module: list[str], level
     """Return the submodules ``from <module> import *`` loads: those a package's literal ``__all__`` names.
 
     Without ``__all__`` a star import loads no submodule. When the walk cannot read ``__all__`` as one literal list
-    of strings, the importer is recorded in ``memo.files_with_computed_imports``.
+    of strings, the importer is recorded in ``memo.files_with_unresolved_imports``.
     """
     targets: set[Path] = set()
     for package_init in _package_inits(rootdir, importer, module, level, memo):
-        names = _literal_all(package_init, memo)
+        names = _literal_dunder_all(package_init, memo)
         if names is None:
-            memo.files_with_computed_imports.add(importer)
+            memo.files_with_unresolved_imports.add(importer)
             continue
         for name in names:
             targets.update(_imported_files(rootdir, importer, [*module, name], level, memo))
@@ -2547,13 +2561,13 @@ def _package_inits(rootdir: Path, importer: Path, module: list[str], level: int,
     return [path for path in found if path.name == '__init__.py' and (not module or path.parent.name == module[-1])]
 
 
-def _literal_all(path: Path, memo: _KeyMemo) -> tuple[str, ...] | None:
-    if path not in memo.all_names:
-        memo.all_names[path] = _read_literal_all(path, memo)
-    return memo.all_names[path]
+def _literal_dunder_all(path: Path, memo: _KeyMemo) -> tuple[str, ...] | None:
+    if path not in memo.dunder_all_by_file:
+        memo.dunder_all_by_file[path] = _read_literal_dunder_all(path, memo)
+    return memo.dunder_all_by_file[path]
 
 
-def _read_literal_all(path: Path, memo: _KeyMemo) -> tuple[str, ...] | None:
+def _read_literal_dunder_all(path: Path, memo: _KeyMemo) -> tuple[str, ...] | None:
     """Return the names of a module's ``__all__``: empty without one, None unless it is one literal assignment.
 
     Any other mention of ``__all__`` (``+=``, ``.extend``, a second assignment, a lookup by string, an import that
@@ -2566,7 +2580,7 @@ def _read_literal_all(path: Path, memo: _KeyMemo) -> tuple[str, ...] | None:
     mentions = [node for node in ast.walk(tree) if _mentions_all(node)]
     if not mentions:
         return ()
-    assigned = _literal_all_assignment(tree.body)
+    assigned = _literal_dunder_all_assignment(tree.body)
     if len(mentions) != 1 or assigned is None or assigned[0] is not mentions[0]:
         return None
     return assigned[1]
@@ -2581,7 +2595,7 @@ def _mentions_all(node: ast.AST) -> bool:
     return False
 
 
-def _literal_all_assignment(body: list[ast.stmt]) -> tuple[ast.Name, tuple[str, ...]] | None:
+def _literal_dunder_all_assignment(body: list[ast.stmt]) -> tuple[ast.Name, tuple[str, ...]] | None:
     """Return the target and names of a module-level ``__all__ = [...]`` of string literals, if there is one."""
     for statement in body:
         if isinstance(statement, ast.Assign) and len(statement.targets) == 1:
@@ -2739,10 +2753,10 @@ def _pytest_plugins_modules(tree: ast.Module) -> list[str]:
 def _module_files(rootdir: Path, importer: Path, module: list[str], level: int, memo: _KeyMemo) -> tuple[Path, ...]:
     """Return the existing files a dotted module path can name, looked up from where Python could start.
 
-    A relative import starts at the importer's package. An absolute one may start at rootdir, at any directory
-    between the importer and rootdir (pytest puts a test file's own directory on ``sys.path``) or at an ini
-    ``pythonpath`` entry. Answers are memoized per importer directory, so a directory of test files resolves
-    each import once.
+    A relative import starts at the importer's package. An absolute one may start at rootdir, at any directory between
+    the importer and rootdir (pytest puts a test file's own directory on ``sys.path``) or at an import search directory
+    (an ini ``pythonpath`` entry or a configure-time ``sys.path`` entry under rootdir). Answers are memoized per
+    importer directory, so a directory of test files resolves each import once.
     """
     if not module:
         return ()
@@ -2752,7 +2766,7 @@ def _module_files(rootdir: Path, importer: Path, module: list[str], level: int, 
             ancestors = [importer.parent, *importer.parent.parents]
             bases: list[Path] = ancestors[level - 1 : level]
         else:
-            bases = [*_directories_to_rootdir(rootdir, importer.parent, memo), *memo.pythonpath]
+            bases = [*_directories_to_rootdir(rootdir, importer.parent, memo), *memo.import_search_directories]
         candidates = [candidate for base in bases for candidate in _module_candidates(str(base), module)]
         if not level:
             candidates.extend(_finder_candidates(rootdir, module, memo))
