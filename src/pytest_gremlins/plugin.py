@@ -1680,20 +1680,33 @@ def _hash_sources_with_their_reach(
     for file_path, source in source_files.items():
         target = Path(file_path)
         # A whole import cycle shares one reach, so its targets share one digest; the target's own part is harmless.
-        reached = _widened_past_computed_imports(_project_reach(rootdir, [target], memo) | in_every_key, memo)
+        reached = _project_reach(rootdir, [target], memo) | in_every_key
         content_hash = hasher.hash_string(source)
         gremlin_session.source_hashes[file_path] = (
-            hasher.hash_string(f'{content_hash}|{_reach_digest(hasher, rootdir, reached, memo)}')
-            if reached - {target}
+            hasher.hash_string(f'{content_hash}|{_widened_reach_digest(hasher, rootdir, reached, reached, memo)}')
+            if reached - {target} or (_holds_a_computed_import(reached, memo) and not memo.static_reach <= {target})
             else content_hash
         )
 
 
-def _widened_past_computed_imports(reached: frozenset[Path], memo: _KeyMemo) -> frozenset[Path]:
-    """Return ``reached``, or with the run's whole static reach when a file in it imports what the walk cannot name."""
-    if reached.isdisjoint(memo.files_with_computed_imports):
-        return reached
-    return reached | memo.static_reach
+def _holds_a_computed_import(reached: frozenset[Path], memo: _KeyMemo) -> bool:
+    return not reached.isdisjoint(memo.files_with_computed_imports)
+
+
+def _widened_reach_digest(
+    hasher: ContentHasher, rootdir: Path, reached: frozenset[Path], walked: frozenset[Path], memo: _KeyMemo
+) -> str:
+    """Digest ``reached``, or with the whole static reach when a ``walked`` file imports what the walk cannot name.
+
+    The whole static reach is digested once per run and shared, so widening many keys costs one pass over it.
+    """
+    if not _holds_a_computed_import(walked, memo):
+        return _reach_digest(hasher, rootdir, reached, memo)
+    beyond_static_reach = reached - memo.static_reach
+    whole = _reach_digest(hasher, rootdir, memo.static_reach, memo)
+    if not beyond_static_reach:
+        return whole
+    return hasher.hash_string(f'{whole}|{_reach_digest(hasher, rootdir, beyond_static_reach, memo)}')
 
 
 def _reach_digest(hasher: ContentHasher, rootdir: Path, reached: frozenset[Path], memo: _KeyMemo) -> str:
@@ -1880,10 +1893,11 @@ def _hash_test_file_with_conftests(
     parts.extend(_hash_part(hasher, rootdir, helper, memo) for helper in helpers)
     imported = _imported_test_files(rootdir, sweep[0], [test_path, *conftests], test_file_patterns, memo)
     parts.extend(sorted(_hash_part(hasher, rootdir, path, memo) for path in imported - {test_path}))
-    reached = _widened_past_computed_imports(_test_file_reach(rootdir, test_file, test_file_patterns, memo), memo)
+    reached = _test_file_reach(rootdir, test_file, test_file_patterns, memo)
     imports = reached - {test_path}
-    if imports:
-        parts.append(_reach_digest(hasher, rootdir, imports, memo))
+    widens_past_itself = _holds_a_computed_import(reached, memo) and not memo.static_reach <= {test_path}
+    if imports or widens_past_itself:
+        parts.append(_widened_reach_digest(hasher, rootdir, imports, reached, memo))
     return hasher.hash_string('|'.join(parts)) if len(parts) > 1 else parts[0]
 
 
