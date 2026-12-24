@@ -101,6 +101,8 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'coverage/mapper.py': '57aa2eab82fe4b361033d9812754c0aa99f5214ceaba112810bc5f0ce0f63dc4',  # pragma: allowlist secret  # noqa: E501
     # --
+    'coverage/module_record.py': '2e654d4a4eee983f5fbed3a97a9b847810d2cb2745688d59233714b884b32fed',  # pragma: allowlist secret  # noqa: E501
+    # --
     'coverage/nodeid_markers.py': '5e7ce08b10b29d8cf56667342381d30b113ddf76d316ea3c346f0141d0a7e78f',  # pragma: allowlist secret  # noqa: E501
     # --
     'coverage/prescan_main.py': 'f0132579605e2771b1e17ead20d0b432d0bc5c0070a01fa12890f07b8700485e',  # pragma: allowlist secret  # noqa: E501
