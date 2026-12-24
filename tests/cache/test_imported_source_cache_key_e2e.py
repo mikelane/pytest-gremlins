@@ -1,0 +1,150 @@
+"""A cached verdict retires when a source file the gremlin's tests import changes (#1302).
+
+Each case writes a cache with a cold run, edits a source file the mutated file depends on so that a verdict
+changes, and checks that the warm run reports what a run without the cache reports.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.cache.source_reach_runs import (
+    run,
+    write,
+)
+
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
+_LIMIT_30 = 'def limit():\n    return 30\n'
+_LIMIT_20 = 'def limit():\n    return 20\n'
+_OVER = 'from pkg import b\n\n\ndef over(x):\n    return x > b.limit()\n'
+_TEST_OVER = 'from pkg.a import over\n\n\ndef test_not_over():\n    assert over(20) is False\n'
+
+
+_FLAG_FALSE = 'def flag():\n    return False\n'
+_FLAG_TRUE = 'def flag():\n    return True\n'
+_OVER_ONLY_WHEN_MUTATED = """
+def over(x):
+    if x > 100:
+        from pkg import b
+
+        return b.flag()
+    return False
+"""
+
+_DEPENDENCY_PATHS = [
+    pytest.param(
+        {
+            'pkg/__init__.py': '',
+            'pkg/b.py': _LIMIT_30,
+            'pkg/c.py': 'from pkg import b\n\n\ndef limit():\n    return b.limit()\n',
+            'pkg/a.py': 'from pkg import c\n\n\ndef over(x):\n    return x > c.limit()\n',
+            'tests/test_a.py': _TEST_OVER,
+        },
+        'pkg',
+        {'pkg/b.py': _LIMIT_20},
+        id='a chain through another module',
+    ),
+    pytest.param(
+        {
+            'pkg/__init__.py': '',
+            'pkg/b.py': _LIMIT_30,
+            'pkg/a.py': 'from . import b\n\n\ndef over(x):\n    return x > b.limit()\n',
+            'tests/test_a.py': _TEST_OVER,
+        },
+        'pkg',
+        {'pkg/b.py': _LIMIT_20},
+        id='a relative import',
+    ),
+    pytest.param(
+        {
+            'pkg/__init__.py': '',
+            'pkg/b.py': _LIMIT_30,
+            'pkg/a.py': 'def over(x):\n    from pkg import b\n\n    return x > b.limit()\n',
+            'tests/test_a.py': _TEST_OVER,
+        },
+        'pkg',
+        {'pkg/b.py': _LIMIT_20},
+        id='an import inside a function body',
+    ),
+    pytest.param(
+        {
+            'pkg/__init__.py': '',
+            'pkg/b.py': 'LIMIT = 30\n',
+            'pkg/a.py': 'from pkg.b import LIMIT\n\n\ndef over(x):\n    return x > LIMIT\n',
+            'tests/test_a.py': _TEST_OVER,
+        },
+        'pkg',
+        {'pkg/b.py': 'LIMIT = 20\n'},
+        id='a constant assigned at module level',
+    ),
+    pytest.param(
+        {'pkg/__init__.py': '', 'pkg/b.py': _LIMIT_30, 'pkg/a.py': _OVER, 'tests/test_a.py': _TEST_OVER},
+        'pkg/a.py',
+        {'pkg/b.py': _LIMIT_20},
+        id='a dependency outside the targets',
+    ),
+    pytest.param(
+        {
+            'pytest.ini': '[pytest]\npythonpath = src\n',
+            'src/pkg/__init__.py': '',
+            'src/pkg/b.py': _LIMIT_30,
+            'src/pkg/a.py': _OVER,
+            'tests/test_a.py': _TEST_OVER,
+        },
+        'src/pkg',
+        {'src/pkg/b.py': _LIMIT_20},
+        id='a src layout on the ini pythonpath',
+    ),
+    pytest.param(
+        {
+            'pkg/__init__.py': '',
+            'pkg/b.py': _FLAG_FALSE,
+            'pkg/a.py': _OVER_ONLY_WHEN_MUTATED,
+            'tests/test_a.py': _TEST_OVER,
+        },
+        'pkg',
+        {'pkg/b.py': _FLAG_TRUE},
+        id='a branch only the gremlin takes',
+    ),
+]
+
+
+@pytest.mark.medium
+class DescribeADependencyReachedAnyWay:
+    @pytest.mark.parametrize(('files', 'targets', 'edit'), _DEPENDENCY_PATHS)
+    def it_reports_the_verdicts_of_a_run_without_the_cache(
+        self, pytester_with_markers: pytest.Pytester, files: dict[str, str], targets: str, edit: dict[str, str]
+    ) -> None:
+        write(pytester_with_markers, files)
+        cold = run(pytester_with_markers, f'--gremlin-targets={targets}')
+        write(pytester_with_markers, edit)
+
+        warm = run(pytester_with_markers, f'--gremlin-targets={targets}')
+        uncached = run(pytester_with_markers, f'--gremlin-targets={targets}', cache=False)
+
+        assert cold.verdicts != uncached.verdicts
+        assert warm.verdicts == uncached.verdicts
+
+
+@pytest.fixture
+def issue_project(pytester_with_markers: pytest.Pytester) -> pytest.Pytester:
+    write(
+        pytester_with_markers,
+        {'pkg/__init__.py': '', 'pkg/b.py': _LIMIT_30, 'pkg/a.py': _OVER, 'tests/test_a.py': _TEST_OVER},
+    )
+    return pytester_with_markers
+
+
+@pytest.mark.medium
+class DescribeEditingAnImportedSourceFile:
+    def it_names_the_survivor_a_run_without_the_cache_names(self, issue_project: pytest.Pytester) -> None:
+        cold = run(issue_project, '--gremlin-targets=pkg')
+        write(issue_project, {'pkg/b.py': _LIMIT_20})
+
+        warm = run(issue_project, '--gremlin-targets=pkg')
+        uncached = run(issue_project, '--gremlin-targets=pkg', cache=False)
+
+        assert cold.survivors == ['a.py:5 > to >=']
+        assert warm.survivors == ['a.py:5 > to <']
+        assert warm.verdicts == uncached.verdicts

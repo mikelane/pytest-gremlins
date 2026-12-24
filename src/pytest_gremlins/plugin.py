@@ -1666,8 +1666,9 @@ class _KeyMemo:
     pythonpath: tuple[Path, ...] = ()
     helper_parts_by_sweep: dict[tuple[Path, bool], list[str]] = field(default_factory=dict)
     import_targets_by_file: dict[Path, frozenset[Path]] = field(default_factory=dict)
-    import_targets_under_root: dict[tuple[Path, Path], frozenset[Path]] = field(default_factory=dict)
-    reachable_from: dict[tuple[Path, Path], frozenset[Path]] = field(default_factory=dict)
+    import_targets_under_root: dict[tuple[Path, Path | None], frozenset[Path]] = field(default_factory=dict)
+    reachable_from: dict[tuple[Path, Path | None], frozenset[Path]] = field(default_factory=dict)
+    virtual_environments: dict[Path, bool] = field(default_factory=dict)
     test_file_names: dict[Path, bool] = field(default_factory=dict)
     module_files: dict[tuple[Path, tuple[str, ...], int], tuple[Path, ...]] = field(default_factory=dict)
     directories_to_rootdir: dict[Path, tuple[Path, ...]] = field(default_factory=dict)
@@ -1733,7 +1734,17 @@ def _hash_test_file_with_conftests(
     parts.extend(memo.helper_parts_by_sweep[sweep])
     imported = _imported_test_files(rootdir, sweep[0], [test_path, *conftests], test_file_patterns, memo)
     parts.extend(sorted(_hash_part(hasher, rootdir, path, memo) for path in imported - {test_path}))
+    reached = _project_reach(rootdir, [test_path, *conftests], memo)
+    parts.extend(sorted(_hash_part(hasher, rootdir, path, memo) for path in reached - {test_path}))
     return hasher.hash_string('|'.join(parts)) if len(parts) > 1 else parts[0]
+
+
+def _project_reach(rootdir: Path, entry_points: Iterable[Path], memo: _KeyMemo) -> frozenset[Path]:
+    """Return the entry points and every project file they reach through static imports (#1302)."""
+    reached: set[Path] = set()
+    for entry_point in entry_points:
+        reached |= _reachable_from(rootdir, None, entry_point, memo)
+    return frozenset(reached)
 
 
 def _helper_sweep(rootdir: Path, test_file: str) -> tuple[Path, bool]:
@@ -1795,21 +1806,21 @@ def _imported_test_files(
     return frozenset(path for path in reachable if _is_known_test_file(path, test_file_patterns, memo))
 
 
-def _reachable_from(rootdir: Path, test_root: Path, start: Path, memo: _KeyMemo) -> frozenset[Path]:
-    """Return ``start`` and every file it reaches through imports under ``test_root``.
+def _reachable_from(rootdir: Path, scope: Path | None, start: Path, memo: _KeyMemo) -> frozenset[Path]:
+    """Return ``start`` and every file it reaches through imports under ``scope``, or to any project file for None.
 
     A file whose own reach is already known contributes it whole, so a long import chain is walked once.
     """
-    key = (start, test_root)
+    key = (start, scope)
     if key not in memo.reachable_from:
         visited: set[Path] = {start}
         pending = [start]
         while pending:
             current = pending.pop()
-            for target in _import_targets_under(rootdir, test_root, current, memo):
+            for target in _import_targets_under(rootdir, scope, current, memo):
                 if target in visited:
                     continue
-                known = memo.reachable_from.get((target, test_root))
+                known = memo.reachable_from.get((target, scope))
                 if known is None:
                     visited.add(target)
                     pending.append(target)
@@ -1825,13 +1836,36 @@ def _is_known_test_file(path: Path, test_file_patterns: tuple[str, ...], memo: _
     return memo.test_file_names[path]
 
 
-def _import_targets_under(rootdir: Path, test_root: Path, path: Path, memo: _KeyMemo) -> frozenset[Path]:
-    key = (path, test_root)
+def _import_targets_under(rootdir: Path, scope: Path | None, path: Path, memo: _KeyMemo) -> frozenset[Path]:
+    key = (path, scope)
     if key not in memo.import_targets_under_root:
-        memo.import_targets_under_root[key] = frozenset(
-            target for target in _import_targets(rootdir, path, memo) if target.is_relative_to(test_root)
-        )
+        targets = _import_targets(rootdir, path, memo)
+        if scope is None:
+            in_scope = frozenset(target for target in targets if _is_project_file(rootdir, target, memo))
+        else:
+            in_scope = frozenset(target for target in targets if target.is_relative_to(scope))
+        memo.import_targets_under_root[key] = in_scope
     return memo.import_targets_under_root[key]
+
+
+_ENVIRONMENT_DIRECTORY_NAMES = frozenset({'site-packages', 'dist-packages', '__pycache__'})
+
+
+def _is_project_file(rootdir: Path, path: Path, memo: _KeyMemo) -> bool:
+    """Whether ``path`` is project code: under rootdir and in no virtual environment, ``site-packages`` or cache."""
+    if not path.is_relative_to(rootdir):
+        return False
+    if _ENVIRONMENT_DIRECTORY_NAMES.intersection(path.relative_to(rootdir).parts):
+        return False
+    return not any(
+        _is_virtual_environment(directory, memo) for directory in _directories_to_rootdir(rootdir, path.parent, memo)
+    )
+
+
+def _is_virtual_environment(directory: Path, memo: _KeyMemo) -> bool:
+    if directory not in memo.virtual_environments:
+        memo.virtual_environments[directory] = _is_file(directory / 'pyvenv.cfg')
+    return memo.virtual_environments[directory]
 
 
 def _import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> frozenset[Path]:
