@@ -56,6 +56,10 @@ class DescribeABatchSubmittedWithoutServicing:
 
 TIMEOUT_SECONDS = 2
 GRACE_SECONDS = 0.5
+SHORT_GRACE_SECONDS = 0.1
+SLOW_HEAD_START_SECONDS = 1.5
+FIRST_SLOW = 'slow-0'
+CHILD_POLL_SECONDS = 0.05
 
 
 def run_child_and_hang_when_named_hung(
@@ -77,12 +81,7 @@ def run_child_and_hang_when_named_hung(
     return WorkerResult(gremlin_id=gremlin_id, status=GremlinResultStatus.SURVIVED)
 
 
-FIRST_SLOW = 'slow-0'
-SHORT_GRACE_SECONDS = 0.1
-SLOW_HEAD_START_SECONDS = 1.5
-
-
-def run_child_holding_the_first_attempt_of_the_first_slow_gremlin(
+def run_child_holding_first_slow_attempt(
     gremlin_id: str,
     test_command: list[str],  # noqa: ARG001
     rootdir: str,
@@ -119,8 +118,11 @@ def _watched_pool(
 def _wait_until_a_child_of(gremlin_id: str, rootdir: Path) -> None:
     """Block until ``gremlin_id`` has recorded a live test command, so a rebuild cannot come before it."""
     deadline = time.monotonic() + HARD_DEADLINE_SECONDS
-    while not any(rootdir.glob(f'{gremlin_id}.*.child')) and time.monotonic() < deadline:
-        time.sleep(0.05)
+    while not any(rootdir.glob(f'{gremlin_id}.*.child')):
+        if time.monotonic() >= deadline:
+            msg = f'{gremlin_id} never started a test command within {HARD_DEADLINE_SECONDS}s'
+            raise TimeoutError(msg)
+        time.sleep(CHILD_POLL_SECONDS)
 
 
 def _submit(
@@ -145,11 +147,11 @@ def _all_gone(pids: list[int]) -> bool:
 @pytest.mark.medium
 class DescribeAHealthyWorkerCaughtInARebuild:
     def it_leaves_no_test_command_of_any_attempt_running(self, tmp_path: Path) -> None:
-        # The pool scores any gremlin that has run for the whole timeout TIMEOUT, so slow-0 has to start after the
-        # hung gremlin, but must be running when the hung one goes overdue. Nothing calls service() (the only thing
-        # that rebuilds) until slow-0 has a live command, so a late start cannot miss the rebuild; the head start
-        # keeps an early one from running out its own timeout first.
-        with _watched_pool(run_child_holding_the_first_attempt_of_the_first_slow_gremlin, SHORT_GRACE_SECONDS) as pool:
+        # A rebuild scores TIMEOUT every gremlin that has already run for the whole timeout, so slow-0 must not run
+        # that long before the rebuild. The head start makes slow-0 start well after the hung gremlin, so it is still
+        # inside its timeout when the hung one goes overdue. Nothing calls service(), the only thing that rebuilds,
+        # until slow-0 has a live command, so a late start cannot miss the rebuild.
+        with _watched_pool(run_child_holding_first_slow_attempt, SHORT_GRACE_SECONDS) as pool:
             hung = _submit(pool, ['hung'], '0', tmp_path)
             _wait_until_a_child_of('hung', tmp_path)
             time.sleep(SLOW_HEAD_START_SECONDS)
@@ -160,7 +162,9 @@ class DescribeAHealthyWorkerCaughtInARebuild:
 
         assert [result.gremlin_id for result in slow_results] == [f'slow-{n}' for n in range(12)]
         assert {result.status for result in slow_results} == {GremlinResultStatus.SURVIVED}
-        assert len(_child_pids(tmp_path)) > 1 + 12, 'no slow gremlin was restarted: the rebuild was not exercised'
+        assert len(list(tmp_path.glob(f'{FIRST_SLOW}.*.child'))) > 1, (
+            f'{FIRST_SLOW} was not restarted: the rebuild was not exercised'
+        )
         assert _all_gone(_child_pids(tmp_path)), _describe_survivors(tmp_path)
 
 
