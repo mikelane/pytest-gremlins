@@ -1989,14 +1989,17 @@ def _pythonpath_entries(gremlin_session: GremlinSession, config: pytest.Config) 
     return tuple(dict.fromkeys([*ini_entries, *under_rootdir]))
 
 
-_STANDARD_FINDER_MODULES = (
-    '_frozen_importlib',
-    'importlib',
-    '_pytest',
-    'pytest_gremlins',
-    'six',
-    '_virtualenv',
-    '_distutils_hack',
+_STANDARD_FINDER_PACKAGES = frozenset(
+    {
+        '_frozen_importlib',
+        '_frozen_importlib_external',
+        'importlib',
+        '_pytest',
+        'pytest_gremlins',
+        'six',
+        '_virtualenv',
+        '_distutils_hack',
+    }
 )
 
 
@@ -2012,7 +2015,9 @@ def _editable_install_finders(config: pytest.Config) -> tuple[object, ...]:
 
 
 def _finders_an_install_added(finders: tuple[object, ...]) -> tuple[object, ...]:
-    return tuple(finder for finder in finders if not _finder_module(finder).startswith(_STANDARD_FINDER_MODULES))
+    return tuple(
+        finder for finder in finders if _finder_module(finder).partition('.')[0] not in _STANDARD_FINDER_PACKAGES
+    )
 
 
 def _finder_module(finder: object) -> str:

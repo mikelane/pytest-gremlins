@@ -916,6 +916,10 @@ class _DistutilsMetaFinder:
         raise AssertionError(fullname)
 
 
+def _finder_defined_in(module: str) -> object:
+    return type('_Finder', (), {'__module__': module, 'find_spec': lambda *_: None})()
+
+
 class _BrokenFinder:
     def find_spec(self, fullname: str, *_: object) -> ModuleSpec | None:
         raise RuntimeError(fullname)
@@ -1029,6 +1033,10 @@ class DescribeAnEditableInstallFinder:
             pytest.param(PathFinder, False, id='the standard path finder'),
             pytest.param(_MappingFinder('pkg', Path()), True, id='an editable install finder'),
             pytest.param(_DistutilsMetaFinder(), False, id="setuptools' distutils finder"),
+            pytest.param(_finder_defined_in('_frozen_importlib_external'), False, id="Python's external finder"),
+            pytest.param(_finder_defined_in('six.moves'), False, id="a finder in six's package"),
+            pytest.param(_finder_defined_in('sixpack_finder'), True, id='a finder whose module name starts with six'),
+            pytest.param(_finder_defined_in('importlib_resources'), True, id='a finder named like importlib'),
         ],
     )
     def it_keeps_only_the_finders_an_install_added(self, finder: object, kept: bool) -> None:
