@@ -249,12 +249,16 @@ _PLUGIN_PROJECT = {
 }
 
 
-def _key_with_plugins(root: Path, plugin_modules: tuple[str, ...]) -> str:
+def _key_with_plugins(root: Path, plugin_modules: tuple[str, ...], pythonpath: tuple[Path, ...] = ()) -> str:
     target = root / 'pkg' / 'a.py'
     session = plugin.GremlinSession(enabled=True, cache_enabled=True)
     session.test_node_ids = {'tests/test_a.py::t': '', 'tests/test_b.py::t': ''}
     plugin._hash_sources_and_tests_for_cache(
-        session, {str(target): target.read_text(encoding='utf-8')}, root, plugin_modules=plugin_modules
+        session,
+        {str(target): target.read_text(encoding='utf-8')},
+        root,
+        pythonpath=pythonpath,
+        plugin_modules=plugin_modules,
     )
     return session.source_hashes[str(target)]
 
@@ -274,6 +278,16 @@ class DescribeAProjectPluginThePluginManagerLoads:
         _write(tmp_path, {'tools/limits.py': 'LIMIT = 20\n'})
 
         assert _key_with_plugins(tmp_path, ()) == before
+
+    def it_keeps_the_key_when_a_plugin_installed_in_a_virtual_environment_under_the_rootdir_changes(
+        self, tmp_path: Path
+    ) -> None:
+        site_packages = tmp_path / '.venv' / 'lib' / 'site-packages'
+        _write(tmp_path, {**_PLUGIN_PROJECT, '.venv/pyvenv.cfg': '', '.venv/lib/site-packages/vplug.py': 'A = 1\n'})
+        before = _key_with_plugins(tmp_path, ('vplug',), (site_packages,))
+        _write(tmp_path, {'.venv/lib/site-packages/vplug.py': 'A = 2\n'})
+
+        assert _key_with_plugins(tmp_path, ('vplug',), (site_packages,)) == before
 
 
 def _keys_with_record(
@@ -484,10 +498,29 @@ class DescribeThePluginManagerModuleNames:
         config.pluginmanager = create_autospec(pytest.PytestPluginManager, instance=True)
         config.pluginmanager.list_plugin_distinfo.return_value = [
             (types.ModuleType('agelimits.plugin'), object()),
-            (object(), object()),
         ]
 
         assert plugin._entry_point_plugin_modules(config) == ['agelimits.plugin']
+
+    def it_returns_the_module_of_an_entry_point_that_names_an_object(self) -> None:
+        class AgePlugin:
+            pass
+
+        AgePlugin.__module__ = 'agelimits.classes'
+        config = create_autospec(pytest.Config, instance=True)
+        config.pluginmanager = create_autospec(pytest.PytestPluginManager, instance=True)
+        config.pluginmanager.list_plugin_distinfo.return_value = [(AgePlugin(), object())]
+
+        assert plugin._entry_point_plugin_modules(config) == ['agelimits.classes']
+
+    def it_leaves_out_the_entry_points_of_pytest_gremlins_itself(self) -> None:
+        config = create_autospec(pytest.Config, instance=True)
+        config.pluginmanager = create_autospec(pytest.PytestPluginManager, instance=True)
+        config.pluginmanager.list_plugin_distinfo.return_value = [
+            (types.ModuleType('pytest_gremlins.plugin'), object())
+        ]
+
+        assert plugin._entry_point_plugin_modules(config) == []
 
 
 @pytest.mark.medium

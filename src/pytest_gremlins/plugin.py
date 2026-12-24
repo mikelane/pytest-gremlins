@@ -42,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import tokenize
+import types
 from typing import (
     TYPE_CHECKING,
     Protocol,
@@ -1839,9 +1840,18 @@ def _plugin_manager_modules(gremlin_session: GremlinSession, config: pytest.Conf
 
 
 def _entry_point_plugin_modules(config: pytest.Config) -> list[str]:
-    """Return the module names of the ``pytest11`` entry-point plugins the plugin manager loaded."""
-    names = (getattr(plugin, '__name__', None) for plugin, _ in config.pluginmanager.list_plugin_distinfo())
-    return [name for name in names if isinstance(name, str)]
+    """Return the modules of the ``pytest11`` entry-point plugins the plugin manager loaded, other than ours.
+
+    An entry point may name an object in a module rather than the module, so an object gives its ``__module__``.
+    pytest-gremlins' own modules are left out, as the pre-scan record leaves them out.
+    """
+    names = (_module_name_of(plugin) for plugin, _ in config.pluginmanager.list_plugin_distinfo())
+    return [name for name in names if name is not None and name.partition('.')[0] != 'pytest_gremlins']
+
+
+def _module_name_of(plugin: object) -> str | None:
+    name = getattr(plugin, '__name__', None) if isinstance(plugin, types.ModuleType) else type(plugin).__module__
+    return name if isinstance(name, str) else None
 
 
 def _plugin_manager_module_names(
@@ -1854,13 +1864,13 @@ def _plugin_manager_module_names(
 
 
 def _plugin_module_files(rootdir: Path, plugin_modules: tuple[str, ...], memo: _KeyMemo) -> tuple[Path, ...]:
-    """Return the project files the plugin manager's module names resolve to, looked up as rootdir would."""
+    """Return the project files the plugin manager's module names resolve to, looked up as rootdir would.
+
+    A name that resolves into a virtual environment under rootdir is an installed package, keyed by nothing.
+    """
     importer = rootdir / '__plugin_manager__.py'
-    return tuple(
-        dict.fromkeys(
-            path for name in plugin_modules for path in _module_files(rootdir, importer, name.split('.'), 0, memo)
-        )
-    )
+    resolved = (path for name in plugin_modules for path in _module_files(rootdir, importer, name.split('.'), 0, memo))
+    return tuple(dict.fromkeys(path for path in resolved if _is_project_file(rootdir, path, memo)))
 
 
 def _widened_reach_digest(
