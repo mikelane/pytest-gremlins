@@ -115,6 +115,11 @@ change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results
   `NO_COLOR` and `FORCE_COLOR`. A project may set an `env` table in the manifest (for example `PYTEST_ADDOPTS`);
   it is applied after the drop, to every run including `regenerate`.
 
+- **Exit codes**: 0 means the command succeeded and, for `run` and `compare`, parity and the work checks held. 1 means a
+  score failed: parity, the work checks, or `regenerate` refusing to overwrite a readable reference. 2 means the
+  command could not run: a bad or missing file, a refused comparison, a filesystem error, or another scorer holding the
+  lock. 130 means Ctrl-C, after the run's process tree was ended.
+
 Run the scorer under whatever timing lock the machine uses (a file lock around `uv run python benchmarks/score.py
 run ...`); the scorer takes none itself. **The numbers compare only within one machine, one Python and one session.**
 The result file records the machine name, Python version and the 1-minute load average before each run.

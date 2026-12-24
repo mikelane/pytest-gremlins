@@ -793,3 +793,29 @@ class DescribeRunGremlinsTimeout:
         time.sleep(0.3)
 
         assert not self._is_running(pidfile)
+
+
+@pytest.mark.medium
+class DescribeUnexpectedFailures:
+    def _main_with_handler_raising(self, monkeypatch: pytest.MonkeyPatch, error: BaseException, tmp_path: Path) -> int:
+        def fail(_args: object) -> int:
+            raise error
+
+        monkeypatch.setattr(score, '_prepare_command', fail)
+        return score.main(['prepare', '--ref', 'HEAD', '--corpus', str(_corpus(tmp_path))])
+
+    def it_exits_two_with_a_message_when_the_filesystem_fails(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code = self._main_with_handler_raising(monkeypatch, FileNotFoundError(2, 'No such file', 'checkout'), tmp_path)
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert capsys.readouterr().err.strip() == "score.py: [Errno 2] No such file: 'checkout'"
+
+    def it_exits_130_with_a_one_line_message_on_ctrl_c(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code = self._main_with_handler_raising(monkeypatch, KeyboardInterrupt(), tmp_path)
+
+        assert code == score.EXIT_INTERRUPTED == 130
+        assert capsys.readouterr().err.strip() == 'score.py: interrupted'

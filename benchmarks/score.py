@@ -92,6 +92,7 @@ DROPPED_ENVIRONMENT_PREFIXES = ('PYTEST_', 'COVERAGE_', 'GREMLIN_', 'HYPOTHESIS_
 DROPPED_ENVIRONMENT_NAMES = frozenset({'ACTIVE_GREMLIN', 'PY_COLORS', 'NO_COLOR', 'FORCE_COLOR'})
 EXIT_FAILED = 1
 EXIT_CANNOT_RUN = 2
+EXIT_INTERRUPTED = 130
 
 
 def cache_root() -> Path:
@@ -605,9 +606,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         return int(args.handler(args))
-    except (ScorerError, EditError, ReferenceRejectedError) as error:
+    except (ScorerError, EditError, ReferenceRejectedError, OSError) as error:
         print(f'score.py: {error}', file=sys.stderr)
         return EXIT_CANNOT_RUN
+    except KeyboardInterrupt:
+        print('score.py: interrupted', file=sys.stderr)
+        return EXIT_INTERRUPTED
 
 
 if __name__ == '__main__':
