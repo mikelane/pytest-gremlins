@@ -1950,7 +1950,12 @@ def _module_files(rootdir: Path, importer: Path, module: list[str], level: int, 
             bases = [*_directories_to_rootdir(rootdir, importer.parent, memo), *memo.pythonpath]
         stems = [base.joinpath(*module) for base in bases]
         candidates = [candidate for stem in stems for candidate in (stem.with_suffix('.py'), stem / '__init__.py')]
-        memo.module_files[key] = tuple(candidate for candidate in candidates if _is_file(candidate))
+        parent_packages = [
+            base.joinpath(*module[:depth], '__init__.py') for base in bases for depth in range(1, len(module))
+        ]
+        memo.module_files[key] = tuple(
+            candidate for candidate in [*candidates, *parent_packages] if _is_file(candidate)
+        )
     return memo.module_files[key]
 
 

@@ -79,6 +79,16 @@ _DEPENDENCY_PATHS = [
         id='a constant assigned at module level',
     ),
     pytest.param(
+        {
+            'pkg/__init__.py': 'LIMIT = 30\n',
+            'pkg/a.py': "import sys\n\n\ndef over(x):\n    return x > sys.modules['pkg'].LIMIT\n",
+            'tests/test_a.py': _TEST_OVER,
+        },
+        'pkg/a.py',
+        {'pkg/__init__.py': 'LIMIT = 20\n'},
+        id='a package __init__.py that sets the value',
+    ),
+    pytest.param(
         {'pkg/__init__.py': '', 'pkg/b.py': _LIMIT_30, 'pkg/a.py': _OVER, 'tests/test_a.py': _TEST_OVER},
         'pkg/a.py',
         {'pkg/b.py': _LIMIT_20},
