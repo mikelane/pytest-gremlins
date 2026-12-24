@@ -86,7 +86,7 @@ name (see [Imported source files](#imported-source-files)).
 
 ### Imported source files
 
-<!-- cspell:ignore pyvenv -->
+<!-- cspell:ignore pyvenv fromlist importorskip -->
 
 A verdict also depends on the project code the mutated file and its tests import: a constant the mutated comparison
 reads, a function the test calls to build its input, a package `__init__.py` that sets a value. Since
@@ -111,15 +111,16 @@ ini `pythonpath`, `PYTHONPATH` or an editable install alike. For a finder-style 
 and others map a top-level name with a `sys.meta_path` finder), each finder the install added is asked where the
 top-level name lives. The lookup is the same with and without xdist, so a cache written by one is read by the other.
 
-`importlib.import_module` or `__import__` with a string literal resolves like an import. Two cases widen the key
-instead:
+`importlib.import_module` with a string literal resolves like an import, and so does `__import__` when the literal is
+its only argument. Two cases widen the key instead:
 
 - **A target no test reaches.** A target that no test file, `conftest.py` or helper reaches through static imports is
   loaded some way the walk cannot see, so it and what it imports are part of every gremlin's key. Every test file in
   the selected tests' test roots counts here, chosen by its name as for helpers, so a run of one test file reads the
   keys a full run wrote.
 - **An import the walk cannot name.** When a reached file calls `importlib.import_module` or `__import__` with a
-  computed or relative name, passes either function around or looks it up with `getattr`, or cannot be read or parsed,
+  computed or relative name, calls `__import__` with a fromlist or a level, passes either function around or looks it
+  up with `getattr`, or cannot be read or parsed,
   the key of every gremlin that reaches it covers every target and every project file the run reaches statically.
 
 Coverage data is deliberately not used: a branch that only the gremlin takes can import a module the unmutated run

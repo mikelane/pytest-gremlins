@@ -158,6 +158,9 @@ class DescribeImportsTheWalkCannotName:
                 'from importlib import import_module as load\nload("dep")\n', id='import_module under another name'
             ),
             pytest.param('def broken(:\n', id='a file that does not parse'),
+            pytest.param('__import__("dep", globals(), locals(), ["b"])\n', id='__import__ with a fromlist'),
+            pytest.param('__import__("dep", None, None, [], 1)\n', id='__import__ with a level'),
+            pytest.param('__import__("dep", fromlist=["b"])\n', id='__import__ with a keyword'),
         ],
     )
     def it_records_a_file_whose_imports_it_cannot_name(self, tmp_path: Path, source: str) -> None:
@@ -168,6 +171,7 @@ class DescribeImportsTheWalkCannotName:
         [
             pytest.param('import dep\n', id='a plain import'),
             pytest.param('import importlib\nimportlib.import_module("dep")\n', id='a literal name'),
+            pytest.param('import importlib\nimportlib.import_module("dep", "pkg")\n', id='a literal name and package'),
         ],
     )
     def it_does_not_record_a_file_whose_imports_it_names(self, tmp_path: Path, source: str) -> None:

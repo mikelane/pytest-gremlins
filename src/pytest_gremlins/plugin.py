@@ -2166,13 +2166,25 @@ def _names_an_import_function(node: ast.AST) -> bool:
 
 
 def _literal_absolute_module(call: ast.Call) -> str | None:
-    """Return the module a call names with one absolute string literal, or None when the name is not one."""
+    """Return the module a call names with one absolute string literal, or None when the name is not one.
+
+    ``__import__`` resolves only as a sole argument: a fromlist imports submodules and a level makes the name
+    relative, and the walk cannot name either.
+    """
     if not call.args or call.keywords:
+        return None
+    if _called_name(call) == '__import__' and len(call.args) > 1:
         return None
     first = call.args[0]
     if isinstance(first, ast.Constant) and isinstance(first.value, str) and first.value and first.value[0] != '.':
         return first.value
     return None
+
+
+def _called_name(call: ast.Call) -> str | None:
+    if isinstance(call.func, ast.Name):
+        return call.func.id
+    return call.func.attr if isinstance(call.func, ast.Attribute) else None
 
 
 def _import_statements(tree: ast.Module) -> collections.abc.Iterator[ast.Import | ast.ImportFrom]:
