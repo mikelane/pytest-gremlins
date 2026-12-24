@@ -35,17 +35,17 @@
     "commit": "5cfcfad6"
   },
   "best": {
-    "metric_value": 19.9,
-    "spread": 0.3,
+    "metric_value": 14.6,
+    "spread": 0.2,
     "constraint_values": {
       "parity": "PASS",
       "cold_median_s": 19.9,
       "cold_spread_s": 1.3
     },
-    "commit": "92fc8571",
-    "improvement_pct": 10.0
+    "commit": "4068a777",
+    "improvement_pct": 33.9
   },
-  "iteration": 1,
+  "iteration": 2,
   "budget": 20,
   "phase": "bold",
   "plateau_counter": 0,
@@ -72,6 +72,28 @@
         "tests/parallel/test_fork_server.py"
       ],
       "notes": "1.11x on both workloads. Two suite tests fail and must be resolved before landing: cache guard digests, test_crashed_pool_worker_not_cached."
+    },
+    {
+      "id": 2,
+      "hypothesis": "Submit the gremlins that were slowest on the previous run first",
+      "category": "parallelism",
+      "is_fork_point": false,
+      "result": "success",
+      "metric_before": 19.9,
+      "metric_after": 14.6,
+      "constraint_values": {
+        "parity": "PASS",
+        "cold_median_s": 19.9
+      },
+      "improvement_pct": 26.6,
+      "commit": "4068a777",
+      "files_changed": [
+        "src/pytest_gremlins/parallel/duration_hints.py",
+        "src/pytest_gremlins/plugin.py",
+        "tests/parallel/test_duration_hints.py",
+        "tests/integration/test_duration_hint_order.py"
+      ],
+      "notes": "Edit loop only; a cold run has no durations. Now bounded by 3.6 s of pre-scan and setup plus one 10.3 s gremlin."
     }
   ],
   "fork_points": []
