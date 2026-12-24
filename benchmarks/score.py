@@ -160,8 +160,8 @@ def load_reference_document(path: Path) -> ReferenceDocument:
     return parse_reference(_read_json(path), str(path))
 
 
-def _run(command: Sequence[str], cwd: Path | None = None) -> str:
-    completed = subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False)
+def _run(command: Sequence[str], cwd: Path | None = None, env: Mapping[str, str] | None = None) -> str:
+    completed = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, check=False)
     if completed.returncode != 0:
         raise ScorerError(f'{" ".join(command)} failed ({completed.returncode}):\n{completed.stdout}{completed.stderr}')
     return completed.stdout
@@ -201,6 +201,29 @@ def ensure_checkout(name: str, project: Project) -> Path:
     if head != project.commit:
         raise ScorerError(f'{name} checkout is at {head}, not the pinned {project.commit}')
     return checkout
+
+
+def install_environment(project: Project, base: Mapping[str, str]) -> dict[str, str]:
+    """Return ``base`` plus the version pin a project that takes its version from git needs to build.
+
+    The work tree has no ``.git``, so setuptools-scm and hatch-vcs cannot read a version and the build fails. The
+    manifest's tag is the version.
+    """
+    return {**base, 'SETUPTOOLS_SCM_PRETEND_VERSION': project.tag.removeprefix('v')}
+
+
+def keep_generated_files(work: Path, checkout: Path) -> None:
+    """Copy files the install generated in ``work`` (a ``_version.py``, say) into ``checkout``.
+
+    ``materialize`` replaces the work tree from the checkout before every run, which would delete them and break the
+    editable install. Files the checkout already has stay as pinned, and bytecode caches are not kept.
+    """
+    for path in work.rglob('*'):
+        relative = path.relative_to(work)
+        target = checkout / relative
+        if path.is_file() and '__pycache__' not in relative.parts and not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
 
 
 def materialize(checkout: Path, work: Path) -> None:
@@ -250,7 +273,8 @@ def ensure_environment(name: str, project: Project, gremlins_sha: str, python: s
     interpreter = venv / 'bin' / 'python'
     if not (venv / '.ready').is_file():
         shutil.rmtree(venv, ignore_errors=True)
-        materialize(ensure_checkout(name, project), work)
+        checkout = ensure_checkout(name, project)
+        materialize(checkout, work)
         _run([UV, 'venv', '--quiet', '--python', python, str(venv)])
         gremlins = f'pytest-gremlins @ git+file://{REPO_ROOT}@{gremlins_sha}'
         _run(
@@ -265,8 +289,10 @@ def ensure_environment(name: str, project: Project, gremlins_sha: str, python: s
                 str(work),
                 *project.requirements,
                 gremlins,
-            ]
+            ],
+            env=install_environment(project, os.environ),
         )
+        keep_generated_files(work, checkout)
         (venv / '.ready').write_text(gremlins_sha, encoding='utf-8')
     return interpreter, work
 
