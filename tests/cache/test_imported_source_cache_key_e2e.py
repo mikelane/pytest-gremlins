@@ -268,6 +268,16 @@ _LAYOUTS = [
 ]
 
 
+_TWO_TEST_ROOTS = {
+    'pyproject.toml': '[tool.pytest.ini_options]\npythonpath = ["."]\n',
+    'pkg/__init__.py': '',
+    'pkg/a.py': 'def over(x):\n    return x > 30\n',
+    'pkg/b.py': 'def under(x):\n    return x < 5\n',
+    'tests/test_a.py': 'from pkg.a import over\n\n\ndef test_not_over():\n    assert over(20) is False\n',
+    'itests/test_b.py': 'from pkg.b import under\n\n\ndef test_under():\n    assert under(1) and not under(5)\n',
+}
+
+
 @pytest.mark.medium
 class DescribeAnEditNoGremlinDependsOn:
     def it_serves_the_other_file_s_gremlins_from_the_cache(self, pytester_with_markers: pytest.Pytester) -> None:
@@ -291,6 +301,16 @@ class DescribeANarrowerTestSelection:
         narrow = run(pytester_with_markers, '--gremlin-targets=pkg', 'tests/test_a.py')
 
         assert (narrow.hits, narrow.misses) == (2, 2)
+
+    def it_serves_a_full_run_s_verdicts_when_another_test_root_is_left_out(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        write(pytester_with_markers, _TWO_TEST_ROOTS)
+        run(pytester_with_markers, '--gremlin-targets=pkg', 'tests', 'itests')
+
+        narrow = run(pytester_with_markers, '--gremlin-targets=pkg', 'tests')
+
+        assert narrow.hits == 2
 
     def it_leaves_the_full_run_s_cache_whole(self, pytester_with_markers: pytest.Pytester) -> None:
         write(pytester_with_markers, _FLAT_PROJECT)

@@ -1646,12 +1646,12 @@ def _hash_sources_and_tests_for_cache(
 def _record_the_reach_of_every_test_file_in_their_roots(
     rootdir: Path, test_files: list[str], test_file_patterns: tuple[str, ...], memo: _KeyMemo
 ) -> None:
-    """Walk every test file the selected tests' test roots hold by name, not just the selected ones (#1302).
+    """Walk every test file under rootdir by name, not just the selected ones (#1302).
 
     Which targets no test reaches, and the static reach a computed-name import widens a key to, then do not depend
-    on which tests a run selected, so a run of one test file reads the keys a full run wrote.
+    on which tests or test roots a run selected, so a run of one test root reads the keys a full run wrote.
     """
-    sweeps = sorted({_helper_sweep(rootdir, test_file) for test_file in test_files})
+    sweeps = sorted({*(_helper_sweep(rootdir, test_file) for test_file in test_files), *_sweeps_of_rootdir(rootdir)})
     swept = [
         path.relative_to(rootdir).as_posix()
         for sweep in sweeps
@@ -1948,6 +1948,34 @@ def _helper_modules(sweep: tuple[Path, bool], test_file_patterns: tuple[str, ...
     return memo.helpers_by_sweep[sweep]
 
 
+def _sweeps_of_rootdir(rootdir: Path) -> list[tuple[Path, bool]]:
+    """Return a sweep for rootdir's own files and one for each top-level directory a sweep does not skip.
+
+    A rootdir that is the filesystem root has no safe directory to sweep recursively, so only its own files are read.
+    """
+    if rootdir == rootdir.parent:
+        return [(rootdir, False)]
+    try:
+        directories = sorted(
+            entry for entry in rootdir.iterdir() if entry.is_dir() and not _is_skipped_directory(entry)
+        )
+    except OSError:
+        directories = []
+    return [(rootdir, False), *((directory, True) for directory in directories)]
+
+
+_SKIPPED_DIRECTORY_NAMES = frozenset({'__pycache__', 'site-packages', 'dist-packages', 'node_modules'})
+
+
+def _is_skipped_directory(directory: Path) -> bool:
+    """Whether a sweep skips ``directory``: a hidden one, a virtual environment, or one that holds installed code."""
+    return (
+        directory.name.startswith('.')
+        or directory.name in _SKIPPED_DIRECTORY_NAMES
+        or (directory / 'pyvenv.cfg').is_file()
+    )
+
+
 def _swept_test_files(sweep: tuple[Path, bool], test_file_patterns: tuple[str, ...], memo: _KeyMemo) -> list[Path]:
     """Return every test file in the swept directory by name, whether or not this run selected it (#1302)."""
     return [path for path in _swept_files(sweep, memo) if _is_test_file_name(path, test_file_patterns)]
@@ -1957,11 +1985,21 @@ def _swept_files(sweep: tuple[Path, bool], memo: _KeyMemo) -> tuple[Path, ...]:
     """Return every ``.py`` file in the swept directory outside ``__pycache__``, in sorted path order."""
     if sweep not in memo.files_by_sweep:
         directory, recursive = sweep
-        candidates = directory.rglob('*.py') if recursive else directory.glob('*.py')
+        candidates = _python_files_under(directory) if recursive else directory.glob('*.py')
         memo.files_by_sweep[sweep] = tuple(
             sorted(path for path in candidates if path.is_file() and '__pycache__' not in path.parts)
         )
     return memo.files_by_sweep[sweep]
+
+
+def _python_files_under(directory: Path) -> list[Path]:
+    """Return the ``.py`` files under ``directory``, not descending into a directory a sweep skips."""
+    found: list[Path] = []
+    for current, subdirectories, files in os.walk(directory):
+        here = Path(current)
+        subdirectories[:] = [name for name in subdirectories if not _is_skipped_directory(here / name)]
+        found.extend(here / name for name in files if name.endswith('.py'))
+    return found
 
 
 def _is_test_file_name(path: Path, test_file_patterns: tuple[str, ...]) -> bool:

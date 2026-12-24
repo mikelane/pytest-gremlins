@@ -221,6 +221,45 @@ def _test_hash(root: Path) -> str:
     return session.test_hashes['tests/test_x.py']
 
 
+def _key_of_a(root: Path) -> str:
+    targets = {str(root / 'pkg' / name): (root / 'pkg' / name).read_text(encoding='utf-8') for name in ('a.py', 'b.py')}
+    session = plugin.GremlinSession(enabled=True, cache_enabled=True)
+    session.test_node_ids = {'tests/test_a.py::t': ''}
+    plugin._hash_sources_and_tests_for_cache(session, targets, root)
+    return session.source_hashes[str(root / 'pkg' / 'a.py')]
+
+
+def _key_of_a_after_editing_b(root: Path, files: dict[str, str]) -> tuple[str, str]:
+    _write(root, {'pkg/__init__.py': '', 'pkg/a.py': 'A = 1\n', 'pkg/b.py': 'B = 1\n', **files})
+    before = _key_of_a(root)
+    _write(root, {'pkg/b.py': 'B = 2\n'})
+    return before, _key_of_a(root)
+
+
+@pytest.mark.medium
+class DescribeATestRootTheRunLeftOut:
+    def it_counts_a_target_its_test_files_import_as_reached(self, tmp_path: Path) -> None:
+        before, after = _key_of_a_after_editing_b(
+            tmp_path, {'tests/test_a.py': 'import pkg.a\n', 'itests/test_b.py': 'import pkg.b\n'}
+        )
+
+        assert before == after
+
+    @pytest.mark.parametrize(
+        'files',
+        [
+            pytest.param({'venv/pyvenv.cfg': '', 'venv/test_b.py': 'import pkg.b\n'}, id='a virtual environment'),
+            pytest.param({'.tox/test_b.py': 'import pkg.b\n'}, id='a hidden directory'),
+            pytest.param({'itests/node_modules/test_b.py': 'import pkg.b\n'}, id='a nested node_modules'),
+            pytest.param({'itests/env/pyvenv.cfg': '', 'itests/env/test_b.py': 'import pkg.b\n'}, id='a nested venv'),
+        ],
+    )
+    def it_does_not_count_a_test_file_in_a_skipped_directory(self, tmp_path: Path, files: dict[str, str]) -> None:
+        before, after = _key_of_a_after_editing_b(tmp_path, {'tests/test_a.py': 'import pkg.a\n', **files})
+
+        assert before != after
+
+
 @pytest.mark.medium
 class DescribeAReachedFileThatMoves:
     @pytest.mark.parametrize(

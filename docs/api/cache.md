@@ -119,9 +119,11 @@ argument. `from pkg import *` reaches the submodules that `pkg/__init__.py` name
 without `__all__` loads none. Two cases widen the key instead:
 
 - **A target no test reaches.** A target that no test file, `conftest.py` or helper reaches through static imports is
-  loaded some way the walk cannot see, so it and what it imports are part of every gremlin's key. Every test file in
-  the selected tests' test roots counts here, chosen by its name as for helpers, so a run of one test file reads the
-  keys a full run wrote.
+  loaded some way the walk cannot see, so it and what it imports are part of every gremlin's key. Every test file
+  under the rootdir counts here, chosen by its name as for helpers, so a run of one test file or one test root reads
+  the keys a full run wrote. The search skips hidden directories, virtual environments (a directory with a
+  `pyvenv.cfg`), `site-packages`, `dist-packages`, `node_modules` and `__pycache__`, and the helper sweep skips them
+  too.
 - **An import the walk cannot name.** When a reached file calls one of those functions with a computed or relative
   name, calls `__import__` with a fromlist or a level, passes one of the functions around or looks it up with
   `getattr`, star-imports a package whose `__all__` is not one literal list of strings (built, added to, extended or imported),
