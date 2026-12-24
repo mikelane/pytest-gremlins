@@ -233,6 +233,25 @@ def interpreter_version(interpreter: Path) -> str:
     return _run([str(interpreter), '-c', 'import platform; print(platform.python_version())']).strip()
 
 
+def filter_packages(freeze_output: str) -> tuple[str, ...]:
+    """Reduce ``uv pip freeze`` output to the third-party packages: no editable installs, no pytest-gremlins."""
+    packages: list[str] = []
+    for line in freeze_output.splitlines():
+        entry = line.strip()
+        if not entry or entry.startswith('-e '):
+            continue
+        written = re.split(r'[ =@<>~!;\[]', entry, maxsplit=1)[0]
+        name = written.lower().replace('_', '-')
+        if name != 'pytest-gremlins':
+            packages.append(f'{name}{entry[len(written) :]}')
+    return tuple(sorted(packages))
+
+
+def installed_packages(interpreter: Path) -> tuple[str, ...]:
+    """The packages installed in the venv, which is what a score file records next to its timings."""
+    return filter_packages(_run([UV, 'pip', 'freeze', '--python', str(interpreter)]))
+
+
 def project_environment(project: Project, base: Mapping[str, str]) -> dict[str, str]:
     """Return ``base`` without the variables that change a run, plus the manifest's optional ``env`` table.
 
@@ -409,9 +428,11 @@ def _run_command(args: argparse.Namespace) -> int:
     gremlins_args = tuple(args.gremlins_arg or DEFAULT_GREMLINS_ARGS)
     projects: dict[str, dict[str, tuple[RunRecord, ...]]] = {}
     python = ''
+    packages: dict[str, tuple[str, ...]] = {}
     for name, project in corpus.items():
         interpreter, work = ensure_environment(name, project, sha, args.python)
         python = interpreter_version(interpreter)
+        packages[name] = installed_packages(interpreter)
         projects[name] = score_project(
             name, project, interpreter, work, repeats=args.repeats, gremlins_args=gremlins_args
         )
@@ -425,7 +446,7 @@ def _run_command(args: argparse.Namespace) -> int:
         started_at=datetime.datetime.now(datetime.UTC).isoformat(timespec='seconds'),
         repeats=args.repeats,
         gremlins_args=gremlins_args,
-        corpus={name: Pin(p.url, p.tag, p.commit, p.edit) for name, p in corpus.items()},
+        corpus={name: Pin(p.url, p.tag, p.commit, p.edit, packages[name]) for name, p in corpus.items()},
         projects=projects,
     )
     out = args.out or RESULTS_DIR / f'score_{args.ref.replace("/", "-")}_{time.strftime("%Y%m%d-%H%M%S")}.json'

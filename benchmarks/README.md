@@ -92,8 +92,10 @@ change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results
   path, line, operator and description (the report has no column), not by raw id.
 - **Noise**: `compare` calls a change faster or slower only when the medians differ by more than the larger of the two
   runs' ranges (max minus min). It refuses files from another machine or Python unless `--allow-cross-machine` is
-  given. It always refuses files scored from a different project commit or a different edit, and fails when the
-  candidate lacks a project the baseline has. With fewer than three repeats on either side it gives no significance
+  given. It always refuses files scored from a different project commit, a different edit or different installed
+  packages (each score file records the venv's `uv pip freeze` without pytest-gremlins and the project itself, and the
+  refusal names the packages). It fails when the candidate lacks a project the baseline has, and when a cold run read
+  from a cache. With fewer than three repeats on either side it gives no significance
   verdict. `compare` recomputes parity from the stored verdicts, so editing a result file does not help.
 - **gremlins re-tested**: the report holds no count of child test executions and does not mark cached results, so the
   scorer reports the cache misses of the run's `Cache:` line instead: how many gremlins were sent to child test runs.

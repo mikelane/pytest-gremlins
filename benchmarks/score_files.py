@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TypeVar
 
-SCORE_SCHEMA = 2
+SCORE_SCHEMA = 3
 SCENARIOS = ('cold', 'edit_loop')
 _T = TypeVar('_T')
 
@@ -56,12 +56,13 @@ class Project:
 
 @dataclass(frozen=True)
 class Pin:
-    """What a score file records about the tree it scored: the commit and the edit."""
+    """What a score file records about what it scored: the commit, the edit and the installed packages."""
 
     url: str
     tag: str
     commit: str
     edit: Edit
+    packages: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -217,6 +218,7 @@ def _pin(value: object, where: str) -> Pin:
         tag=_text(obj, 'tag', where),
         commit=_text(obj, 'commit', where),
         edit=_edit(_member(obj, 'edit', where), f'{where}.edit'),
+        packages=_strings(obj, 'packages', where),
     )
 
 

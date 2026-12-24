@@ -229,6 +229,12 @@ def _pin_refusal(baseline: ScoreFile, candidate: ScoreFile) -> str | None:
             )
         if base.edit != cand.edit:
             return f'refusing to compare: {project} was scored with a different edit in each file'
+        if base.packages != cand.packages:
+            return (
+                f'refusing to compare: {project} ran on different installed packages; '
+                f'only in the baseline: {", ".join(sorted(set(base.packages) - set(cand.packages)))}; '
+                f'only in the candidate: {", ".join(sorted(set(cand.packages) - set(base.packages)))}'
+            )
     return None
 
 

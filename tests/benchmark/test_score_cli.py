@@ -78,7 +78,7 @@ def _result(path: Path, *, seconds: float = 10.0, verdicts: dict[str, str] | Non
         return {'runs': [run, run, run]}
 
     document = {
-        'schema': 2,
+        'schema': 3,
         'ref': 'main',
         'ref_sha': 'f' * 40,
         'node': node,
@@ -87,7 +87,7 @@ def _result(path: Path, *, seconds: float = 10.0, verdicts: dict[str, str] | Non
         'started_at': 'now',
         'repeats': 3,
         'gremlins_args': ['--gremlin-cache'],
-        'corpus': {'proj': {'url': 'u', 'tag': 'v1', 'commit': 'c', 'edit': EDIT}},
+        'corpus': {'proj': {'url': 'u', 'tag': 'v1', 'commit': 'c', 'edit': EDIT, 'packages': ['pytest==8.0.0']}},
         'projects': {'proj': {'scenarios': {'cold': runs(2), 'edit_loop': runs(1)}}},
     }
     path.write_text(json.dumps(document), encoding='utf-8')
@@ -217,6 +217,7 @@ class _FakeRuns:
         monkeypatch.setattr(score, 'ensure_environment', lambda *_a, **_k: (interpreter, tmp_path / 'work'))
         monkeypatch.setattr(score, 'ensure_checkout', lambda *_a, **_k: tmp_path / 'checkout')
         monkeypatch.setattr(score, 'interpreter_version', lambda _: '3.13.0')
+        monkeypatch.setattr(score, 'installed_packages', lambda _interpreter: ('pytest==8.0.0',))
         monkeypatch.setattr(score, 'materialize', self._materialize)
         monkeypatch.setattr(score, 'apply_manifest_edit', self._edit)
         monkeypatch.setattr(score, 'run_gremlins', self._run)
@@ -476,6 +477,22 @@ class DescribeCannotRunExitCodes:
 
         assert code == score.EXIT_CANNOT_RUN
         assert "missing field 'node'" in capsys.readouterr().err
+
+
+@pytest.mark.small
+class DescribeFilterPackages:
+    FREEZE = (
+        'attrs==24.1.0\n-e file:///work/proj\npytest==8.3.1\npytest-gremlins @ git+file:///repo@abc\nPluggy==1.5.0\n\n'
+    )
+
+    def it_drops_the_editable_project_and_pytest_gremlins_and_sorts_the_rest(self) -> None:
+        assert score.filter_packages(self.FREEZE) == ('attrs==24.1.0', 'pluggy==1.5.0', 'pytest==8.3.1')
+
+    def it_drops_pytest_gremlins_written_with_an_equals_pin(self) -> None:
+        assert score.filter_packages('pytest_gremlins==1.18.0\npytest==8\n') == ('pytest==8',)
+
+    def it_keeps_a_package_whose_name_only_starts_like_pytest_gremlins(self) -> None:
+        assert score.filter_packages('pytest-gremlins-extra==1\n') == ('pytest-gremlins-extra==1',)
 
 
 @pytest.mark.medium

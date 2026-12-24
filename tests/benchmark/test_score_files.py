@@ -29,7 +29,7 @@ PROJECT = {
 }
 RUN = {'seconds': 1.5, 'gremlins_tested': 2, 'cache_hits': 0, 'load_avg': 0.5, 'verdicts': {'a': 'zapped'}}
 SCORE = {
-    'schema': 2,
+    'schema': 3,
     'ref': 'main',
     'ref_sha': 'f' * 40,
     'node': 'box',
@@ -38,7 +38,7 @@ SCORE = {
     'started_at': 'now',
     'repeats': 1,
     'gremlins_args': ['--gremlin-cache'],
-    'corpus': {'proj': {'url': 'u', 'tag': 'v1', 'commit': 'c', 'edit': EDIT}},
+    'corpus': {'proj': {'url': 'u', 'tag': 'v1', 'commit': 'c', 'edit': EDIT, 'packages': ['pytest==8.0.0']}},
     'projects': {'proj': {'scenarios': {'cold': {'runs': [RUN]}, 'edit_loop': {'runs': [RUN]}}}},
 }
 
@@ -84,6 +84,7 @@ class DescribeParseScoreFile:
 
         assert score.node == 'box'
         assert score.corpus['proj'].edit.old == 'x'
+        assert score.corpus['proj'].packages == ('pytest==8.0.0',)
         assert score.projects['proj']['cold'][0].verdicts == {'a': 'zapped'}
 
     def it_names_a_missing_field(self) -> None:
@@ -94,7 +95,7 @@ class DescribeParseScoreFile:
 
     def it_rejects_another_schema_and_says_to_run_again(self) -> None:
         with pytest.raises(ScorerError, match='run the scorer again'):
-            parse_score_file({**SCORE, 'schema': 1}, 'a.json')
+            parse_score_file({**SCORE, 'schema': 2}, 'a.json')
 
     def it_rejects_a_scenario_without_runs(self) -> None:
         empty = {'proj': {'scenarios': {'cold': {'runs': []}, 'edit_loop': {'runs': [RUN]}}}}

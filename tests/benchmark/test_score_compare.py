@@ -38,7 +38,7 @@ REFERENCES = {
 
 
 EDIT = Edit('a.py', 'x', 'y', 'fixture edit')
-PIN = Pin('u', 'v1', 'c', EDIT)
+PIN = Pin('u', 'v1', 'c', EDIT, ('pytest==8.0.0', 'attrs==24.1.0'))
 
 
 def _runs(seconds: Sequence[float], tested: int, verdicts: dict[str, str] | None = None) -> tuple[RunRecord, ...]:
@@ -55,7 +55,7 @@ def _doc(
     edit_tested: int = 1,
 ) -> ScoreFile:
     return ScoreFile(
-        schema=2,
+        schema=3,
         ref='main',
         ref_sha='f' * 40,
         node=node,
@@ -241,6 +241,17 @@ class DescribeCorpusPins:
 
         assert comparison.refusal is not None
         assert 'edit' in comparison.refusal
+
+    def it_refuses_files_scored_with_different_installed_packages_and_names_them(self) -> None:
+        drifted = dataclasses.replace(PIN, packages=('pytest==8.3.1', 'attrs==24.1.0'))
+        other = dataclasses.replace(_doc(COLD, EDIT_SECONDS), corpus={'proj': drifted})
+
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), other, REFERENCES, allow_cross_machine=True)
+
+        assert comparison.refusal is not None
+        assert 'proj' in comparison.refusal
+        assert 'only in the baseline: pytest==8.0.0' in comparison.refusal
+        assert 'only in the candidate: pytest==8.3.1' in comparison.refusal
 
     def it_compares_files_from_the_same_pins(self) -> None:
         assert compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS), REFERENCES).refusal is None
