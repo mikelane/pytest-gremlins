@@ -428,8 +428,6 @@ def _compare_command(args: argparse.Namespace) -> int:
     if comparison.refusal is not None:
         print(comparison.refusal, file=sys.stderr)
         return EXIT_CANNOT_RUN
-    if baseline.gremlins_args != candidate.gremlins_args:
-        print(f'warning: gremlins arguments differ: {baseline.gremlins_args} vs {candidate.gremlins_args}')
     for row in comparison.rows:
         speedup = f'{row.speedup:.2f}x' if row.speedup is not None else 'no speedup reported'
         print(

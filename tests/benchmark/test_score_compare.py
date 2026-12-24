@@ -216,6 +216,39 @@ class DescribeFewRepeatsInAComparison:
 
 
 @pytest.mark.small
+class DescribeCorpusPins:
+    def it_refuses_files_scored_from_different_commits(self) -> None:
+        other = dataclasses.replace(_doc(COLD, EDIT_SECONDS), corpus={'proj': dataclasses.replace(PIN, commit='d')})
+
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), other, REFERENCES)
+
+        assert comparison.refusal is not None
+        assert 'proj' in comparison.refusal
+        assert 'commit' in comparison.refusal
+        assert comparison.rows == ()
+
+    def it_refuses_files_scored_with_different_edits(self) -> None:
+        changed = dataclasses.replace(EDIT, new='z')
+        other = dataclasses.replace(_doc(COLD, EDIT_SECONDS), corpus={'proj': dataclasses.replace(PIN, edit=changed)})
+
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), other, REFERENCES, allow_cross_machine=True)
+
+        assert comparison.refusal is not None
+        assert 'edit' in comparison.refusal
+
+    def it_compares_files_from_the_same_pins(self) -> None:
+        assert compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS), REFERENCES).refusal is None
+
+    def it_warns_but_compares_when_the_gremlins_arguments_differ(self) -> None:
+        other = dataclasses.replace(_doc(COLD, EDIT_SECONDS), gremlins_args=('--gremlin-workers=2',))
+
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), other, REFERENCES)
+
+        assert comparison.refusal is None
+        assert any('gremlins arguments differ' in note for note in comparison.notes)
+
+
+@pytest.mark.small
 class DescribeProjectCoverage:
     def it_fails_a_candidate_that_scored_nothing(self) -> None:
         empty = dataclasses.replace(_doc(COLD, EDIT_SECONDS), projects={})

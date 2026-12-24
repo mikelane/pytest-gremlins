@@ -219,6 +219,19 @@ def _refusal(baseline: ScoreFile, candidate: ScoreFile) -> str | None:
     return None
 
 
+def _pin_refusal(baseline: ScoreFile, candidate: ScoreFile) -> str | None:
+    for project in sorted(baseline.corpus.keys() & candidate.corpus.keys()):
+        base, cand = baseline.corpus[project], candidate.corpus[project]
+        if base.commit != cand.commit:
+            return (
+                f'refusing to compare: {project} was scored from commit {base.commit} in the baseline '
+                f'and {cand.commit} in the candidate'
+            )
+        if base.edit != cand.edit:
+            return f'refusing to compare: {project} was scored with a different edit in each file'
+    return None
+
+
 def _parity_problems(reference: ReferenceVerdicts, runs: Sequence[RunRecord]) -> list[str]:
     problems: list[str] = []
     for run in runs:
@@ -265,12 +278,16 @@ def compare_results(
     candidate or baseline fails parity reports no speedup. Files from different machines or Pythons are refused
     unless ``allow_cross_machine``.
     """
-    refusal = None if allow_cross_machine else _refusal(baseline, candidate)
+    refusal = _pin_refusal(baseline, candidate)
+    if refusal is None and not allow_cross_machine:
+        refusal = _refusal(baseline, candidate)
     if refusal is not None:
         return Comparison(refusal=refusal)
     rows: list[ComparisonRow] = []
     problems: list[str] = []
     findings, notes = _coverage_findings(baseline, candidate)
+    if baseline.gremlins_args != candidate.gremlins_args:
+        notes.append(f'gremlins arguments differ: {baseline.gremlins_args} vs {candidate.gremlins_args}')
     for project in sorted(baseline.projects.keys() & candidate.projects.keys()):
         findings.extend(_work_problems(candidate, project))
         for scenario in SCENARIOS:
