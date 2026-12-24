@@ -6,6 +6,7 @@ The slow parts (cloning, venvs, real pytest-gremlins runs) are replaced by a fak
 from __future__ import annotations
 
 import dataclasses
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -32,6 +33,11 @@ from benchmarks.score_files import (  # noqa: E402
 
 VERDICTS = {'a.py:1 comparison: < to <=': 'zapped', 'a.py:2 return: return value to None': 'survived'}
 EDIT = {'file': 'a.py', 'old': 'x', 'new': 'y', 'description': 'fixture edit'}
+
+
+@pytest.fixture(autouse=True)
+def _scorer_cache_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('PYTEST_GREMLINS_SCORER_CACHE', str(tmp_path / 'scorer-cache'))
 
 
 def _project(env: dict[str, str] | None = None) -> Project:
@@ -819,3 +825,57 @@ class DescribeUnexpectedFailures:
 
         assert code == score.EXIT_INTERRUPTED == 130
         assert capsys.readouterr().err.strip() == 'score.py: interrupted'
+
+
+@pytest.mark.medium
+class DescribeExclusiveUse:
+    def it_refuses_a_second_holder_at_once_and_names_the_lock(self) -> None:
+        with (
+            score.exclusive_use('proj', _project(), 'f' * 40, '3.13'),
+            pytest.raises(score.ScorerError, match=r'another scorer holds .*\.lock'),
+            score.exclusive_use('proj', _project(), 'f' * 40, '3.13'),
+        ):
+            pass
+
+    def it_can_be_taken_again_once_released(self) -> None:
+        with score.exclusive_use('proj', _project(), 'f' * 40, '3.13'):
+            pass
+
+        with score.exclusive_use('proj', _project(), 'f' * 40, '3.13'):
+            pass
+
+    def it_does_not_block_another_environment(self) -> None:
+        with (
+            score.exclusive_use('proj', _project(), 'f' * 40, '3.13'),
+            score.exclusive_use('proj', _project(), 'e' * 40, '3.13'),
+        ):
+            pass
+
+    @pytest.mark.parametrize('command', ['prepare', 'run', 'regenerate'])
+    def it_makes_every_command_that_uses_a_work_tree_exit_two_while_another_scorer_holds_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        argv = [
+            command,
+            '--ref',
+            'HEAD',
+            '--corpus',
+            str(_corpus(tmp_path)),
+            '--reference-dir',
+            str(_reference_dir(tmp_path)),
+        ]
+
+        with score.exclusive_use('proj', _project(), 'f' * 40, '3.13'):
+            code = score.main(argv)
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert 'another scorer holds' in capsys.readouterr().err
+
+    def it_leaves_no_stale_lock_when_the_holder_dies(self, tmp_path: Path) -> None:
+        with score.exclusive_use('proj', _project(), 'f' * 40, '3.13'):
+            pass
+        lock_file = next((tmp_path / 'scorer-cache' / 'locks').iterdir())
+
+        with lock_file.open('a', encoding='utf-8') as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)

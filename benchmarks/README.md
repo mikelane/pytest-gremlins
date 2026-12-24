@@ -115,6 +115,11 @@ change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results
   `NO_COLOR` and `FORCE_COLOR`. A project may set an `env` table in the manifest (for example `PYTEST_ADDOPTS`);
   it is applied after the drop, to every run including `regenerate`.
 
+- **Lock**: `prepare`, `run` and `regenerate` hold an exclusive `flock` on `<cache>/locks/<environment>.lock` while they
+  use that environment's venv and work tree, where `<cache>` is `~/.cache/pytest-gremlins-scorer` unless
+  `PYTEST_GREMLINS_SCORER_CACHE` says otherwise. If another scorer holds it, the command exits 2 at once and names the
+  lock; it never waits, because a wait would overlap the other scorer's timed runs. The OS releases the lock when the
+  process ends, so a kill leaves nothing stale.
 - **Exit codes**: 0 means the command succeeded and, for `run` and `compare`, parity and the work checks held. 1 means a
   score failed: parity, the work checks, or `regenerate` refusing to overwrite a readable reference. 2 means the
   command could not run: a bad or missing file, a refused comparison, a filesystem error, or another scorer holding the

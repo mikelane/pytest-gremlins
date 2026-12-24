@@ -29,11 +29,14 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import (
+    Generator,
     Mapping,
     Sequence,
 )
+import contextlib
 import dataclasses
 import datetime
+import fcntl
 import hashlib
 import json
 import os
@@ -188,6 +191,30 @@ def environment_tag(name: str, project: Project, gremlins_sha: str, python: str)
     built_from = json.dumps([project.commit, list(project.requirements)])
     digest = hashlib.sha256(built_from.encode('utf-8')).hexdigest()[:8]
     return f'{gremlins_sha[:12]}-py{python}-{name}-{digest}'
+
+
+@contextlib.contextmanager
+def exclusive_use(name: str, project: Project, gremlins_sha: str, python: str) -> Generator[None]:
+    """Hold the venv and work tree of one environment for this process, or fail at once if another has them.
+
+    Two scorers sharing a cache folder would otherwise rebuild or delete the work tree under each other's timing.
+    The lock is ``flock`` on a file, so the OS releases it when the process ends, however it ends. It never waits,
+    because a wait would overlap the other scorer's timed runs with this one's.
+
+    Raises:
+        ScorerError: When another process holds the environment.
+    """
+    lock_file = cache_root() / 'locks' / f'{environment_tag(name, project, gremlins_sha, python)}.lock'
+    lock_file.parent.mkdir(parents=True, exist_ok=True)
+    with lock_file.open('a', encoding='utf-8') as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ScorerError(
+                f'another scorer holds {lock_file}; wait for it to finish, because two scorers sharing a work tree '
+                f"would corrupt each other's timing"
+            ) from error
+        yield
 
 
 def ensure_environment(name: str, project: Project, gremlins_sha: str, python: str) -> tuple[Path, Path]:
@@ -419,12 +446,13 @@ def _run_command(args: argparse.Namespace) -> int:
     python = ''
     packages: dict[str, tuple[str, ...]] = {}
     for name, project in corpus.items():
-        interpreter, work = ensure_environment(name, project, sha, args.python)
-        python = interpreter_version(interpreter)
-        packages[name] = installed_packages(interpreter)
-        projects[name] = score_project(
-            name, project, interpreter, work, repeats=args.repeats, gremlins_args=gremlins_args
-        )
+        with exclusive_use(name, project, sha, args.python):
+            interpreter, work = ensure_environment(name, project, sha, args.python)
+            python = interpreter_version(interpreter)
+            packages[name] = installed_packages(interpreter)
+            projects[name] = score_project(
+                name, project, interpreter, work, repeats=args.repeats, gremlins_args=gremlins_args
+            )
     score = ScoreFile(
         schema=SCORE_SCHEMA,
         ref=args.ref,
@@ -484,7 +512,8 @@ def _compare_command(args: argparse.Namespace) -> int:
 def _prepare_command(args: argparse.Namespace) -> int:
     sha = resolve_ref(args.ref)
     for name, project in _selected(load_corpus(args.corpus), args.project).items():
-        ensure_environment(name, project, sha, args.python)
+        with exclusive_use(name, project, sha, args.python):
+            ensure_environment(name, project, sha, args.python)
         print(f'{name}: ready for {sha[:12]}')
     return 0
 
@@ -523,37 +552,45 @@ def _reference_document(
     }
 
 
+def _regenerate_project(name: str, project: Project, sha: str, baseline_name: str, args: argparse.Namespace) -> int:
+    interpreter, work = ensure_environment(name, project, sha, args.python)
+    checkout = ensure_checkout(name, project)
+    scenarios = {
+        'cold': build_reference(_reference_runs(interpreter, work, project, checkout, edited=False)),
+        'edit_loop': build_reference(_reference_runs(interpreter, work, project, checkout, edited=True)),
+    }
+    target = args.reference_dir / f'{name}.json'
+    fresh = _reference_document(name, project, baseline_name, scenarios)
+    if target.is_file():
+        old = load_reference_document(target)
+        differences = [
+            f'{scenario}: {line}'
+            for scenario in SCENARIOS
+            for line in check_parity(old.scenarios[scenario], scenarios[scenario].verdicts).problems()
+        ]
+        moved = pin_problem(name, old, project)
+        if moved is not None:
+            print(f'{name}: the pin changed: {moved}')
+        print(f'{name}: {len(differences)} per-gremlin differences from the checked-in reference')
+        for line in differences:
+            print(f'  {line}')
+        if not args.force:
+            print(f'refusing to overwrite {target} without --force', file=sys.stderr)
+            return EXIT_FAILED
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(fresh, indent=1, sort_keys=True) + '\n', encoding='utf-8')
+    print(f'wrote {target}')
+    return 0
+
+
 def _regenerate_command(args: argparse.Namespace) -> int:
     sha = resolve_ref(args.ref)
     baseline_name = describe_commit(sha)
     for name, project in _selected(load_corpus(args.corpus), args.project).items():
-        interpreter, work = ensure_environment(name, project, sha, args.python)
-        checkout = ensure_checkout(name, project)
-        scenarios = {
-            'cold': build_reference(_reference_runs(interpreter, work, project, checkout, edited=False)),
-            'edit_loop': build_reference(_reference_runs(interpreter, work, project, checkout, edited=True)),
-        }
-        target = args.reference_dir / f'{name}.json'
-        fresh = _reference_document(name, project, baseline_name, scenarios)
-        if target.is_file():
-            old = load_reference_document(target)
-            differences = [
-                f'{scenario}: {line}'
-                for scenario in SCENARIOS
-                for line in check_parity(old.scenarios[scenario], scenarios[scenario].verdicts).problems()
-            ]
-            moved = pin_problem(name, old, project)
-            if moved is not None:
-                print(f'{name}: the pin changed: {moved}')
-            print(f'{name}: {len(differences)} per-gremlin differences from the checked-in reference')
-            for line in differences:
-                print(f'  {line}')
-            if not args.force:
-                print(f'refusing to overwrite {target} without --force', file=sys.stderr)
-                return EXIT_FAILED
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(fresh, indent=1, sort_keys=True) + '\n', encoding='utf-8')
-        print(f'wrote {target}')
+        with exclusive_use(name, project, sha, args.python):
+            code = _regenerate_project(name, project, sha, baseline_name, args)
+        if code != 0:
+            return code
     return 0
 
 
