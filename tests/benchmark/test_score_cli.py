@@ -7,8 +7,12 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 from pathlib import Path
+import signal
 import sys
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -639,13 +643,13 @@ class DescribeProjectEnvironment:
     def it_refuses_a_cached_run_whose_output_has_no_cache_line(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        def fake_subprocess_run(_command: list[str], **_rest: object) -> SimpleNamespace:
+        def fake_run_bounded(_command: list[str], **_rest: object) -> SimpleNamespace:
             report = tmp_path / score.REPORT_PATH
             report.parent.mkdir(parents=True, exist_ok=True)
             report.write_text(json.dumps({'results': []}), encoding='utf-8')
-            return SimpleNamespace(returncode=0, stdout='no cache line here')
+            return SimpleNamespace(returncode=0, stdout=b'no cache line here')
 
-        monkeypatch.setattr(score.subprocess, 'run', fake_subprocess_run)
+        monkeypatch.setattr(score.process_tree, 'run_bounded', fake_run_bounded)
 
         with pytest.raises(score.ScorerError, match='no "Cache:" line'):
             score.run_gremlins(Path('python'), tmp_path, _project(), ['--gremlin-cache'])
@@ -653,28 +657,74 @@ class DescribeProjectEnvironment:
     def it_counts_every_gremlin_as_tested_for_an_uncached_run(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        def fake_subprocess_run(_command: list[str], **_rest: object) -> SimpleNamespace:
+        def fake_run_bounded(_command: list[str], **_rest: object) -> SimpleNamespace:
             report = tmp_path / score.REPORT_PATH
             report.parent.mkdir(parents=True, exist_ok=True)
             report.write_text(json.dumps({'results': []}), encoding='utf-8')
-            return SimpleNamespace(returncode=0, stdout='')
+            return SimpleNamespace(returncode=0, stdout=b'')
 
-        monkeypatch.setattr(score.subprocess, 'run', fake_subprocess_run)
+        monkeypatch.setattr(score.process_tree, 'run_bounded', fake_run_bounded)
 
         assert score.run_gremlins(Path('python'), tmp_path, _project(), []).gremlins_tested == 0
 
     def it_reaches_the_gremlins_subprocess(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         seen: dict[str, object] = {}
 
-        def fake_subprocess_run(_command: list[str], *, env: dict[str, str], **_rest: object) -> SimpleNamespace:
+        def fake_run_bounded(_command: list[str], *, env: dict[str, str], **_rest: object) -> SimpleNamespace:
             seen.update(env)
             report = tmp_path / score.REPORT_PATH
             report.parent.mkdir(parents=True, exist_ok=True)
             report.write_text(json.dumps({'results': []}), encoding='utf-8')
-            return SimpleNamespace(returncode=0, stdout='')
+            return SimpleNamespace(returncode=0, stdout=b'')
 
-        monkeypatch.setattr(score.subprocess, 'run', fake_subprocess_run)
+        monkeypatch.setattr(score.process_tree, 'run_bounded', fake_run_bounded)
 
         score.run_gremlins(Path('python'), tmp_path, _project({'MARK': 'seen'}), [])
 
         assert seen['MARK'] == 'seen'
+
+
+@pytest.mark.medium
+class DescribeRunGremlinsTimeout:
+    """A run that outlasts its limit, or is interrupted, must not leave its process tree running."""
+
+    @staticmethod
+    def _tree_script(tmp_path: Path) -> tuple[Path, Path]:
+        pidfile = tmp_path / 'grandchild.pid'
+        fake = tmp_path / 'python'
+        fake.write_text(f'#!/bin/sh\nsleep 60 &\necho $! > {pidfile}\nsleep 60\n', encoding='utf-8')
+        fake.chmod(0o755)
+        return fake, pidfile
+
+    @staticmethod
+    def _is_running(pidfile: Path) -> bool:
+        pid = int(pidfile.read_text(encoding='utf-8').strip())
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        os.kill(pid, signal.SIGKILL)
+        return True
+
+    def it_ends_the_whole_process_tree_on_a_timeout(self, tmp_path: Path) -> None:
+        fake, pidfile = self._tree_script(tmp_path)
+
+        with pytest.raises(score.ScorerError, match='exceeded'):
+            score.run_gremlins(fake, tmp_path, dataclasses.replace(_project(), timeout_seconds=1), [])
+        time.sleep(0.3)
+
+        assert not self._is_running(pidfile)
+
+    def it_ends_the_whole_process_tree_when_the_run_is_interrupted(self, tmp_path: Path) -> None:
+        fake, pidfile = self._tree_script(tmp_path)
+        interrupt = threading.Timer(1.0, lambda: os.kill(os.getpid(), signal.SIGINT))
+        interrupt.start()
+
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                score.run_gremlins(fake, tmp_path, dataclasses.replace(_project(), timeout_seconds=30), [])
+        finally:
+            interrupt.cancel()
+        time.sleep(0.3)
+
+        assert not self._is_running(pidfile)

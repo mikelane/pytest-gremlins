@@ -47,6 +47,7 @@ import time
 import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from pytest_gremlins import process_tree
 from benchmarks.score_core import (
     EditError,
     ReferenceRejectedError,
@@ -288,27 +289,25 @@ def run_gremlins(interpreter: Path, work: Path, project: Project, gremlins_args:
     load = os.getloadavg()[0]
     started = time.monotonic()
     try:
-        completed = subprocess.run(
+        completed = process_tree.run_bounded(
             command,
-            cwd=work,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=project.timeout_seconds,
+            cwd=str(work),
             env=project_environment(project, os.environ),
+            timeout=project.timeout_seconds,
         )
     except subprocess.TimeoutExpired as error:
-        raise ScorerError(f'run exceeded {project.timeout_seconds}s') from error
+        raise ScorerError(f'run exceeded {project.timeout_seconds}s; its process tree was ended') from error
+    stdout = completed.stdout.decode('utf-8', errors='replace')
     seconds = time.monotonic() - started
     if not report_file.is_file():
-        raise ScorerError(f'pytest-gremlins wrote no report (exit {completed.returncode}):\n{completed.stdout[-2000:]}')
+        raise ScorerError(f'pytest-gremlins wrote no report (exit {completed.returncode}):\n{stdout[-2000:]}')
     report = as_object(_read_json(report_file), str(report_file))
     verdicts = verdicts_from_report(report, work)
-    cache = CACHE_SUMMARY.search(completed.stdout)
+    cache = CACHE_SUMMARY.search(stdout)
     if cache is None and '--gremlin-cache' in gremlins_args:
         raise ScorerError(
             f'--gremlin-cache is set but the run printed no "Cache:" line, so what was re-tested is unknown:\n'
-            f'{completed.stdout[-2000:]}'
+            f'{stdout[-2000:]}'
         )
     return RunRecord(
         seconds=seconds,
