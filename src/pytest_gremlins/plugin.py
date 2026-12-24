@@ -2027,6 +2027,7 @@ class _KeyMemo:
     pythonpath: tuple[Path, ...] = ()
     import_finders: tuple[object, ...] = ()
     finder_locations: dict[str, tuple[Path, ...]] = field(default_factory=dict)
+    names_a_finder_failed_on: set[str] = field(default_factory=set)
     helpers_by_sweep: dict[tuple[Path, bool], tuple[Path, ...]] = field(default_factory=dict)
     files_by_sweep: dict[tuple[Path, bool], tuple[Path, ...]] = field(default_factory=dict)
     helper_reach_by_sweep: dict[tuple[Path, bool], frozenset[Path]] = field(default_factory=dict)
@@ -2464,10 +2465,13 @@ def _imported_files(rootdir: Path, importer: Path, module: list[str], level: int
     """Resolve an import like ``_module_files``, noting each absolute name with the files every importer resolved.
 
     Importers in different directories can resolve one name to different files, or to none; only a file every one of
-    them resolved is known not to be an alternative for any of them (#1302).
+    them resolved is known not to be an alternative for any of them (#1302). An import an editable install's finder
+    raised on may load any file, so its importer is left to the pre-scan's record like one that changes the import path.
     """
     found = _module_files(rootdir, importer, module, level, memo)
     if module and not level:
+        if module[0] in memo.names_a_finder_failed_on:
+            memo.files_changing_the_import_path.add(importer)
         name = tuple(module)
         resolved = frozenset(found)
         known = memo.files_every_importer_resolved.get(name)
@@ -2777,26 +2781,28 @@ def _finder_candidates(rootdir: Path, module: list[str], memo: _KeyMemo) -> list
 def _finder_locations(rootdir: Path, top_level: str, memo: _KeyMemo) -> tuple[Path, ...]:
     """Return the package directories or module file under rootdir an editable install's finder gives ``top_level``.
 
-    Each finder is asked once per name, the way the import system asks it. A finder that raises answers nothing.
+    Each finder is asked once per name, the way the import system asks it. A finder that raises answers nothing, and
+    the name is noted in ``memo.names_a_finder_failed_on``.
     """
     if top_level not in memo.finder_locations:
         locations: list[Path] = []
         for finder in memo.import_finders:
-            locations.extend(_spec_locations(_find_spec(finder, top_level)))
+            try:
+                locations.extend(_spec_locations(_find_spec(finder, top_level)))
+            except Exception:  # A third-party finder may fail any way; the record then decides.
+                memo.names_a_finder_failed_on.add(top_level)
         memo.finder_locations[top_level] = tuple(
             dict.fromkeys(location for location in locations if location.is_relative_to(rootdir))
         )
     return memo.finder_locations[top_level]
 
 
-def _find_spec(finder: object, name: str) -> importlib.machinery.ModuleSpec | None:
+def _find_spec(finder: object, top_level: str) -> importlib.machinery.ModuleSpec | None:
+    """Ask ``finder`` about a top-level name as the import system does: the name, no parent path, no target."""
     find_spec = getattr(finder, 'find_spec', None)
     if find_spec is None:
         return None
-    try:
-        spec = find_spec(name, None)
-    except Exception:  # A third-party finder may fail any way; the key then ignores that finder.
-        return None
+    spec = find_spec(top_level, None, None)
     return spec if isinstance(spec, importlib.machinery.ModuleSpec) else None
 
 

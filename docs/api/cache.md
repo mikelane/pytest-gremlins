@@ -111,8 +111,11 @@ An absolute import is looked up from rootdir, from each directory between the im
 ini `pythonpath`, `PYTHONPATH` or an editable install alike. For a finder-style editable install (setuptools, hatchling
 and others map a top-level name with a `sys.meta_path` finder), each finder the install added is asked where the
 top-level name lives, and its submodules are looked up in the directory the finder names, even when that directory has
-another name (a setuptools `package-dir` such as `{"pkg" = "lib"}`). The lookup is the same with and without xdist,
-so a cache written by one is read by the other.
+another name (a setuptools `package-dir` such as `{"pkg" = "lib"}`). A finder is asked the way the import system asks
+it, with the name, no parent path and no target. When it raises, the file whose import asked counts as one that may
+change where imports resolve (see below): with a pre-scan, every file of that name under the rootdir is in every key;
+without one, its gremlins are not cached. The lookup is the same with and without xdist, so a cache written by one is
+read by the other.
 
 The walk cannot see a `sys.path` entry that a test file or `conftest.py` adds while it runs
 (`sys.path.insert(0, "scripts")`, then `import limits`). So each coverage pre-scan process records, when its session
@@ -174,13 +177,13 @@ Coverage data is deliberately not used: a branch that only the gremlin takes can
 never loads. For the same reason the pre-scan's record only adds files to a key; the static walk still decides the
 rest.
 
-**A run without a pre-scan.** When an `api.run` plan names the tests of every gremlin, no pre-scan runs and so
-there is no record; the keys come from the static walk alone. A gremlin is then not cached (nothing is read or written
-for it) when the files its tests or its target reach include one that may change where imports resolve: one that
-touches `sys.path` (also through an alias of `sys` or `from sys import path`), `site.addsitedir` or
-`monkeypatch.syspath_prepend`. A reach that holds an import the walk cannot name counts every file the run reaches
-statically. Plugin modules named by `-p` or `PYTEST_PLUGINS`, and project entry-point plugins, are in every key
-in every run, with or without a pre-scan.
+**A run without a pre-scan.** When an `api.run` plan names the tests of every gremlin, no pre-scan runs and so there is
+no record; the keys come from the static walk alone. A gremlin is then not cached (nothing is read or written for it)
+when the files its tests or its target reach include one that may change where imports resolve: one that touches
+`sys.path` (also through an alias of `sys` or `from sys import path`), `site.addsitedir` or
+`monkeypatch.syspath_prepend`, or that imports a name an editable install's finder raised on. A reach that holds an
+import the walk cannot name counts every file the run reaches statically. Plugin modules named by `-p` or
+`PYTEST_PLUGINS`, and project entry-point plugins, are in every key in every run, with or without a pre-scan.
 
 **When nothing is cached.** If the pre-scan ran but a process left no readable record (it timed out, could not start,
 crashed, or a shard failed), no gremlin result is read from or written to the cache in that run, and the run says so

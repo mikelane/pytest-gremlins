@@ -326,6 +326,16 @@ def _keys_with_record(
     return session.source_hashes[str(target)], session.test_hashes['tests/test_a.py']
 
 
+def _keys_with_record_and_finders(root: Path, finders: tuple[object, ...]) -> tuple[str, str]:
+    target = root / 'pkg' / 'a.py'
+    session = plugin.GremlinSession(enabled=True, cache_enabled=True)
+    session.test_node_ids = {'tests/test_a.py::t': ''}
+    plugin._hash_sources_and_tests_for_cache(
+        session, {str(target): target.read_text(encoding='utf-8')}, root, recorded_modules={}, import_finders=finders
+    )
+    return session.source_hashes[str(target)], session.test_hashes['tests/test_a.py']
+
+
 def _keys_with_limits_loaded_from(root: Path, where: Path, digest: str) -> tuple[str, str]:
     _write(root, _SYS_PATH_PROJECT)
     limits = where / 'limits.py'
@@ -911,6 +921,17 @@ class _BrokenFinder:
         raise RuntimeError(fullname)
 
 
+class _ThreeArgumentFinder:
+    """A finder whose ``find_spec`` takes the target too, with no defaults, as the import system calls it."""
+
+    def __init__(self, name: str, directory: Path) -> None:
+        self._name = name
+        self._directory = directory
+
+    def find_spec(self, fullname: str, _path: object, _target: object) -> ModuleSpec | None:
+        return PathFinder.find_spec(fullname, [str(self._directory)]) if fullname == self._name else None
+
+
 @pytest.mark.medium
 class DescribeAnEditableInstallFinder:
     @pytest.mark.parametrize(
@@ -955,13 +976,45 @@ class DescribeAnEditableInstallFinder:
 
         assert _target_key(tmp_path, 'lib/core.py', finder) != before
 
-    def it_ignores_a_finder_that_raises(self, tmp_path: Path) -> None:
-        _write(tmp_path, {'tests/test_x.py': 'import b\n'})
-        memo = plugin._KeyMemo(import_finders=(_BrokenFinder(),))
+    def it_asks_a_finder_with_the_arguments_the_import_system_passes(self, tmp_path: Path) -> None:
+        _write(tmp_path, {'src/b.py': '', 'tests/test_x.py': 'import b\n'})
+        memo = plugin._KeyMemo(import_finders=(_ThreeArgumentFinder('b', tmp_path / 'src'),))
 
         found = plugin._project_reach(tmp_path, [tmp_path / 'tests' / 'test_x.py'], memo)
 
-        assert found == {tmp_path / 'tests' / 'test_x.py'}
+        assert tmp_path / 'src' / 'b.py' in found
+
+    def it_leaves_an_import_a_finder_raises_on_to_the_pre_scan_record(self, tmp_path: Path) -> None:
+        _write(tmp_path, {'tests/test_x.py': 'import b\n'})
+        memo = plugin._KeyMemo(import_finders=(_BrokenFinder(),))
+
+        plugin._project_reach(tmp_path, [tmp_path / 'tests' / 'test_x.py'], memo)
+
+        assert memo.files_changing_the_import_path == {tmp_path / 'tests' / 'test_x.py'}
+
+    def it_caches_no_gremlin_whose_tests_import_a_name_a_finder_raised_on_without_a_pre_scan(
+        self, tmp_path: Path
+    ) -> None:
+        _write(
+            tmp_path, {'pkg/__init__.py': '', 'pkg/a.py': 'A = 1\n', 'tests/test_a.py': 'import b\n\nimport pkg.a\n'}
+        )
+        target = tmp_path / 'pkg' / 'a.py'
+        session = plugin.GremlinSession(enabled=True, cache_enabled=True)
+        session.test_node_ids = {'tests/test_a.py::t': ''}
+
+        plugin._hash_sources_and_tests_for_cache(
+            session, {str(target): 'A = 1\n'}, tmp_path, import_finders=(_BrokenFinder(),)
+        )
+
+        assert session.test_hashes == {}
+
+    def it_changes_the_key_when_a_file_a_raising_finder_could_load_changes(self, tmp_path: Path) -> None:
+        _write(tmp_path, {'pkg/__init__.py': '', 'pkg/a.py': 'A = 1\n', 'lib/b.py': 'B = 1\n'})
+        _write(tmp_path, {'tests/test_a.py': 'import b\n\nfrom pkg.a import A\n'})
+        before = _keys_with_record_and_finders(tmp_path, (_BrokenFinder(),))
+        _write(tmp_path, {'lib/b.py': 'B = 22\n'})
+
+        assert _keys_with_record_and_finders(tmp_path, (_BrokenFinder(),)) != before
 
     def it_ignores_a_place_outside_rootdir(self, tmp_path: Path) -> None:
         _write(tmp_path, {'outside/b.py': '', 'root/tests/test_x.py': 'import b\n'})
