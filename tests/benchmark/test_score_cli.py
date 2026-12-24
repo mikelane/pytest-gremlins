@@ -320,6 +320,32 @@ class DescribeRegenerateCommand:
         assert written['tag'] == 'v1'
         assert 'commit' not in written
 
+    def it_replaces_a_reference_made_for_another_tag_with_force_and_says_the_pin_changed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        reference_dir = _reference_dir(tmp_path, tag='v0')
+
+        code = score.main(
+            ['regenerate', '--force', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(reference_dir)]
+        )
+
+        written = json.loads((reference_dir / 'proj.json').read_text(encoding='utf-8'))
+        assert code == 0
+        assert written['tag'] == 'v1'
+        assert 'the proj reference was made for v0; the manifest pins v1' in capsys.readouterr().out
+
+    def it_still_refuses_a_stale_reference_without_force(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        reference_dir = _reference_dir(tmp_path, tag='v0')
+
+        code = score.main(['regenerate', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(reference_dir)])
+
+        assert code == score.EXIT_FAILED
+        assert 'the manifest pins v1' in capsys.readouterr().out
+
     def it_writes_a_new_reference_without_force_when_none_exists(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

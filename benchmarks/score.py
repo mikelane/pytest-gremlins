@@ -475,6 +475,9 @@ def _regenerate_command(args: argparse.Namespace) -> int:
                 for scenario in SCENARIOS
                 for line in check_parity(old.scenarios[scenario], scenarios[scenario].verdicts).problems()
             ]
+            moved = pin_problem(name, old, project)
+            if moved is not None:
+                print(f'{name}: the pin changed: {moved}')
             print(f'{name}: {len(differences)} per-gremlin differences from the checked-in reference')
             for line in differences:
                 print(f'  {line}')
