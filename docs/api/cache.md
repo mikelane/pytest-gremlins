@@ -99,10 +99,11 @@ static imports, followed transitively, from:
 - the helper modules the test-root sweep above finds, whether or not anything imports them.
 
 A project file is a `.py` file under the rootdir that is not in a virtual environment (a directory holding
-`pyvenv.cfg`), `site-packages`, `dist-packages` or `__pycache__`. It counts whether or not it is a target, so editing a
-module outside `--gremlin-targets` re-runs the gremlins that depend on it. Importing `pkg.sub.mod` also reaches
-`pkg/__init__.py` and `pkg/sub/__init__.py`. When a name could resolve to several files, all of them count. Deleting or
-renaming a reached file changes the key too, and so does making it unreadable.
+`pyvenv.cfg`), `site-packages`, `dist-packages` or `__pycache__`, or a `.py` file the coverage pre-scan loaded from
+outside the standard library, `site-packages`, `dist-packages` and pytest-gremlins itself (see below). It counts
+whether or not it is a target, so editing a module outside `--gremlin-targets` re-runs the gremlins that depend on it.
+Importing `pkg.sub.mod` also reaches `pkg/__init__.py` and `pkg/sub/__init__.py`. When a name could resolve to several
+files, all of them count. Deleting or renaming a reached file changes the key too, and so does making it unreadable.
 
 An absolute import is looked up from rootdir, from each directory between the importing file and rootdir, from each ini
 `pythonpath` entry, and from every `sys.path` entry under the rootdir when pytest was configured. That last set holds
@@ -112,6 +113,15 @@ and others map a top-level name with a `sys.meta_path` finder), each finder the 
 top-level name lives, and its submodules are looked up in the directory the finder names, even when that directory has
 another name (a setuptools `package-dir` such as `{"pkg" = "lib"}`). The lookup is the same with and without xdist,
 so a cache written by one is read by the other.
+
+The walk cannot see a `sys.path` entry that a test file or `conftest.py` adds while it runs
+(`sys.path.insert(0, "scripts")`, then `import limits`). So each coverage pre-scan process records, when its session
+ends, the name and file of every project module in `sys.modules`, and the keys are computed after the pre-scan from
+that record. An absolute import of a recorded name, or of a name inside a recorded package, also reaches the file that
+name was loaded from, and that file's own imports are followed in turn, wherever it lives. With a sharded pre-scan
+(`--gremlin-prescan-workers`) the records of all shards are combined, and a name loaded from different files in
+different shards reaches all of them. A recorded file that no walk reaches is part of every gremlin's key, with what it
+imports. That costs extra cache misses, never a stale verdict, and only in projects that load files no walk names.
 
 `importlib.import_module`, `pytest.importorskip` and `runpy.run_module` with a string literal resolve like an import
 (`run_module` on a package also reaches its `__main__.py`), and so does `__import__` when the literal is its only
@@ -134,7 +144,14 @@ without `__all__` loads none. Two cases widen the key instead:
   the run reaches statically.
 
 Coverage data is deliberately not used: a branch that only the gremlin takes can import a module the unmutated run
-never loads.
+never loads. For the same reason the pre-scan's record only adds files to a key; the static walk still decides the
+rest.
+
+**When nothing is cached.** If the pre-scan ran but a process left no readable record (it timed out, could not start,
+crashed, or a shard failed), no gremlin result is read from or written to the cache in that run, and the run says so
+on stderr:
+`the coverage pre-scan left no record of the modules it loaded, so no gremlin result is read from or written to the
+cache in this run.`
 
 **Limits.** The key does not cover:
 
@@ -147,7 +164,10 @@ never loads.
 - a module named only in a string given to `mock.patch`, `monkeypatch.setattr` or `pkgutil.resolve_name`, which
   imports it at run time without an import statement,
 - a package's `__all__` that another module sets (`pkg.__all__ = [...]`) or that the package's `__init__.py` takes
-  from its own star import of a module whose `__all__` lists `"__all__"`.
+  from its own star import of a module whose `__all__` lists `"__all__"`,
+- a module a test removes from `sys.modules` before its pre-scan session ends, which the record does not see,
+- a module that only a child process loads (a test that starts `python -c ...` or a subprocess pool), since the
+  record lists the pre-scan process's own modules.
 
 Each key covers whole files, not the functions a gremlin reaches, so editing any function of a reached module re-runs
 every gremlin that reaches it. Finer keys are not implemented.

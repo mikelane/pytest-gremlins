@@ -459,3 +459,70 @@ class DescribeASrcLayoutThroughAnEditableInstall:
         warm = run(pytester_with_markers, '--gremlin-targets=src/pkg/a.py', '-n', '2')
 
         assert (warm.hits, warm.misses) == (cold.misses, 0)
+
+
+_TEST_INSERTING_SCRIPTS = (
+    'import pathlib\nimport sys\n\nsys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "scripts"))\n\n'
+    'from limits import LIMIT\n\nfrom pkg.a import over\n\n\n'
+    'def test_not_over():\n    assert over(20, LIMIT) is False\n'
+)
+_CONFTEST_INSERTING_LIBS = (
+    'import pathlib\nimport sys\n\nroot = pathlib.Path(__file__).parents[2]\n'
+    'sys.path.insert(0, str(root / "libs"))\nsys.path.insert(0, str(root))\n'
+)
+_TEST_IMPORTING_LIMITS = (
+    'from limits import LIMIT\n\nfrom pkg.a import over\n\n\n'
+    'def test_not_over():\n    assert over(20, LIMIT) is False\n'
+)
+_PATH_ENTRY_PROJECTS = [
+    pytest.param(
+        {
+            'pyproject.toml': '[tool.pytest.ini_options]\npythonpath = ["."]\n',
+            'pkg/__init__.py': '',
+            'pkg/a.py': 'def over(x, limit):\n    return x > limit\n',
+            'scripts/limits.py': 'LIMIT = 30\n',
+            'tests/test_a.py': _TEST_INSERTING_SCRIPTS,
+        },
+        {'scripts/limits.py': 'LIMIT = 20\n'},
+        id='a test file that inserts a sys.path entry',
+    ),
+    pytest.param(
+        {
+            'pyproject.toml': '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n',
+            'pkg/__init__.py': '',
+            'pkg/a.py': 'def over(x, limit):\n    return x > limit\n',
+            'libs/limits.py': 'LIMIT = 30\n',
+            'tests/sub/conftest.py': _CONFTEST_INSERTING_LIBS,
+            'tests/sub/test_a.py': _TEST_IMPORTING_LIMITS,
+        },
+        {'libs/limits.py': 'LIMIT = 20\n'},
+        id='a nested conftest that inserts a sys.path entry',
+    ),
+]
+_PRESCAN_MODES = [
+    pytest.param((), id='a serial pre-scan'),
+    pytest.param(('--gremlin-prescan-workers=2',), id='a sharded pre-scan'),
+    pytest.param(('-n', '2'), id='an xdist session'),
+]
+
+
+@pytest.mark.medium
+class DescribeAModuleATestPutsOnTheImportPath:
+    @pytest.mark.parametrize('mode', _PRESCAN_MODES)
+    @pytest.mark.parametrize(('files', 'edit'), _PATH_ENTRY_PROJECTS)
+    def it_reports_the_verdicts_of_a_run_without_the_cache(
+        self,
+        pytester_with_markers: pytest.Pytester,
+        files: dict[str, str],
+        edit: dict[str, str],
+        mode: tuple[str, ...],
+    ) -> None:
+        write(pytester_with_markers, files)
+        cold = run(pytester_with_markers, '--gremlin-targets=pkg', *mode)
+        write(pytester_with_markers, edit)
+
+        warm = run(pytester_with_markers, '--gremlin-targets=pkg', *mode)
+        uncached = run(pytester_with_markers, '--gremlin-targets=pkg', *mode, cache=False)
+
+        assert cold.verdicts != uncached.verdicts
+        assert warm.verdicts == uncached.verdicts

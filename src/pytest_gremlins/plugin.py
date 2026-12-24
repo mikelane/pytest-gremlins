@@ -14,6 +14,7 @@ from concurrent.futures import (
     FIRST_COMPLETED,
     wait,
 )
+import contextlib
 from dataclasses import (
     dataclass,
     field,
@@ -93,7 +94,12 @@ from pytest_gremlins.coverage import (
     TestSelector,
 )
 from pytest_gremlins.coverage.context_plugin import GremlinContextPlugin
+from pytest_gremlins.coverage.module_record import (
+    RECORD_DIR_OPTION,
+    read_module_records,
+)
 from pytest_gremlins.coverage.nodeid_markers import strip_marker_suffix
+from pytest_gremlins.coverage.prescan_shards import split_into_shards
 from pytest_gremlins.coverage.sharded_prescan import run_sharded_prescan
 from pytest_gremlins.gremlins_options import addopts_without_gremlins
 from pytest_gremlins.instrumentation import origin_finder
@@ -211,6 +217,7 @@ if TYPE_CHECKING:
     )
     from collections.abc import Set as AbstractSet
     from concurrent.futures import Future
+    from contextlib import AbstractContextManager
 
     import coverage
 
@@ -324,6 +331,21 @@ class GateOutcome:
     emphasized: bool = False
 
 
+@dataclass(frozen=True)
+class _CacheKeyInputs:
+    """What the incremental cache's keys are computed from, kept until the coverage pre-scan has run (#1302).
+
+    See :func:`_hash_sources_and_tests_for_cache` for what each field means.
+    """
+
+    source_files: dict[str, str]
+    rootdir: Path
+    test_file_patterns: tuple[str, ...] = DEFAULT_TEST_FILE_PATTERNS
+    pythonpath: tuple[Path, ...] = ()
+    import_finders: tuple[object, ...] = ()
+    plugin_modules: tuple[str, ...] = ()
+
+
 @dataclass
 class GremlinSession:
     """Session state for mutation testing.
@@ -346,6 +368,7 @@ class GremlinSession:
         cache: The incremental cache instance (if caching is enabled).
         source_hashes: Content hashes for source files.
         test_hashes: Content hashes for test files, keyed by the file part of their normalized node ids.
+        cache_key_inputs: What the cache keys are computed from once the coverage pre-scan has run.
         cache_hits: Number of cache hits in this session.
         cache_misses: Number of cache misses in this session.
         parallel_enabled: Whether parallel execution is enabled.
@@ -425,6 +448,7 @@ class GremlinSession:
     cache: IncrementalCache | None = None
     source_hashes: dict[str, str] = field(default_factory=dict)
     test_hashes: dict[str, str] = field(default_factory=dict)
+    cache_key_inputs: _CacheKeyInputs | None = None
     cache_hits: int = 0
     cache_misses: int = 0
     parallel_enabled: bool = False
@@ -1575,15 +1599,7 @@ def pytest_collection_finish(session: pytest.Session) -> None:
         tests = [(item.path, node_id) for item, node_id in zip(session.items, normalized_node_ids, strict=True)]
         _reject_node_ids_gremlin_runs_cannot_resolve(tests, rootdir)
 
-    _hash_sources_and_tests_for_cache(
-        gremlin_session,
-        source_files,
-        rootdir,
-        _test_file_patterns(gremlin_session, session.config),
-        _pythonpath_entries(gremlin_session, session.config),
-        import_finders=_editable_install_finders(gremlin_session, session.config),
-        plugin_modules=_plugin_manager_modules(gremlin_session, session.config),
-    )
+    gremlin_session.cache_key_inputs = _cache_key_inputs(gremlin_session, session.config, source_files, rootdir)
 
     if gremlin_session.xdist_active and not session.items:
         logger.debug(
@@ -1603,6 +1619,61 @@ def _reject_node_ids_gremlin_runs_cannot_resolve(tests: Sequence[tuple[Path, str
     unresolved = node_ids_that_do_not_resolve(rootdir, tests)
     if tests and len(unresolved) == len(tests):
         raise pytest.UsageError(node_id_mismatch_message(unresolved, rootdir))
+
+
+def _cache_key_inputs(
+    gremlin_session: GremlinSession, config: pytest.Config, source_files: dict[str, str], rootdir: Path
+) -> _CacheKeyInputs | None:
+    """Gather at collection what the cache keys need, so they can be computed once the pre-scan has run."""
+    if not gremlin_session.cache_enabled:
+        return None
+    return _CacheKeyInputs(
+        source_files=source_files,
+        rootdir=rootdir,
+        test_file_patterns=_test_file_patterns(gremlin_session, config),
+        pythonpath=_pythonpath_entries(gremlin_session, config),
+        import_finders=_editable_install_finders(gremlin_session, config),
+        plugin_modules=_plugin_manager_modules(gremlin_session, config),
+    )
+
+
+def _key_the_cache(gremlin_session: GremlinSession, recorded_modules: Mapping[str, frozenset[str]] | None) -> None:
+    """Hash every source and test file for the cache keys, with the modules the pre-scan recorded, then prune.
+
+    Nothing reads the hashes or prunes before this runs, so no key is computed without the record (#1302).
+    """
+    inputs = gremlin_session.cache_key_inputs
+    if inputs is None:
+        return
+    _hash_sources_and_tests_for_cache(
+        gremlin_session,
+        inputs.source_files,
+        inputs.rootdir,
+        inputs.test_file_patterns,
+        inputs.pythonpath,
+        import_finders=inputs.import_finders,
+        plugin_modules=inputs.plugin_modules,
+        recorded_modules=_recorded_paths(inputs.rootdir, recorded_modules or {}),
+    )
+    _prune_stale_cache_rows(gremlin_session)
+
+
+def _recorded_paths(rootdir: Path, recorded_modules: Mapping[str, frozenset[str]]) -> dict[str, frozenset[Path]]:
+    """Return the recorded files as the walk spells them: through ``rootdir`` when they are under it."""
+    real_rootdir = Path(os.path.realpath(rootdir))
+
+    def as_walked(file: str) -> Path:
+        real = Path(os.path.realpath(file))
+        return rootdir / real.relative_to(real_rootdir) if real.is_relative_to(real_rootdir) else real
+
+    return {name: frozenset(as_walked(file) for file in files) for name, files in recorded_modules.items()}
+
+
+def _report_an_uncacheable_run() -> None:
+    _report_diagnostic(
+        'pytest-gremlins: the coverage pre-scan left no record of the modules it loaded, so no gremlin result is '
+        'read from or written to the cache in this run.'
+    )
 
 
 def _hash_sources_and_tests_for_cache(
@@ -1650,7 +1721,6 @@ def _hash_sources_and_tests_for_cache(
             hasher, rootdir, test_file, test_file_patterns, memo
         )
     _hash_sources_with_their_reach(gremlin_session, source_files, rootdir, hasher, memo)
-    _prune_stale_cache_rows(gremlin_session)
 
 
 def _record_the_reach_of_every_test_file_in_their_roots(
@@ -3506,9 +3576,15 @@ def _collect_coverage_then_run_gremlins(
         stopped after the pre-scan, so no gremlin ran.
     """
     config = session.config
-    if not gremlin_session.skip_coverage_prescan:
-        _collect_coverage(gremlin_session, rootdir)
+    if gremlin_session.skip_coverage_prescan:
+        _key_the_cache(gremlin_session, None)
+    else:
+        recorded_modules = _collect_coverage(gremlin_session, rootdir)
         _reload_pytest_cov_data(config)
+        if recorded_modules is None and gremlin_session.cache_key_inputs is not None:
+            _report_an_uncacheable_run()
+        else:
+            _key_the_cache(gremlin_session, recorded_modules)
 
     if _maybe_short_circuit_for_explain(gremlin_session):
         return False
@@ -3632,15 +3708,7 @@ def _rebuild_state_from_xdist_workers(
     if source_files:
         _reject_argument_files_gremlin_runs_cannot_read(session.config, rootdir)
         _reject_node_ids_gremlin_runs_cannot_resolve(_xdist_tests_by_claimed_file(normalized, rootdir), rootdir)
-    _hash_sources_and_tests_for_cache(
-        gremlin_session,
-        source_files,
-        rootdir,
-        _test_file_patterns(gremlin_session, session.config),
-        _pythonpath_entries(gremlin_session, session.config),
-        import_finders=_editable_install_finders(gremlin_session, session.config),
-        plugin_modules=_plugin_manager_modules(gremlin_session, session.config),
-    )
+    gremlin_session.cache_key_inputs = _cache_key_inputs(gremlin_session, session.config, source_files, rootdir)
     logger.debug('pytest_sessionfinish: xdist Phase 2 discovered %d source files', len(source_files))
     _generate_gremlins(gremlin_session, source_files, rootdir)
     logger.debug('pytest_sessionfinish: xdist Phase 2 generated %d gremlins', len(gremlin_session.gremlins))
@@ -3901,6 +3969,7 @@ def _run_prescan_reporting_problems(
     gremlin_session: GremlinSession,
     *,
     coverage_include: list[str] | None,
+    record_dir: Path | None = None,
 ) -> dict[str, dict[str, list[int]]]:
     """Run the coverage pre-scan, warning (with the right cause) when it yields nothing."""
     prescan_timeout = _prescan_timeout(gremlin_session)
@@ -3918,6 +3987,7 @@ def _run_prescan_reporting_problems(
             timeout=prescan_timeout,
             prescan_workers=gremlin_session.prescan_workers,
             session_basetemp=gremlin_session.basetemp,
+            record_dir=record_dir,
         )
     except CoveragePrescanTimeoutError as timeout_error:
         _warn_prescan_timeout(timeout_error.seconds, gremlin_session.coverage_attempt_timeout)
@@ -3930,7 +4000,7 @@ def _run_prescan_reporting_problems(
     return coverage_data
 
 
-def _collect_coverage(gremlin_session: GremlinSession, rootdir: Path) -> None:
+def _collect_coverage(gremlin_session: GremlinSession, rootdir: Path) -> dict[str, frozenset[str]] | None:
     """Collect coverage data by running tests with coverage.py.
 
     Runs the test suite with coverage collection using dynamic contexts to
@@ -3939,6 +4009,10 @@ def _collect_coverage(gremlin_session: GremlinSession, rootdir: Path) -> None:
     Args:
         gremlin_session: The current gremlin session.
         rootdir: Root directory of the project.
+
+    Returns:
+        Each project module name the pre-scan processes loaded, with the files it came from, or None when a
+        process left no readable record (see :mod:`pytest_gremlins.coverage.module_record`).
     """
     collector = CoverageCollector()
     gremlin_session.coverage_collector = collector
@@ -3951,12 +4025,21 @@ def _collect_coverage(gremlin_session: GremlinSession, rootdir: Path) -> None:
 
     coverage_include = sorted({str(Path(gremlin.file_path).resolve()) for gremlin in gremlin_session.gremlins})
 
-    coverage_data = _run_prescan_reporting_problems(
-        relative_node_ids,
-        rootdir,
-        gremlin_session,
-        coverage_include=coverage_include or None,
-    )
+    with _module_record_directory(gremlin_session) as record_dir:
+        coverage_data = _run_prescan_reporting_problems(
+            relative_node_ids,
+            rootdir,
+            gremlin_session,
+            coverage_include=coverage_include or None,
+            record_dir=None if record_dir is None else Path(record_dir),
+        )
+        recorded_modules = (
+            None
+            if record_dir is None
+            else read_module_records(
+                record_dir, _prescan_process_count(relative_node_ids, gremlin_session.prescan_workers)
+            )
+        )
 
     gremlin_paths_map: dict[str, str] = {}
     for gremlin in gremlin_session.gremlins:
@@ -3983,6 +4066,21 @@ def _collect_coverage(gremlin_session: GremlinSession, rootdir: Path) -> None:
 
     gremlin_session.test_selector = TestSelector(collector.coverage_map)
     gremlin_session.prioritized_selector = PrioritizedSelector(collector.coverage_map)
+    return recorded_modules
+
+
+def _module_record_directory(gremlin_session: GremlinSession) -> AbstractContextManager[str | None]:
+    """A temporary directory for the pre-scan's module record when the cache needs one, else no directory."""
+    if gremlin_session.cache_key_inputs is None:
+        return contextlib.nullcontext()
+    return tempfile.TemporaryDirectory(prefix='pytest_gremlins_modules_', ignore_cleanup_errors=True)
+
+
+def _prescan_process_count(node_ids: list[str], prescan_workers: int) -> int:
+    """Return how many pre-scan processes run, each leaving one module record."""
+    if prescan_workers > DEFAULT_PRESCAN_WORKERS:
+        return len(split_into_shards(node_ids, prescan_workers))
+    return 1
 
 
 def _populate_coverage_from_line_bits(
@@ -4777,6 +4875,7 @@ def _run_tests_with_coverage(
     timeout: int = DEFAULT_COVERAGE_TIMEOUT_SECONDS,
     prescan_workers: int = DEFAULT_PRESCAN_WORKERS,
     session_basetemp: Path | None = None,
+    record_dir: Path | None = None,
 ) -> dict[str, dict[str, list[int]]]:
     """Run all tests with coverage collection using dynamic contexts.
 
@@ -4827,6 +4926,7 @@ def _run_tests_with_coverage(
             is combined; if any shard fails the result is empty, never a partial map (issue #527).
         session_basetemp: The session's absolute ``--basetemp``, if any. A sharded pre-scan runs shard ``i`` in
             ``<session_basetemp>/<i>``, so a shard's ``tmp_path`` is as short as the serial pre-scan's.
+        record_dir: A directory where each pre-scan process records the project modules it loaded (#1302).
 
     Returns:
         Dict mapping test names to their coverage data (file path -> lines).
@@ -4875,6 +4975,7 @@ def _run_tests_with_coverage(
         '-q',
         *rerun_options,
         *xdist_loader_options,
+        *([f'{RECORD_DIR_OPTION}={record_dir}'] if record_dir is not None else []),
     ]
 
     try:
