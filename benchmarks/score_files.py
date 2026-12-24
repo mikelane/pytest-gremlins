@@ -100,9 +100,6 @@ class ReferenceDocument:
 
     project: str
     tag: str
-    generated_from: str
-    configuration: str
-    runs: int
     edit: Edit
     scenarios: dict[str, ReferenceVerdicts]
 
@@ -275,9 +272,6 @@ def parse_reference(document: object, where: str) -> ReferenceDocument:
     return ReferenceDocument(
         project=_text(obj, 'project', where),
         tag=_text(obj, 'tag', where),
-        generated_from=_text(obj, 'generated_from', where) if 'generated_from' in obj else '',
-        configuration=_text(obj, 'configuration', where) if 'configuration' in obj else '',
-        runs=_whole(obj, 'runs', where) if 'runs' in obj else 0,
         edit=_edit(_member(obj, 'edit', where), f'{where}.edit'),
         scenarios=parsed,
     )

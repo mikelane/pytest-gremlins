@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-_BENCHMARKS = str(Path(__file__).parents[2] / 'benchmarks')
+_BENCHMARKS = str(Path(__file__).parents[2])  # the folder that holds the benchmarks package
 if _BENCHMARKS not in sys.path:
     sys.path.insert(0, _BENCHMARKS)
 
@@ -78,6 +78,7 @@ class DescribeBuildReference:
         reference = build_reference(runs, max_unstable_fraction=0.5)
 
         assert reference.unstable == ('b',)
+        assert reference.verdicts == {'a': 'zapped'}
 
     def it_rejects_a_project_with_more_than_two_percent_unstable_gremlins(self) -> None:
         stable = {f'g{n}': 'zapped' for n in range(97)}

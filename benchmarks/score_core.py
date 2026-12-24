@@ -1,6 +1,7 @@
 """Pure logic of the speed scorer (#1109): verdict keys, reference building and verdict parity.
 
-Nothing here touches the filesystem, the network or a subprocess, so every rule is unit-tested on inline data.
+Nothing here reads a data file, the network or a subprocess, so every rule is unit-tested on inline data. The one
+import from outside the package is ``scripts/check_verdict_change.py``, loaded by path on first use.
 ``benchmarks/score.py`` is the command-line shell around it.
 
 Gremlins are keyed by (path relative to the project, line, operator, description), plus an occurrence number when
@@ -15,9 +16,9 @@ from collections.abc import (
     Sequence,
 )
 from dataclasses import dataclass
-import statistics
 import importlib.util
 from pathlib import Path
+import statistics
 import sys
 from types import ModuleType
 

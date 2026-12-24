@@ -22,7 +22,7 @@ Test executions: the pytest-gremlins report does not count child test executions
 came from the cache. The scorer reports ``gremlins_tested`` instead, the cache misses printed in the run's
 ``Cache:`` line: how many gremlins were actually sent to child test runs.
 
-Exit codes: 0 ok, 1 parity or work check failed, 2 the scorer could not run.
+Exit codes: 0 ok, 1 parity or work check failed, 2 the scorer could not run, 130 interrupted.
 """
 
 from __future__ import annotations
@@ -50,7 +50,6 @@ import time
 import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pytest_gremlins import process_tree
 from benchmarks.score_core import (
     EditError,
     ReferenceRejectedError,
@@ -77,6 +76,7 @@ from benchmarks.score_files import (
     parse_reference,
     parse_score_file,
 )
+from pytest_gremlins import process_tree
 
 BENCHMARKS = Path(__file__).resolve().parent
 REPO_ROOT = BENCHMARKS.parent
@@ -93,6 +93,7 @@ UV = shutil.which('uv') or 'uv'
 GIT = shutil.which('git') or 'git'
 DROPPED_ENVIRONMENT_PREFIXES = ('PYTEST_', 'COVERAGE_', 'GREMLIN_', 'HYPOTHESIS_', 'PYTHON')
 DROPPED_ENVIRONMENT_NAMES = frozenset({'ACTIVE_GREMLIN', 'PY_COLORS', 'NO_COLOR', 'FORCE_COLOR'})
+OUTPUT_TAIL_CHARACTERS = 2000
 EXIT_FAILED = 1
 EXIT_CANNOT_RUN = 2
 EXIT_INTERRUPTED = 130
@@ -310,6 +311,14 @@ def _changes_a_run(name: str) -> bool:
     return name in DROPPED_ENVIRONMENT_NAMES or name.startswith(DROPPED_ENVIRONMENT_PREFIXES)
 
 
+def _output_tail(stdout: bytes | None, stderr: bytes | None) -> str:
+    """The end of both streams of a failed run, labelled, for an error message."""
+    return '\n'.join(
+        f'{label}:\n{(stream or b"").decode("utf-8", errors="replace")[-OUTPUT_TAIL_CHARACTERS:].rstrip() or "(empty)"}'
+        for label, stream in (('stdout', stdout), ('stderr', stderr))
+    )
+
+
 def run_gremlins(interpreter: Path, work: Path, project: Project, gremlins_args: Sequence[str]) -> RunRecord:
     """Run pytest-gremlins once in ``work`` and return its timing, cache evidence and verdicts.
 
@@ -333,18 +342,24 @@ def run_gremlins(interpreter: Path, work: Path, project: Project, gremlins_args:
             timeout=project.timeout_seconds,
         )
     except subprocess.TimeoutExpired as error:
-        raise ScorerError(f'run exceeded {project.timeout_seconds}s; its process tree was ended') from error
+        raise ScorerError(
+            f'the run in {work} exceeded {project.timeout_seconds}s; its process tree was ended\n'
+            f'{_output_tail(error.stdout, error.stderr)}'
+        ) from error
     stdout = completed.stdout.decode('utf-8', errors='replace')
     seconds = time.monotonic() - started
     if not report_file.is_file():
-        raise ScorerError(f'pytest-gremlins wrote no report (exit {completed.returncode}):\n{stdout[-2000:]}')
+        raise ScorerError(
+            f'the run in {work} wrote no report (exit {completed.returncode})\n'
+            f'{_output_tail(completed.stdout, completed.stderr)}'
+        )
     report = as_object(_read_json(report_file), str(report_file))
     verdicts = verdicts_from_report(report, work)
     cache = CACHE_SUMMARY.search(stdout)
     if cache is None and '--gremlin-cache' in gremlins_args:
         raise ScorerError(
-            f'--gremlin-cache is set but the run printed no "Cache:" line, so what was re-tested is unknown:\n'
-            f'{stdout[-2000:]}'
+            f'--gremlin-cache is set but the run in {work} printed no "Cache:" line, so what was re-tested is '
+            f'unknown (exit {completed.returncode})\n{_output_tail(completed.stdout, completed.stderr)}'
         )
     return RunRecord(
         seconds=seconds,
@@ -359,7 +374,11 @@ def apply_manifest_edit(work: Path, project: Project) -> None:
     """Apply the project's scripted one-line edit to ``work``."""
     edit = project.edit
     target = work / edit.file
-    target.write_text(apply_edit(_read_text(target), edit.old, edit.new), encoding='utf-8')
+    try:
+        edited = apply_edit(_read_text(target), edit.old, edit.new)
+    except EditError as error:
+        raise EditError(f'{target}: {error}') from error
+    target.write_text(edited, encoding='utf-8')
 
 
 def pin_problem(name: str, reference: ReferenceDocument, project: Project) -> str | None:
@@ -554,6 +573,13 @@ def _reference_runs(
     return runs
 
 
+def _scenario_reference(name: str, scenario: str, runs: Sequence[Mapping[str, str]]) -> ReferenceVerdicts:
+    try:
+        return build_reference(runs)
+    except ReferenceRejectedError as error:
+        raise ReferenceRejectedError(f'{name} {scenario}: {error}') from error
+
+
 def _edit_document(edit: Edit) -> dict[str, str]:
     return {'file': edit.file, 'old': edit.old, 'new': edit.new, 'description': edit.description}
 
@@ -595,8 +621,10 @@ def _regenerate_project(name: str, project: Project, sha: str, baseline_name: st
     interpreter, work = ensure_environment(name, project, sha, args.python)
     checkout = ensure_checkout(name, project)
     scenarios = {
-        'cold': build_reference(_reference_runs(interpreter, work, project, checkout, edited=False)),
-        'edit_loop': build_reference(_reference_runs(interpreter, work, project, checkout, edited=True)),
+        'cold': _scenario_reference(name, 'cold', _reference_runs(interpreter, work, project, checkout, edited=False)),
+        'edit_loop': _scenario_reference(
+            name, 'edit_loop', _reference_runs(interpreter, work, project, checkout, edited=True)
+        ),
     }
     fresh = _reference_document(name, project, baseline_name, scenarios)
     if unreadable is not None:

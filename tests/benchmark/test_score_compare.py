@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-_BENCHMARKS = str(Path(__file__).parents[2] / 'benchmarks')
+_BENCHMARKS = str(Path(__file__).parents[2])  # the folder that holds the benchmarks package
 if _BENCHMARKS not in sys.path:
     sys.path.insert(0, _BENCHMARKS)
 
@@ -171,6 +171,18 @@ class DescribeCompareResults:
         assert 'missing: b' in row.parity_problems
         assert 'missing: c' in row.parity_problems
 
+    def it_fails_a_baseline_that_flips_a_verdict_and_reports_no_speedup(self) -> None:
+        flipped = {**VERDICTS, 'b': 'zapped'}
+
+        comparison = compare_results(
+            _doc(COLD, EDIT_SECONDS, cold_verdicts=flipped), _doc([50.0] * 5, EDIT_SECONDS), REFERENCES
+        )
+
+        row = next(row for row in comparison.rows if row.scenario == 'cold')
+        assert row.speedup is None
+        assert row.parity_problems == ('baseline changed: b: survived -> zapped',)
+        assert not comparison.ok
+
     def it_checks_the_verdicts_stored_in_the_file(self) -> None:
         tampered = _doc(COLD, EDIT_SECONDS, cold_verdicts={**VERDICTS, 'a': 'survived'})
 
@@ -213,6 +225,7 @@ class DescribeCompareResults:
         comparison = compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS, edit_tested=0), REFERENCES)
 
         assert any('did no work' in finding for finding in comparison.findings)
+        assert [row.parity_problems for row in comparison.rows] == [(), ()]
 
 
 @pytest.mark.small
@@ -324,6 +337,7 @@ class DescribeCorpusPins:
         comparison = compare_results(_doc(COLD, EDIT_SECONDS), other, REFERENCES, allow_cross_machine=True)
 
         assert comparison.refusal is not None
+        assert 'gremlins arguments differ' in comparison.refusal
 
 
 @pytest.mark.small

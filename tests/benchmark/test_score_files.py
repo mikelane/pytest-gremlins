@@ -62,6 +62,13 @@ class DescribeParseCorpus:
 
         assert project.env == {'PYTEST_ADDOPTS': '--x'}
 
+    def it_reads_the_optional_fields_when_they_are_present(self) -> None:
+        full = {**PROJECT, 'requirements': ['pytest'], 'pytest_args': ['-x'], 'holdout': True}
+
+        project = parse_corpus({'projects': {'proj': full}}, 'corpus')['proj']
+
+        assert (project.requirements, project.pytest_args, project.holdout) == (('pytest',), ('-x',), True)
+
     def it_names_the_missing_field(self) -> None:
         broken = {key: value for key, value in PROJECT.items() if key != 'commit'}
 

@@ -212,7 +212,9 @@ class DescribeCompareCommand:
         assert 'a.py:2 return: return value to None: survived -> zapped' in output
         assert 'no speedup reported' in output
 
-    def it_refuses_results_from_two_machines_with_exit_two(self, tmp_path: Path) -> None:
+    def it_refuses_results_from_two_machines_with_exit_two(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         baseline, candidate = _result(tmp_path / 'a.json', node='ci'), _result(tmp_path / 'b.json')
 
         code = score.main(
@@ -228,6 +230,7 @@ class DescribeCompareCommand:
         )
 
         assert code == score.EXIT_CANNOT_RUN
+        assert "the baseline ran on machine 'ci'" in capsys.readouterr().err
 
     def it_fails_loudly_when_the_reference_was_made_for_another_tag(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -366,6 +369,39 @@ class DescribeRunCommand:
         assert code == 1
         assert 'missing: a.py:2 return: return value to None' in capsys.readouterr().out
 
+    def it_exits_one_when_a_cold_run_read_a_cache(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        monkeypatch.setattr(score, 'run_gremlins', lambda *_a: RunRecord(1.0, 1, 5, 0.5, VERDICTS))
+
+        code = score.main(
+            [
+                'run',
+                '--ref',
+                'HEAD',
+                '--repeats',
+                '1',
+                '--out',
+                str(tmp_path / 'r.json'),
+                '--corpus',
+                str(_corpus(tmp_path)),
+                '--reference-dir',
+                str(_reference_dir(tmp_path)),
+            ]
+        )
+
+        assert code == score.EXIT_FAILED
+        assert 'proj cold run read 5 results from a cache' in capsys.readouterr().out
+
+    def it_exits_two_and_names_a_project_the_manifest_lacks(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code = score.main(['run', '--ref', 'HEAD', '--project', 'nope', '--corpus', str(_corpus(tmp_path))])
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert 'unknown project: nope' in capsys.readouterr().err
+
 
 @posix_only
 @pytest.mark.medium
@@ -499,7 +535,7 @@ class DescribeCannotRunExitCodes:
         )
 
         assert code == score.EXIT_CANNOT_RUN
-        assert 'unstable' in capsys.readouterr().err
+        assert 'proj cold: 1 of 1 gremlins are unstable' in capsys.readouterr().err
 
     @pytest.mark.parametrize('repeats', ['0', '-2'])
     @posix_only
@@ -659,6 +695,12 @@ class DescribeEnsureCheckout:
         assert (checkout / '.git').is_dir()
         assert checkout.name == 'proj-c'
 
+    def it_refuses_a_checkout_that_is_not_at_the_pinned_commit(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._fake_git(monkeypatch, head='moved', fail_checkout=False)
+
+        with pytest.raises(score.ScorerError, match='proj checkout is at moved, not the pinned c'):
+            score.ensure_checkout('proj', _project())
+
     def it_removes_a_partial_directory_a_killed_fetch_left_behind(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -670,6 +712,60 @@ class DescribeEnsureCheckout:
         score.ensure_checkout('proj', _project())
 
         assert not stale.exists()
+
+
+@pytest.mark.medium
+class DescribeWorkTree:
+    def it_is_a_fresh_copy_of_the_checkout_without_its_git_folder(self, tmp_path: Path) -> None:
+        checkout, work = tmp_path / 'checkout', tmp_path / 'work'
+        (checkout / '.git').mkdir(parents=True)
+        (checkout / 'a.py').write_text('pinned', encoding='utf-8')
+        (work / '.gremlins_cache').mkdir(parents=True)
+
+        score.materialize(checkout, work)
+
+        assert [path.name for path in work.iterdir()] == ['a.py']
+        assert (work / 'a.py').read_text(encoding='utf-8') == 'pinned'
+
+    def it_gets_the_manifest_edit_written_to_the_named_file(self, tmp_path: Path) -> None:
+        (tmp_path / 'a.py').write_text('a = x', encoding='utf-8')
+
+        score.apply_manifest_edit(tmp_path, _project())
+
+        assert (tmp_path / 'a.py').read_text(encoding='utf-8') == 'a = y'
+
+
+@pytest.mark.medium
+class DescribeLoadReferences:
+    def it_accepts_every_checked_in_reference_against_the_checked_in_manifest(self) -> None:
+        corpus = score.load_corpus()
+
+        references = score.load_references(list(corpus))
+
+        assert references.keys() == corpus.keys()
+
+    def it_refuses_a_reference_made_for_another_edit(self, tmp_path: Path) -> None:
+        other_edit = dataclasses.replace(_project(), edit=Edit('a.py', 'x', 'z', 'fixture edit'))
+
+        with pytest.raises(score.ScorerError, match='was made for another edit than the manifest pins'):
+            score.load_references(['proj'], _reference_dir(tmp_path), {'proj': other_edit})
+
+
+def _write_report(work: Path) -> None:
+    """Write a report with two gremlins where a real pytest-gremlins run in ``work`` would."""
+    gremlin = {'file_path': f'{work.as_posix()}/a.py', 'operator': 'comparison', 'description': '<', 'status': 'zapped'}
+    report = work / score.REPORT_PATH
+    report.parent.mkdir(parents=True, exist_ok=True)
+    results = [{**gremlin, 'line_number': 1}, {**gremlin, 'line_number': 2}]
+    report.write_text(json.dumps({'results': results}), encoding='utf-8')
+
+
+def _fake_gremlins_run(monkeypatch: pytest.MonkeyPatch, work: Path, *, stdout: bytes) -> None:
+    def fake_run_bounded(_command: list[str], **_rest: object) -> SimpleNamespace:
+        _write_report(work)
+        return SimpleNamespace(returncode=0, stdout=stdout, stderr=b'')
+
+    monkeypatch.setattr(score.process_tree, 'run_bounded', fake_run_bounded)
 
 
 @pytest.mark.medium
@@ -729,7 +825,7 @@ class DescribeProjectEnvironment:
             report = tmp_path / score.REPORT_PATH
             report.parent.mkdir(parents=True, exist_ok=True)
             report.write_text(json.dumps({'results': []}), encoding='utf-8')
-            return SimpleNamespace(returncode=0, stdout=b'no cache line here')
+            return SimpleNamespace(returncode=0, stdout=b'no cache line here', stderr=b'')
 
         monkeypatch.setattr(score.process_tree, 'run_bounded', fake_run_bounded)
 
@@ -740,15 +836,35 @@ class DescribeProjectEnvironment:
     def it_counts_every_gremlin_as_tested_for_an_uncached_run(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        def fake_run_bounded(_command: list[str], **_rest: object) -> SimpleNamespace:
-            report = tmp_path / score.REPORT_PATH
-            report.parent.mkdir(parents=True, exist_ok=True)
-            report.write_text(json.dumps({'results': []}), encoding='utf-8')
-            return SimpleNamespace(returncode=0, stdout=b'')
+        _fake_gremlins_run(monkeypatch, tmp_path, stdout=b'')
 
-        monkeypatch.setattr(score.process_tree, 'run_bounded', fake_run_bounded)
+        run = score.run_gremlins(Path('python'), tmp_path, _project(), [])
 
-        assert score.run_gremlins(Path('python'), tmp_path, _project(), []).gremlins_tested == 0
+        assert (run.gremlins_tested, run.cache_hits) == (2, 0)
+
+    @posix_only
+    def it_reads_the_hits_and_the_misses_from_the_cache_line(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _fake_gremlins_run(monkeypatch, tmp_path, stdout=b'2 gremlins\nCache: 5 hits, 7 misses\n')
+
+        run = score.run_gremlins(Path('python'), tmp_path, _project(), ['--gremlin-cache'])
+
+        assert (run.cache_hits, run.gremlins_tested) == (5, 7)
+
+    @posix_only
+    def it_refuses_to_score_the_report_an_earlier_run_left_behind(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_report(tmp_path)
+
+        def crash(_command: list[str], **_rest: object) -> SimpleNamespace:
+            return SimpleNamespace(returncode=3, stdout=b'boom', stderr=b'')
+
+        monkeypatch.setattr(score.process_tree, 'run_bounded', crash)
+
+        with pytest.raises(score.ScorerError, match=r'wrote no report \(exit 3\)'):
+            score.run_gremlins(Path('python'), tmp_path, _project(), [])
 
     @posix_only
     def it_reaches_the_gremlins_subprocess(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -813,6 +929,40 @@ class DescribeRunGremlinsTimeout:
         time.sleep(0.3)
 
         assert not self._is_running(pidfile)
+
+
+@posix_only
+@pytest.mark.medium
+class DescribeFailureMessages:
+    """A failure names the project it happened in and shows what the child process printed on both streams."""
+
+    @staticmethod
+    def _failing_python(tmp_path: Path, last_line: str) -> Path:
+        fake = tmp_path / 'python'
+        fake.write_text(f'#!/bin/sh\necho from-stdout\necho from-stderr >&2\n{last_line}\n', encoding='utf-8')
+        fake.chmod(0o755)
+        return fake
+
+    @pytest.mark.parametrize(
+        ('last_line', 'reason'), [('exit 3', r'wrote no report \(exit 3\)'), ('sleep 60', 'exceeded 1s')]
+    )
+    def it_shows_the_work_tree_and_both_streams_of_a_failed_run(
+        self, tmp_path: Path, last_line: str, reason: str
+    ) -> None:
+        fake = self._failing_python(tmp_path, last_line)
+
+        with pytest.raises(score.ScorerError, match=reason) as caught:
+            score.run_gremlins(fake, tmp_path, _project(), [])
+
+        assert str(tmp_path) in str(caught.value)
+        assert 'stdout:\nfrom-stdout' in str(caught.value)
+        assert 'stderr:\nfrom-stderr' in str(caught.value)
+
+    def it_names_the_file_a_manifest_edit_does_not_apply_to(self, tmp_path: Path) -> None:
+        (tmp_path / 'a.py').write_text('nothing to replace', encoding='utf-8')
+
+        with pytest.raises(EditError, match=r'a\.py: the edit text was not found'):
+            score.apply_manifest_edit(tmp_path, _project())
 
 
 @posix_only
@@ -1085,4 +1235,4 @@ class DescribeWindowsSupport:
             ]
         )
 
-        assert code in {0, 1}
+        assert code == 0
