@@ -460,6 +460,7 @@ def _compare_command(args: argparse.Namespace) -> int:
         candidate,
         load_references(shared, args.reference_dir, load_corpus(args.corpus)),
         allow_cross_machine=args.allow_cross_machine,
+        allow_different_args=args.allow_different_args,
     )
     if comparison.refusal is not None:
         print(comparison.refusal, file=sys.stderr)
@@ -584,6 +585,9 @@ def _parser() -> argparse.ArgumentParser:
     compare.add_argument('candidate', type=Path)
     compare.add_argument(
         '--allow-cross-machine', action='store_true', help='compare files from different machines or Pythons'
+    )
+    compare.add_argument(
+        '--allow-different-args', action='store_true', help='compare files run with different gremlins arguments'
     )
     compare.add_argument('--reference-dir', type=Path, default=REFERENCE_DIR)
     compare.add_argument('--corpus', type=Path, default=CORPUS)

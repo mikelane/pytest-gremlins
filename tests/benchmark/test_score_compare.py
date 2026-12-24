@@ -267,13 +267,30 @@ class DescribeCorpusPins:
     def it_compares_files_from_the_same_pins(self) -> None:
         assert compare_results(_doc(COLD, EDIT_SECONDS), _doc(COLD, EDIT_SECONDS), REFERENCES).refusal is None
 
-    def it_warns_but_compares_when_the_gremlins_arguments_differ(self) -> None:
+    def it_refuses_files_scored_with_different_gremlins_arguments(self) -> None:
         other = dataclasses.replace(_doc(COLD, EDIT_SECONDS), gremlins_args=('--gremlin-workers=2',))
 
         comparison = compare_results(_doc(COLD, EDIT_SECONDS), other, REFERENCES)
 
+        assert comparison.refusal is not None
+        assert 'gremlins arguments differ' in comparison.refusal
+        assert '--allow-different-args' in comparison.refusal
+        assert comparison.rows == ()
+
+    def it_notes_but_compares_different_gremlins_arguments_when_allowed(self) -> None:
+        other = dataclasses.replace(_doc(COLD, EDIT_SECONDS), gremlins_args=('--gremlin-workers=2',))
+
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), other, REFERENCES, allow_different_args=True)
+
         assert comparison.refusal is None
         assert any('gremlins arguments differ' in note for note in comparison.notes)
+
+    def it_refuses_different_arguments_even_when_machines_may_differ(self) -> None:
+        other = dataclasses.replace(_doc(COLD, EDIT_SECONDS), gremlins_args=('--gremlin-workers=2',))
+
+        comparison = compare_results(_doc(COLD, EDIT_SECONDS), other, REFERENCES, allow_cross_machine=True)
+
+        assert comparison.refusal is not None
 
 
 @pytest.mark.small

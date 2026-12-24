@@ -225,6 +225,16 @@ def _refusal(baseline: ScoreFile, candidate: ScoreFile) -> str | None:
     return None
 
 
+def _arguments_refusal(baseline: ScoreFile, candidate: ScoreFile) -> str | None:
+    if baseline.gremlins_args == candidate.gremlins_args:
+        return None
+    return (
+        f'refusing to compare: gremlins arguments differ ({" ".join(baseline.gremlins_args)!r} in the baseline, '
+        f'{" ".join(candidate.gremlins_args)!r} in the candidate), so the speedup may come from the arguments; '
+        f'pass --allow-different-args to compare anyway'
+    )
+
+
 def _unpinned_refusal(baseline: ScoreFile, candidate: ScoreFile) -> str | None:
     for project in sorted(baseline.projects.keys() & candidate.projects.keys()):
         for label, score in (('baseline', baseline), ('candidate', candidate)):
@@ -308,16 +318,19 @@ def compare_results(
     references: Mapping[str, Mapping[str, ReferenceVerdicts]],
     *,
     allow_cross_machine: bool = False,
+    allow_different_args: bool = False,
 ) -> Comparison:
     """Compare two score files per project and scenario.
 
     Parity is recomputed from the verdicts stored in each file, never read from a stored flag. A row whose
     candidate or baseline fails parity reports no speedup. Files from different machines or Pythons are refused
-    unless ``allow_cross_machine``.
+    unless ``allow_cross_machine``, and files run with different gremlins arguments unless ``allow_different_args``.
     """
     refusal = _pin_refusal(baseline, candidate)
     if refusal is None and not allow_cross_machine:
         refusal = _refusal(baseline, candidate)
+    if refusal is None and not allow_different_args:
+        refusal = _arguments_refusal(baseline, candidate)
     if refusal is not None:
         return Comparison(refusal=refusal)
     rows: list[ComparisonRow] = []

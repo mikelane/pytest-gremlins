@@ -71,7 +71,14 @@ def _reference_dir(tmp_path: Path, tag: str = 'v1', verdicts: dict[str, str] | N
     return directory
 
 
-def _result(path: Path, *, seconds: float = 10.0, verdicts: dict[str, str] | None = None, node: str = 'box') -> Path:
+def _result(
+    path: Path,
+    *,
+    seconds: float = 10.0,
+    verdicts: dict[str, str] | None = None,
+    node: str = 'box',
+    args: tuple[str, ...] = ('--gremlin-cache',),
+) -> Path:
     def runs(tested: int) -> dict[str, object]:
         run = {
             'seconds': seconds,
@@ -91,7 +98,7 @@ def _result(path: Path, *, seconds: float = 10.0, verdicts: dict[str, str] | Non
         'python': '3.13.0',
         'started_at': 'now',
         'repeats': 3,
-        'gremlins_args': ['--gremlin-cache'],
+        'gremlins_args': list(args),
         'corpus': {'proj': {'url': 'u', 'tag': 'v1', 'commit': 'c', 'edit': EDIT, 'packages': ['pytest==8.0.0']}},
         'projects': {'proj': {'scenarios': {'cold': runs(2), 'edit_loop': runs(1)}}},
     }
@@ -101,6 +108,34 @@ def _result(path: Path, *, seconds: float = 10.0, verdicts: dict[str, str] | Non
 
 @pytest.mark.medium
 class DescribeCompareCommand:
+    def _compare_with_different_args(self, tmp_path: Path, *extra: str) -> int:
+        baseline = _result(tmp_path / 'a.json')
+        candidate = _result(tmp_path / 'b.json', args=('--gremlin-cache', '--gremlin-workers=64'))
+        return score.main(
+            [
+                'compare',
+                str(baseline),
+                str(candidate),
+                '--corpus',
+                str(_corpus(tmp_path)),
+                '--reference-dir',
+                str(_reference_dir(tmp_path)),
+                *extra,
+            ]
+        )
+
+    def it_exits_two_when_the_gremlins_arguments_differ(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert self._compare_with_different_args(tmp_path) == score.EXIT_CANNOT_RUN
+        assert '--allow-different-args' in capsys.readouterr().err
+
+    def it_compares_different_gremlins_arguments_with_the_flag_and_keeps_the_note(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert self._compare_with_different_args(tmp_path, '--allow-different-args') == 0
+        assert 'note: gremlins arguments differ' in capsys.readouterr().out
+
     @pytest.mark.parametrize('seconds', [0.0, -5.0])
     def it_exits_two_for_a_score_file_with_an_impossible_time(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str], seconds: float

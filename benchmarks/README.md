@@ -95,12 +95,15 @@ change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results
   build that made it as `generated_from`, git's short version name of that commit (`git describe --tags --abbrev=12`,
   for example a tag, a commit count and a 12-character abbreviation), never the full hash.
 - **Noise**: `compare` calls a change faster or slower only when the medians differ by more than the larger of the two
-  runs' ranges (max minus min). It refuses files from another machine or Python unless `--allow-cross-machine` is
-  given. It always refuses files scored from a different project commit, a different edit or different installed
-  packages (each score file records the venv's `uv pip freeze` without pytest-gremlins and the project itself, and the
-  refusal names the packages). It fails when the candidate lacks a project the baseline has, and when a cold run read
-  from a cache. With fewer than three repeats on either side it gives no significance
-  verdict. `compare` recomputes parity from the stored verdicts, so editing a result file does not help.
+  runs' ranges (max minus min). It refuses (exit 2) files from another machine or Python unless
+  `--allow-cross-machine` is given, and files run with different gremlins arguments unless `--allow-different-args` is
+  given (the difference is then printed as a note). It always refuses files scored from a different project commit, a
+  different edit or different installed packages (each score file records the venv's `uv pip freeze` without
+  pytest-gremlins and the project itself, and the refusal names the packages), and a file that has no pin for a project
+  it scored. It fails when the candidate lacks a project the baseline has, and when a cold run read from a cache. With
+  fewer than three repeats on either side it gives no significance verdict. `compare` recomputes parity from the stored
+  verdicts, so editing a result file does not help. A score file whose seconds are zero, negative, NaN or infinite is
+  refused with exit 2.
 - **gremlins re-tested**: the report holds no count of child test executions and does not mark cached results, so the
   scorer reports the cache misses of the run's `Cache:` line instead: how many gremlins were sent to child test runs.
   It is not a count of test executions. A run with `--gremlin-cache` that prints no `Cache:` line is an error, not a
