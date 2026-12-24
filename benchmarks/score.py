@@ -36,7 +36,6 @@ from collections.abc import (
 import contextlib
 import dataclasses
 import datetime
-import fcntl
 import hashlib
 import json
 import os
@@ -228,6 +227,8 @@ def exclusive_use(name: str, project: Project, gremlins_sha: str, python: str) -
     Raises:
         ScorerError: When another process holds the environment.
     """
+    import fcntl  # POSIX only; a top-level import would stop this module loading on Windows
+
     lock_file = cache_root() / 'locks' / f'{environment_tag(name, project, gremlins_sha, python)}.lock'
     lock_file.parent.mkdir(parents=True, exist_ok=True)
     with lock_file.open('a', encoding='utf-8') as handle:
@@ -634,7 +635,7 @@ def _regenerate_command(args: argparse.Namespace) -> int:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    commands = parser.add_subparsers(required=True)
+    commands = parser.add_subparsers(dest='command', required=True)
 
     def common(command: argparse.ArgumentParser, default_ref: str | None) -> None:
         command.add_argument(
@@ -647,14 +648,14 @@ def _parser() -> argparse.ArgumentParser:
 
     prepare = commands.add_parser('prepare', help='fetch pinned projects and build venvs (untimed)')
     common(prepare, None)
-    prepare.set_defaults(handler=_prepare_command)
+    prepare.set_defaults(handler=_prepare_command, needs_posix=True)
 
     run = commands.add_parser('run', help='score a ref')
     common(run, None)
     run.add_argument('--repeats', type=int, default=DEFAULT_REPEATS)
     run.add_argument('--gremlins-arg', action='append', help='replace the default pytest-gremlins options (repeatable)')
     run.add_argument('--out', type=Path, help='result file (default benchmarks/results/score_<ref>_<time>.json)')
-    run.set_defaults(handler=_run_command)
+    run.set_defaults(handler=_run_command, needs_posix=True)
 
     compare = commands.add_parser('compare', help='compare two score files')
     compare.add_argument('baseline', type=Path)
@@ -667,19 +668,25 @@ def _parser() -> argparse.ArgumentParser:
     )
     compare.add_argument('--reference-dir', type=Path, default=REFERENCE_DIR)
     compare.add_argument('--corpus', type=Path, default=CORPUS)
-    compare.set_defaults(handler=_compare_command)
+    compare.set_defaults(handler=_compare_command, needs_posix=False)
 
     regenerate = commands.add_parser('regenerate', help='rebuild the checked-in reference verdicts')
     common(regenerate, 'HEAD')
     regenerate.add_argument('--force', action='store_true', help='overwrite an existing reference')
-    regenerate.set_defaults(handler=_regenerate_command)
+    regenerate.set_defaults(handler=_regenerate_command, needs_posix=True)
     return parser
+
+
+def _require_posix(args: argparse.Namespace) -> None:
+    if args.needs_posix and sys.platform == 'win32':
+        raise ScorerError(f'{args.command} needs POSIX (venv/bin/python, flock); run it on macOS or Linux')
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run one subcommand and return its exit code."""
     args = _parser().parse_args(argv)
     try:
+        _require_posix(args)
         return int(args.handler(args))
     except (ScorerError, EditError, ReferenceRejectedError, OSError) as error:
         print(f'score.py: {error}', file=sys.stderr)

@@ -993,3 +993,36 @@ class DescribeAtomicWrites:
 
         assert code == score.EXIT_CANNOT_RUN
         assert list(out.parent.iterdir()) == []
+
+
+@pytest.mark.medium
+class DescribeWindowsSupport:
+    @pytest.mark.parametrize('command', ['run', 'prepare', 'regenerate'])
+    def it_refuses_the_commands_that_need_posix_on_windows(
+        self, command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.setattr(score.sys, 'platform', 'win32')
+
+        code = score.main([command, '--ref', 'HEAD', '--corpus', str(_corpus(tmp_path))])
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert 'POSIX' in capsys.readouterr().err
+
+    def it_still_compares_score_files_on_windows(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(score.sys, 'platform', 'win32')
+        baseline = _result(tmp_path / 'a.json')
+        candidate = _result(tmp_path / 'b.json')
+
+        code = score.main(
+            [
+                'compare',
+                str(baseline),
+                str(candidate),
+                '--corpus',
+                str(_corpus(tmp_path)),
+                '--reference-dir',
+                str(_reference_dir(tmp_path)),
+            ]
+        )
+
+        assert code in {0, 1}
