@@ -483,6 +483,29 @@ class DescribeProjectEnvironment:
     def it_leaves_the_environment_alone_when_the_project_has_no_env_table(self) -> None:
         assert score.project_environment(_project(), {'PATH': '/bin'}) == {'PATH': '/bin'}
 
+    @pytest.mark.parametrize(
+        'name',
+        [
+            'PYTEST_ADDOPTS',
+            'PYTEST_PLUGINS',
+            'COVERAGE_PROCESS_START',
+            'PYTHONPATH',
+            'ACTIVE_GREMLIN',
+            'GREMLIN_ROOTDIR',
+        ],
+    )
+    def it_drops_inherited_variables_that_change_a_run(self, name: str) -> None:
+        environment = score.project_environment(_project(), {name: 'inherited', 'PATH': '/bin'})
+
+        assert environment == {'PATH': '/bin'}
+
+    def it_lets_the_manifest_set_a_dropped_variable_on_purpose(self) -> None:
+        environment = score.project_environment(
+            _project({'PYTEST_ADDOPTS': '--hypothesis-seed=0'}), {'PYTEST_ADDOPTS': '-k nothing'}
+        )
+
+        assert environment['PYTEST_ADDOPTS'] == '--hypothesis-seed=0'
+
     def it_reaches_the_gremlins_subprocess(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         seen: dict[str, object] = {}
 

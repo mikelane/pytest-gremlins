@@ -93,8 +93,12 @@ change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results
 - **gremlins re-tested**: the report holds no count of child test executions and does not mark cached results, so the
   scorer reports the cache misses of the run's `Cache:` line instead: how many gremlins were sent to child test runs.
   It is not a count of test executions.
-- **Environment**: a project may set an `env` table in the manifest (for example `PYTEST_ADDOPTS`); it applies to every
-  run, including `regenerate`.
+- **Environment**: the same command must score the same in any shell, so the scorer drops these inherited variables
+  before it runs pytest-gremlins: every `PYTEST_*`, `COVERAGE_*`, `GREMLIN_*` and `HYPOTHESIS_*` variable, `ACTIVE_GREMLIN`,
+  the colour switches `PY_COLORS`, `NO_COLOR` and `FORCE_COLOR`, and the interpreter variables `PYTHONPATH`,
+  `PYTHONHOME` and `PYTHONOPTIMIZE` plus five more for start-up, warnings, hashing and import-path behavior (the exact
+  list is `DROPPED_ENVIRONMENT_NAMES` in `score.py`). A project may set an `env` table in the manifest (for example
+  `PYTEST_ADDOPTS`); it is applied after the drop, to every run including `regenerate`.
 
 Run the scorer under whatever timing lock the machine uses (a file lock around `uv run python benchmarks/score.py
 run ...`); the scorer takes none itself. **The numbers compare only within one machine, one Python and one session.**

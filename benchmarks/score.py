@@ -86,6 +86,24 @@ REPORT_PATH = Path('coverage') / 'gremlins' / 'gremlins.json'
 CACHE_SUMMARY = re.compile(r'^Cache: (\d+) hits, (\d+) misses', re.MULTILINE)
 UV = shutil.which('uv') or 'uv'
 GIT = shutil.which('git') or 'git'
+DROPPED_ENVIRONMENT_PREFIXES = ('PYTEST_', 'COVERAGE_', 'GREMLIN_', 'HYPOTHESIS_')
+DROPPED_ENVIRONMENT_NAMES = frozenset(
+    {
+        'ACTIVE_GREMLIN',
+        'PYTHONPATH',
+        'PYTHONHOME',
+        'PYTHONSTARTUP',
+        'PYTHONOPTIMIZE',
+        'PYTHONWARNINGS',
+        'PYTHONDEVMODE',
+        'PYTHONHASHSEED',
+        'PYTHONINSPECT',
+        'PYTHONSAFEPATH',
+        'PY_COLORS',
+        'NO_COLOR',
+        'FORCE_COLOR',
+    }
+)
 EXIT_FAILED = 1
 EXIT_CANNOT_RUN = 2
 
@@ -196,8 +214,18 @@ def interpreter_version(interpreter: Path) -> str:
 
 
 def project_environment(project: Project, base: Mapping[str, str]) -> dict[str, str]:
-    """Return ``base`` with the manifest's optional ``env`` table applied, e.g. a fixed hypothesis seed."""
-    return {**base, **project.env}
+    """Return ``base`` without the variables that change a run, plus the manifest's optional ``env`` table.
+
+    The same command must score the same in any shell, so inherited pytest, coverage, interpreter and gremlins
+    variables are dropped (``DROPPED_ENVIRONMENT``). The manifest may set any of them on purpose, e.g. a fixed
+    hypothesis seed in ``PYTEST_ADDOPTS``.
+    """
+    kept = {key: value for key, value in base.items() if not _changes_a_run(key)}
+    return {**kept, **project.env}
+
+
+def _changes_a_run(name: str) -> bool:
+    return name in DROPPED_ENVIRONMENT_NAMES or name.startswith(DROPPED_ENVIRONMENT_PREFIXES)
 
 
 def run_gremlins(interpreter: Path, work: Path, project: Project, gremlins_args: Sequence[str]) -> RunRecord:
