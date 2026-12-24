@@ -31,10 +31,7 @@ import struct
 import subprocess
 import sys
 import threading
-from typing import (
-    TYPE_CHECKING,
-    cast,
-)
+from typing import TYPE_CHECKING
 
 from pytest_gremlins import process_tree
 from pytest_gremlins.parallel.first_failure import FIRST_FAILURE_FILE_ENV_VAR
@@ -233,7 +230,8 @@ class ForkedProcess(subprocess.Popen[bytes]):
                     self.returncode = os.waitstatus_to_exitcode(status)
             finally:
                 self._waitpid_lock.release()
-        return cast('int | None', self.returncode)
+        returncode = self.returncode
+        return returncode if isinstance(returncode, int) else None
 
 
 class _Pending(enum.Enum):
@@ -276,7 +274,7 @@ class Template:
             return _Pending.NOT_YET if not block else None
         except OSError:
             return None
-        (value,) = cast('tuple[int]', _INT.unpack(self._buffer))
+        value = int(_INT.unpack(self._buffer)[0])
         self._buffer = b''
         return value
 

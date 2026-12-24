@@ -113,7 +113,7 @@ def run_and_score(
     cwd: str,
     env: Mapping[str, str],
     timeout: float,
-    runner: Callable[..., subprocess.CompletedProcess[bytes]] = process_tree.run_bounded,
+    runner: Callable[..., subprocess.CompletedProcess[bytes]] | None = None,
 ) -> ScoredRun:
     """Run a gremlin's test command and score it, giving the child a fresh file to record its first failure in.
 
@@ -122,7 +122,7 @@ def run_and_score(
         cwd: The directory to run it in.
         env: The environment for the child; the record file's variable is added to a copy.
         timeout: Seconds the command may run.
-        runner: Runs the command; :func:`process_tree.run_bounded` or the fork-server equivalent.
+        runner: Runs the command; :func:`process_tree.run_bounded` (looked up at call time) when ``None``.
 
     Returns:
         The scored run.
@@ -136,7 +136,8 @@ def run_and_score(
     record_dir = tempfile.mkdtemp(prefix='pytest_gremlins_failure_')
     try:
         record_file = Path(record_dir) / _RECORD_FILE_NAME
-        completed = runner(command, cwd=cwd, env={**env, FIRST_FAILURE_FILE_ENV_VAR: str(record_file)}, timeout=timeout)
+        run = runner or process_tree.run_bounded
+        completed = run(command, cwd=cwd, env={**env, FIRST_FAILURE_FILE_ENV_VAR: str(record_file)}, timeout=timeout)
         return score_returncode(completed.returncode, completed.stderr, read_first_failure(record_file))
     finally:
         shutil.rmtree(record_dir, ignore_errors=True)

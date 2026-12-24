@@ -12,10 +12,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import (
-    TYPE_CHECKING,
-    cast,
-)
+from typing import TYPE_CHECKING
 
 import pluggy
 import pytest
@@ -132,9 +129,9 @@ def _command(bootstrap: Path, project: Path) -> list[str]:
 
 
 def _probe(probe_file: Path) -> dict[str, object]:
-    state = cast('dict[str, object]', json.loads(probe_file.read_text()))
-    state.pop('ppid')
-    return state
+    state: object = json.loads(probe_file.read_text())
+    assert isinstance(state, dict)
+    return {str(key): value for key, value in state.items() if key != 'ppid'}
 
 
 def _is_alive(pid: int) -> bool:
