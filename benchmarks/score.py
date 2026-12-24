@@ -42,10 +42,10 @@ import os
 from pathlib import Path
 import platform
 import re
+import secrets
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import tomllib
 
@@ -115,20 +115,16 @@ def _read_text(path: Path) -> str:
 def write_atomically(path: Path, text: str) -> None:
     """Write ``text`` to ``path`` so a reader, or a kill mid-write, never sees half a file.
 
-    The text goes to a temporary file in the same directory, which ``os.replace`` then moves over ``path``.
+    The text goes to a temporary file in the same directory, which ``Path.replace`` then moves over ``path``. The
+    temporary file is created with the usual mode, so the umask applies as it would to ``write_text``.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        'w', encoding='utf-8', dir=path.parent, prefix=f'.{path.name}.', delete=False
-    ) as tmp:
-        temporary = Path(tmp.name)
-        try:
-            tmp.write(text)
-        except BaseException:
-            tmp.close()
-            temporary.unlink(missing_ok=True)
-            raise
+    temporary = path.with_name(f'.{path.name}.{secrets.token_hex(8)}')
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
     try:
+        with os.fdopen(descriptor, 'w', encoding='utf-8') as handle:
+            handle.write(text)
+            handle.flush()
         temporary.replace(path)
     except BaseException:
         temporary.unlink(missing_ok=True)

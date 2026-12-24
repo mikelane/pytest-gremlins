@@ -1146,6 +1146,44 @@ class DescribeRegenerateOverAnUnreadableReference:
 
 @pytest.mark.medium
 class DescribeAtomicWrites:
+    @pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no POSIX mode bits')
+    def it_gives_the_file_the_mode_the_umask_allows(self, tmp_path: Path) -> None:
+        target = tmp_path / 'cachetools.json'
+        umask = os.umask(0o022)
+        os.umask(umask)
+
+        score.write_atomically(target, '{}')
+
+        assert target.stat().st_mode & 0o777 == 0o666 & ~umask
+
+    def it_removes_its_temporary_file_when_the_flush_fails(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        real_fdopen = os.fdopen
+
+        class FullDisk:
+            def __init__(self, descriptor: int) -> None:
+                self.handle = real_fdopen(descriptor, 'w', encoding='utf-8')
+
+            def __enter__(self) -> FullDisk:
+                return self
+
+            def __exit__(self, *_exc: object) -> None:
+                self.handle.close()
+
+            def write(self, text: str) -> int:
+                return self.handle.write(text)
+
+            def flush(self) -> None:
+                raise OSError('disk full')
+
+        monkeypatch.setattr(score.os, 'fdopen', lambda descriptor, *_a, **_k: FullDisk(descriptor))
+
+        with pytest.raises(OSError, match='disk full'):
+            score.write_atomically(tmp_path / 'out.json', '{}')
+
+        assert list(tmp_path.iterdir()) == []
+
     def it_removes_its_temporary_file_when_writing_the_text_fails(self, tmp_path: Path) -> None:
         target = tmp_path / 'out.json'
 
