@@ -303,3 +303,22 @@ class DescribeAnEditableInstallFinder:
     )
     def it_keeps_only_the_finders_an_install_added(self, finder: object, kept: bool) -> None:
         assert (finder in plugin._finders_an_install_added((finder,))) is kept
+
+
+_DEEPER_THAN_THE_PARSER_GOES = 100_000
+
+
+@pytest.mark.medium
+class DescribeAFileThatWouldCrashTheWalk:
+    @pytest.mark.parametrize(
+        'source',
+        [
+            pytest.param('import importlib\nimportlib.import_module("a\\0b")\n', id='a NUL in a named module'),
+            pytest.param('import importlib\nimportlib.import_module("a\\0b.c")\n', id='a NUL in a dotted module'),
+            pytest.param('pytest_plugins = ["a\\0b.c"]\n', id='a NUL in a pytest_plugins entry'),
+        ],
+    )
+    def it_reaches_nothing_through_a_module_name_no_file_can_have(self, tmp_path: Path, source: str) -> None:
+        _write(tmp_path, {'mod.py': source})
+
+        assert _reach(tmp_path, 'mod.py') == {'mod.py'}

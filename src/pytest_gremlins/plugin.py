@@ -2321,12 +2321,15 @@ def _is_listed_file(candidate: str, memo: _KeyMemo) -> bool:
 
 
 def _files_in(directory: str, memo: _KeyMemo) -> frozenset[str]:
-    """Return the names of the files in ``directory``; a directory that cannot be listed holds none."""
+    """Return the names of the files in ``directory``; a directory that cannot be listed holds none.
+
+    A module name with a NUL in it makes a path no system can list (``ValueError``), so it names nothing.
+    """
     if directory not in memo.files_by_directory:
         try:
             with os.scandir(directory) as entries:
                 memo.files_by_directory[directory] = frozenset(entry.name for entry in entries if _is_file_entry(entry))
-        except OSError:
+        except (OSError, ValueError):
             memo.files_by_directory[directory] = frozenset()
     return memo.files_by_directory[directory]
 
