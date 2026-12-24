@@ -52,13 +52,76 @@ A small but representative Python project with:
 
 Good for quick benchmarks and CI validation.
 
-### Real Projects (TODO)
+### Real Projects
 
-| Project | Size     | Status  |
-| ------- | -------- | ------- |
-| attrs   | ~2k LOC  | Planned |
-| httpx   | ~10k LOC | Planned |
-| rich    | ~15k LOC | Planned |
+The speed scorer (`benchmarks/score.py`, below) runs these. attrs, humanize and a held-out project come in later
+changes (#1109 stays open); until then the corpus is one project.
+
+| Project    | Pin                 | Shape                               | Status        |
+| ---------- | ------------------- | ----------------------------------- | ------------- |
+| cachetools | v8.0.5              | many fast unit tests, 275 gremlins  | Scored        |
+| attrs      | not yet pinned      | hypothesis-heavy, larger            | Not yet added |
+| humanize   | not yet pinned      | small, many parametrized tests      | Not yet added |
+| httpx      | -                   | -                                   | Planned       |
+| rich       | -                   | -                                   | Planned       |
+
+## Speed scorer (`score.py`)
+
+`score.py` answers "is this change faster, and still correct?" on pinned real projects. It times two scenarios and
+reports a speedup only when every verdict matches a checked-in reference.
+
+```bash
+uv run python benchmarks/score.py prepare --ref origin/main      # fetch projects, build venvs (needs network once)
+uv run python benchmarks/score.py run --ref origin/main          # cold + edit loop, 5 repeats, parity on every run
+uv run python benchmarks/score.py compare baseline.json candidate.json    # speedup, "no significant change" or parity failure
+uv run python benchmarks/score.py regenerate --ref origin/main   # rebuild the reference; refuses to overwrite without --force
+```
+
+Projects, pins and each project's scripted edit live in `benchmarks/corpus.toml`; adding a project needs no code
+change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results go to `benchmarks/results/`
+(ignored by git).
+
+- **cold**: a fresh copy of the pinned tree, no `.gremlins_cache`, a full run.
+- **edit loop**: the cache the cold run left, then the manifest's one-line edit, then a re-run.
+- **Parity**: every run's verdicts are compared with the reference: cold against a reference of the unedited tree,
+  edit loop against a reference of the *edited* tree, each made sequentially, uncached and unbatched, three runs, with
+  disagreeing gremlins marked `unstable`. A changed, missing or extra gremlin fails the score. Gremlins are keyed by
+  path, line, operator and description (the report has no column), not by raw id.
+- **Noise**: `compare` calls a change faster or slower only when the medians differ by more than the larger of the two
+  runs' ranges (max minus min). It refuses files from another machine or Python unless `--allow-cross-machine` is
+  given. `compare` recomputes parity from the stored verdicts, so editing a result file does not help.
+- **gremlins re-tested**: the report holds no count of child test executions and does not mark cached results, so the
+  scorer reports the cache misses of the run's `Cache:` line instead: how many gremlins were sent to child test runs.
+  It is not a count of test executions.
+- **Environment**: a project may set an `env` table in the manifest (for example `PYTEST_ADDOPTS`); it applies to every
+  run, including `regenerate`.
+
+Run the scorer under whatever timing lock the machine uses (a file lock around `uv run python benchmarks/score.py
+run ...`); the scorer takes none itself. **The numbers compare only within one machine, one Python and one session.**
+The result file records the machine name, Python version and the 1-minute load average before each run.
+
+### Baseline (main at `0acbf382`)
+
+Apple M2 Max, 12 cores, macOS arm64, Python 3.13.18 in the scorer's venv. Options: `--gremlin-parallel
+--gremlin-cache` (all cores), no batch. Median of 5 repeats, spread is max minus min, two independent scoring runs
+back to back. The machine's 1-minute load average before each run was 44-75, so other work was running; the spread
+suggests it did not matter.
+
+| Project    | Scenario  | Run 1 median (spread) | Run 2 median (spread) | Gremlins re-tested |
+| ---------- | --------- | --------------------- | --------------------- | ------------------ |
+| cachetools | cold      | 30.8 s (0.5 s)        | 31.0 s (0.9 s)        | 275 of 275         |
+| cachetools | edit loop | 18.3 s (0.3 s)        | 18.4 s (1.2 s)        | 184 of 276         |
+
+`compare` of the two runs reports "no significant change" for both scenarios. With every test call delayed by 5 ms
+(a test-only plugin, not shipped), `compare` reports "significantly slower": cold 30.8 s to 40.0 s, edit loop 18.3 s
+to 28.1 s.
+
+### Known limits
+
+- The cachetools edit rewrites `-= 1` as `= x - 1` in `Cache.__delitem__`, so behavior is unchanged and only one
+  gremlin differs from the unedited tree. It cannot detect stale cached results for gremlins in files that import
+  the edited file (#1302). The attrs edit will have to cover that.
+- Reference generation runs the project sequentially six times, so it is slow; do it deliberately.
 
 ## Configurations Tested
 
