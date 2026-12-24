@@ -185,7 +185,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': '2b2cd914a19b87efcd51d0529b6e5aed95185dc8e1d441b2887f059827081dc4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': '580a2246b7da0afe6b437275b8cf6ab67d0e31f520c2477da6ed461fef4284c9',  # pragma: allowlist secret
+    'plugin.py': '59fa53856599cf3913cbf6845149cb72eb154e7766eb01ee9b652d12c841c9c9',  # pragma: allowlist secret
     # --
     'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
     # --

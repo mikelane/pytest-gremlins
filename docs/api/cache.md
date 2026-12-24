@@ -113,16 +113,18 @@ top-level name lives. The lookup is the same with and without xdist, so a cache 
 
 `importlib.import_module`, `pytest.importorskip` and `runpy.run_module` with a string literal resolve like an import
 (`run_module` on a package also reaches its `__main__.py`), and so does `__import__` when the literal is its only
-argument. Two cases widen the key instead:
+argument. `from pkg import *` reaches the submodules that `pkg/__init__.py` names in a literal `__all__`; a package
+without `__all__` loads none. Two cases widen the key instead:
 
 - **A target no test reaches.** A target that no test file, `conftest.py` or helper reaches through static imports is
   loaded some way the walk cannot see, so it and what it imports are part of every gremlin's key. Every test file in
   the selected tests' test roots counts here, chosen by its name as for helpers, so a run of one test file reads the
   keys a full run wrote.
 - **An import the walk cannot name.** When a reached file calls one of those functions with a computed or relative
-  name, calls `__import__` with a fromlist or a level, passes one around or looks it up with `getattr`, or cannot be
-  read or parsed,
-  the key of every gremlin that reaches it covers every target and every project file the run reaches statically.
+  name, calls `__import__` with a fromlist or a level, passes one of the functions around or looks it up with
+  `getattr`, star-imports a package whose `__all__` is not one literal list of strings (built, added to or extended),
+  or cannot be read or parsed, the key of every gremlin that reaches it covers every target and every project file
+  the run reaches statically.
 
 Coverage data is deliberately not used: a branch that only the gremlin takes can import a module the unmutated run
 never loads.

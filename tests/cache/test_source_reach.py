@@ -408,3 +408,84 @@ class DescribeRunningAPackageAsAModule:
         before, after = _key_after_edit(tmp_path, _RUN_A_PACKAGE, edited)
 
         assert after != before
+
+
+@pytest.mark.medium
+class DescribeAStarImport:
+    @pytest.mark.parametrize(
+        ('files', 'edited'),
+        [
+            pytest.param(
+                {
+                    'pkg/__init__.py': '__all__ = ["b"]\n',
+                    'pkg/b.py': '',
+                    'tests/test_x.py': 'from pkg import *\n',
+                },
+                'pkg/b.py',
+                id='a submodule its __all__ names',
+            ),
+            pytest.param(
+                {
+                    'pkg/__init__.py': '__all__ = ("sub",)\n',
+                    'pkg/sub/__init__.py': '',
+                    'tests/test_x.py': 'from pkg import *\n',
+                },
+                'pkg/sub/__init__.py',
+                id='a subpackage its __all__ names',
+            ),
+            pytest.param(
+                {
+                    'pkg/__init__.py': '__all__ = ["b"]\n',
+                    'pkg/b.py': '',
+                    'pkg/c.py': 'from . import *\n',
+                    'tests/test_x.py': 'import pkg.c\n',
+                },
+                'pkg/b.py',
+                id='a relative star import',
+            ),
+            pytest.param(
+                {
+                    'pkg/__init__.py': 'from .sub import *\n',
+                    'pkg/sub/__init__.py': '__all__ = ["d"]\n',
+                    'pkg/sub/d.py': '',
+                    'tests/test_x.py': 'import pkg\n',
+                },
+                'pkg/sub/d.py',
+                id='a nested package star import',
+            ),
+        ],
+    )
+    def it_changes_the_key_when_a_submodule_it_loads_changes(
+        self, tmp_path: Path, files: dict[str, str], edited: str
+    ) -> None:
+        before, after = _key_after_edit(tmp_path, files, edited)
+
+        assert after != before
+
+    def it_keeps_the_key_when_the_package_has_no_all(self, tmp_path: Path) -> None:
+        files = {'pkg/__init__.py': '', 'pkg/b.py': '', 'tests/test_x.py': 'from pkg import *\n'}
+
+        before, after = _key_after_edit(tmp_path, files, 'pkg/b.py')
+
+        assert after == before
+
+    @pytest.mark.parametrize(
+        'all_source',
+        [
+            pytest.param('__all__ = ["a"] + ["b"]\n', id='a computed __all__'),
+            pytest.param('__all__ = ["a"]\n__all__ += ["b"]\n', id='an __all__ added to'),
+            pytest.param('__all__ = ["a"]\n__all__.extend(["b"])\n', id='an extended __all__'),
+            pytest.param('NAMES = ["b"]\n__all__ = NAMES\n', id='an __all__ named by a variable'),
+        ],
+    )
+    def it_widens_the_key_when_the_package_builds_its_all(self, tmp_path: Path, all_source: str) -> None:
+        files = {
+            'pkg/__init__.py': all_source,
+            'pkg/other.py': '',
+            'tests/test_x.py': 'from pkg import *\n',
+            'tests/test_other.py': 'import pkg.other\n',
+        }
+
+        before, after = _key_after_edit(tmp_path, files, 'pkg/other.py')
+
+        assert after != before

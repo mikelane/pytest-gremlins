@@ -1801,6 +1801,7 @@ class _KeyMemo:
     conftests_by_directory: dict[Path, tuple[Path, ...]] = field(default_factory=dict)
     file_hashes: dict[Path, str] = field(default_factory=dict)
     file_bytes: dict[Path, bytes] = field(default_factory=dict)
+    all_names: dict[Path, tuple[str, ...] | None] = field(default_factory=dict)
     hash_parts: dict[Path, str] = field(default_factory=dict)
 
 
@@ -2126,7 +2127,7 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
     try:
         source = _file_bytes(path, memo)
         tree = _parse_quietly(source)
-    except (SyntaxError, OSError, ValueError, RecursionError, MemoryError):
+    except _UNPARSABLE:
         memo.files_with_computed_imports.add(path)
         return set()
     named_modules, computes_a_name = _import_calls(tree, source)
@@ -2143,10 +2144,91 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
             module = node.module.split('.') if node.module is not None else []
             targets.update(_module_files(rootdir, path, module, node.level, memo))
             for alias in node.names:
-                targets.update(_module_files(rootdir, path, [*module, alias.name], node.level, memo))
+                if alias.name == '*':
+                    targets.update(_star_import_targets(rootdir, path, module, node.level, memo))
+                else:
+                    targets.update(_module_files(rootdir, path, [*module, alias.name], node.level, memo))
     for plugin_module in _pytest_plugins_modules(tree):
         targets.update(_module_files(rootdir, path, plugin_module.split('.'), 0, memo))
     return targets
+
+
+_UNPARSABLE = (SyntaxError, OSError, ValueError, RecursionError, MemoryError)
+
+
+def _star_import_targets(rootdir: Path, importer: Path, module: list[str], level: int, memo: _KeyMemo) -> set[Path]:
+    """Return the submodules ``from <module> import *`` loads: those a package's literal ``__all__`` names.
+
+    Without ``__all__`` a star import loads no submodule. When the walk cannot read ``__all__`` as one literal list
+    of strings, the importer is recorded in ``memo.files_with_computed_imports``.
+    """
+    targets: set[Path] = set()
+    for package_init in _package_inits(rootdir, importer, module, level, memo):
+        names = _literal_all(package_init, memo)
+        if names is None:
+            memo.files_with_computed_imports.add(importer)
+            continue
+        for name in names:
+            targets.update(_module_files(rootdir, importer, [*module, name], level, memo))
+    return targets
+
+
+def _package_inits(rootdir: Path, importer: Path, module: list[str], level: int, memo: _KeyMemo) -> list[Path]:
+    """Return the ``__init__.py`` files of the packages ``module`` can name; a plain module has none."""
+    found = _module_files(rootdir, importer, [*module, '__init__'], level, memo)
+    return [path for path in found if path.name == '__init__.py' and (not module or path.parent.name == module[-1])]
+
+
+def _literal_all(path: Path, memo: _KeyMemo) -> tuple[str, ...] | None:
+    if path not in memo.all_names:
+        memo.all_names[path] = _read_literal_all(path, memo)
+    return memo.all_names[path]
+
+
+def _read_literal_all(path: Path, memo: _KeyMemo) -> tuple[str, ...] | None:
+    """Return the names of a module's ``__all__``: empty without one, None unless it is one literal assignment.
+
+    Any other mention of ``__all__`` (``+=``, ``.extend``, a second assignment, a lookup by string) may change it.
+    """
+    try:
+        tree = _parse_quietly(_file_bytes(path, memo))
+    except _UNPARSABLE:
+        return None
+    mentions = [node for node in ast.walk(tree) if _mentions_all(node)]
+    if not mentions:
+        return ()
+    assigned = _literal_all_assignment(tree.body)
+    if len(mentions) != 1 or assigned is None or assigned[0] is not mentions[0]:
+        return None
+    return assigned[1]
+
+
+def _mentions_all(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Name) and node.id == '__all__') or (
+        isinstance(node, ast.Constant) and node.value == '__all__'
+    )
+
+
+def _literal_all_assignment(body: list[ast.stmt]) -> tuple[ast.Name, tuple[str, ...]] | None:
+    """Return the target and names of a module-level ``__all__ = [...]`` of string literals, if there is one."""
+    for statement in body:
+        if isinstance(statement, ast.Assign) and len(statement.targets) == 1:
+            target, value = statement.targets[0], statement.value
+        elif isinstance(statement, ast.AnnAssign) and statement.value is not None:
+            target, value = statement.target, statement.value
+        else:
+            continue
+        if isinstance(target, ast.Name) and target.id == '__all__':
+            names = _string_literals(value)
+            return None if names is None else (target, names)
+    return None
+
+
+def _string_literals(value: ast.expr) -> tuple[str, ...] | None:
+    if not isinstance(value, (ast.List, ast.Tuple)):
+        return None
+    names = tuple(e.value for e in value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str))
+    return names if len(names) == len(value.elts) else None
 
 
 def _parse_quietly(source: bytes) -> ast.Module:
