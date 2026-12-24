@@ -1,0 +1,264 @@
+"""CLI-level tests of benchmarks/score.py (#1109): argument handling and exit codes, on fixture files.
+
+The slow parts (cloning, venvs, real pytest-gremlins runs) are replaced by a fake that returns canned verdicts.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+from typing import Any
+
+import pytest
+
+_REPO = str(Path(__file__).parents[2])
+if _REPO not in sys.path:
+    sys.path.insert(0, _REPO)
+
+from benchmarks import score  # noqa: E402
+
+VERDICTS = {'a.py:1 comparison: < to <=': 'zapped', 'a.py:2 return: return value to None': 'survived'}
+EDIT = {'file': 'a.py', 'old': 'x', 'new': 'y', 'description': 'fixture edit'}
+
+
+def _corpus(tmp_path: Path, tag: str = 'v1') -> Path:
+    path = tmp_path / 'corpus.json'
+    projects = {'proj': {'url': 'u', 'tag': tag, 'commit': 'c', 'timeout_seconds': 1, 'edit': EDIT}}
+    path.write_text(json.dumps({'schema': 1, 'projects': projects}), encoding='utf-8')
+    return path
+
+
+def _reference_dir(tmp_path: Path, tag: str = 'v1', verdicts: dict[str, str] | None = None) -> Path:
+    directory = tmp_path / 'reference'
+    directory.mkdir()
+    scenario = {'verdicts': verdicts or VERDICTS, 'unstable': []}
+    document = {'project': 'proj', 'tag': tag, 'edit': EDIT, 'scenarios': {'cold': scenario, 'edit_loop': scenario}}
+    (directory / 'proj.json').write_text(json.dumps(document), encoding='utf-8')
+    return directory
+
+
+def _result(path: Path, *, seconds: float = 10.0, verdicts: dict[str, str] | None = None, node: str = 'box') -> Path:
+    def runs(tested: int) -> dict[str, Any]:
+        run = {'seconds': seconds, 'gremlins_tested': tested, 'verdicts': verdicts or VERDICTS}
+        return {'runs': [run, run, run]}
+
+    document = {
+        'node': node,
+        'python': '3.13.0',
+        'projects': {'proj': {'scenarios': {'cold': runs(2), 'edit_loop': runs(1)}}},
+    }
+    path.write_text(json.dumps(document), encoding='utf-8')
+    return path
+
+
+@pytest.mark.medium
+class DescribeCompareCommand:
+    def it_reports_no_significant_change_for_two_identical_results(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        baseline, candidate = _result(tmp_path / 'a.json'), _result(tmp_path / 'b.json')
+
+        code = score.main(
+            [
+                'compare',
+                str(baseline),
+                str(candidate),
+                '--corpus',
+                str(_corpus(tmp_path)),
+                '--reference-dir',
+                str(_reference_dir(tmp_path)),
+            ]
+        )
+
+        assert code == 0
+        assert capsys.readouterr().out.count('no significant change') == 2
+
+    def it_fails_a_faster_candidate_with_one_flipped_verdict_and_names_it(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        flipped = {**VERDICTS, 'a.py:2 return: return value to None': 'zapped'}
+        baseline = _result(tmp_path / 'a.json')
+        candidate = _result(tmp_path / 'b.json', seconds=1.0, verdicts=flipped)
+
+        code = score.main(
+            [
+                'compare',
+                str(baseline),
+                str(candidate),
+                '--corpus',
+                str(_corpus(tmp_path)),
+                '--reference-dir',
+                str(_reference_dir(tmp_path)),
+            ]
+        )
+
+        output = capsys.readouterr().out
+        assert code == 1
+        assert 'a.py:2 return: return value to None: survived -> zapped' in output
+        assert 'no speedup reported' in output
+
+    def it_refuses_results_from_two_machines_with_exit_two(self, tmp_path: Path) -> None:
+        baseline, candidate = _result(tmp_path / 'a.json', node='ci'), _result(tmp_path / 'b.json')
+
+        code = score.main(
+            [
+                'compare',
+                str(baseline),
+                str(candidate),
+                '--corpus',
+                str(_corpus(tmp_path)),
+                '--reference-dir',
+                str(_reference_dir(tmp_path)),
+            ]
+        )
+
+        assert code == score.EXIT_CANNOT_RUN
+
+    def it_fails_loudly_when_the_reference_was_made_for_another_tag(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        baseline, candidate = _result(tmp_path / 'a.json'), _result(tmp_path / 'b.json')
+
+        code = score.main(
+            [
+                'compare',
+                str(baseline),
+                str(candidate),
+                '--corpus',
+                str(_corpus(tmp_path, tag='v2')),
+                '--reference-dir',
+                str(_reference_dir(tmp_path)),
+            ]
+        )
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert 'regenerate' in capsys.readouterr().err
+
+
+class _FakeRuns:
+    """Stands in for the clone, venv and pytest-gremlins runs; edited trees return ``edited_verdicts``."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, verdicts: dict[str, str]) -> None:
+        self.edited = False
+        self.verdicts = verdicts
+        self.calls = 0
+        interpreter = tmp_path / 'python'
+        monkeypatch.setattr(score, 'resolve_ref', lambda _ref: 'f' * 40)
+        monkeypatch.setattr(score, 'ensure_environment', lambda *_a, **_k: (interpreter, tmp_path / 'work'))
+        monkeypatch.setattr(score, 'ensure_checkout', lambda *_a, **_k: tmp_path / 'checkout')
+        monkeypatch.setattr(score, 'interpreter_version', lambda _: '3.13.0')
+        monkeypatch.setattr(score, 'materialize', self._materialize)
+        monkeypatch.setattr(score, 'apply_manifest_edit', self._edit)
+        monkeypatch.setattr(score, 'run_gremlins', self._run)
+
+    def _materialize(self, _checkout: Path, _work: Path) -> None:
+        self.edited = False
+
+    def _edit(self, _work: Path, _project: dict[str, Any]) -> None:
+        self.edited = True
+
+    def _run(self, _interpreter: Path, _work: Path, _project: dict[str, Any], args: list[str]) -> dict[str, Any]:
+        self.calls += 1
+        tested = 1 if self.edited and args else 2
+        return {'seconds': 1.0, 'gremlins_tested': tested, 'cache_hits': 0, 'load_avg': 0.5, 'verdicts': self.verdicts}
+
+
+@pytest.mark.medium
+class DescribeRunCommand:
+    def it_writes_a_result_with_both_scenarios_and_exits_zero_when_parity_holds(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        out = tmp_path / 'result.json'
+
+        code = score.main(
+            [
+                'run',
+                '--ref',
+                'HEAD',
+                '--repeats',
+                '2',
+                '--out',
+                str(out),
+                '--gremlins-arg=--gremlin-cache',
+                '--corpus',
+                str(_corpus(tmp_path)),
+                '--reference-dir',
+                str(_reference_dir(tmp_path)),
+            ]
+        )
+
+        result = json.loads(out.read_text(encoding='utf-8'))
+        scenarios = result['projects']['proj']['scenarios']
+        assert code == 0
+        assert [len(scenarios[name]['runs']) for name in ('cold', 'edit_loop')] == [2, 2]
+        assert result['python'] == '3.13.0'
+        assert 'parity PASS' in capsys.readouterr().out
+
+    def it_exits_one_when_a_run_drops_a_gremlin(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, {'a.py:1 comparison: < to <=': 'zapped'})
+
+        code = score.main(
+            [
+                'run',
+                '--ref',
+                'HEAD',
+                '--repeats',
+                '1',
+                '--out',
+                str(tmp_path / 'r.json'),
+                '--gremlins-arg=--gremlin-cache',
+                '--corpus',
+                str(_corpus(tmp_path)),
+                '--reference-dir',
+                str(_reference_dir(tmp_path)),
+            ]
+        )
+
+        assert code == 1
+        assert 'missing: a.py:2 return: return value to None' in capsys.readouterr().out
+
+
+@pytest.mark.medium
+class DescribeRegenerateCommand:
+    def it_refuses_to_overwrite_without_force_and_prints_the_per_gremlin_diff(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, {**VERDICTS, 'a.py:1 comparison: < to <=': 'survived'})
+        reference_dir = _reference_dir(tmp_path)
+        before = (reference_dir / 'proj.json').read_text(encoding='utf-8')
+
+        code = score.main(['regenerate', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(reference_dir)])
+
+        assert code == score.EXIT_FAILED
+        assert 'cold: changed: a.py:1 comparison: < to <=: zapped -> survived' in capsys.readouterr().out
+        assert (reference_dir / 'proj.json').read_text(encoding='utf-8') == before
+
+    def it_overwrites_with_force(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        changed = {**VERDICTS, 'a.py:1 comparison: < to <=': 'survived'}
+        _FakeRuns(monkeypatch, tmp_path, changed)
+        reference_dir = _reference_dir(tmp_path)
+
+        code = score.main(
+            ['regenerate', '--force', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(reference_dir)]
+        )
+
+        written = json.loads((reference_dir / 'proj.json').read_text(encoding='utf-8'))
+        assert code == 0
+        assert written['scenarios']['cold']['verdicts'] == changed
+        assert written['tag'] == 'v1'
+        assert 'commit' not in written
+
+    def it_writes_a_new_reference_without_force_when_none_exists(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        reference_dir = tmp_path / 'fresh'
+
+        code = score.main(['regenerate', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(reference_dir)])
+
+        assert code == 0
+        assert (reference_dir / 'proj.json').is_file()

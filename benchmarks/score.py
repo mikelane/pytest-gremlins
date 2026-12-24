@@ -196,11 +196,23 @@ def apply_manifest_edit(work: Path, project: dict[str, Any]) -> None:
     target.write_text(apply_edit(target.read_text(encoding='utf-8'), edit['old'], edit['new']), encoding='utf-8')
 
 
-def load_references(names: Sequence[str], directory: Path = REFERENCE_DIR) -> dict[str, dict[str, ReferenceVerdicts]]:
-    """Read the checked-in reference verdicts of each project."""
+def load_references(
+    names: Sequence[str], directory: Path = REFERENCE_DIR, corpus: dict[str, dict[str, Any]] | None = None
+) -> dict[str, dict[str, ReferenceVerdicts]]:
+    """Read the checked-in reference verdicts of each project.
+
+    Raises:
+        ScorerError: When a reference was made for another tag or another edit than the manifest pins now.
+    """
+    pins = load_corpus() if corpus is None else corpus
     references: dict[str, dict[str, ReferenceVerdicts]] = {}
     for name in names:
         document = json.loads((directory / f'{name}.json').read_text(encoding='utf-8'))
+        if document['tag'] != pins[name]['tag'] or document['edit'] != pins[name]['edit']:
+            raise ScorerError(
+                f'the {name} reference was made for {document["tag"]} and another edit than the manifest pins '
+                f'({pins[name]["tag"]}); regenerate it with `score.py regenerate --force`'
+            )
         references[name] = {
             scenario: ReferenceVerdicts(
                 verdicts=document['scenarios'][scenario]['verdicts'],
@@ -248,7 +260,7 @@ def _print_scores(document: dict[str, Any], references: dict[str, dict[str, Refe
             tested = sorted({run['gremlins_tested'] for run in runs})
             print(
                 f'{name} {scenario}: median {timing.median:.1f}s spread {timing.spread:.1f}s '
-                f'({timing.low:.1f}-{timing.high:.1f}) gremlins_tested {tested} '
+                f'({timing.low:.1f}-{timing.high:.1f}) gremlins re-tested (not test executions) {tested} '
                 f'parity {"FAIL" if problems else "PASS"} unstable_excluded {len(excluded)}'
             )
             for problem in sorted(problems):
@@ -258,9 +270,9 @@ def _print_scores(document: dict[str, Any], references: dict[str, dict[str, Refe
 
 
 def _run_command(args: argparse.Namespace) -> int:
-    corpus = _selected(load_corpus(), args.project)
+    corpus = _selected(load_corpus(args.corpus), args.project)
     sha = resolve_ref(args.ref)
-    references = load_references(list(corpus))
+    references = load_references(list(corpus), args.reference_dir, load_corpus(args.corpus))
     document: dict[str, Any] = {
         'schema': 1,
         'ref': args.ref,
@@ -297,7 +309,10 @@ def _compare_command(args: argparse.Namespace) -> int:
     candidate = json.loads(args.candidate.read_text(encoding='utf-8'))
     shared = sorted(baseline['projects'].keys() & candidate['projects'].keys())
     comparison = compare_results(
-        baseline, candidate, load_references(shared, args.reference_dir), allow_cross_machine=args.allow_cross_machine
+        baseline,
+        candidate,
+        load_references(shared, args.reference_dir, load_corpus(args.corpus)),
+        allow_cross_machine=args.allow_cross_machine,
     )
     if comparison.refusal is not None:
         print(comparison.refusal, file=sys.stderr)
@@ -322,7 +337,7 @@ def _compare_command(args: argparse.Namespace) -> int:
 
 def _prepare_command(args: argparse.Namespace) -> int:
     sha = resolve_ref(args.ref)
-    for name, project in _selected(load_corpus(), args.project).items():
+    for name, project in _selected(load_corpus(args.corpus), args.project).items():
         ensure_environment(name, project, sha, args.python)
         print(f'{name}: ready for {sha[:12]}')
     return 0
@@ -341,13 +356,13 @@ def _reference_runs(
 
 
 def _reference_document(
-    name: str, project: dict[str, Any], sha: str, scenarios: dict[str, ReferenceVerdicts]
+    name: str, project: dict[str, Any], ref: str, scenarios: dict[str, ReferenceVerdicts]
 ) -> dict[str, Any]:
     return {
         'schema': 1,
         'project': name,
-        'commit': project['commit'],
-        'gremlins_sha': sha,
+        'tag': project['tag'],
+        'generated_from': ref,
         'configuration': 'sequential, no cache, no batch',
         'runs': REFERENCE_RUNS,
         'edit': project['edit'],
@@ -360,17 +375,17 @@ def _reference_document(
 
 def _regenerate_command(args: argparse.Namespace) -> int:
     sha = resolve_ref(args.ref)
-    for name, project in _selected(load_corpus(), args.project).items():
+    for name, project in _selected(load_corpus(args.corpus), args.project).items():
         interpreter, work = ensure_environment(name, project, sha, args.python)
         checkout = ensure_checkout(name, project)
         scenarios = {
             'cold': build_reference(_reference_runs(interpreter, work, project, checkout, edited=False)),
             'edit_loop': build_reference(_reference_runs(interpreter, work, project, checkout, edited=True)),
         }
-        target = REFERENCE_DIR / f'{name}.json'
-        fresh = _reference_document(name, project, sha, scenarios)
+        target = args.reference_dir / f'{name}.json'
+        fresh = _reference_document(name, project, args.ref, scenarios)
         if target.is_file():
-            old = load_references([name])[name]
+            old = load_references([name], args.reference_dir, load_corpus(args.corpus))[name]
             differences = [
                 f'{scenario}: {line}'
                 for scenario in SCENARIOS
@@ -398,6 +413,8 @@ def _parser() -> argparse.ArgumentParser:
         )
         command.add_argument('--project', action='append', help='only this project (repeatable)')
         command.add_argument('--python', default=DEFAULT_PYTHON, help='interpreter for the venvs (default %(default)s)')
+        command.add_argument('--corpus', type=Path, default=CORPUS, help='the manifest of pinned projects')
+        command.add_argument('--reference-dir', type=Path, default=REFERENCE_DIR, help='the reference verdict files')
 
     prepare = commands.add_parser('prepare', help='fetch pinned projects and build venvs (untimed)')
     common(prepare, None)
@@ -417,6 +434,7 @@ def _parser() -> argparse.ArgumentParser:
         '--allow-cross-machine', action='store_true', help='compare files from different machines or Pythons'
     )
     compare.add_argument('--reference-dir', type=Path, default=REFERENCE_DIR)
+    compare.add_argument('--corpus', type=Path, default=CORPUS)
     compare.set_defaults(handler=_compare_command)
 
     regenerate = commands.add_parser('regenerate', help='rebuild the checked-in reference verdicts')
