@@ -270,3 +270,21 @@ def compare_results(
             speedup = base_timing.median / cand_timing.median
             rows.append(ComparisonRow(project, scenario, base_timing, cand_timing, change, speedup))
     return Comparison(rows=tuple(rows), problems=tuple(problems))
+
+
+class EditError(Exception):
+    """A manifest edit does not apply to the pinned source exactly once."""
+
+
+def apply_edit(source: str, old: str, new: str) -> str:
+    """Replace ``old`` with ``new`` in ``source``; ``old`` must occur exactly once and the edit must change it."""
+    if old == new:
+        raise EditError('the edit is identical before and after')
+    occurrences = source.count(old)
+    if occurrences != 1:
+        raise EditError(
+            f'the edit text was not found exactly once: {occurrences} times'
+            if occurrences
+            else 'the edit text was not found'
+        )
+    return source.replace(old, new)

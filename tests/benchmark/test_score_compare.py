@@ -13,7 +13,9 @@ if _BENCHMARKS not in sys.path:
     sys.path.insert(0, _BENCHMARKS)
 
 from benchmarks.score_core import (  # noqa: E402
+    EditError,
     ReferenceVerdicts,
+    apply_edit,
     classify,
     compare_results,
     summarize,
@@ -178,3 +180,21 @@ class DescribeCompareResults:
         comparison = compare_results(_doc(COLD, EDIT), _doc(COLD, EDIT, edit_tested=3), REFERENCES)
 
         assert not comparison.ok
+
+
+@pytest.mark.small
+class DescribeApplyEdit:
+    def it_replaces_the_one_occurrence_of_the_old_text(self) -> None:
+        assert apply_edit('a = 1\nb -= 1\n', 'b -= 1', 'b = b - 1') == 'a = 1\nb = b - 1\n'
+
+    def it_refuses_text_that_is_not_in_the_source(self) -> None:
+        with pytest.raises(EditError, match='not found'):
+            apply_edit('a = 1\n', 'b -= 1', 'b = b - 1')
+
+    def it_refuses_text_that_occurs_more_than_once(self) -> None:
+        with pytest.raises(EditError, match='2 times'):
+            apply_edit('x -= 1\nx -= 1\n', 'x -= 1', 'x = x - 1')
+
+    def it_refuses_an_edit_that_changes_nothing(self) -> None:
+        with pytest.raises(EditError, match='identical'):
+            apply_edit('x -= 1\n', 'x -= 1', 'x -= 1')
