@@ -122,7 +122,12 @@ def write_atomically(path: Path, text: str) -> None:
         'w', encoding='utf-8', dir=path.parent, prefix=f'.{path.name}.', delete=False
     ) as tmp:
         temporary = Path(tmp.name)
-        tmp.write(text)
+        try:
+            tmp.write(text)
+        except BaseException:
+            tmp.close()
+            temporary.unlink(missing_ok=True)
+            raise
     try:
         temporary.replace(path)
     except BaseException:

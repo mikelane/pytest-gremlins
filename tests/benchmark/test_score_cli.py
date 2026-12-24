@@ -938,6 +938,14 @@ class DescribeRegenerateOverAnUnreadableReference:
 
 @pytest.mark.medium
 class DescribeAtomicWrites:
+    def it_removes_its_temporary_file_when_writing_the_text_fails(self, tmp_path: Path) -> None:
+        target = tmp_path / 'out.json'
+
+        with pytest.raises(UnicodeEncodeError):
+            score.write_atomically(target, '\ud800 cannot be encoded as utf-8')
+
+        assert list(tmp_path.iterdir()) == []
+
     def it_leaves_the_old_reference_whole_when_the_replace_fails(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
