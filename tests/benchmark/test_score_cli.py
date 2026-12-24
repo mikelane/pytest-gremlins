@@ -1274,3 +1274,55 @@ class DescribeWindowsSupport:
         )
 
         assert code == 0
+
+
+@pytest.mark.medium
+class DescribeUnreadableInput:
+    def it_exits_two_and_names_a_score_file_that_is_not_utf8(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        broken = tmp_path / 'a.json'
+        broken.write_bytes(b'{"x": "\xff\xfe"}')
+
+        code = score.main(['compare', str(broken), str(broken), '--corpus', str(_corpus(tmp_path))])
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert f'{broken} is not UTF-8' in capsys.readouterr().err
+
+    def it_exits_two_and_names_a_corpus_that_is_not_utf8(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        corpus = tmp_path / 'corpus.toml'
+        corpus.write_bytes(b'\xff\xfe')
+
+        code = score.main(
+            ['compare', str(_result(tmp_path / 'a.json')), str(_result(tmp_path / 'b.json')), '--corpus', str(corpus)]
+        )
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert f'{corpus} is not UTF-8' in capsys.readouterr().err
+
+
+@posix_only
+@pytest.mark.medium
+class DescribeMalformedGremlinsReport:
+    @pytest.mark.parametrize(
+        'report',
+        [{}, {'results': [{'file_path': '/elsewhere/a.py'}]}, {'results': [{'file_path': '@WORK@/a.py'}]}],
+        ids=['no-results', 'outside-work-tree', 'missing-field'],
+    )
+    def it_raises_a_scorer_error_naming_the_report(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, report: dict[str, object]
+    ) -> None:
+        def write(_command: list[str], **_rest: object) -> SimpleNamespace:
+            target = tmp_path / score.REPORT_PATH
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(report).replace('@WORK@', tmp_path.as_posix()), encoding='utf-8')
+            return SimpleNamespace(returncode=0, stdout=b'', stderr=b'')
+
+        monkeypatch.setattr(score.process_tree, 'run_bounded', write)
+
+        with pytest.raises(score.ScorerError, match='is not a pytest-gremlins report') as caught:
+            score.run_gremlins(Path('python'), tmp_path, _project(), [])
+
+        assert str(tmp_path / score.REPORT_PATH) in str(caught.value)

@@ -108,6 +108,8 @@ def cache_root() -> Path:
 def _read_text(path: Path) -> str:
     try:
         return path.read_text(encoding='utf-8')
+    except UnicodeDecodeError as error:
+        raise ScorerError(f'{path} is not UTF-8: {error}') from error
     except OSError as error:
         raise ScorerError(f'cannot read {path}: {error.strerror or error}') from error
 
@@ -350,7 +352,10 @@ def run_gremlins(interpreter: Path, work: Path, project: Project, gremlins_args:
             f'{_output_tail(completed.stdout, completed.stderr)}'
         )
     report = as_object(_read_json(report_file), str(report_file))
-    verdicts = verdicts_from_report(report, work)
+    try:
+        verdicts = verdicts_from_report(report, work)
+    except (KeyError, TypeError, ValueError) as error:
+        raise ScorerError(f'{report_file} is not a pytest-gremlins report for {work}: {error!r}') from error
     cache = CACHE_SUMMARY.search(stdout)
     if cache is None and '--gremlin-cache' in gremlins_args:
         raise ScorerError(
