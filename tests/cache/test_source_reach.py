@@ -313,6 +313,42 @@ def _keys_with_limits_loaded_from(root: Path, where: Path, digest: str) -> tuple
     return _keys_with_record(root, {'limits': frozenset({limits})}, {limits: digest})
 
 
+_BRANCH_IMPORT_OF_A_PACKAGE_MODULE = {
+    'pkg/__init__.py': '',
+    'pkg/a.py': 'def over(x):\n    if x > 100:\n        from tools.limits import flag\n    return False\n',
+    'scripts/tools/__init__.py': '',
+    'scripts/tools/limits.py': 'def flag():\n    return False\n',
+}
+_TEST_ADDING_SCRIPTS = 'import sys\n\nsys.path.insert(0, "scripts")\n\nfrom pkg.a import over\n'
+
+
+def _key_after_editing(root: Path, test_source: str, edit: str) -> tuple[tuple[str, str], tuple[str, str]]:
+    _write(root, {**_BRANCH_IMPORT_OF_A_PACKAGE_MODULE, 'tests/test_a.py': test_source})
+    before = _keys_with_record(root, {})
+    _write(root, {edit: '# edited\n'})
+    return before, _keys_with_record(root, {})
+
+
+@pytest.mark.medium
+class DescribeAnImportAPathChangeCanRedirect:
+    @pytest.mark.parametrize(
+        'edit',
+        [
+            pytest.param('scripts/tools/limits.py', id='the module'),
+            pytest.param('scripts/tools/__init__.py', id='its parent package'),
+        ],
+    )
+    def it_changes_the_key_when_a_file_the_import_could_load_changes(self, tmp_path: Path, edit: str) -> None:
+        before, after = _key_after_editing(tmp_path, _TEST_ADDING_SCRIPTS, edit)
+
+        assert before[0] != after[0]
+
+    def it_keeps_the_keys_when_no_reached_file_changes_the_import_path(self, tmp_path: Path) -> None:
+        before, after = _key_after_editing(tmp_path, 'from pkg.a import over\n', 'scripts/tools/limits.py')
+
+        assert before == after
+
+
 @pytest.mark.medium
 class DescribeALoadedModuleOutsideTheRootdir:
     def it_keeps_the_keys_when_the_same_content_is_loaded_from_another_directory(self, tmp_path: Path) -> None:

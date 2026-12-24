@@ -1699,6 +1699,58 @@ def _names_outside_rootdir(rootdir: Path, recorded_modules: Mapping[str, frozens
     return {path: ','.join(sorted(names)) for path, names in names_by_file.items()}
 
 
+def _files_an_import_path_change_can_load(rootdir: Path, memo: _KeyMemo) -> frozenset[Path]:
+    """Return the project files an import could load instead of what the walk resolved, and what they reach.
+
+    When a reached file changes the import path, an import can load any file of its name, even one the walk resolved
+    elsewhere or not at all, and a gremlin that takes a branch the pre-scan never took can import a name the record
+    does not hold (#1302). Every project file that an imported name could name, other than the files the walk resolved
+    it to, goes into every key with its reach; their own imports are followed in turn. An import that exists nowhere
+    adds nothing. Without a pre-scan record the gremlins whose reach changes the import path are not cached instead.
+    """
+    if memo.static_only or not memo.files_changing_the_import_path:
+        return frozenset()
+    reach: set[Path] = set()
+    while True:
+        alternatives = {
+            path
+            for name, resolved in list(memo.files_by_import_name.items())
+            for path in _project_files_named(rootdir, name, memo)
+            if path not in resolved
+        } - memo.shadowing_files
+        if not alternatives:
+            return frozenset(reach)
+        memo.shadowing_files |= alternatives
+        reach |= _project_reach(rootdir, sorted(alternatives), memo)
+
+
+def _project_files_named(rootdir: Path, name: tuple[str, ...], memo: _KeyMemo) -> list[Path]:
+    """Return the files under rootdir that an import of ``name`` could load, its parent packages' included."""
+    if memo.project_files_by_module_name is None:
+        memo.project_files_by_module_name = _project_files_by_module_name(rootdir, memo)
+    found: list[Path] = []
+    for path in memo.project_files_by_module_name.get(name[-1], ()):
+        module_directory = path.parent if path.name == '__init__.py' else path.with_suffix('')
+        if module_directory.parts[-len(name) :] != name:
+            continue
+        found.append(path)
+        package = module_directory.parent
+        for _ in name[:-1]:
+            if _is_listed_file(str(package / '__init__.py'), memo):
+                found.append(package / '__init__.py')
+            package = package.parent
+    return found
+
+
+def _project_files_by_module_name(rootdir: Path, memo: _KeyMemo) -> dict[str, tuple[Path, ...]]:
+    """Index every ``.py`` file the sweeps of rootdir see by the last part of the module name it can be."""
+    index: dict[str, list[Path]] = {}
+    for sweep in _sweeps_of_rootdir(rootdir):
+        for path in _swept_files(sweep, memo):
+            index.setdefault(path.parent.name if path.name == '__init__.py' else path.stem, []).append(path)
+    return {name: tuple(paths) for name, paths in index.items()}
+
+
 def _report_an_uncacheable_run() -> None:
     _report_diagnostic(
         'pytest-gremlins: the coverage pre-scan left no record of the modules it loaded, so no gremlin result is '
@@ -1796,6 +1848,7 @@ def _hash_sources_with_their_reach(
     unreached_targets = [Path(file_path) for file_path in source_files if Path(file_path) not in reached_by_tests]
     loaded_unseen = sorted(memo.recorded_files - memo.static_reach)
     in_every_key = _project_reach(rootdir, [*unreached_targets, *memo.plugin_files, *loaded_unseen], memo)
+    in_every_key |= _files_an_import_path_change_can_load(rootdir, memo)
     for file_path, source in source_files.items():
         target = Path(file_path)
         # A whole import cycle shares one reach, so its targets share one digest; the target's own part is harmless.
@@ -2003,6 +2056,9 @@ class _KeyMemo:
     recorded_files: frozenset[Path] = frozenset()
     recorded_digests: dict[Path, str] = field(default_factory=dict)
     names_outside_rootdir: dict[Path, str] = field(default_factory=dict)
+    files_by_import_name: dict[tuple[str, ...], set[Path]] = field(default_factory=dict)
+    shadowing_files: set[Path] = field(default_factory=set)
+    project_files_by_module_name: dict[str, tuple[Path, ...]] | None = None
 
 
 _UNREADABLE_FILE_HASH = 'unreadable'
@@ -2346,7 +2402,7 @@ _ENVIRONMENT_DIRECTORY_NAMES = frozenset({'site-packages', 'dist-packages', '__p
 
 def _is_project_file(rootdir: Path, path: Path, memo: _KeyMemo) -> bool:
     """Whether ``path`` is project code: a file the pre-scan loaded, or under rootdir outside venvs and caches."""
-    if path in memo.recorded_files:
+    if path in memo.recorded_files or path in memo.shadowing_files:
         return True
     if path not in memo.project_files:
         chain = _directories_to_rootdir(rootdir, path.parent, memo)
@@ -2388,22 +2444,30 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
     _note_what_the_walk_cannot_follow(path, tree, source, memo, computes_a_name=computes_a_name)
     targets: set[Path] = set()
     for named_module in named_modules:
-        targets.update(_module_files(rootdir, path, named_module.split('.'), 0, memo))
+        targets.update(_imported_files(rootdir, path, named_module.split('.'), 0, memo))
     for node in _import_statements(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                targets.update(_module_files(rootdir, path, alias.name.split('.'), 0, memo))
+                targets.update(_imported_files(rootdir, path, alias.name.split('.'), 0, memo))
         else:
             module = node.module.split('.') if node.module is not None else []
-            targets.update(_module_files(rootdir, path, module, node.level, memo))
+            targets.update(_imported_files(rootdir, path, module, node.level, memo))
             for alias in node.names:
                 if alias.name == '*':
                     targets.update(_star_import_targets(rootdir, path, module, node.level, memo))
                 else:
-                    targets.update(_module_files(rootdir, path, [*module, alias.name], node.level, memo))
+                    targets.update(_imported_files(rootdir, path, [*module, alias.name], node.level, memo))
     for plugin_module in _pytest_plugins_modules(tree):
-        targets.update(_module_files(rootdir, path, plugin_module.split('.'), 0, memo))
+        targets.update(_imported_files(rootdir, path, plugin_module.split('.'), 0, memo))
     return targets
+
+
+def _imported_files(rootdir: Path, importer: Path, module: list[str], level: int, memo: _KeyMemo) -> tuple[Path, ...]:
+    """Resolve an import like ``_module_files``, noting each absolute name with the files it resolved to."""
+    found = _module_files(rootdir, importer, module, level, memo)
+    if module and not level:
+        memo.files_by_import_name.setdefault(tuple(module), set()).update(found)
+    return found
 
 
 def _note_what_the_walk_cannot_follow(

@@ -638,3 +638,83 @@ class DescribeWhatAModuleWrittenOutsideTheRootdirDependsOn:
 
         assert cold.verdicts != uncached.verdicts
         assert warm.verdicts == uncached.verdicts
+
+
+_OVER_WITH_A_BRANCH_IMPORT = (
+    'def over(x):\n    if x > 100:\n        from limits import flag\n\n        return flag()\n    return False\n'
+)
+_TEST_PUTTING_SCRIPTS_ON_THE_PATH = (
+    'import pathlib\nimport sys\n\n'
+    "sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / 'scripts'))\n\n"
+    'from pkg.a import over\n\n\ndef test_boundary():\n    assert over(100) is False\n'
+)
+_TEST_PUTTING_OTHER_ON_THE_PATH = (
+    'import pathlib\nimport sys\n\n'
+    "sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / 'other'))\n\n"
+    'import limits\n\n\ndef test_other():\n    assert limits.flag() is False\n'
+)
+_FLAG_FALSE = 'def flag():\n    return False\n'
+_FLAG_TRUE = 'def flag():\n    return True\n'
+_BRANCH_IMPORT_PROJECT = {
+    'pyproject.toml': '[tool.pytest.ini_options]\npythonpath = ["."]\n',
+    'pkg/__init__.py': '',
+    'pkg/a.py': _OVER_WITH_A_BRANCH_IMPORT,
+    'tests/test_a.py': _TEST_PUTTING_SCRIPTS_ON_THE_PATH,
+}
+_MODULES_ONLY_A_GREMLIN_IMPORTS = [
+    pytest.param(
+        {'scripts/limits.py': _FLAG_FALSE},
+        {'scripts/limits.py': _FLAG_TRUE},
+        id='a module on a path a test adds',
+    ),
+    pytest.param(
+        {'limits.py': _FLAG_FALSE, 'scripts/limits.py': _FLAG_FALSE},
+        {'scripts/limits.py': _FLAG_TRUE},
+        id='a module that shadows the one the walk finds',
+    ),
+    pytest.param({}, {'scripts/limits.py': _FLAG_FALSE}, id='a module added after the first run'),
+    pytest.param(
+        {
+            'scripts/limits.py': _FLAG_FALSE,
+            'other/limits.py': _FLAG_FALSE,
+            'tests/test_other.py': _TEST_PUTTING_OTHER_ON_THE_PATH,
+        },
+        {'scripts/limits.py': _FLAG_TRUE},
+        id='a module whose name the pre-scan loaded from another directory',
+    ),
+]
+
+
+@pytest.mark.medium
+class DescribeAModuleOnlyAGremlinImports:
+    @pytest.mark.parametrize(('files', 'edit'), _MODULES_ONLY_A_GREMLIN_IMPORTS)
+    def it_reports_the_verdicts_of_a_run_without_the_cache(
+        self, pytester_with_markers: pytest.Pytester, files: dict[str, str], edit: dict[str, str]
+    ) -> None:
+        write(pytester_with_markers, {**_BRANCH_IMPORT_PROJECT, **files})
+        cold = run(pytester_with_markers, '--gremlin-targets=pkg')
+        write(pytester_with_markers, edit)
+
+        warm = run(pytester_with_markers, '--gremlin-targets=pkg')
+        uncached = run(pytester_with_markers, '--gremlin-targets=pkg', cache=False)
+
+        assert cold.verdicts != uncached.verdicts
+        assert warm.verdicts == uncached.verdicts
+
+    def it_serves_every_verdict_from_the_cache_when_an_optional_import_exists_nowhere(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        optional = 'try:\n    import tomli_1302\nexcept ImportError:\n    tomli_1302 = None\n\n\n'
+        write(
+            pytester_with_markers,
+            {
+                **_BRANCH_IMPORT_PROJECT,
+                'scripts/limits.py': _FLAG_FALSE,
+                'pkg/a.py': optional + _OVER_WITH_A_BRANCH_IMPORT,
+            },
+        )
+        cold = run(pytester_with_markers, '--gremlin-targets=pkg')
+
+        warm = run(pytester_with_markers, '--gremlin-targets=pkg')
+
+        assert (warm.hits, warm.misses) == (cold.misses, 0)

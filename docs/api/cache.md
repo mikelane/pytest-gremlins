@@ -131,7 +131,18 @@ retention policy removed) is recorded under its name with a fixed "missing" mark
 name was loaded with different contents in different shards, all of them go into the key, sorted. A file under the
 rootdir keeps its path in the key. So a module whose content really changes every run (it holds a timestamp or the
 temporary path it was written to), or whose name is random, misses the cache on every run; that is a miss, never a
-stale verdict.
+stale verdict. A test that writes such a module to `tmp_path` while pytest's base temporary directory sits inside the
+rootdir misses for the same reason, because that file is under the rootdir and keeps its path, which changes every
+run; keep the base temporary directory outside the rootdir.
+
+A gremlin can take a branch the pre-scan never took and import a name the record does not hold. So when a reached
+file may change where imports resolve (it touches `sys.path`, `site.addsitedir` or `monkeypatch.syspath_prepend`),
+every file under the rootdir that an absolute import in the run's reach could load by its name is part of every
+gremlin's key, with what it imports: `limits.py` and `limits/__init__.py` for `import limits`, and
+`tools/limits.py` with `tools/__init__.py` for `import tools.limits`, in any directory, even when the walk resolved the
+name to another file, because an inserted path entry can shadow it. A file of that name added later changes the key
+too. An import that names no file under the rootdir (`try: import tomli`) adds nothing, so it never keeps a gremlin
+out of the cache. A module outside the rootdir that only a gremlin imports is not covered (see the limits below).
 
 `importlib.import_module`, `pytest.importorskip` and `runpy.run_module` with a string literal resolve like an import
 (`run_module` on a package also reaches its `__main__.py`), and so does `__import__` when the literal is its only
@@ -189,7 +200,9 @@ cache in this run.`
 - the content of a module outside the rootdir that was already deleted when its pre-scan session ended, which the
   record keys only by its name and a "missing" marker, so an edit to a project file a test copied there is not seen,
 - a module that only a child process loads (a test that starts `python -c ...` or a subprocess pool), since the
-  record lists the pre-scan process's own modules.
+  record lists the pre-scan process's own modules,
+- a module outside the rootdir that only a gremlin imports, through a `sys.path` entry a test adds, since neither the
+  record nor the rootdir holds it.
 
 Each key covers whole files, not the functions a gremlin reaches, so editing any function of a reached module re-runs
 every gremlin that reaches it. Finer keys are not implemented.
