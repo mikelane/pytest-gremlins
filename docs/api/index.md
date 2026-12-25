@@ -28,6 +28,7 @@ pytest_gremlins/
 ├── plugin.py             # pytest plugin hooks
 ├── api.py                # The supported Python API (see the Python API guide)
 ├── _api_plugin.py        # Private plumbing behind api.run
+├── recording.py          # Holds cache writes until api.run's review callback decides
 ├── addopts.py            # Splits PYTEST_ADDOPTS and addopts strings
 ├── argument_files.py     # Expands @file command-line arguments
 ├── ast_copy.py           # Iterative AST copy of any depth

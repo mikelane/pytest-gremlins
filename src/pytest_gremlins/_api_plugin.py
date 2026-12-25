@@ -19,7 +19,14 @@ from pytest_gremlins.parallel.exit_codes import (
 )
 from pytest_gremlins.plugin import (
     GremlinSession,
+    _cache_gremlin_result,
     _session_for,
+)
+from pytest_gremlins.recording import (
+    ResultRecorder,
+    checked_decisions,
+    is_reviewable,
+    rejected_result,
 )
 
 if TYPE_CHECKING:
@@ -29,6 +36,7 @@ if TYPE_CHECKING:
         Sequence,
     )
 
+    from pytest_gremlins.instrumentation.gremlin import Gremlin
     from pytest_gremlins.reporting.results import GremlinResult
 
 
@@ -116,22 +124,65 @@ def _in_run_order(gremlin_session: GremlinSession) -> list[GremlinResult]:
     return sorted(gremlin_session.results, key=lambda result: position[result.gremlin.gremlin_id])
 
 
+def _batches_of(results: Sequence[GremlinResult], batch_size: int | None) -> list[Sequence[GremlinResult]]:
+    """Split ``results`` into review batches of at most ``batch_size``; ``None`` makes one batch with all of them."""
+    if not results:
+        return []
+    size = len(results) if batch_size is None else batch_size
+    return [results[start : start + size] for start in range(0, len(results), size)]
+
+
+def _cache_writer_for(gremlin_session: GremlinSession) -> Callable[[Gremlin, Sequence[str], GremlinResult], None]:
+    """Return the function that stores a committed result in the session cache, as a run without review would."""
+
+    def write(gremlin: Gremlin, selected_tests: Sequence[str], result: GremlinResult) -> None:
+        _cache_gremlin_result(gremlin, selected_tests, result, gremlin_session)
+
+    return write
+
+
+def _decide_batch(
+    review: Callable[[Sequence[api.GremlinOutcome]], Sequence[api.Decision]],
+    recorder: ResultRecorder,
+    batch: Sequence[GremlinResult],
+    gremlin_session: GremlinSession,
+) -> list[GremlinResult]:
+    """Ask ``review`` about one batch, cache what it commits and flush before the next batch."""
+    decisions = checked_decisions(review([_outcome_of(result) for result in batch]), len(batch))
+    decided: list[GremlinResult] = []
+    for result, decision in zip(batch, decisions, strict=True):
+        if isinstance(decision, api.Reject):
+            recorder.drop(result.gremlin.gremlin_id)
+            decided.append(rejected_result(result, decision.reason))
+            continue
+        recorder.commit(result, _cache_writer_for(gremlin_session))
+        decided.append(result)
+    if gremlin_session.cache_enabled and gremlin_session.cache is not None:
+        gremlin_session.cache.flush()
+    return decided
+
+
 class ApiPlugin:
-    """Collects the inventory and the outcomes of one ``api.run`` and applies its plan."""
+    """Collects the inventory and the outcomes of one ``api.run``, applies its plan and reviews its results."""
 
     def __init__(
         self,
         plan: Callable[[api.Inventory], Sequence[api.GremlinPlan]] | None,
         cache_namespace: str,
+        review: Callable[[Sequence[api.GremlinOutcome]], Sequence[api.Decision]] | None = None,
+        review_batch_size: int | None = None,
     ) -> None:
         self._plan = plan
         self._cache_namespace = cache_namespace
+        self._review = review
+        self._review_batch_size = review_batch_size
         self.inventory: api.Inventory | None = None
         self.outcomes: tuple[api.GremlinOutcome, ...] = ()
         self._plan_failure: Exception | None = None
+        self._aborted = False
 
     def raise_plan_failure(self) -> None:
-        """Raise what the plan callback raised, now that the pytest run it cut short has ended."""
+        """Raise what the plan or review callback raised, now that the pytest run it cut short has ended."""
         if self._plan_failure is not None:
             raise self._plan_failure
 
@@ -139,6 +190,9 @@ class ApiPlugin:
         gremlin_session = _session_for(session.config)
         if gremlin_session is not None:
             gremlin_session.selection_hook = self._apply_plan
+            if self._review is not None:
+                gremlin_session.recorder = ResultRecorder()
+                gremlin_session.review_hook = self._review_results
 
     def _apply_plan(self, gremlin_session: GremlinSession) -> None:
         gremlin_session.cache_key_namespace = self._cache_namespace
@@ -158,9 +212,33 @@ class ApiPlugin:
         }
         gremlin_session.skip_coverage_prescan = all(entry.tests is not None for entry in entries)
 
+    def _review_results(self, gremlin_session: GremlinSession) -> None:
+        """Review what the run produced, batch by batch, and leave only decided results on the session."""
+        review = self._review
+        recorder = gremlin_session.recorder
+        if review is None or recorder is None:
+            return
+        ordered = _in_run_order(gremlin_session)
+        unreviewed = [result for result in ordered if not is_reviewable(result, gremlin_session.cache_hit_ids)]
+        reviewable = [result for result in ordered if is_reviewable(result, gremlin_session.cache_hit_ids)]
+        decided: list[GremlinResult] = []
+        try:
+            for batch in _batches_of(reviewable, self._review_batch_size):
+                decided.extend(_decide_batch(review, recorder, batch, gremlin_session))
+        except api.AbortRun:
+            self._aborted = True
+        except Exception as failure:
+            self._plan_failure = failure
+        position = {gremlin.gremlin_id: index for index, gremlin in enumerate(gremlin_session.gremlins)}
+        gremlin_session.results = sorted(
+            [*unreviewed, *decided], key=lambda result: position[result.gremlin.gremlin_id]
+        )
+
     @pytest.hookimpl(hookwrapper=True)
     def pytest_sessionfinish(self, session: pytest.Session) -> Generator[None, None, None]:
         yield
+        if self._aborted:
+            session.exitstatus = pytest.ExitCode.INTERRUPTED
         gremlin_session = _session_for(session.config)
         if gremlin_session is None:
             return

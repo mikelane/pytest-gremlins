@@ -231,6 +231,7 @@ if TYPE_CHECKING:
     from pytest_gremlins.operators import GremlinOperator
     from pytest_gremlins.operators.registry import OperatorRegistry
     from pytest_gremlins.parallel.pool import WorkerResult
+    from pytest_gremlins.recording import ResultRecorder
 
 
 DEFAULT_TEST_FILE_PATTERNS = ('test_*.py', '*_test.py')
@@ -432,6 +433,12 @@ class GremlinSession:
         skip_coverage_prescan: Whether the coverage pre-scan is skipped because every selection is explicit.
         cache_key_namespace: The API caller's cache namespace, added to every cache key; ``''`` for a command-line
             run and for an API run that gave none.
+        review_hook: Called with the session once the mutation phase has produced its results, before they feed the
+            score, the reports and the exit code, so :mod:`pytest_gremlins.api` can review them. ``None`` for a
+            command-line run.
+        recorder: While a review is active, the :class:`~pytest_gremlins.recording.ResultRecorder` that holds every
+            cache write until it is decided; ``None`` otherwise, and results are cached as they arrive.
+        cache_hit_ids: The ids of gremlins whose verdict was read from the cache, which a review does not see.
         config_file_options: ``-c`` with the session's config file, and its rootdir and ``confcutdir``, so gremlin
             runs and the coverage pre-scan read the config the session read (#951, #1023).
     """
@@ -513,6 +520,9 @@ class GremlinSession:
     explicit_selections: dict[str, tuple[str, ...]] = field(default_factory=dict)
     skip_coverage_prescan: bool = False
     cache_key_namespace: str = ''
+    review_hook: collections.abc.Callable[[GremlinSession], None] | None = None
+    recorder: ResultRecorder | None = None
+    cache_hit_ids: set[str] = field(default_factory=set)
 
 
 _gremlin_session: GremlinSession | None = None
@@ -3823,6 +3833,8 @@ def _collect_coverage_then_run_gremlins(
         try:
             _verify_suite_loads_unmutated(session, gremlin_session)
             gremlin_session.results = _dispatch_mutation_run(session, gremlin_session)
+            if gremlin_session.review_hook is not None:
+                gremlin_session.review_hook(gremlin_session)
         finally:
             gremlin_session.run_root = None
     return True
@@ -6211,6 +6223,7 @@ def _check_cache_for_gremlin(
     if cached is None:
         return None
 
+    gremlin_session.cache_hit_ids.add(gremlin.gremlin_id)
     # The key covers these tests, so the cached verdict was reached against them.
     return dataclass_replace(_result_from_cached_row(gremlin, cached), selected_tests=list(selected_tests))
 
@@ -6230,6 +6243,9 @@ def _cache_gremlin_result(
         gremlin_session: The current gremlin session.
     """
     if not gremlin_session.cache_enabled or gremlin_session.cache is None:
+        return
+
+    if gremlin_session.recorder is not None and gremlin_session.recorder.hold(gremlin, selected_tests):
         return
 
     if not _is_cacheable(result, load_failures_attributable=gremlin_session.load_failures_attributable):

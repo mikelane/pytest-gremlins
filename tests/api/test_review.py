@@ -1,0 +1,330 @@
+"""``review`` holds every result a run produced until the caller decides, and only committed results reach the cache."""
+
+from __future__ import annotations
+
+import ast
+import re
+from typing import TYPE_CHECKING
+
+import pytest
+
+from pytest_gremlins import api
+from pytest_gremlins._api_plugin import ApiPlugin
+from pytest_gremlins.instrumentation.gremlin import Gremlin
+from pytest_gremlins.plugin import GremlinSession
+from pytest_gremlins.recording import ResultRecorder
+from pytest_gremlins.reporting.results import (
+    GremlinResult,
+    GremlinResultStatus,
+)
+from tests.api._driver import (
+    NO_PLAN,
+    Reply,
+    run_api,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
+SERIAL = pytest.param((), False, id='serial')
+PARALLEL = pytest.param(('--gremlin-parallel', '--gremlin-workers=2'), True, id='parallel')
+BATCH = pytest.param(('--gremlin-batch', '--gremlin-workers=2'), True, id='batch')
+ALL_MODES = [SERIAL, PARALLEL, BATCH]
+
+CACHE = ('--gremlin-cache',)
+
+COMMIT_ALL = """
+def review(outcomes):
+    print('REVIEW-CALL:' + ','.join(outcome.gremlin_id for outcome in outcomes))
+    return [api.Commit() for _ in outcomes]
+"""
+
+REJECT_ALL = """
+def review(outcomes):
+    return [api.Reject('not convincing') for _ in outcomes]
+"""
+
+RAISE_ON_SECOND_CALL = """
+calls = []
+
+
+def review(outcomes):
+    calls.append(outcomes)
+    if len(calls) == 2:
+        raise ValueError('the reviewer crashed')
+    return [api.Commit() for _ in outcomes]
+"""
+
+ABORT_ON_SECOND_CALL = """
+calls = []
+
+
+def review(outcomes):
+    calls.append(outcomes)
+    if len(calls) == 2:
+        raise api.AbortRun('stop here')
+    return [api.Commit() for _ in outcomes]
+"""
+
+WRONG_LENGTH = """
+def review(outcomes):
+    return [api.Commit()]
+"""
+
+WRONG_TYPE = """
+def review(outcomes):
+    return ['commit' for _ in outcomes]
+"""
+
+NOT_A_SEQUENCE = """
+def review(outcomes):
+    return None
+"""
+
+
+def _cache_hits(reply: Reply) -> int:
+    match = re.search(r'Cache: (\d+) hits', reply.output)
+    assert match is not None, reply.output
+    return int(match.group(1))
+
+
+def _run(
+    pytester: pytest.Pytester,
+    review_source: str,
+    modes: tuple[str, ...],
+    *,
+    guarded: bool,
+    review_batch_size: int | None = None,
+) -> Reply:
+    return run_api(
+        pytester,
+        NO_PLAN,
+        extra_args=(*CACHE, *modes),
+        main_guard=guarded,
+        review_source=review_source,
+        review_batch_size=review_batch_size,
+    )
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(('modes', 'guarded'), ALL_MODES)
+class DescribeCommit:
+    def it_caches_committed_results_so_the_next_run_hits(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
+    ) -> None:
+        first = _run(pytester_with_markers, COMMIT_ALL, modes, guarded=guarded)
+
+        second = _run(pytester_with_markers, COMMIT_ALL, modes, guarded=guarded)
+
+        assert first.outcomes
+        assert _cache_hits(second) == len(second.outcomes)
+        assert second.verdicts() == first.verdicts()
+
+    def it_does_not_review_cache_hits(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
+    ) -> None:
+        _run(pytester_with_markers, COMMIT_ALL, modes, guarded=guarded)
+
+        second = _run(pytester_with_markers, COMMIT_ALL, modes, guarded=guarded)
+
+        assert second.review_calls == ()
+
+    def it_reviews_every_outcome_in_one_call_by_default(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
+    ) -> None:
+        reply = _run(pytester_with_markers, COMMIT_ALL, modes, guarded=guarded)
+
+        assert reply.review_calls == (reply.outcome_ids,)
+
+    def it_splits_the_review_into_batches_of_the_requested_size(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
+    ) -> None:
+        reply = _run(pytester_with_markers, COMMIT_ALL, modes, guarded=guarded, review_batch_size=1)
+
+        assert reply.review_calls == tuple((gremlin_id,) for gremlin_id in reply.outcome_ids)
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(('modes', 'guarded'), ALL_MODES)
+class DescribeReject:
+    def it_reports_a_rejected_result_as_an_error(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
+    ) -> None:
+        reply = _run(pytester_with_markers, REJECT_ALL, modes, guarded=guarded)
+
+        assert reply.outcomes
+        assert set(reply.verdicts().values()) == {'error'}
+
+    def it_never_caches_a_rejected_result(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
+    ) -> None:
+        _run(pytester_with_markers, REJECT_ALL, modes, guarded=guarded)
+
+        second = _run(pytester_with_markers, COMMIT_ALL, modes, guarded=guarded)
+
+        assert _cache_hits(second) == 0
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(('modes', 'guarded'), ALL_MODES)
+class DescribeAReviewThatRaises:
+    def it_keeps_the_batches_decided_before_the_failure_and_nothing_else(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
+    ) -> None:
+        failed = _run(pytester_with_markers, RAISE_ON_SECOND_CALL, modes, guarded=guarded, review_batch_size=1)
+
+        retry = _run(pytester_with_markers, COMMIT_ALL, modes, guarded=guarded)
+
+        assert failed.error == 'ValueError'
+        assert failed.message == 'the reviewer crashed'
+        assert _cache_hits(retry) == 1
+
+    @pytest.mark.parametrize(
+        'review_source',
+        [
+            pytest.param(WRONG_LENGTH, id='wrong-length'),
+            pytest.param(WRONG_TYPE, id='wrong-type'),
+            pytest.param(NOT_A_SEQUENCE, id='not-a-sequence'),
+        ],
+    )
+    def it_raises_review_error_and_caches_nothing_for_a_wrong_return(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool, review_source: str
+    ) -> None:
+        failed = _run(pytester_with_markers, review_source, modes, guarded=guarded)
+
+        retry = _run(pytester_with_markers, COMMIT_ALL, modes, guarded=guarded)
+
+        assert failed.error == 'ReviewError'
+        assert _cache_hits(retry) == 0
+
+    def it_ends_the_run_with_exit_code_two_on_abort_run(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
+    ) -> None:
+        aborted = _run(pytester_with_markers, ABORT_ON_SECOND_CALL, modes, guarded=guarded, review_batch_size=1)
+
+        retry = _run(pytester_with_markers, COMMIT_ALL, modes, guarded=guarded)
+
+        assert aborted.error == ''
+        assert aborted.exit_code == 2
+        assert len(aborted.outcomes) == 1
+        assert _cache_hits(retry) == 1
+
+
+@pytest.mark.medium
+class DescribeAReviewWithNothingToReview:
+    def it_is_not_called_when_the_plan_leaves_no_gremlin_to_run(self, pytester_with_markers: pytest.Pytester) -> None:
+        reply = run_api(pytester_with_markers, 'def plan(inventory):\n    return []', review_source=COMMIT_ALL)
+
+        assert reply.review_calls == ()
+        assert reply.outcomes == ()
+
+
+# A driver that picks the tests for every gremlin itself, runs them on workers and holds each result until it has
+# looked at all of them.
+HOLD_THEN_COMMIT = """
+held = []
+
+
+def review(outcomes):
+    held.extend(outcomes)
+    print('REVIEW-CALL:' + ','.join(outcome.gremlin_id for outcome in held))
+    assert all(outcome.tests == ('test_calc.py::test_add',) for outcome in held)
+    return [api.Commit() for _ in outcomes]
+"""
+
+ADD_TEST_FOR_EVERY_GREMLIN = """
+def plan(inventory):
+    return [api.GremlinPlan(gremlin.gremlin_id, tests=('test_calc.py::test_add',)) for gremlin in inventory.gremlins]
+"""
+
+
+@pytest.mark.medium
+class DescribeADriverThatHoldsResultsOnWorkers:
+    def it_commits_what_the_workers_produced_and_reuses_it_on_the_next_run(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        extra_args = (*CACHE, '--gremlin-parallel', '--gremlin-workers=2')
+
+        first = run_api(
+            pytester_with_markers,
+            ADD_TEST_FOR_EVERY_GREMLIN,
+            extra_args=extra_args,
+            main_guard=True,
+            review_source=HOLD_THEN_COMMIT,
+        )
+        second = run_api(
+            pytester_with_markers,
+            ADD_TEST_FOR_EVERY_GREMLIN,
+            extra_args=extra_args,
+            main_guard=True,
+            review_source=HOLD_THEN_COMMIT,
+        )
+
+        assert first.error == ''
+        assert first.outcome_ids == first.gremlin_ids
+        assert first.review_calls == (first.gremlin_ids,)
+        assert 'zapped' in first.verdicts().values()
+        assert second.review_calls == ()
+        assert _cache_hits(second) == len(second.outcomes)
+        assert second.verdicts() == first.verdicts()
+
+
+def _gremlin(gremlin_id: str, *, pardoned: bool = False) -> Gremlin:
+    return Gremlin(
+        gremlin_id=gremlin_id,
+        file_path='calc.py',
+        line_number=3,
+        original_node=ast.parse('1 + 1').body[0],
+        mutated_node=ast.parse('1 - 1').body[0],
+        operator_name='arithmetic',
+        description='+ to -',
+        pardoned=pardoned,
+    )
+
+
+@pytest.mark.small
+class DescribeWhatIsReviewed:
+    def _session_with_results(self) -> GremlinSession:
+        gremlins = [_gremlin('g001'), _gremlin('g002', pardoned=True), _gremlin('g003'), _gremlin('g004')]
+        statuses = [
+            GremlinResultStatus.ZAPPED,
+            GremlinResultStatus.PARDONED,
+            GremlinResultStatus.SURVIVED,
+            GremlinResultStatus.ZAPPED,
+        ]
+        return GremlinSession(
+            gremlins=gremlins,
+            results=[GremlinResult(gremlin, status) for gremlin, status in zip(gremlins, statuses, strict=True)],
+            cache_hit_ids={'g003'},
+            recorder=ResultRecorder(),
+        )
+
+    def it_leaves_out_pardoned_gremlins_and_cache_hits(self) -> None:
+        seen: list[tuple[str, ...]] = []
+
+        def review(outcomes: Sequence[api.GremlinOutcome]) -> list[api.Commit]:
+            seen.append(tuple(outcome.gremlin_id for outcome in outcomes))
+            return [api.Commit() for _ in outcomes]
+
+        session = self._session_with_results()
+        ApiPlugin(None, '', review)._review_results(session)
+
+        assert seen == [('g001', 'g004')]
+
+    def it_keeps_the_unreviewed_results_next_to_the_decided_ones_in_run_order(self) -> None:
+        session = self._session_with_results()
+
+        ApiPlugin(None, '', lambda outcomes: [api.Commit() for _ in outcomes])._review_results(session)
+
+        assert [result.gremlin.gremlin_id for result in session.results] == ['g001', 'g002', 'g003', 'g004']
+
+    def it_does_not_call_review_when_every_result_is_a_cache_hit_or_a_pardon(self) -> None:
+        session = self._session_with_results()
+        session.cache_hit_ids = {'g001', 'g003', 'g004'}
+        calls: list[int] = []
+
+        ApiPlugin(None, '', lambda outcomes: calls.append(len(outcomes)) or [])._review_results(session)
+
+        assert calls == []

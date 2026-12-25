@@ -44,6 +44,18 @@ class PlanError(ApiError):
     """Raised when the ``plan`` callback names something the run cannot honor."""
 
 
+class ReviewError(ApiError):
+    """Raised when the ``review`` callback returns something other than one ``Commit`` or ``Reject`` per outcome."""
+
+
+class AbortRun(ApiError):  # noqa: N818 - a signal the callback raises, named for what it does
+    """Raised by the ``review`` callback to end the run cleanly.
+
+    ``run`` then returns a ``RunResult`` with exit code 2. Its outcomes cover only cache hits, pardoned gremlins and
+    the batches decided before the abort.
+    """
+
+
 @dataclass(frozen=True)
 class GremlinInfo:
     """One gremlin found in the target source.
@@ -143,6 +155,29 @@ class GremlinOutcome:
 
 
 @dataclass(frozen=True)
+class Commit:
+    """The ``review`` decision that accepts a result: it keeps its verdict and is cached when it is cacheable."""
+
+
+@dataclass(frozen=True)
+class Reject:
+    """The ``review`` decision that refuses a result.
+
+    The gremlin is reported as ``error`` with the message ``pytest-gremlins: rejected by the runner: <reason>``, and the
+    result is never cached.
+
+    Attributes:
+        reason: Why the result was refused.
+    """
+
+    reason: str
+
+
+Decision = Commit | Reject
+"""What ``review`` returns for one outcome."""
+
+
+@dataclass(frozen=True)
 class RunResult:
     """The result of ``run``.
 
@@ -163,6 +198,8 @@ def run(
     plan: Callable[[Inventory], Sequence[GremlinPlan]] | None = None,
     cache_namespace: str = '',
     plugins: Sequence[object] = (),
+    review: Callable[[Sequence[GremlinOutcome]], Sequence[Decision]] | None = None,
+    review_batch_size: int | None = None,
 ) -> RunResult:
     """Run a mutation pass in this process and return what happened to each gremlin.
 
@@ -175,6 +212,13 @@ def run(
         cache_namespace: Keeps cached verdicts apart from those of another caller that uses ``--gremlin-cache`` on the
             same project. Verdicts cached under one namespace are never read under another.
         plugins: Extra pytest plugin objects to register for the run.
+        review: Deferred recording. When given, no verdict is cached while the gremlins run. After the mutation phase
+            (pooled and batch confirmation included) it is called with the outcomes this run produced, in run order,
+            and returns one ``Commit`` or ``Reject`` per outcome, in the same order. Cache hits and pardoned gremlins
+            are not reviewed, and with nothing to review it is not called. A committed result is cached when it is
+            cacheable; a rejected one is reported as ``error`` and never cached. Each batch is committed and flushed
+            before the next call. ``None`` keeps the default: results are cached as they arrive.
+        review_batch_size: The most outcomes one ``review`` call gets. ``None`` means one call with all of them.
 
     Returns:
         The exit code, the inventory and the outcomes.
@@ -182,13 +226,16 @@ def run(
     Raises:
         PlanError: ``plan`` returned something that is not a sequence of entries, an entry that is not a
             ``GremlinPlan``, an unknown or repeated gremlin id, an unknown test, or an empty test list.
-        Exception: Whatever ``plan`` itself raised, re-raised unchanged once the pytest run it cut short has ended.
+        ReviewError: ``review`` returned a different number of decisions than outcomes, or something that is not a
+            ``Commit`` or ``Reject``. Nothing from that batch or a later one is cached.
+        Exception: Whatever ``plan`` or ``review`` itself raised (``AbortRun`` aside), re-raised unchanged once the
+            pytest run it cut short has ended.
     """
     # Imported here, not at the top: _api_plugin imports this module for its types, and this module stays the leaf
     # of that pair, so importing the public types never loads the mutation plugin.
     from pytest_gremlins import _api_plugin  # noqa: PLC0415
 
-    api_plugin = _api_plugin.ApiPlugin(plan, cache_namespace)
+    api_plugin = _api_plugin.ApiPlugin(plan, cache_namespace, review, review_batch_size)
     exit_code = pytest.main([*pytest_args, '--gremlins'], plugins=[api_plugin, *plugins])
     api_plugin.raise_plan_failure()
     return RunResult(
