@@ -112,7 +112,6 @@ class ReferenceDocument:
     tag: str
     edit: Edit
     scenarios: dict[str, ReferenceVerdicts]
-    generated_from: str = ''
     environment: ReferenceEnvironment | None = None
 
 
@@ -300,7 +299,6 @@ def parse_reference(document: object, where: str) -> ReferenceDocument:
         tag=_text(obj, 'tag', where),
         edit=_edit(_member(obj, 'edit', where), f'{where}.edit'),
         scenarios=parsed,
-        generated_from=_text(obj, 'generated_from', where) if 'generated_from' in obj else '',
         environment=_reference_environment(obj['environment'], f'{where}.environment')
         if 'environment' in obj
         else None,

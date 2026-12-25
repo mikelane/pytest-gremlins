@@ -5,7 +5,6 @@
     score.py run --ref REF                # score REF: cold and edit-loop timings, verdict parity for both
     score.py compare BASELINE CANDIDATE   # speedup per project and scenario, or why there is none
     score.py regenerate [--force]         # rebuild the checked-in reference verdicts from REF (default HEAD)
-    score.py backfill-environment --ref REF  # record the venv's Python and packages in an existing reference
 
 Scenarios, per project and repeat (default 5), each on a fresh copy of the pinned tree:
 
@@ -239,7 +238,7 @@ def keep_generated_files(work: Path, checkout: Path) -> None:
     for path in work.rglob('*'):
         relative = path.relative_to(work)
         target = checkout / relative
-        if path.is_file() and '__pycache__' not in relative.parts and not target.exists():
+        if path.is_file() and not path.is_symlink() and '__pycache__' not in relative.parts and not target.exists():
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target)
 
@@ -759,64 +758,6 @@ def _regenerate_command(args: argparse.Namespace) -> int:
     return 0
 
 
-def reference_made_at(target: Path) -> float:
-    """When the reference file was made: its modification time, or its commit time if that is earlier."""
-    modified = target.stat().st_mtime
-    try:
-        committed = _run([GIT, 'log', '-1', '--format=%ct', '--', str(target)], REPO_ROOT).strip()
-    except ScorerError:
-        return modified
-    return min(modified, float(committed)) if committed else modified
-
-
-def newest_modification(venv: Path) -> float:
-    """The latest modification time of any file in ``venv``, not counting bytecode caches."""
-    times = [0.0]
-    for directory, subdirectories, files in os.walk(venv):
-        subdirectories[:] = [name for name in subdirectories if name != '__pycache__']
-        times.extend(os.lstat(Path(directory) / name).st_mtime for name in files)
-    return max(times)
-
-
-def _backfill_project(name: str, project: Project, sha: str, args: argparse.Namespace) -> None:
-    """Record the environment of the venv that made a reference, once it is shown that nothing rebuilt it since.
-
-    Raises:
-        ScorerError: When the reference already records an environment, was generated from another commit, or the
-            venv was built for another commit or changed after the reference was made.
-    """
-    target = args.reference_dir / f'{name}.json'
-    document = load_reference_document(target)
-    if document.environment is not None:
-        raise ScorerError(f'{target} already records an environment; backfilling would replace what was measured')
-    if not document.generated_from.endswith(f'g{sha[:12]}'):
-        raise ScorerError(
-            f'{target} was generated from {document.generated_from or "an unknown commit"}, not {sha[:12]}'
-        )
-    venv = cache_root() / 'venvs' / environment_tag(name, project, sha, args.python)
-    ready = venv / '.ready'
-    built_for = ready.read_text(encoding='utf-8').strip() if ready.is_file() else 'nothing'
-    if built_for != sha:
-        raise ScorerError(f'the {name} venv {venv} was built for {built_for}, not {sha}')
-    if newest_modification(venv) > reference_made_at(target):
-        raise ScorerError(f'the {name} venv {venv} changed after the reference was made, so it may not have made it')
-    interpreter = venv / 'bin' / 'python'
-    environment = ReferenceEnvironment(interpreter_version(interpreter), installed_packages(interpreter), True)
-    raw = as_object(_read_json(target), str(target))
-    raw['environment'] = _environment_document(environment)
-    write_atomically(target, json.dumps(raw, indent=1, sort_keys=True) + '\n')
-    print(f'{name}: recorded the environment of {venv.name} in {target} (backfilled)')
-
-
-def _backfill_command(args: argparse.Namespace) -> int:
-    sha = resolve_ref(args.ref)
-    for name, project in _selected(
-        load_corpus(args.corpus), args.project, include_holdout=args.include_holdout
-    ).items():
-        _backfill_project(name, project, sha, args)
-    return 0
-
-
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -861,12 +802,6 @@ def _parser() -> argparse.ArgumentParser:
     common(regenerate, 'HEAD')
     regenerate.add_argument('--force', action='store_true', help='overwrite an existing reference')
     regenerate.set_defaults(handler=_regenerate_command, needs_posix=True)
-
-    backfill = commands.add_parser(
-        'backfill-environment', help='record the Python and packages of the venv that made an existing reference'
-    )
-    common(backfill, None)
-    backfill.set_defaults(handler=_backfill_command, needs_posix=True)
     return parser
 
 

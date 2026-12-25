@@ -80,7 +80,6 @@ def _reference_dir(
     tag: str = 'v1',
     verdicts: dict[str, str] | None = None,
     environment: dict[str, object] | None = None,
-    generated_from: str | None = None,
 ) -> Path:
     directory = tmp_path / 'reference'
     directory.mkdir()
@@ -94,8 +93,6 @@ def _reference_dir(
     }
     if environment is not None:
         document['environment'] = environment
-    if generated_from is not None:
-        document['generated_from'] = generated_from
     (directory / 'proj.json').write_text(json.dumps(document), encoding='utf-8')
     return directory
 
@@ -604,101 +601,6 @@ class DescribeReferenceEnvironment:
         assert 'pytest: ==7.0.0 in the reference, ==8.0.0 now' in capsys.readouterr().out
 
 
-@posix_only
-@pytest.mark.medium
-class DescribeBackfillEnvironmentCommand:
-    SHA = 'f' * 40
-
-    def _arrange(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        *,
-        ready: str = SHA,
-        generated_from: str = 'v1.0.0-2-gffffffffffff',
-        venv_newer_than_reference: bool = False,
-        environment: dict[str, object] | None = None,
-    ) -> Path:
-        monkeypatch.setattr(score, 'resolve_ref', lambda _ref: self.SHA)
-        monkeypatch.setattr(score, 'interpreter_version', lambda _: '3.13.0')
-        monkeypatch.setattr(score, 'installed_packages', lambda _interpreter: ('pytest==8.0.0',))
-        venv = score.cache_root() / 'venvs' / score.environment_tag('proj', _project(), self.SHA, score.DEFAULT_PYTHON)
-        (venv / 'lib').mkdir(parents=True)
-        (venv / '.ready').write_text(ready, encoding='utf-8')
-        installed = venv / 'lib' / 'pkg.py'
-        installed.write_text('x', encoding='utf-8')
-        reference_dir = _reference_dir(tmp_path, generated_from=generated_from, environment=environment)
-        reference = reference_dir / 'proj.json'
-        os.utime(reference, (2_000_000, 2_000_000))
-        built = 3_000_000 if venv_newer_than_reference else 1_000_000
-        for path in (installed, venv / '.ready'):
-            os.utime(path, (built, built))
-        return reference_dir
-
-    def _backfill(self, tmp_path: Path, reference_dir: Path, *extra: str) -> int:
-        return score.main(
-            [
-                *('backfill-environment', '--ref', 'HEAD', '--corpus', str(_corpus(tmp_path))),
-                *('--reference-dir', str(reference_dir), *extra),
-            ]
-        )
-
-    def it_records_the_venvs_environment_and_marks_it_backfilled(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        reference_dir = self._arrange(tmp_path, monkeypatch)
-
-        code = self._backfill(tmp_path, reference_dir)
-
-        written = json.loads((reference_dir / 'proj.json').read_text(encoding='utf-8'))
-        assert code == 0
-        assert written['environment'] == {'python': '3.13.0', 'packages': ['pytest==8.0.0'], 'backfilled': True}
-        assert written['scenarios']['cold']['verdicts'] == VERDICTS
-
-    def it_refuses_a_venv_built_for_another_commit(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        reference_dir = self._arrange(tmp_path, monkeypatch, ready='e' * 40)
-
-        code = self._backfill(tmp_path, reference_dir)
-
-        assert code == score.EXIT_CANNOT_RUN
-        assert 'was built for' in capsys.readouterr().err
-        assert 'environment' not in json.loads((reference_dir / 'proj.json').read_text(encoding='utf-8'))
-
-    def it_refuses_a_venv_changed_after_the_reference_was_made(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        reference_dir = self._arrange(tmp_path, monkeypatch, venv_newer_than_reference=True)
-
-        code = self._backfill(tmp_path, reference_dir)
-
-        assert code == score.EXIT_CANNOT_RUN
-        assert 'changed after the reference was made' in capsys.readouterr().err
-
-    def it_refuses_a_reference_generated_from_another_commit(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        reference_dir = self._arrange(tmp_path, monkeypatch, generated_from='v1.0.0-2-g111111111111')
-
-        code = self._backfill(tmp_path, reference_dir)
-
-        assert code == score.EXIT_CANNOT_RUN
-        assert 'generated from v1.0.0-2-g111111111111' in capsys.readouterr().err
-
-    def it_leaves_a_reference_that_already_records_an_environment(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        reference_dir = self._arrange(tmp_path, monkeypatch, environment=OLD_ENVIRONMENT)
-
-        code = self._backfill(tmp_path, reference_dir)
-
-        written = json.loads((reference_dir / 'proj.json').read_text(encoding='utf-8'))
-        assert code == score.EXIT_CANNOT_RUN
-        assert written['environment'] == OLD_ENVIRONMENT
-        assert 'already records an environment' in capsys.readouterr().err
-
-
 def _corpus_with_a_held_out_project(tmp_path: Path) -> Path:
     path = tmp_path / 'corpus.toml'
     project = (
@@ -1076,6 +978,18 @@ class DescribeBuildFromAPinnedTree:
         score.keep_generated_files(work, checkout)
 
         assert (checkout / 'src' / 'pkg' / '_version.py').read_text(encoding='utf-8') == "version = '1'"
+
+    @posix_only
+    def it_does_not_copy_a_symlink_out_of_the_work_tree(self, tmp_path: Path) -> None:
+        checkout, work = tmp_path / 'checkout', tmp_path / 'work'
+        checkout.mkdir()
+        work.mkdir()
+        (tmp_path / 'secret.txt').write_text('outside', encoding='utf-8')
+        (work / 'link.txt').symlink_to(tmp_path / 'secret.txt')
+
+        score.keep_generated_files(work, checkout)
+
+        assert not (checkout / 'link.txt').exists()
 
     def it_leaves_files_the_checkout_already_has_as_pinned(self, tmp_path: Path) -> None:
         checkout, work = tmp_path / 'checkout', tmp_path / 'work'

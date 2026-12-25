@@ -230,11 +230,3 @@ class DescribeParseReferenceEnvironment:
 
         with pytest.raises(ScorerError, match=r'proj\.json\.environment\.packages: expected a list'):
             parse_reference(self._document(environment=environment), 'proj.json')
-
-    def it_reads_what_the_reference_was_generated_from(self) -> None:
-        reference = parse_reference(self._document(generated_from='v1.0-2-gabcdef123456'), 'proj.json')
-
-        assert reference.generated_from == 'v1.0-2-gabcdef123456'
-
-    def it_has_no_generated_from_when_the_file_omits_it(self) -> None:
-        assert parse_reference(self._document(), 'proj.json').generated_from == ''
