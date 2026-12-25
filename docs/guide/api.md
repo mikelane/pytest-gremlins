@@ -175,7 +175,8 @@ What is reviewed, and when:
   1 to N-1 stay cached.
 
 `run` raises `ReviewError`, a subclass of `ApiError`, when `review` returns something that is not a sequence, a
-different number of decisions than outcomes, or an item that is neither a `Commit` nor a `Reject`. Nothing from that
+different number of decisions than outcomes, an item that is neither a `Commit` nor a `Reject`, or a `Reject` whose
+reason is not a `str`. Nothing from that
 batch or a later one is cached. Any other exception your `review` raises propagates out of `run` unchanged, once the
 pytest run has ended, as one from `plan` does.
 

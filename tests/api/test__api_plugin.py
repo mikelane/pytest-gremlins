@@ -209,6 +209,11 @@ class DescribeCheckedDecisions:
 
         assert returned.reads == 0
 
+    @pytest.mark.parametrize('reason', [None, 42, ValueError('boom')])
+    def it_rejects_a_reject_whose_reason_is_not_a_string(self, reason: object) -> None:
+        with pytest.raises(api.ReviewError, match=r'decision 1 whose reason .* is not a string'):
+            checked_decisions([api.Commit(), api.Reject(reason)], 2)  # ty: ignore[invalid-argument-type]
+
     def it_shortens_a_huge_value_it_names_in_the_message(self) -> None:
         with pytest.raises(api.ReviewError) as raised:
             checked_decisions(set(range(5000)), 2)

@@ -556,6 +556,36 @@ class DescribeADecisionSequenceWhoseLengthLies:
             plugin.raise_callback_failure()
 
 
+@pytest.mark.small
+class DescribeABatchWithANonStringRejectionReason:
+    @staticmethod
+    def _plugin_and_session() -> tuple[ApiPlugin, GremlinSession]:
+        gremlins = [_gremlin('g001'), _gremlin('g002')]
+        session = GremlinSession(
+            gremlins=gremlins,
+            results=[GremlinResult(gremlin, GremlinResultStatus.ZAPPED) for gremlin in gremlins],
+            recorder=_recorder_holding(gremlins),
+        )
+        plugin = ApiPlugin(None, '', lambda _outcomes: [api.Commit(), api.Reject(None)])  # ty: ignore[invalid-argument-type]
+        return plugin, session
+
+    def it_caches_nothing_from_the_batch(self) -> None:
+        plugin, session = self._plugin_and_session()
+
+        with patch.object(_api_plugin, '_cache_gremlin_result') as write:
+            plugin._review_results(session)
+
+        write.assert_not_called()
+
+    def it_raises_review_error_instead_of_attribute_error(self) -> None:
+        plugin, session = self._plugin_and_session()
+
+        plugin._review_results(session)
+
+        with pytest.raises(api.ReviewError, match='reason'):
+            plugin.raise_callback_failure()
+
+
 KILLED_AT_SECOND_REVIEW = """
 import os
 

@@ -170,10 +170,15 @@ def checked_decisions(returned: object, expected_count: int) -> list[api.Decisio
     if len(returned_decisions) != expected_count:
         raise _wrong_count(len(returned_decisions), expected_count)
     decisions: list[api.Decision] = []
-    for decision in returned_decisions:
+    for position, decision in enumerate(returned_decisions):
         if not isinstance(decision, (api.Commit, api.Reject)):
             raise api.ReviewError(
                 f'the review callback returned {reprlib.repr(decision)}, which is not a Commit or a Reject'
+            )
+        if isinstance(decision, api.Reject) and not isinstance(decision.reason, str):
+            raise api.ReviewError(
+                f'the review callback returned a Reject at decision {position} whose reason '
+                f'{reprlib.repr(decision.reason)} is not a string'
             )
         decisions.append(decision)
     return decisions
