@@ -144,6 +144,7 @@ from pytest_gremlins.parallel.pool import (
     WATCHDOG_TICK_SECONDS,
     WorkerPool,
 )
+from pytest_gremlins.parallel.run_temp import published_run_root
 from pytest_gremlins.reporting.console import (
     completeness_gate_line,
     errored_gremlin_lines,
@@ -3810,8 +3811,10 @@ def _collect_coverage_then_run_gremlins(
         return False
 
     _warn_about_slow_baseline_tests(gremlin_session)
-    _verify_suite_loads_unmutated(session, gremlin_session)
-    gremlin_session.results = _dispatch_mutation_run(session, gremlin_session)
+    # Overlapping runs that share a temporary folder delete each other's files (#1317).
+    with published_run_root(gremlin_session.basetemp):
+        _verify_suite_loads_unmutated(session, gremlin_session)
+        gremlin_session.results = _dispatch_mutation_run(session, gremlin_session)
     return True
 
 

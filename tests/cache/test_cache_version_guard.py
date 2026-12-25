@@ -91,7 +91,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'config.py': 'df3488241f03f620593884198ab187e736ebb9b406ffefbc1dbfe60b7c76cde0',  # pragma: allowlist secret
     # --
-    'control_run.py': 'dfb60aabe94cc7967f9253882296be631b862991cddae5b2bd5cfd7155df7ddc',  # pragma: allowlist secret
+    'control_run.py': '819ab57339f03a8cfdb67497510f97b02ca95fc82504d263c636ac25538ff00c',  # pragma: allowlist secret
     # --
     'coverage/__init__.py': 'aafaa74217e1e3936ede3a3506ba602f27eb43416b0b4b2ebbcadd1817d35854',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -181,13 +181,15 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/pool_config.py': '92d388fc68203d1e6a15ef69ab96ade058d9c3c9f3fb8a86f444f57c8e0fd74a',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/run_scoring.py': 'ff303c9a4339872163030012c061b865a89380ab2e7ce7fe8778cf470ee1bee1',  # pragma: allowlist secret  # noqa: E501
+    'parallel/run_scoring.py': 'cfd5ccc5c90cc9e79f86ddba0448bd0df3af2d22321be26b80e821751f388c0e',  # pragma: allowlist secret  # noqa: E501
+    # --
+    'parallel/run_temp.py': '6882ea4694d0fdcecf1009bd6e0e320a5d844703febc655b277820d3c865220e',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/runner_eligibility.py': 'fc7e0151bb1be877e4234efcd32ec1e1a1322f2a3666f72f3d75caf4e1771423',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/worker_kill.py': '2b2cd914a19b87efcd51d0529b6e5aed95185dc8e1d441b2887f059827081dc4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': 'cf75ee54d9e0891e251ddf7fd235701d5d09a294e57602bb52fb3b4d5357d927',  # pragma: allowlist secret
+    'plugin.py': 'bd88a580ac98169a9e5132016e5ceca4cdddb10c6c8937880a235b7cf6ff63b2',  # pragma: allowlist secret
     # --
     'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
     # --

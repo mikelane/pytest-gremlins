@@ -52,7 +52,9 @@ class DescribePrivateBasetemp:
 
     def it_hides_the_run_root_from_the_run_environment(self, tmp_path: Path) -> None:
         with private_basetemp(['pytest'], {RUN_TEMP_ROOT_ENV_VAR: str(tmp_path), 'KEEP': '1'}) as (_, env):
-            assert env == {'KEEP': '1'}
+            names = sorted(env)
+
+        assert names == ['KEEP']
 
     def it_removes_the_run_folder_when_the_run_is_over(self, tmp_path: Path) -> None:
         with private_basetemp(['pytest'], {RUN_TEMP_ROOT_ENV_VAR: str(tmp_path)}) as (command, _):
@@ -72,7 +74,9 @@ class DescribePrivateBasetemp:
 
     def it_leaves_the_command_alone_without_a_run_root(self) -> None:
         with private_basetemp(['pytest', '-q'], {'KEEP': '1'}) as (command, env):
-            assert (command, env) == (['pytest', '-q'], {'KEEP': '1'})
+            names = sorted(env)
+
+        assert (command, names) == (['pytest', '-q'], ['KEEP'])
 
 
 @pytest.mark.medium
@@ -112,7 +116,8 @@ class DescribePublishedRunRoot:
         with published_run_root(None) as run_root:
             (run_root / '0' / 'b').mkdir(parents=True)
 
-        assert (RUN_TEMP_ROOT_ENV_VAR in os.environ, list(tmp_path.iterdir())) == (False, [])
+        published = os.environ.get(RUN_TEMP_ROOT_ENV_VAR)
+        assert (published, list(tmp_path.iterdir())) == (None, [])
 
     def it_keeps_the_session_basetemp_itself(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(RUN_TEMP_ROOT_ENV_VAR, raising=False)

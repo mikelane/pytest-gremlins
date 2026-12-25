@@ -689,6 +689,26 @@ value of `-n`, so this also covers spellings the option stripper cannot see, suc
 `addopts = "-xn 2"` or `PYTEST_ADDOPTS="-xn 2"`. xdist stays loaded, so `worker_id` still works. Without
 xdist installed, nothing is added.
 
+#### Each gremlin run has its own temporary folder
+
+Every gremlin run gets its own pytest temporary folder, so the `tmp_path` and `tmp_path_factory` folders of runs
+that overlap never meet. This holds in every mode (sequential, parallel and batch), and for the reruns that confirm
+a timeout or a collection kill and the unmutated control run. Without it, parallel runs share one folder: pytest
+empties a `--basetemp` folder when a run first uses it, so the runs would delete each other's files, and runs in the
+default `pytest-of-<user>` folder can crash while cleaning up after each other.
+
+Each run passes its own `--basetemp` last, so it overrides a `--basetemp` from `addopts` or `PYTEST_ADDOPTS`. Your
+choice of folder is still respected as the parent:
+
+- With `--basetemp` set (on the command line, in `addopts` or in `PYTEST_ADDOPTS`), the run folders are made inside
+  it. A relative path is relative to the folder pytest was started from.
+- Otherwise they are made in `PYTEST_DEBUG_TEMPROOT` when it is set, and in the system temporary folder when not.
+
+The run folders have short names, so a test's `tmp_path` is no longer than in the normal run unless you set
+`--basetemp`, and an `AF_UNIX` socket bound there stays within the path limit. pytest-gremlins removes them when
+the run ends, including after timed-out gremlins; a session stopped with Ctrl-C may leave them behind.
+`tmp_path_retention_count` and `tmp_path_retention_policy` do not apply to gremlin runs, whose files no one needs.
+
 ### Flaky Tests and pytest-rerunfailures
 
 A gremlin is zapped when a test that covers it fails. A flaky test that fails for reasons unrelated to the
