@@ -555,6 +555,24 @@ class DescribeReferenceEnvironment:
         assert 'python: 3.12.0 in the reference, 3.13.0 now' in output
         assert 'pytest: ==7.0.0 in the reference, ==8.0.0 now' in output
 
+    def it_says_the_environment_is_unchanged_when_a_parity_failure_has_no_drift(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, {'a.py:1 comparison: < to <=': 'zapped'})
+        same: dict[str, object] = {'python': '3.13.0', 'packages': ['pytest==8.0.0'], 'backfilled': False}
+
+        score.main(
+            [
+                *('run', '--ref', 'HEAD', '--repeats', '1', '--out', str(tmp_path / 'r.json')),
+                *('--corpus', str(_corpus(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path, environment=same))),
+            ]
+        )
+
+        output = capsys.readouterr().out
+        assert '  environment: same as the reference' in output
+        assert '\n\n' not in output
+
     def it_is_not_listed_when_parity_holds(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -975,6 +993,25 @@ class DescribeEnsureCheckout:
         score.ensure_checkout('proj', _project())
 
         assert token_file.read_text(encoding='utf-8') != first
+
+    def it_writes_the_new_token_before_the_checkout_is_swapped_in(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('PYTEST_GREMLINS_SCORER_CACHE', str(tmp_path))
+        self._fake_git(monkeypatch, head='c', fail_checkout=False)
+        checkout = score.ensure_checkout('proj', _project())
+        token_file = checkout.with_name('proj-c.fetched')
+        old = token_file.read_text(encoding='utf-8')
+        shutil.rmtree(checkout)
+
+        def crash(_self: Path, _target: Path) -> Path:
+            raise OSError('killed')
+
+        monkeypatch.setattr(Path, 'rename', crash)
+        with pytest.raises(OSError, match='killed'):
+            score.ensure_checkout('proj', _project())
+
+        assert token_file.read_text(encoding='utf-8') != old
 
     def it_removes_a_partial_directory_a_killed_fetch_left_behind(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

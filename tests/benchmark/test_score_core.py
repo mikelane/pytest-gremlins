@@ -193,6 +193,19 @@ class DescribeEnvironmentDrift:
     def it_reports_nothing_when_the_environment_is_the_one_the_reference_was_made_in(self) -> None:
         assert environment_drift(self.REFERENCE, '3.13.18', ('coverage==7.0', 'pytest==8.4.0')) == []
 
+    def it_compares_an_entry_that_has_no_version_separator(self) -> None:
+        assert environment_drift(self.REFERENCE, '3.13.18', ('coverage==7.0', 'pytest==8.4.0', 'bare')) == [
+            'bare: absent in the reference, present now'
+        ]
+
+    def it_keeps_entries_without_a_package_name_apart(self) -> None:
+        reference = ReferenceEnvironment('3.13.18', ('-e /a', '-e /b'), backfilled=False)
+
+        assert environment_drift(reference, '3.13.18', ('-e /a', '-e /c')) == [
+            '-e /b: present in the reference, absent now',
+            '-e /c: absent in the reference, present now',
+        ]
+
     def it_names_a_changed_python(self) -> None:
         drift = environment_drift(self.REFERENCE, '3.13.19', ('coverage==7.0', 'pytest==8.4.0'))
 

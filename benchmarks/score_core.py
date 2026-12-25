@@ -219,12 +219,20 @@ class Comparison:
         return self.refusal is None and not self.problems
 
 
+PACKAGE_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
+
+
 def _package_versions(packages: Sequence[str]) -> dict[str, str]:
-    """Map each ``uv pip freeze`` entry to its name and the rest of the entry (``==8.4.0``)."""
-    return {
-        re.split(r'[ =@<>~!;\[]', entry, maxsplit=1)[0]: re.split(r'(?=[ =@<>~!;\[])', entry, maxsplit=1)[1]
-        for entry in packages
-    }
+    """Map each ``uv pip freeze`` entry to its name and the rest of the entry (``==8.4.0``).
+
+    An entry that does not start with a package name (``-e /path``) is its own key, so two never overwrite each other.
+    """
+    versions: dict[str, str] = {}
+    for entry in packages:
+        named = PACKAGE_NAME.match(entry)
+        name = named.group() if named else entry
+        versions[name] = entry[len(name) :] or 'present'
+    return versions
 
 
 def environment_drift(reference: ReferenceEnvironment | None, python: str, packages: Sequence[str]) -> list[str]:

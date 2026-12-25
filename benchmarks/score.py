@@ -191,9 +191,9 @@ def _fetch(project: Project, checkout: Path) -> None:
     except ScorerError:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+    write_atomically(_fetch_token_file(checkout), secrets.token_hex(8))
     shutil.rmtree(checkout, ignore_errors=True)
     staging.rename(checkout)
-    write_atomically(_fetch_token_file(checkout), secrets.token_hex(8))
 
 
 def _fetch_token_file(checkout: Path) -> Path:
@@ -511,7 +511,8 @@ def reference_environments(
 
 
 def _drift_lines(environment: ReferenceEnvironment | None, python: str, packages: Sequence[str]) -> list[str]:
-    return [f'  environment: {line}' for line in environment_drift(environment, python, packages)]
+    drift = environment_drift(environment, python, packages)
+    return [f'  environment: {line}' for line in drift] or ['  environment: same as the reference']
 
 
 def _print_scores(
@@ -538,7 +539,7 @@ def _print_scores(
             failed = failed or bool(problems)
             ok = ok and not problems
         if failed:
-            print(*_drift_lines(environments[name], score.python, score.corpus[name].packages), sep='\n')
+            print('\n'.join(_drift_lines(environments[name], score.python, score.corpus[name].packages)))
     return ok
 
 
@@ -627,7 +628,7 @@ def _compare_command(args: argparse.Namespace) -> int:
         if row.parity_problems:
             environment = reference_environments([row.project], args.reference_dir)[row.project]
             packages = candidate.corpus[row.project].packages
-            print(*_drift_lines(environment, candidate.python, packages), sep='\n')
+            print('\n'.join(_drift_lines(environment, candidate.python, packages)))
     for finding in comparison.non_parity_problems:
         print(finding)
     for note in comparison.notes:
