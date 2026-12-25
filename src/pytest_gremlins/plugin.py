@@ -3402,7 +3402,7 @@ __ORIGIN_FINDER_SOURCE__
 __NODE_ID_ARGS_SOURCE__
 
 
-def main():
+def prepare():
     sources_file = os.environ.get('PYTEST_GREMLINS_SOURCES_FILE')
     if not sources_file:
         print('Error: PYTEST_GREMLINS_SOURCES_FILE not set', file=sys.stderr)
@@ -3414,9 +3414,16 @@ def main():
     # Serve each instrumented file under whatever name the import system resolves it to.
     finder = install(instrumented_sources)
 
-    # Now run pytest with remaining arguments. pytest is imported only now: its own imports (pluggy,
-    # iniconfig, pygments) must be served by the finder installed above, or a project mutating one of
-    # them would run unmutated.
+    # pytest is imported only now: its own imports (pluggy, iniconfig, pygments) must be served by the finder
+    # installed above, or a project mutating one of them would run unmutated.
+    import pytest
+    from _pytest.config import ConftestImportFailure
+
+    return finder, sources_file
+
+
+def run(prepared):
+    finder, sources_file = prepared
     import pytest
     from _pytest.config import ConftestImportFailure
 
@@ -3484,6 +3491,10 @@ def main():
     if can_attribute_load_failures and recorder.suite_failed_to_load and load_failure_exit:
         exit_code = __COLLECTION_FAILED_EXIT_CODE__
     sys.exit(exit_code)
+
+
+def main():
+    run(prepare())
 
 
 if __name__ == '__main__':
