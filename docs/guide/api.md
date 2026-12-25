@@ -133,5 +133,5 @@ if __name__ == '__main__':
 
 ## What is not here yet
 
-`run` reports verdicts after the run. A hook that confirms a kill before it reaches the cache, and a record of which
-test failed and in which phase, are planned for later releases and are not part of this API yet.
+`run` reports verdicts after the run. A hook that confirms a kill before it reaches the cache is planned for a later
+release and is not part of this API yet. See [#1286](https://github.com/mikelane/pytest-gremlins/issues/1286).
