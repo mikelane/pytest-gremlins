@@ -50,6 +50,7 @@ Produces deterministic SHA-256 hashes for files and strings.
 |--------|---------|-------------|
 | `hash_string(content)` | `str` | Hash a string (64 hex chars) |
 | `hash_file(path)` | `str` | Hash a file's content |
+| `hash_bytes(content)` | `str` | Hash raw bytes (the digest `hash_file` gives a file holding them) |
 | `hash_files(paths)` | `dict[str, str]` | Hash multiple files |
 | `hash_combined(hashes)` | `str` | Combine multiple hashes |
 
@@ -68,8 +69,8 @@ key whether you run it alone or with the whole suite. `conftest.py` files (hashe
 test) and `__pycache__` are skipped.
 
 The trade-off is coarse on purpose: **editing any helper under the test root re-runs gremlins for every test file
-under that root.** The cost is extra misses after a helper edit. Python files outside the test root do not affect the
-key.
+under that root.** The cost is extra misses after a helper edit. Python files outside the test root count only
+when something reaches them through imports (see [Imported source files](#imported-source-files)).
 
 **Imported test files.** Other test files that a test, or a `conftest.py` on its path, imports are hashed into its key
 too, so editing `make()` in `tests/test_b.py` re-runs the gremlins of a `tests/test_a.py` that imports it. pytest-gremlins
@@ -78,12 +79,148 @@ test root, and follows them transitively (import cycles are safe). A module name
 assignment (a string, or a list or tuple of strings) counts as an import, so a test-named fixture module loaded that way
 is in the key. An absolute import is looked up from rootdir, from each directory between the importing file and
 rootdir, and from each `pythonpath` entry in your pytest ini (resolved against rootdir). Source with a byte-order mark
-or a `coding:` declaration is read correctly. A file that cannot be parsed contributes nothing.
-A test file that nothing imports does not affect other files' keys.
+or a `coding:` declaration is read correctly. A file that cannot be parsed widens the key as
+[Imported source files](#imported-source-files) describes.
+A test file that nothing imports does not affect other files' keys, unless a reached file imports a computed module
+name (see [Imported source files](#imported-source-files)).
 
-**Limit: dynamic imports are not followed.** A test file reached only through `importlib.import_module` with a computed
-name, or any other import resolved at run time, is not in the key. Editing it replays the cached verdicts of the files
-that load it. Import it statically, or clear the cache with `--gremlin-clear-cache` after editing one.
+### Imported source files
+
+<!-- cspell:ignore pyvenv fromlist importorskip monkeypatch syspath -->
+
+A verdict also depends on the project code the mutated file and its tests import: a constant the mutated comparison
+reads, a function the test calls to build its input, a package `__init__.py` that sets a value. Since
+[#1302](https://github.com/mikelane/pytest-gremlins/issues/1302) the key covers every **project file** reachable through
+static imports, followed transitively, from:
+
+- the covering test files,
+- the mutated file,
+- the `conftest.py` files on each test's path, and
+- the helper modules the test-root sweep above finds, whether or not anything imports them.
+
+A project file is a `.py` file under the rootdir that is not in a virtual environment (a directory holding
+`pyvenv.cfg`), `site-packages`, `dist-packages` or `__pycache__`, or a `.py` file the coverage pre-scan loaded from
+outside the standard library, `site-packages`, `dist-packages` and pytest-gremlins itself (see below). It counts
+whether or not it is a target, so editing a module outside `--gremlin-targets` re-runs the gremlins that depend on it.
+Importing `pkg.sub.mod` also reaches `pkg/__init__.py` and `pkg/sub/__init__.py`. When a name could resolve to several
+files, all of them count. Deleting or renaming a reached file changes the key too, and so does making it unreadable.
+
+An absolute import is looked up from rootdir, from each directory between the importing file and rootdir, from each ini
+`pythonpath` entry, and from every `sys.path` entry under the rootdir when pytest was configured. That last set holds
+`PYTHONPATH` and the directory a path-style editable install's `.pth` file adds, so a `src/` layout resolves through the
+ini `pythonpath`, `PYTHONPATH` or an editable install alike. For a finder-style editable install (setuptools, hatchling
+and others map a top-level name with a `sys.meta_path` finder), each finder the install added is asked where the
+top-level name lives, and its submodules are looked up in the directory the finder names, even when that directory has
+another name (a setuptools `package-dir` such as `{"pkg" = "lib"}`). A finder is asked the way the import system asks
+it, with the name, no parent path and no target. When it raises, the file whose import asked counts as one that may
+change where imports resolve (see below): with a pre-scan, every file of that name under the rootdir is in every key;
+without one, its gremlins are not cached. The lookup is the same with and without xdist, so a cache written by one is
+read by the other.
+
+The walk cannot see a `sys.path` entry that a test file or `conftest.py` adds while it runs (`sys.path.insert(0,
+"scripts")`, then `import limits`). So each coverage pre-scan process records, when its session ends, the name and file
+of every project module in `sys.modules`, and the keys are computed after the pre-scan from that record. An absolute
+import of a recorded name, or of a name inside a recorded package, also reaches the file that name was loaded from, and
+that file's own imports are followed in turn, wherever it lives. With a sharded pre-scan (`--gremlin-prescan-workers`)
+the records of all shards are combined, and a name loaded from different files in different shards reaches all of them.
+A recorded file that no walk reaches is part of every gremlin's key, with what it imports. That costs extra cache
+misses, never a stale verdict, and only in projects that load files no walk names. A module whose `__file__` is a
+relative name that names no existing file (one a test builds with `types.ModuleType` and gives a made-up `__file__`) is
+not recorded, so it does not widen every key.
+
+A recorded file outside the rootdir, such as a module a test writes to `tmp_path` or `tempfile.mkdtemp()` and
+imports, or a project file it copies there, enters the key as its module name and a digest of its content, never as
+its path, because a temporary directory has a new path every run. The pre-scan process takes the digest when it
+writes the record, so a file already gone by then (a `tempfile.TemporaryDirectory`, or a `tmp_path` that pytest's
+retention policy removed) is recorded under its name with a fixed "missing" marker and the run stays cacheable. When a
+name was loaded with different contents in different shards, all of them go into the key, sorted. A file under the
+rootdir keeps its path in the key. So a module whose content really changes every run (it holds a timestamp or the
+temporary path it was written to), or whose name is random, misses the cache on every run; that is a miss, never a
+stale verdict. A test that writes such a module to `tmp_path` while pytest's base temporary directory sits inside the
+rootdir misses for the same reason, because that file is under the rootdir and keeps its path, which changes every
+run; keep the base temporary directory outside the rootdir.
+
+A gremlin can take a branch the pre-scan never took and import a name the record does not hold. So when a reached file
+may change where imports resolve (it touches `sys.path`, `site.addsitedir` or `monkeypatch.syspath_prepend`), every file
+under the rootdir that an absolute import in the run's reach could load by its name is part of every gremlin's key, with
+what it imports: `limits.py` and `limits/__init__.py` for `import limits`, and `tools/limits.py` with
+`tools/__init__.py` for `import tools.limits`, in any directory a sweep reads (it skips hidden directories, virtual
+environments, `site-packages`, `dist-packages`, `node_modules` and `__pycache__`), even when the walk resolved the name
+to another file, because an inserted path entry can shadow it. The one exception is a file that every importer of the
+name resolved it to: it stays in the keys of the gremlins that reach it, so editing a module with one such file still
+leaves the cached verdicts of other gremlins in place. A file of that name added later changes the key too. An import
+that names no file under the rootdir (`try: import tomli`) adds nothing, so it never keeps a gremlin out of the cache. A
+module outside the rootdir that only a gremlin imports is not covered (see the limits below).
+
+`importlib.import_module`, `pytest.importorskip` and `runpy.run_module` with a string literal resolve like an import
+(`run_module` on a package also reaches its `__main__.py`), and so does `__import__` when the literal is its only
+argument. `from pkg import *` reaches the submodules that `pkg/__init__.py` names in a literal `__all__`; a package
+without `__all__` loads none. Two cases widen the key instead:
+
+- **A target no test reaches.** A target that no test file, `conftest.py` or helper reaches through static imports is
+  loaded some way the walk cannot see, so it and what it imports are part of every gremlin's key. Every test file
+  under the rootdir counts here, chosen by its name as for helpers, so a run of one test file or one test root reads
+  the keys a full run wrote. The search skips hidden directories, virtual environments (a directory with a
+  `pyvenv.cfg`), `site-packages`, `dist-packages`, `node_modules` and `__pycache__`, and the helper sweep skips them
+  too.
+- **A plugin the plugin manager loads by name.** A module named by `-p` (on the command line or in `addopts`) or in
+  `PYTEST_PLUGINS`, and a `pytest11` entry-point plugin pytest loaded from a project or editable install, is imported
+  by pytest itself, so it and what it imports are part of every gremlin's key, whether or not a test imports the same
+  files. For an entry point that names an object (`pkg.plugin:PLUGIN`), that is the module before the colon. An
+  entry-point plugin that `PYTEST_DISABLE_PLUGIN_AUTOLOAD` or `-p no:<name>` keeps from loading adds nothing, and
+  neither does one installed in `site-packages`, which is keyed by nothing like any third-party package.
+- **An import the walk cannot name.** When a reached file calls one of those functions with a computed or relative
+  name, calls `__import__` with a fromlist or a level, passes one of the functions around or looks it up with
+  `getattr`, star-imports a package whose `__all__` is not one literal list of strings (built, added to, extended or imported),
+  or cannot be read or parsed, the key of every gremlin that reaches it covers every target and every project file
+  the run reaches statically.
+
+Coverage data is deliberately not used: a branch that only the gremlin takes can import a module the unmutated run
+never loads. For the same reason the pre-scan's record only adds files to a key; the static walk still decides the
+rest.
+
+**A run without a pre-scan.** When an `api.run` plan names the tests of every gremlin, no pre-scan runs and so there is
+no record; the keys come from the static walk alone. A gremlin is then not cached (nothing is read or written for it)
+when the files its tests or its target reach include one that may change where imports resolve: one that touches
+`sys.path` (also through an alias of `sys` or `from sys import path`), `site.addsitedir` or
+`monkeypatch.syspath_prepend`, or that imports a name an editable install's finder raised on. A reach that holds an
+import the walk cannot name counts every file the run reaches statically. Plugin modules named by `-p` or
+`PYTEST_PLUGINS`, and project entry-point plugins, are in every key in every run, with or without a pre-scan.
+
+**When nothing is cached.** If the pre-scan ran but a process left no readable record (it timed out, could not start,
+crashed, or a shard failed), no gremlin result is read from or written to the cache in that run, and the run says so on
+stderr. A pre-scan process writes its record only when its session ran every test it collected: it ended with exit code
+0 or 1, and pytest did not stop it early (`-x`, a maximum failure count, or a plugin that asks the session to stop). A
+session that `pytest.exit` ends, or one that stops on an internal error, leaves no record. So does an object in
+`sys.modules` whose every lookup of `__file__` and `__spec__` raises; a lazy-import placeholder whose `__getattr__`
+raises is read from its namespace instead. The run says:
+`the coverage pre-scan left no complete record of the modules it loaded, so no gremlin result is read from or written
+to the cache in this run. Verdicts are not affected; every gremlin is run again.`
+
+**Limits.** The key does not cover:
+
+- data files a test or the code reads (JSON, CSV, templates) and anything else that is not a `.py` file,
+- third-party packages and the standard library, which are keyed by nothing (upgrade them and clear the cache with
+  `--gremlin-clear-cache` if a verdict depends on their behavior),
+- code a test runs in a child process from a path or a command line rather than an import,
+- a non-target module loaded by file path (`importlib.util.spec_from_file_location`, `runpy.run_path`) rather than
+  imported by name,
+- a module named only in a string given to `mock.patch`, `monkeypatch.setattr` or `pkgutil.resolve_name`, which
+  imports it at run time without an import statement,
+- a package's `__all__` that another module sets (`pkg.__all__ = [...]`) or that the package's `__init__.py` takes
+  from its own star import of a module whose `__all__` lists `"__all__"`,
+- a module a test removes from `sys.modules` before its pre-scan session ends, which the record does not see,
+- the content of a module outside the rootdir that was already deleted when its pre-scan session ended, which the
+  record keys only by its name and a "missing" marker, so an edit to a project file a test copied there is not seen,
+- a module that only a child process loads (a test that starts `python -c ...` or a subprocess pool), since the
+  record lists the pre-scan process's own modules,
+- a module outside the rootdir that only a gremlin imports, through a `sys.path` entry a test adds, since neither the
+  record nor the rootdir holds it,
+- a module in a directory under the rootdir that a sweep skips, such as a hidden one (`.ci/limits.py`), that only a
+  gremlin imports through a `sys.path` entry a test adds, since neither the record nor the sweeps see it.
+
+Each key covers whole files, not the functions a gremlin reaches, so editing any function of a reached module re-runs
+every gremlin that reaches it. Finer keys are not implemented.
 
 ### Usage Example
 
@@ -237,24 +374,24 @@ Coordinates content hashing and result storage for smart cache invalidation.
 A cache key starts with three components and then carries the settings and versions the verdict depends on:
 
 ```text
-{gremlin_id}:{source_hash}:{combined_test_hash}:opt={n}:reruns={r}x{d}:rr={rerun_settings}[:ops=...]:v={versions}[:pytester-615][:xdist-668][:config-file-951]:rf22
+{gremlin_id}:{source_hash}:{combined_test_hash}:opt={n}:reruns={r}x{d}:rr={rerun_settings}[:ops=...]:v={versions}[:pytester-615][:xdist-668][:config-file-951]:rf23
 ```
 
 Parts in square brackets appear only when they apply. The key ends with the runner-fidelity marker
-(`RUNNER_FIDELITY_VERSION`, currently `rf22`).
+(`RUNNER_FIDELITY_VERSION`, currently `rf23`).
 
 | Component | Changes When |
 |-----------|--------------|
 | `gremlin_id` | Never for the same file path and operator order (`<file stem>_<4 hex chars>_g<NNN>`, e.g. `pricing_685a_g001`) |
-| `source_hash` | Source file content changes |
-| `combined_test_hash` | Any covering test file changes |
+| `source_hash` | Source file content changes, or a project file it reaches through imports changes |
+| `combined_test_hash` | Any covering test file changes, or a `conftest.py`, helper or project file it reaches changes |
 | `opt=<n>` | The optimize level of the gremlin subprocess changes |
 | `reruns=<r>x<d>` | The rerun count or rerun delay changes |
 | `rr=<settings>` | Any other resolved rerun setting changes |
 | `ops=<hash>` | The run uses an operator sequence other than the built-in default. The part is absent for the default sequence |
 | `v=<hash>` | An operator package, the cache version or a registered `conftest.py` operator changes |
 | `pytester-615`, `xdist-668`, `config-file-951` | The session loads pytester, loads xdist itself, or forwards a `-c` file |
-| `rf22` | The runner-fidelity marker changes |
+| `rf23` | The runner-fidelity marker changes |
 
 The cache also records which code produced its verdicts: an internal cache version, and every distribution that
 provides a `pytest_gremlins.operators` entry point or owns the module of an operator registered for the run
@@ -291,8 +428,10 @@ keyword arguments `loaded_conftests` and `config_file_forwarded`.
 | Operator defined in a `conftest.py` that is registered as a plugin (its module is named `conftest` or ends in `.conftest` and its file is such a `conftest.py`, or a function in its class body comes from one). An operator from an installed package whose module is merely named `conftest` is not one: it is keyed by the package version, including one that subclasses the `GremlinOperator` protocol or is a dataclass | Hits stay intact while no loaded `conftest.py` changes. The versions part of every key gets one `conftest-operators=` label that hashes every `conftest.py` registered as a plugin when the cache opens (the rootdir's and those of the command-line arguments, such as `a/` and `b/` in `pytest a b`): its path, relative to the rootdir or absolute outside it, and its content. Editing any of them is a miss for every gremlin, wherever the operator's code comes from (a decorator or a method borrowed from another `conftest.py`). The test key alone hashes only the `conftest.py` files on the path to each covering test, so a gremlin covered only by tests in a sibling directory would otherwise replay a stale verdict. A loaded `conftest.py` that cannot be read misses on every run. A `conftest.py` pytest loads later, during collection, is not in the label. The label also hashes the project-local modules those `conftest.py` files import, followed transitively: a helper beside the operator's `conftest.py` or in another directory, and a `conftest.py` that is imported but not registered (`from b.conftest import ...`). The path of each is relative to the rootdir. Imports are read statically. A relative import is resolved to files beside the importer whether or not the session loaded them. An absolute import is hashed only when the session has loaded it, and the parent packages of a dotted import count too, so editing `pkg/__init__.py` is a miss. A relative dotted import such as `from .sub.deep import z` also hashes each intermediate package's `__init__.py` (`sub/__init__.py`, and the importer's own package `__init__.py`). A symlink under the rootdir is hashed through its content even when it points outside the rootdir. A module outside the rootdir and one in an installed package are not hashed (installed packages are keyed by version). A conftest that imports the package under test from source, under the rootdir, hashes that source, so any edit to it is a miss for every gremlin. A module that cannot be read or parsed misses on every run ([#924](https://github.com/mikelane/pytest-gremlins/issues/924)). An operator in a `conftest.py` that an installed package ships and registers as a plugin (`-p pkg.conftest`, a `pytest11` entry point or `pytest_plugins`) also keeps its `pkg==<version>` label, so an upgrade that changes only another file of the package is a miss. A project with no such operator gets the same keys as before |
 | Operator that does not come from an installed distribution: a project-local helper module, a module loaded by file path or sharing a name with another module, a namespace-package module (unless an installed distribution owns its file, which for a regular install means the distribution's install record lists it), a class defined inside a function, a module with no file, or an editable install recorded only through a `.pth` file or a setuptools import finder | Every run misses the cache for every gremlin: the key carries a fresh random token, so the run is slower but never serves a stale verdict. The run also writes no results to the cache, since no later run could read them, so `results.db` does not grow. An operator keeps hits only when it is importable by its qualified name and an installed package owns its module. Restoring cache hits for the others is tracked in [#887](https://github.com/mikelane/pytest-gremlins/issues/887). An operator from an installed distribution still keys on that distribution's version |
 | Helper module under the test root edited, added or removed: a `pytest_plugins` fixture module, or a module a test or `conftest.py` imports | Miss for every gremlin covered by any test file under that test root. The key folds in every `.py` file there whose name matches no `python_files` pattern, other than a `conftest.py` or a file under `__pycache__` |
-| Helper code inside a test file edited, imported (statically) by another test file or its `conftest.py` | Miss for every gremlin covered by the importing test file. A test file imported only dynamically is not followed. See [Helper modules under the test root](#helper-modules-under-the-test-root) |
-| Python file outside the test root edited, and not a source file a gremlin mutates | No effect on the key |
+| Helper code inside a test file edited, imported (statically) by another test file or its `conftest.py` | Miss for every gremlin covered by the importing test file. See [Helper modules under the test root](#helper-modules-under-the-test-root) |
+| Project source file edited, added, deleted or renamed that the mutated file, a covering test, a `conftest.py` on its path or a swept helper reaches through imports | Miss for every gremlin whose key reaches it. A target no test reaches, a reached file with a computed-name import, a plugin the plugin manager loads, a file the pre-scan recorded that no walk reaches, and a reached file that changes the import path widen the keys as [Imported source files](#imported-source-files) describes |
+| Python file under the rootdir edited that nothing reaches through imports, and not a target | No effect on the key, unless the pre-scan recorded it as loaded, or a reached file changes the import path and an imported name could load it: then it is in every key (see [Imported source files](#imported-source-files)) |
+| Data file, third-party package or standard-library module changed | No effect on the key |
 | Nothing changed | Hit (return cached result) |
 
 The table and the paragraph below it together cover every case. The paragraph gives the rules for when an installed

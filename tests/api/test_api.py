@@ -50,14 +50,25 @@ class DescribeRunWithoutAPlan:
         ]
         assert reply.outcomes[1].killing_test is None
 
-    def it_reports_no_killing_test_for_a_zapped_gremlin_whose_killer_is_not_known(
+    def it_reports_the_failure_and_its_phase_for_each_zapped_gremlin(
         self, pytester_with_markers: pytest.Pytester
     ) -> None:
         reply = run_api(pytester_with_markers)
 
-        zapped = [outcome for outcome in reply.outcomes if outcome.verdict == 'zapped']
-        assert zapped
-        assert [outcome.killing_test for outcome in zapped] == [None] * len(zapped)
+        assert [outcome.failure for outcome in reply.outcomes] == [
+            ('test_calc.py::test_add', 'call'),
+            None,
+            ('test_calc.py::test_is_adult', 'call'),
+        ]
+
+    def it_names_the_first_failing_test_of_each_zapped_gremlin(self, pytester_with_markers: pytest.Pytester) -> None:
+        reply = run_api(pytester_with_markers)
+
+        assert [outcome.killing_test for outcome in reply.outcomes] == [
+            'test_calc.py::test_add',
+            None,
+            'test_calc.py::test_is_adult',
+        ]
 
 
 PARALLEL_ARGS = ('--gremlin-parallel', '--gremlin-workers=2')

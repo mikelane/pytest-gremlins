@@ -519,7 +519,7 @@ the plugin resolved, not paths relative to the project root, so match on a suffi
       "status": "zapped",
       "operator": "comparison",
       "description": ">= to <",
-      "killing_test": "unknown",
+      "killing_test": "tests/test_pricing.py::test_member_discount",
       "execution_time_ms": 634.5,
       "selected_tests": [
         "tests/test_pricing.py::test_member_discount",
@@ -533,7 +533,7 @@ the plugin resolved, not paths relative to the project root, so match on a suffi
       "status": "zapped",
       "operator": "return",
       "description": "return value to None",
-      "killing_test": "unknown",
+      "killing_test": "tests/test_pricing.py::test_member_discount",
       "execution_time_ms": 574.6,
       "selected_tests": [
         "tests/test_pricing.py::test_member_discount"
@@ -637,7 +637,7 @@ When the JSON report is requested, a run with no gremlins at all writes it with 
 | `status` | string | One of: `zapped`, `survived`, `timeout`, `error`, `pardoned` |
 | `operator` | string | Operator that created this gremlin |
 | `description` | string | Human-readable mutation description |
-| `killing_test` | string | Present when a killing test was recorded (normally on zapped gremlins). The test that caught the mutation when it is known; `unknown` when the gremlin run failed without naming a test. `<collection>` means the mutant stopped the suite from loading, so no test ran. If the unmutated suite cannot load in the gremlin subprocess, such load failures are reported with status `error` instead |
+| `killing_test` | string | Present when a killing test was recorded (normally on zapped gremlins). The node id of the first test that failed in the gremlin's run, in its setup, call or teardown. It is `unknown` only when the run failed without recording a test (the subprocess was cut short before it wrote one), and in verdicts cached by a release before 1.19, which recorded no test. `<collection>` means the mutant stopped the suite from loading, so no test ran. If the unmutated suite cannot load in the gremlin subprocess, such load failures are reported with status `error` instead |
 | `error_output` | string | Present only when the run produced error output: for status `error`, the captured stderr or error message (stderr longer than 2000 characters keeps its start and its end, so the closing exception line survives, with `[...]` where the middle was cut), such as a timeout that was downgraded or a crash outside a test; for status `timeout`, the last 1000 characters each of stdout and stderr that the run printed before it was killed |
 | `execution_time_ms` | float | Wall-clock milliseconds for this gremlin's test run, including any pytest-rerunfailures attempts inside it. Sequential, `--gremlin-parallel` and `--gremlin-batch` runs all record it. A verdict reused from the incremental cache carries the time stored with it. Absent when no time is known: a pardoned gremlin, a gremlin that errored before its run started, or a cached verdict stored without a time |
 | `selected_tests` | list[string] | Present only when tests were selected: the pytest node ids run against this gremlin, or for a verdict read from the cache, the ones the cached run used |

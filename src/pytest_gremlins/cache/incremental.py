@@ -39,7 +39,7 @@ _DEFAULT_OPERATOR_IDENTITIES = tuple(
 )
 
 
-RUNNER_FIDELITY_VERSION = 'rf22'
+RUNNER_FIDELITY_VERSION = 'rf23'
 """Bump when a change to how tests are executed can alter cached verdicts.
 
 This marker covers test execution and outcome-to-verdict mapping (``parallel/``, ``control_run.py``);
@@ -126,6 +126,11 @@ depends on where their test files sit, which is not known when the cache key is 
 sequential per sequence, so a run with ``--gremlin-operators=boolean`` cached its ``g001`` (a boolean mutation)
 under exactly the key a default run now uses for ``g001`` (a comparison mutation), and serving that row reported a
 false kill.  Which rows came from a non-default selection is not recorded in those keys, so every key retires.
+
+``rf23`` retires verdicts cached under a key that ignored the project source files a gremlin's tests import (#1302).
+Editing a module that the mutated file or its tests import, such as a constant the mutated comparison reads, replayed
+the verdict reached against the old module, so the report could name the wrong survivor.  Which rows depended on
+such a file is not recorded in those keys, so every key retires.
 """
 
 PYTESTER_KEY_PART = 'pytester-615'

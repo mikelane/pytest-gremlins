@@ -185,12 +185,13 @@ class DescribeCacheGremlinResult:
         mock_cache.cache_result_deferred.assert_not_called()
 
 
-@pytest.mark.small
+@pytest.mark.medium
 class DescribeGremlinSubprocessEnvVars:
     """Tests for _test_gremlin function (lines 1737-1739).
 
     Verifies that GREMLIN_SOURCES_ENV_VAR is injected into the subprocess env
-    when instrumented_dir is not None, but not when it is None.
+    when instrumented_dir is not None, but not when it is None. Medium: every gremlin run makes a temporary
+    directory for the child's first-failure record.
     """
 
     def it_sets_sources_env_var_when_instrumented_dir_provided(self, tmp_path: Path) -> None:

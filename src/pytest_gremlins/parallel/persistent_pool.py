@@ -48,14 +48,8 @@ from typing import Self
 
 from pytest_gremlins import process_tree
 from pytest_gremlins.instrumentation.spawn_hook import export_spawn_hook
-from pytest_gremlins.parallel.exit_codes import (
-    COLLECTION_KILLING_TEST,
-    GREMLIN_COLLECTION_FAILED_EXIT_CODE,
-    UNKNOWN_KILLING_TEST,
-)
 from pytest_gremlins.parallel.lightweight import (
     build_lightweight_command,
-    describe_runner_error,
     describe_timeout_output,
 )
 from pytest_gremlins.parallel.pool import (
@@ -63,8 +57,10 @@ from pytest_gremlins.parallel.pool import (
     WorkerResult,
     abandon_executor,
     worker_pids_of,
+    worker_result_of,
 )
 from pytest_gremlins.parallel.pool_config import PoolConfig
+from pytest_gremlins.parallel.run_scoring import run_and_score
 from pytest_gremlins.parallel.worker_kill import kill_process_trees
 from pytest_gremlins.reporting.results import GremlinResultStatus
 from pytest_gremlins.xdist_options import env_without_xdist_addopts
@@ -243,39 +239,8 @@ def _run_one_gremlin(  # pragma: no cover
     export_spawn_hook(env)
 
     try:
-        result = process_tree.run_bounded(effective_command, cwd=rootdir, env=env, timeout=timeout)
-
-        execution_time_ms = (time.monotonic() - start_time) * 1000
-
-        # Only return code 1 (tests failed) should be treated as a mutation
-        # being zapped. Other non-zero return codes indicate pytest errors
-        # (collection/import/internal) and should not inflate the score.
-        if result.returncode == 0:
-            return WorkerResult(
-                gremlin_id=gremlin_id,
-                status=GremlinResultStatus.SURVIVED,
-                execution_time_ms=execution_time_ms,
-            )
-        if result.returncode == 1:
-            return WorkerResult(
-                gremlin_id=gremlin_id,
-                status=GremlinResultStatus.ZAPPED,
-                killing_test=UNKNOWN_KILLING_TEST,
-                execution_time_ms=execution_time_ms,
-            )
-        if result.returncode == GREMLIN_COLLECTION_FAILED_EXIT_CODE:
-            return WorkerResult(
-                gremlin_id=gremlin_id,
-                status=GremlinResultStatus.ZAPPED,
-                killing_test=COLLECTION_KILLING_TEST,
-                execution_time_ms=execution_time_ms,
-            )
-        return WorkerResult(
-            gremlin_id=gremlin_id,
-            status=GremlinResultStatus.ERROR,
-            execution_time_ms=execution_time_ms,
-            error_output=describe_runner_error(result.returncode, result.stderr),
-        )
+        scored = run_and_score(effective_command, cwd=rootdir, env=env, timeout=timeout)
+        return worker_result_of(gremlin_id, scored, (time.monotonic() - start_time) * 1000)
     except subprocess.TimeoutExpired as expired:
         return WorkerResult(
             gremlin_id=gremlin_id,
