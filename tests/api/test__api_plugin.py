@@ -9,7 +9,10 @@ import pytest
 from pytest_gremlins import api
 from pytest_gremlins._api_plugin import checked_decisions
 from pytest_gremlins._typing_compat import override
-from tests.api._driver import run_api
+from tests.api._driver import (
+    call_unchecked,
+    run_api,
+)
 
 PARALLEL_ARGS = ('--gremlin-parallel', '--gremlin-workers=2')
 BATCH_ARGS = ('--gremlin-batch', '--gremlin-workers=2')
@@ -212,7 +215,7 @@ class DescribeCheckedDecisions:
     @pytest.mark.parametrize('reason', [None, 42, ValueError('boom')])
     def it_rejects_a_reject_whose_reason_is_not_a_string(self, reason: object) -> None:
         with pytest.raises(api.ReviewError, match=r'decision 1 whose reason .* is not a string'):
-            checked_decisions([api.Commit(), api.Reject(reason)], 2)  # ty: ignore[invalid-argument-type]
+            checked_decisions([api.Commit(), call_unchecked(api.Reject, reason)], 2)
 
     def it_shortens_a_huge_value_it_names_in_the_message(self) -> None:
         with pytest.raises(api.ReviewError) as raised:

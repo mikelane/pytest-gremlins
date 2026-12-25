@@ -34,6 +34,7 @@ from tests.api._driver import (
     NO_PLAN,
     TESTS,
     Reply,
+    call_unchecked,
     run_api,
 )
 from tests.api.test__api_plugin import LyingSequence
@@ -409,10 +410,11 @@ class DescribeReviewBatchSize:
             patch('pytest.main') as pytest_main,
             pytest.raises(TypeError, match='review_batch_size must be an int'),
         ):
-            api.run(
+            call_unchecked(
+                api.run,
                 [],
                 review=lambda outcomes: [api.Commit() for _ in outcomes],
-                review_batch_size=review_batch_size,  # ty: ignore[invalid-argument-type]
+                review_batch_size=review_batch_size,
             )
 
         pytest_main.assert_not_called()
@@ -566,7 +568,7 @@ class DescribeABatchWithANonStringRejectionReason:
             results=[GremlinResult(gremlin, GremlinResultStatus.ZAPPED) for gremlin in gremlins],
             recorder=_recorder_holding(gremlins),
         )
-        plugin = ApiPlugin(None, '', lambda _outcomes: [api.Commit(), api.Reject(None)])  # ty: ignore[invalid-argument-type]
+        plugin = ApiPlugin(None, '', lambda _outcomes: [api.Commit(), call_unchecked(api.Reject, None)])
         return plugin, session
 
     def it_caches_nothing_from_the_batch(self) -> None:

@@ -8,10 +8,23 @@ from dataclasses import (
 import json
 import sys
 from textwrap import dedent
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+    TypeVar,
+)
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import pytest
+
+Result = TypeVar('Result')
+
+
+def call_unchecked(function: Callable[..., Result], *args: object, **kwargs: object) -> Result:
+    """Call ``function`` with arguments the type checker is not shown, to hand it deliberately invalid values."""
+    return function(*args, **kwargs)
+
 
 CALC = """
 def add(a, b):
