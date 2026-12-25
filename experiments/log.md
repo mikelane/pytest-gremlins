@@ -136,3 +136,26 @@ fork after import and collection (experiment 6).
 **Decision (Mike, 2026-12-25): keep it.** First runs may be up to about 2% slower in exchange for the faster edit loop.
 The allowance is one total, measured against 490dc64f (experiment 2 plus the #1317 fix), not 2% more per experiment.
 Best is now e987ee5e: cachetools edit loop 6.97 s, 3.2x faster than the 22.1 s start. The plateau counter goes back to 0.
+
+## Experiment 6 (f0edbae6): stop importing urllib in every child. KEPT
+
+Children imported `urllib.request` and `urllib.parse` for a check only the parent needs. Moving the import saves 11 to
+15 ms per child. Five rounds per project in rotating order. Medians for 490dc64f (the allowance base), e987ee5e (the
+previous best) and f0edbae6:
+
+| Project | Cold (s) | Edit loop (s) |
+| --- | --- | --- |
+| cachetools | 20.54, 20.20, 19.51 | 14.77, 7.30, 6.66 |
+| humanize | 20.97, 21.37, 20.49 | 20.96, 7.45, 7.27 |
+| attrs | 143.54, 148.58, 144.01 | 139.29, 142.05, 140.14 |
+
+Every cachetools and humanize edit loop of f0edbae6 beat every one of e987ee5e. Cold is inside the 2% total allowance:
+5.0% and 2.3% faster than the base on cachetools and humanize, 0.3% slower on attrs.
+
+Noise: attrs rounds 4 and 5 ran while something else loaded the machine (single runs up to 212 s against 140 s). In the
+undisturbed rounds 1 to 3 the attrs cold medians are 143.42, 144.88 and 142.46, so the conclusion is the same.
+
+Verdicts: PASS in all 30 comparisons with 490dc64f.
+
+Reflection: a small cut per child pays back most of what recording costs. attrs still reuses nothing in the edit loop.
+Next: run fewer tests for the attrs gremlins whose lines run at import, if a sound rule exists.

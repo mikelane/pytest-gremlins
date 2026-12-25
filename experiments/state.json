@@ -35,19 +35,19 @@
     "commit": "5cfcfad6"
   },
   "best": {
-    "metric_value": 6.97,
-    "spread": 0.17,
+    "metric_value": 6.66,
+    "spread": 0.45,
     "constraint_values": {
       "parity": "PASS",
-      "cold_median_s": 20.11,
-      "cold_spread_s": 0.48,
-      "humanize_cold_s": 21.16,
-      "attrs_cold_s": 143.57
+      "cold_median_s": 19.51,
+      "cold_spread_s": 1.02,
+      "humanize_cold_s": 20.49,
+      "attrs_cold_s": 144.01
     },
-    "commit": "e987ee5e",
-    "improvement_pct": 68.5
+    "commit": "f0edbae6",
+    "improvement_pct": 69.9
   },
-  "iteration": 5,
+  "iteration": 6,
   "budget": 20,
   "phase": "bold",
   "plateau_counter": 0,
@@ -209,6 +209,45 @@
         "src/pytest_gremlins/plugin.py"
       ],
       "notes": "attrs cold 1.5% slower, slower in all 5 alternating rounds. Kept by Mike's decision on 2026-12-25."
+    },
+    {
+      "id": 6,
+      "hypothesis": "Children start faster when they do not import urllib.request and urllib.parse",
+      "category": "micro-optimization",
+      "is_fork_point": false,
+      "result": "success",
+      "metric_before": 7.3,
+      "metric_after": 6.66,
+      "constraint_values": {
+        "parity": "PASS in all 30 comparisons with 490dc64f",
+        "cold_median_s": 19.51,
+        "attrs_cold_s": [
+          143.54,
+          148.58,
+          144.01
+        ],
+        "attrs_edit_loop_s": [
+          139.29,
+          142.05,
+          140.14
+        ],
+        "humanize_cold_s": [
+          20.97,
+          21.37,
+          20.49
+        ],
+        "humanize_edit_loop_s": [
+          20.96,
+          7.45,
+          7.27
+        ]
+      },
+      "improvement_pct": 8.8,
+      "commit": "f0edbae6",
+      "files_changed": [
+        "src/pytest_gremlins/cache/versions.py"
+      ],
+      "notes": "Lists are 490dc64f, e987ee5e, f0edbae6. attrs rounds 4 and 5 were disturbed by other load on the machine, so attrs is only good to a few percent."
     }
   ],
   "fork_points": [
