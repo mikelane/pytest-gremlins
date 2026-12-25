@@ -16,10 +16,50 @@ traceback, ``co_firstlineno``, ``inspect``) sees the same numbers whenever reuse
 from __future__ import annotations
 
 import ast
+from collections import Counter
+import contextlib
 from dataclasses import dataclass
 import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import sys
+import tempfile
+from typing import (
+    TYPE_CHECKING,
+    cast,
+)
 
 from pytest_gremlins._typing_compat import override
+from pytest_gremlins.parallel.entry_recording import (
+    ENTRY_RECORD_DIR_ENV_VAR,
+    EntryRecording,
+    read_entry_recording,
+    record_file_for,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import (
+        Iterable,
+        Mapping,
+        MutableMapping,
+        Sequence,
+    )
+
+    from pytest_gremlins.cache.types import CachedGremlinResult
+    from pytest_gremlins.instrumentation.gremlin import Gremlin
+
+ENTRY_REUSE_ENV_VAR = 'GREMLIN_ENTRY_REUSE'
+"""Set to ``0`` to turn entry reuse off; every other value, and no value, leaves it on."""
+
+ENTRY_RECORDS_FILE_NAME = 'entry_records.db'
+
+MODULE_SCOPE = '<module>'
+"""The scope of a gremlin outside every function body."""
+
+_REUSABLE_STATUSES = frozenset({'zapped', 'survived'})
 
 OUTSIDE = '<outside>'
 """What :func:`function_of_code` returns for code outside every function body: module and class-body code."""
@@ -91,7 +131,7 @@ def shape_of(source: str) -> FileShape | None:
         spans.append(FunctionSpan(qualname, node.body[0].lineno, node.end_lineno or node.lineno))
     functions = {qualname: _fingerprint(ast.Module(body=body, type_ignores=[])) for qualname, body in bodies.items()}
     return FileShape(
-        outside=_fingerprint(_BodyBlanker().visit(tree)),
+        outside=_fingerprint(_without_end_positions(_BodyBlanker().visit(tree))),
         functions=functions,
         classes=frozenset(classes),
         spans=tuple(spans),
@@ -164,5 +204,283 @@ class _BodyBlanker(ast.NodeTransformer):
         return node
 
 
+def _without_end_positions(tree: ast.AST) -> ast.AST:
+    """Drop where nodes end, which a longer last body line moves; where every node starts still shows a line shift."""
+    for node in ast.walk(tree):
+        if hasattr(node, 'end_lineno'):
+            vars(node).update(end_lineno=None, end_col_offset=None)
+    return tree
+
+
 def _fingerprint(node: ast.AST) -> str:
     return hashlib.sha256(ast.dump(node, include_attributes=True).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class EntryRecord:
+    """What a verdict was reached against: the run's tests and the fingerprints of what it could depend on.
+
+    Attributes:
+        row: The cached verdict.
+        selected_tests: The tests the run selected, in order.
+        covered: The outside fingerprint of every project file the cache key covered, by path relative to rootdir.
+        functions: The body fingerprint of every function the run entered, and of the gremlin's own function, by
+            file and qualname.
+    """
+
+    row: CachedGremlinResult
+    selected_tests: tuple[str, ...]
+    covered: dict[str, str]
+    functions: dict[str, dict[str, str]]
+
+    def to_json(self) -> str:
+        """Return the record as JSON text."""
+        return json.dumps(
+            {
+                'row': self.row,
+                'selected_tests': list(self.selected_tests),
+                'covered': self.covered,
+                'functions': self.functions,
+            }
+        )
+
+    @classmethod
+    def from_json(cls, text: str) -> EntryRecord | None:
+        """Return the record ``text`` holds, or ``None`` when it holds none to trust."""
+        try:
+            payload = json.loads(text)
+        except ValueError:
+            return None
+        if not isinstance(payload, dict):
+            return None
+        row, tests, covered, functions = (payload.get(key) for key in ('row', 'selected_tests', 'covered', 'functions'))
+        if not (isinstance(row, dict) and isinstance(tests, list) and _is_text_map(covered)):
+            return None
+        if not (isinstance(functions, dict) and all(_is_text_map(names) for names in functions.values())):
+            return None
+        if row.get('status') not in _REUSABLE_STATUSES or not all(isinstance(test, str) for test in tests):
+            return None
+        # cast: the status was checked above, and this module wrote the row from a CachedGremlinResult
+        return cls(cast('CachedGremlinResult', row), tuple(tests), covered, functions)
+
+
+def _is_text_map(value: object) -> bool:
+    return isinstance(value, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in value.items())
+
+
+def record_from_recording(
+    row: CachedGremlinResult,
+    selected_tests: Sequence[str],
+    recording: EntryRecording,
+    covered_sources: Mapping[str, str],
+    own: tuple[str, str],
+) -> EntryRecord | None:
+    """Return the record to keep for a fresh verdict, or ``None`` when it could not be reused safely later.
+
+    Args:
+        row: The verdict the run reached.
+        selected_tests: The tests the run selected, in order.
+        recording: What the run entered, by path relative to rootdir.
+        covered_sources: The text of every project file the cache key covers, by path relative to rootdir.
+        own: The gremlin's file and the function holding it, or :data:`MODULE_SCOPE`.
+
+    Returns:
+        The record, or ``None`` for a verdict other than zapped or survived, a run that did something the recording
+        cannot see, or entered code that cannot be traced to a function of its file.
+    """
+    if row.get('status') not in _REUSABLE_STATUSES or recording.unseen:
+        return None
+    shapes = {path: shape_of(source) for path, source in covered_sources.items()}
+    entered = {path: names for path, names in recording.entered.items() if path in shapes}
+    own_file, own_scope = own
+    if own_scope != MODULE_SCOPE:
+        entered[own_file] = entered.get(own_file, frozenset()) | {own_scope}
+    functions: dict[str, dict[str, str]] = {}
+    for path, names in entered.items():
+        shape = shapes.get(path)
+        if shape is None:
+            return None
+        for name in names:
+            function = function_of_code(name, shape)
+            if function is None:
+                return None
+            if function != OUTSIDE:
+                functions.setdefault(path, {})[function] = shape.functions[function]
+    covered = {path: _outside_fingerprint(shape, covered_sources[path]) for path, shape in shapes.items()}
+    return EntryRecord(row, tuple(selected_tests), covered, functions)
+
+
+def reused_row(
+    record: EntryRecord, selected_tests: Sequence[str], covered_sources: Mapping[str, str]
+) -> CachedGremlinResult | None:
+    """Return the recorded verdict when it still holds for today's tests and covered files, else ``None``.
+
+    It holds when the selection is the same tests in the same order, the covered files are the same files with the
+    same code outside function bodies, and every function the run entered has the same body.
+    """
+    if tuple(selected_tests) != record.selected_tests or set(covered_sources) != set(record.covered):
+        return None
+    shapes = {path: shape_of(source) for path, source in covered_sources.items()}
+    for path, fingerprint in record.covered.items():
+        if _outside_fingerprint(shapes[path], covered_sources[path]) != fingerprint:
+            return None
+    for path, functions in record.functions.items():
+        shape = shapes[path]
+        if shape is None or any(shape.functions.get(name) != body for name, body in functions.items()):
+            return None
+    return record.row
+
+
+def _outside_fingerprint(shape: FileShape | None, source: str) -> str:
+    if shape is None:
+        return 'unparsed:' + hashlib.sha256(source.encode('utf-8', 'surrogatepass')).hexdigest()
+    return shape.outside
+
+
+@dataclass(frozen=True)
+class MutationIdentity:
+    """A gremlin's identity across edits: its ids renumber, this does not while its own function is unchanged.
+
+    Attributes:
+        key: The file, the function holding the mutation, the operator, the description and the mutation's ordinal
+            among the file's mutations that share all four.
+        own: The gremlin's file and the function holding it, or :data:`MODULE_SCOPE`.
+    """
+
+    key: str
+    own: tuple[str, str]
+
+
+def mutation_identities(
+    gremlins: Iterable[Gremlin], sources: Mapping[str, str], relative: Mapping[str, str]
+) -> dict[str, MutationIdentity]:
+    """Map each gremlin id to its identity; a gremlin whose file does not parse gets none.
+
+    Args:
+        gremlins: The run's gremlins, in id order.
+        sources: The original text of each gremlin's file, by the gremlin's ``file_path``.
+        relative: Each gremlin ``file_path`` as a path relative to rootdir.
+    """
+    shapes: dict[str, FileShape | None] = {}
+    seen: Counter[str] = Counter()
+    identities: dict[str, MutationIdentity] = {}
+    for gremlin in gremlins:
+        if gremlin.file_path not in shapes:
+            source = sources.get(gremlin.file_path)
+            shapes[gremlin.file_path] = shape_of(source) if source is not None else None
+        shape = shapes[gremlin.file_path]
+        file = relative.get(gremlin.file_path)
+        if shape is None or file is None:
+            continue
+        scope = shape.scope_of_line(gremlin.line_number) or MODULE_SCOPE
+        base = json.dumps([file, scope, gremlin.operator_name, gremlin.description])
+        identities[gremlin.gremlin_id] = MutationIdentity(f'{base}#{seen[base]}', (file, scope))
+        seen[base] += 1
+    return identities
+
+
+def entry_reuse_enabled(environ: Mapping[str, str]) -> bool:
+    """Whether entry reuse can run: Python 3.12 or later, and not turned off with ``GREMLIN_ENTRY_REUSE=0``.
+
+    Examples:
+        >>> entry_reuse_enabled({'GREMLIN_ENTRY_REUSE': '0'})
+        False
+    """
+    return environ.get(ENTRY_REUSE_ENV_VAR, '').strip() != '0' and sys.version_info >= (3, 12)
+
+
+class EntryReuse:
+    """One session's entry reuse: the record store, the directory children record into, and the file reads.
+
+    Every failure to read or write a record behaves as no record, so it can only cost a re-run.
+    """
+
+    def __init__(self, cache_dir: Path, rootdir: Path, environ: MutableMapping[str, str]) -> None:
+        """Open the record store and point gremlin children at a fresh recording directory.
+
+        Args:
+            cache_dir: The incremental cache's directory; the records live next to its results.
+            rootdir: The pytest rootdir, which record paths are relative to.
+            environ: The environment gremlin subprocesses inherit; :meth:`close` restores it.
+        """
+        self._rootdir = os.path.realpath(rootdir)
+        self._environ = environ
+        self._previous_record_dir = environ.get(ENTRY_RECORD_DIR_ENV_VAR)
+        self.record_dir = Path(tempfile.mkdtemp(prefix='pytest_gremlins_entries_'))
+        environ[ENTRY_RECORD_DIR_ENV_VAR] = str(self.record_dir)
+        self._sources: dict[Path, str] = {}
+        self._identities: dict[str, MutationIdentity] | None = None
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(cache_dir / ENTRY_RECORDS_FILE_NAME)
+        self._conn.execute('CREATE TABLE IF NOT EXISTS records (entry_key TEXT PRIMARY KEY, record_json TEXT NOT NULL)')
+        self._conn.commit()
+
+    def identity_of(
+        self, gremlin: Gremlin, gremlins: Sequence[Gremlin], sources: Mapping[str, str]
+    ) -> MutationIdentity | None:
+        """Return the gremlin's identity, computing every gremlin's on first use."""
+        if self._identities is None:
+            relative = {path: self.relative(Path(path)) for path in sources}
+            self._identities = mutation_identities(gremlins, sources, relative)
+        return self._identities.get(gremlin.gremlin_id)
+
+    def relative(self, path: Path) -> str:
+        """Return ``path`` relative to rootdir, with symlinks resolved, as a POSIX path."""
+        return Path(os.path.relpath(os.path.realpath(path), self._rootdir)).as_posix()
+
+    def covered_sources(self, covered: Iterable[Path]) -> dict[str, str]:
+        """Return the current text of every covered file by relative path; an unreadable file reads as a marker."""
+        texts: dict[str, str] = {}
+        for path in covered:
+            if path not in self._sources:
+                try:
+                    self._sources[path] = path.read_text(encoding='utf-8', errors='surrogateescape')
+                except OSError as error:
+                    self._sources[path] = f'\0unreadable: {type(error).__name__}'
+            texts[self.relative(path)] = self._sources[path]
+        return texts
+
+    def recording_of(self, gremlin_id: str) -> EntryRecording | None:
+        """Return the recording the gremlin's child wrote, with paths relative to rootdir."""
+        recording = read_entry_recording(record_file_for(self.record_dir, gremlin_id))
+        if recording is None:
+            return None
+        entered = {self.relative(Path(path)): names for path, names in recording.entered.items()}
+        return EntryRecording(entered, recording.unseen)
+
+    def get(self, entry_key: str) -> EntryRecord | None:
+        """Return the record stored under ``entry_key``, or ``None``."""
+        try:
+            row = self._conn.execute('SELECT record_json FROM records WHERE entry_key = ?', (entry_key,)).fetchone()
+        except sqlite3.Error:
+            return None
+        return EntryRecord.from_json(row[0]) if row is not None else None
+
+    def put(self, entry_key: str, record: EntryRecord) -> None:
+        """Store ``record`` under ``entry_key``; committed by :meth:`flush` or :meth:`close`."""
+        with contextlib.suppress(sqlite3.Error):
+            self._conn.execute(
+                'INSERT OR REPLACE INTO records (entry_key, record_json) VALUES (?, ?)', (entry_key, record.to_json())
+            )
+
+    def clear(self) -> None:
+        """Remove every record."""
+        with contextlib.suppress(sqlite3.Error):
+            self._conn.execute('DELETE FROM records')
+            self._conn.commit()
+
+    def flush(self) -> None:
+        """Commit the stored records."""
+        with contextlib.suppress(sqlite3.Error):
+            self._conn.commit()
+
+    def close(self) -> None:
+        """Commit and close the store, remove the recording directory and restore the environment."""
+        self.flush()
+        with contextlib.suppress(sqlite3.Error):
+            self._conn.close()
+        shutil.rmtree(self.record_dir, ignore_errors=True)
+        if self._previous_record_dir is None:
+            self._environ.pop(ENTRY_RECORD_DIR_ENV_VAR, None)
+        else:
+            self._environ[ENTRY_RECORD_DIR_ENV_VAR] = self._previous_record_dir

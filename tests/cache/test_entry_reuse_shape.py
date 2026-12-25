@@ -93,6 +93,16 @@ class DescribeShapeOf:
     def it_leaves_the_outside_unchanged_by_a_body_edit(self) -> None:
         assert not _outside_changed('return a + b', 'return a - b')
 
+    @pytest.mark.parametrize(
+        ('old', 'new'),
+        [
+            pytest.param('return a + b', 'return a + b if a else b', id='a function'),
+            pytest.param('return self.size * scale', 'return self.size * scale * 1', id="a class's last method"),
+        ],
+    )
+    def it_leaves_the_outside_unchanged_by_a_longer_last_body_line(self, old: str, new: str) -> None:
+        assert not _outside_changed(old, new)
+
     def it_changes_the_enclosing_function_with_a_nested_one(self) -> None:
         assert _changed_functions('return y * 2', 'return y * 3') == {'outer', 'outer.<locals>.inner'}
 
