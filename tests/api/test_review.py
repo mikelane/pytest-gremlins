@@ -36,7 +36,7 @@ from tests.api._driver import (
     Reply,
     run_api,
 )
-from tests.api.test_recording import LyingSequence
+from tests.api.test__api_plugin import LyingSequence
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

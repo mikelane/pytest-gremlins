@@ -7,7 +7,10 @@ Nothing here is public API.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import (
+    Iterable,
+    Sequence,
+)
 from typing import TYPE_CHECKING
 
 import pytest
@@ -25,7 +28,6 @@ from pytest_gremlins.plugin import (
 )
 from pytest_gremlins.recording import (
     ResultRecorder,
-    checked_decisions,
     is_reviewable,
     rejected_result,
 )
@@ -34,7 +36,6 @@ if TYPE_CHECKING:
     from collections.abc import (
         Callable,
         Generator,
-        Sequence,
     )
 
     from pytest_gremlins.instrumentation.gremlin import Gremlin
@@ -123,6 +124,24 @@ def _in_run_order(gremlin_session: GremlinSession) -> list[GremlinResult]:
     """Return the session's results in the order of its gremlins; parallel runs collect them in another order."""
     position = {gremlin.gremlin_id: index for index, gremlin in enumerate(gremlin_session.gremlins)}
     return sorted(gremlin_session.results, key=lambda result: position[result.gremlin.gremlin_id])
+
+
+def checked_decisions(returned: object, expected: int) -> list[api.Decision]:
+    """Return the decisions ``review`` gave, or raise ``ReviewError`` naming what is wrong with them."""
+    if isinstance(returned, str) or not isinstance(returned, Sequence):
+        raise api.ReviewError(f'the review callback returned {returned!r}, which is not a sequence of decisions')
+    returned_once = tuple(returned)
+    if len(returned_once) != expected:
+        raise api.ReviewError(
+            f'the review callback returned {len(returned_once)} decisions for {expected} outcomes; '
+            'it must return exactly one per outcome, in the same order'
+        )
+    decisions: list[api.Decision] = []
+    for decision in returned_once:
+        if not isinstance(decision, (api.Commit, api.Reject)):
+            raise api.ReviewError(f'the review callback returned {decision!r}, which is not a Commit or a Reject')
+        decisions.append(decision)
+    return decisions
 
 
 def _batches_of(results: Sequence[GremlinResult], batch_size: int | None) -> list[Sequence[GremlinResult]]:

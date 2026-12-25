@@ -7,7 +7,6 @@ flushers and ``cache.close()`` can only ever commit rows that were approved. Not
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 import contextlib
 from dataclasses import (
     dataclass,
@@ -15,7 +14,6 @@ from dataclasses import (
 )
 from typing import TYPE_CHECKING
 
-from pytest_gremlins import api
 from pytest_gremlins.reporting.results import GremlinResultStatus
 
 if TYPE_CHECKING:
@@ -23,6 +21,7 @@ if TYPE_CHECKING:
         Callable,
         Collection,
         Generator,
+        Sequence,
     )
 
     from pytest_gremlins.instrumentation.gremlin import Gremlin
@@ -97,21 +96,3 @@ def rejected_result(result: GremlinResult, reason: str) -> GremlinResult:
 def is_reviewable(result: GremlinResult, cache_hit_ids: Collection[str]) -> bool:
     """Return whether ``result`` came from running its gremlin: not a cache hit and not a pardon."""
     return result.status is not GremlinResultStatus.PARDONED and result.gremlin.gremlin_id not in cache_hit_ids
-
-
-def checked_decisions(returned: object, expected: int) -> list[api.Commit | api.Reject]:
-    """Return the decisions ``review`` gave, or raise ``ReviewError`` naming what is wrong with them."""
-    if isinstance(returned, str) or not isinstance(returned, Sequence):
-        raise api.ReviewError(f'the review callback returned {returned!r}, which is not a sequence of decisions')
-    returned_once = tuple(returned)
-    if len(returned_once) != expected:
-        raise api.ReviewError(
-            f'the review callback returned {len(returned_once)} decisions for {expected} outcomes; '
-            'it must return exactly one per outcome, in the same order'
-        )
-    decisions: list[api.Commit | api.Reject] = []
-    for decision in returned_once:
-        if not isinstance(decision, (api.Commit, api.Reject)):
-            raise api.ReviewError(f'the review callback returned {decision!r}, which is not a Commit or a Reject')
-        decisions.append(decision)
-    return decisions
