@@ -153,7 +153,8 @@ if __name__ == '__main__':
 
 - **`Commit()`** keeps the verdict and caches it when it is cacheable, exactly as a run without `review` would.
 - **`Reject(reason)`** reports the gremlin as `error`, with the message
-  `pytest-gremlins: rejected by the runner: <reason>`, and never caches it. The next run runs the gremlin again.
+  `pytest-gremlins: rejected by the runner: <reason>` (`(no reason given)` when the reason is blank), and never
+  caches it. The next run runs the gremlin again.
   The message appears only in the console output and the result's error output; `GremlinOutcome` carries only the
   `error` verdict.
   `Decision` is `Commit | Reject`.

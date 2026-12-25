@@ -118,6 +118,12 @@ class DescribeRejectedResult:
         assert rejected.error_output == 'pytest-gremlins: rejected by the runner: looks flaky'
         assert rejected.error_output.startswith(REJECTION_PREFIX)
 
+    @pytest.mark.parametrize('blank_reason', ['', '   ', '\n'])
+    def it_names_a_missing_reason_instead_of_leaving_the_message_empty(self, blank_reason: str) -> None:
+        rejected = rejected_result(_result(), blank_reason)
+
+        assert rejected.error_output == 'pytest-gremlins: rejected by the runner: (no reason given)'
+
     def it_forgets_the_kill_it_overrules(self) -> None:
         rejected = rejected_result(_result(), 'looks flaky')
 

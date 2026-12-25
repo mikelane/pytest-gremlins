@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from pytest_gremlins.reporting.results import GremlinResult
 
 REJECTION_PREFIX = 'pytest-gremlins: rejected by the runner: '
+NO_REASON_GIVEN = '(no reason given)'
 
 
 @dataclass(frozen=True)
@@ -89,7 +90,7 @@ def rejected_result(result: GremlinResult, reason: str) -> GremlinResult:
         status=GremlinResultStatus.ERROR,
         killing_test=None,
         failure_phase=None,
-        error_output=f'{REJECTION_PREFIX}{reason}',
+        error_output=f'{REJECTION_PREFIX}{reason if reason.strip() else NO_REASON_GIVEN}',
     )
 
 
