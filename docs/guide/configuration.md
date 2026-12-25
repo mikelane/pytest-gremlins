@@ -693,7 +693,8 @@ xdist installed, nothing is added.
 
 Every gremlin run gets its own pytest temporary folder, so the `tmp_path` and `tmp_path_factory` folders of runs
 that overlap never meet. This holds in every mode (sequential, parallel and batch), and for the reruns that confirm
-a timeout or a collection kill and the unmutated control run. Without it, parallel runs share one folder: pytest
+a timeout or a collection kill and the unmutated control run, and also when a `conftest.py` starts a
+`multiprocessing` forkserver before the run. Without it, parallel runs share one folder: pytest
 empties a `--basetemp` folder when a run first uses it, so the runs would delete each other's files, and runs in the
 default `pytest-of-<user>` folder can crash while cleaning up after each other.
 

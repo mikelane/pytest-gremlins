@@ -7,10 +7,12 @@ the session's run folder, placed last so it overrides a ``--basetemp`` from addo
 
 from __future__ import annotations
 
+import ast
 import os
 from pathlib import Path
 import subprocess
 import sys
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -18,12 +20,27 @@ from pytest_gremlins.control_run import (
     run_control,
     run_unmutated,
 )
+from pytest_gremlins.instrumentation.gremlin import Gremlin
+from pytest_gremlins.parallel.persistent_pool import _run_one_gremlin
+from pytest_gremlins.parallel.pool import _run_gremlin_test
 from pytest_gremlins.parallel.run_scoring import run_and_score
 from pytest_gremlins.parallel.run_temp import (
     RUN_TEMP_ROOT_ENV_VAR,
+    MissingRunRootError,
     private_basetemp,
-    published_run_root,
+    required_run_root,
+    session_run_root,
 )
+from pytest_gremlins.plugin import GremlinSession
+from pytest_gremlins.verdicts import (
+    _test_gremlin,
+    _unmutated_command_and_env,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    _Worker = Callable[[str, list[str], str, dict[str, str], int], object]
 
 
 def _basetemp_of(command: list[str]) -> Path:
@@ -80,14 +97,14 @@ class DescribePrivateBasetemp:
 
 
 @pytest.mark.medium
-class DescribePublishedRunRoot:
+class DescribeSessionRunRoot:
     def it_makes_the_run_root_under_the_session_basetemp_and_its_missing_parents(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv(RUN_TEMP_ROOT_ENV_VAR, raising=False)
         basetemp = tmp_path / 'missing' / '.tmp'
 
-        with published_run_root(basetemp) as run_root:
+        with session_run_root(basetemp) as run_root:
             assert run_root.parent == basetemp
             assert run_root.is_dir()
 
@@ -96,52 +113,43 @@ class DescribePublishedRunRoot:
     ) -> None:
         monkeypatch.setenv('PYTEST_DEBUG_TEMPROOT', str(tmp_path))
 
-        with published_run_root(None) as run_root:
+        with session_run_root(None) as run_root:
             assert run_root.parent == tmp_path
 
-    def it_publishes_the_run_root_to_launchers_while_open(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv('PYTEST_DEBUG_TEMPROOT', str(tmp_path))
-
-        with published_run_root(None) as run_root:
-            assert os.environ[RUN_TEMP_ROOT_ENV_VAR] == str(run_root)
-
-    def it_withdraws_the_run_root_and_removes_it_with_leftovers_afterwards(
+    def it_leaves_the_run_root_out_of_the_process_environment(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv('PYTEST_DEBUG_TEMPROOT', str(tmp_path))
         monkeypatch.delenv(RUN_TEMP_ROOT_ENV_VAR, raising=False)
 
-        with published_run_root(None) as run_root:
+        with session_run_root(None):
+            published = os.environ.get(RUN_TEMP_ROOT_ENV_VAR)
+
+        assert published is None
+
+    def it_removes_the_run_root_with_leftovers_afterwards(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('PYTEST_DEBUG_TEMPROOT', str(tmp_path))
+
+        with session_run_root(None) as run_root:
             (run_root / '0' / 'b').mkdir(parents=True)
 
-        published = os.environ.get(RUN_TEMP_ROOT_ENV_VAR)
-        assert (published, list(tmp_path.iterdir())) == (None, [])
+        assert list(tmp_path.iterdir()) == []
 
     def it_keeps_the_session_basetemp_itself(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(RUN_TEMP_ROOT_ENV_VAR, raising=False)
         (tmp_path / 'test_main0').mkdir()
 
-        with published_run_root(tmp_path):
+        with session_run_root(tmp_path):
             pass
 
         assert [path.name for path in tmp_path.iterdir()] == ['test_main0']
 
-    def it_restores_a_run_root_that_was_already_published(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv(RUN_TEMP_ROOT_ENV_VAR, 'outer')
-
-        with published_run_root(tmp_path):
-            pass
-
-        assert os.environ[RUN_TEMP_ROOT_ENV_VAR] == 'outer'
-
     def it_names_the_run_root_shortly_for_socket_paths(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(RUN_TEMP_ROOT_ENV_VAR, raising=False)
 
-        with published_run_root(tmp_path) as run_root:
+        with session_run_root(tmp_path) as run_root:
             assert len(run_root.name) <= len('pgXXXXXXXX')
 
 
@@ -190,3 +198,84 @@ class DescribeLaunchersUsePrivateBasetemps:
         run_control([sys.executable, '-c', _ECHO_LAST_ARGUMENT, str(echoed)], [], tmp_path, env, timeout=30)
 
         assert Path(echoed.read_text().removeprefix('--basetemp=')).parent.parent == run_root
+
+
+def _echoed_basetemp(echoed: Path) -> Path:
+    return Path(echoed.read_text().removeprefix('--basetemp='))
+
+
+def _gremlin() -> Gremlin:
+    return Gremlin(
+        gremlin_id='g001',
+        file_path='/path/to/source.py',
+        line_number=1,
+        original_node=ast.parse('x > 0', mode='eval').body,
+        mutated_node=ast.parse('x >= 0', mode='eval').body,
+        operator_name='comparison',
+        description='> to >=',
+    )
+
+
+@pytest.mark.medium
+class DescribeLaunchersTakeTheRunRootExplicitly:
+    """A forkserver started before the run keeps its old environment, so no launcher may read the root from it."""
+
+    def it_runs_a_serial_gremlin_under_the_run_root_it_is_given(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv(RUN_TEMP_ROOT_ENV_VAR, raising=False)
+        run_root = tmp_path / 'root'
+        run_root.mkdir()
+        echoed = tmp_path / 'argument.txt'
+        command = [sys.executable, '-c', _ECHO_LAST_ARGUMENT, str(echoed)]
+
+        _test_gremlin(_gremlin(), command, tmp_path, None, timeout=30, run_root=run_root)
+
+        assert _echoed_basetemp(echoed).parent.parent == run_root
+
+    @pytest.mark.parametrize('worker', [_run_gremlin_test, _run_one_gremlin], ids=['parallel', 'batch'])
+    def it_runs_a_pooled_gremlin_under_the_payload_root_when_the_worker_environment_lacks_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, worker: _Worker
+    ) -> None:
+        monkeypatch.delenv(RUN_TEMP_ROOT_ENV_VAR, raising=False)
+        run_root = tmp_path / 'root'
+        run_root.mkdir()
+        echoed = tmp_path / 'argument.txt'
+        command = [sys.executable, '-c', _ECHO_LAST_ARGUMENT, str(echoed)]
+
+        worker('g001', command, str(tmp_path), {RUN_TEMP_ROOT_ENV_VAR: str(run_root)}, 30)
+
+        assert _echoed_basetemp(echoed).parent.parent == run_root
+
+    @pytest.mark.parametrize('worker', [_run_gremlin_test, _run_one_gremlin], ids=['parallel', 'batch'])
+    def it_ignores_a_root_the_worker_inherited_from_its_environment(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, worker: _Worker
+    ) -> None:
+        stale_root = tmp_path / 'stale'
+        stale_root.mkdir()
+        monkeypatch.setenv(RUN_TEMP_ROOT_ENV_VAR, str(stale_root))
+        echoed = tmp_path / 'argument.txt'
+        command = [sys.executable, '-c', _ECHO_LAST_ARGUMENT, str(echoed)]
+
+        worker('g001', command, str(tmp_path), {}, 30)
+
+        assert echoed.read_text() == str(echoed)
+
+
+@pytest.mark.small
+class DescribeRequiredRunRoot:
+    def it_returns_the_session_run_root(self) -> None:
+        assert required_run_root(Path('/runs/pg1')) == Path('/runs/pg1')
+
+    def it_refuses_a_gremlin_session_with_no_run_root(self) -> None:
+        with pytest.raises(MissingRunRootError, match='run root'):
+            required_run_root(None)
+
+    def it_refuses_a_control_run_in_a_session_with_no_run_root(self) -> None:
+        with pytest.raises(MissingRunRootError):
+            _unmutated_command_and_env(GremlinSession(enabled=True), Path('/project'))
+
+    def it_hands_the_session_run_root_to_the_control_run_environment(self) -> None:
+        _command, env = _unmutated_command_and_env(GremlinSession(enabled=True, run_root=Path('/runs/pg1')), Path('/p'))
+
+        assert env.get(RUN_TEMP_ROOT_ENV_VAR) == '/runs/pg1'

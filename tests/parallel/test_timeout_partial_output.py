@@ -123,7 +123,9 @@ class DescribeTimeoutPartialOutput:
     def it_keeps_the_partial_output_of_a_timed_out_gremlin_in_the_sequential_path(
         self, tmp_path: Path, sample_gremlin: Gremlin
     ) -> None:
-        result = _test_gremlin(sample_gremlin, HANG_AFTER_PRINTING, tmp_path, instrumented_dir=None, timeout=2)
+        result = _test_gremlin(
+            sample_gremlin, HANG_AFTER_PRINTING, tmp_path, instrumented_dir=None, timeout=2, run_root=None
+        )
 
         assert result.status == GremlinResultStatus.TIMEOUT
         assert STDOUT_MARKER in result.error_output

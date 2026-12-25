@@ -11,8 +11,11 @@ the claimed ``<n>`` around it stays put, so no other run can claim it in between
 binds an ``AF_UNIX`` socket in ``tmp_path`` stays under the 104-byte limit on macOS: ``pgXXXXXXXX/<n>/b`` is shorter
 than pytest's own ``pytest-of-<user>/pytest-<N>``.
 
-The parent makes the run root once per session and publishes it to every launcher through
-:data:`RUN_TEMP_ROOT_ENV_VAR`. A launcher that finds no root leaves the command as it is.
+The parent makes the run root once per session and keeps it on the session. Every launcher gets it explicitly, in
+the environment it builds for one run (:data:`RUN_TEMP_ROOT_ENV_VAR`), never from an inherited ``os.environ``: a
+multiprocessing forkserver started before the run keeps the environment it started with, so its workers would miss a
+root published there and share one folder again. A launcher in a gremlin session asks for the root with
+:func:`required_run_root`, which raises when the session has none; only callers outside a session run without one.
 """
 
 from __future__ import annotations
@@ -37,17 +40,66 @@ _BASETEMP_NAME = 'b'
 _RUN_ROOT_PREFIX = 'pg'
 
 
+class MissingRunRootError(RuntimeError):
+    """A gremlin session launched a run before it made its run root."""
+
+
+def required_run_root(run_root: Path | None) -> Path:
+    """Return the session's run root, refusing to launch a gremlin run without one.
+
+    Args:
+        run_root: The session's run root, ``None`` before it is made or after it is removed.
+
+    Returns:
+        ``run_root``.
+
+    Raises:
+        MissingRunRootError: When ``run_root`` is ``None``, rather than letting the runs share a folder.
+
+    Example:
+        >>> required_run_root(Path('pg1')).name
+        'pg1'
+    """
+    if run_root is None:
+        raise MissingRunRootError('pytest-gremlins launched a gremlin run before it made the session run root')
+    return run_root
+
+
+def run_root_env(run_root: Path | None) -> dict[str, str]:
+    """The environment entry that hands ``run_root`` to one run's launcher; empty for a caller with no session.
+
+    Example:
+        >>> run_root_env(Path('pg1'))
+        {'PYTEST_GREMLINS_RUN_TEMP_ROOT': 'pg1'}
+        >>> run_root_env(None)
+        {}
+    """
+    return {} if run_root is None else {RUN_TEMP_ROOT_ENV_VAR: str(run_root)}
+
+
+def without_inherited_run_root(env: Mapping[str, str]) -> dict[str, str]:
+    """A copy of an inherited environment without a run root, so only an explicitly passed root is used.
+
+    Example:
+        >>> without_inherited_run_root({'PYTEST_GREMLINS_RUN_TEMP_ROOT': '/old', 'HOME': '/home/a'})
+        {'HOME': '/home/a'}
+    """
+    return {name: value for name, value in env.items() if name != RUN_TEMP_ROOT_ENV_VAR}
+
+
 @contextmanager
 def private_basetemp(command: Sequence[str], env: Mapping[str, str]) -> Generator[tuple[list[str], dict[str, str]]]:
     """Yield ``command`` with a private ``--basetemp`` and the environment to run it in; remove the folder after.
 
     Args:
         command: The test command of one run.
-        env: The run's environment. Its :data:`RUN_TEMP_ROOT_ENV_VAR`, if any, names the run root; the yielded
-            environment no longer has it, so the user's tests never see it.
+        env: The environment the launcher built for this run. Its :data:`RUN_TEMP_ROOT_ENV_VAR`, if any, names the
+            run root (see :func:`run_root_env`); the yielded environment no longer has it, so the user's tests never
+            see it.
 
     Yields:
-        The command to run and its environment. Without a run root, both are unchanged copies.
+        The command to run and its environment. Without a run root (a caller outside a gremlin session), both are
+        unchanged copies.
     """
     child_env = dict(env)
     run_root = child_env.pop(RUN_TEMP_ROOT_ENV_VAR, None)
@@ -62,12 +114,11 @@ def private_basetemp(command: Sequence[str], env: Mapping[str, str]) -> Generato
 
 
 @contextmanager
-def published_run_root(session_basetemp: Path | None) -> Generator[Path]:
-    """Make this session's run root, publish it to launchers in ``os.environ``, and remove it afterwards.
+def session_run_root(session_basetemp: Path | None) -> Generator[Path]:
+    """Make this session's run root and remove it afterwards.
 
-    Gremlin runs in pool workers are separate processes that inherit ``os.environ``, so the variable reaches every
-    launcher without being passed down. Removing the whole root also removes the folders of runs whose worker was
-    killed before it could clean up.
+    The root is not published in ``os.environ``; the session hands it to each launcher. Removing the whole root also
+    removes the folders of runs whose worker was killed before it could clean up.
 
     Args:
         session_basetemp: The session's absolute ``--basetemp``, if it has one. The root is made inside it (and its
@@ -81,15 +132,9 @@ def published_run_root(session_basetemp: Path | None) -> Generator[Path]:
         session_basetemp.mkdir(parents=True, exist_ok=True)
     parent = session_basetemp if session_basetemp is not None else os.environ.get('PYTEST_DEBUG_TEMPROOT') or None
     run_root = Path(tempfile.mkdtemp(prefix=_RUN_ROOT_PREFIX, dir=parent))
-    previous = os.environ.get(RUN_TEMP_ROOT_ENV_VAR)
-    os.environ[RUN_TEMP_ROOT_ENV_VAR] = str(run_root)
     try:
         yield run_root
     finally:
-        if previous is None:
-            os.environ.pop(RUN_TEMP_ROOT_ENV_VAR, None)
-        else:
-            os.environ[RUN_TEMP_ROOT_ENV_VAR] = previous
         shutil.rmtree(run_root, ignore_errors=True)
 
 

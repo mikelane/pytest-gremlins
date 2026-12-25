@@ -7,6 +7,7 @@ file is gone, and a gremlin that no test can catch is reported as zapped.
 
 from __future__ import annotations
 
+import multiprocessing
 from pathlib import Path
 import sys
 
@@ -102,6 +103,15 @@ def test_count_down(tmp_path):
     assert hang.count_down(3) == 0
 """
 
+# Started at import, so in the main session it runs before the mutation run makes its run root.
+_FORKSERVER_PREAMBLE = """
+import multiprocessing
+import multiprocessing.forkserver
+
+multiprocessing.set_start_method('forkserver', force=True)
+multiprocessing.forkserver.ensure_running()
+"""
+
 _ARGS = ('--gremlins', '--gremlin-targets=calc.py', '--gremlin-operators=arithmetic', '-p', 'no:cacheprovider')
 _PARALLEL = ('--gremlin-parallel', '--gremlin-workers=4')
 _BATCH = ('--gremlin-batch', '--gremlin-batch-size=1', '--gremlin-workers=4')
@@ -153,6 +163,27 @@ class DescribeOverlappingGremlinRuns:
         basetemp = pytester_with_markers.path / '.tmp'
 
         result = _run(pytester_with_markers, *mode, *command_line)
+
+        counts = verdicts(result.stdout.str())
+        assert (counts['Zapped'], counts['Error'], counts['Survived'] > 0) == (0, 0, True), result.stdout.str()
+        assert {path.is_relative_to(basetemp) for path in _recorded_tmp_paths(barrier)} == {True}
+        assert list(basetemp.glob('pg*')) == []
+
+    @pytest.mark.skipif(
+        'forkserver' not in multiprocessing.get_all_start_methods(), reason='needs the forkserver start method'
+    )
+    @pytest.mark.parametrize('mode', [_PARALLEL, _BATCH], ids=['parallel', 'batch'])
+    def it_lets_every_gremlin_survive_when_a_forkserver_was_started_before_the_run(
+        self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, mode: tuple[str, ...]
+    ) -> None:
+        # A forkserver keeps the environment it started with, so its workers see nothing the plugin sets later.
+        barrier = _project(pytester_with_markers, monkeypatch)
+        pytester_with_markers.makepyfile(test_calc=_FORKSERVER_PREAMBLE + _TESTS)
+        pytester_with_markers.makefile('.ini', pytest='[pytest]\naddopts = --basetemp=.tmp\n')
+        monkeypatch.delenv('PYTEST_ADDOPTS', raising=False)
+        basetemp = pytester_with_markers.path / '.tmp'
+
+        result = _run(pytester_with_markers, *mode)
 
         counts = verdicts(result.stdout.str())
         assert (counts['Zapped'], counts['Error'], counts['Survived'] > 0) == (0, 0, True), result.stdout.str()

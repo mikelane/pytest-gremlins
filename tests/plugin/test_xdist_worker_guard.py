@@ -107,7 +107,7 @@ class DescribeSessionFinishWorkerGuard:
 
         with (
             patch('pytest_gremlins.plugin._collect_coverage'),
-            patch('pytest_gremlins.plugin.published_run_root'),
+            patch('pytest_gremlins.plugin.session_run_root'),
             patch('pytest_gremlins.plugin._run_mutation_testing', return_value=[]) as mock_run,
         ):
             pytest_sessionfinish(session, exitstatus=0)
@@ -189,7 +189,7 @@ class DescribeSessionFinishBranches:
 
         with (
             patch('pytest_gremlins.plugin._collect_coverage'),
-            patch('pytest_gremlins.plugin.published_run_root'),
+            patch('pytest_gremlins.plugin.session_run_root'),
             patch('pytest_gremlins.plugin._run_batch_mutation_testing', return_value=[]) as mock_batch,
             patch('pytest_gremlins.plugin._run_parallel_mutation_testing') as mock_parallel,
             patch('pytest_gremlins.plugin._run_mutation_testing') as mock_serial,
@@ -210,7 +210,7 @@ class DescribeSessionFinishBranches:
 
         with (
             patch('pytest_gremlins.plugin._collect_coverage'),
-            patch('pytest_gremlins.plugin.published_run_root'),
+            patch('pytest_gremlins.plugin.session_run_root'),
             patch('pytest_gremlins.plugin._run_batch_mutation_testing') as mock_batch,
             patch('pytest_gremlins.plugin._run_parallel_mutation_testing', return_value=[]) as mock_parallel,
             patch('pytest_gremlins.plugin._run_mutation_testing') as mock_serial,
