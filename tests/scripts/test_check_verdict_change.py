@@ -368,15 +368,17 @@ def _twin(number: int, status: str) -> dict[str, object]:
 SAMPLE_ROOT = Path('/runner/work/sample')
 
 
+def _entry_without_id(line_number: int) -> dict[str, object]:
+    return {key: value for key, value in _entry(line_number, 'zapped').items() if key != 'gremlin_id'}
+
+
 @pytest.mark.small
 class DescribeTwinNaming:
-    def it_numbers_twins_by_gremlin_id(self) -> None:
-        in_id_order = {'results': [_twin(1, 'survived'), _twin(2, 'zapped'), _twin(3, 'zapped')]}
-        shuffled = {'results': [_twin(2, 'zapped'), _twin(3, 'zapped'), _twin(1, 'survived')]}
+    def it_reports_no_change_when_only_the_report_order_differs(self) -> None:
+        base = checker.verdicts_from_report({'results': [_twin(1, 'survived'), _twin(2, 'zapped')]}, SAMPLE_ROOT)
+        head = checker.verdicts_from_report({'results': [_twin(2, 'zapped'), _twin(1, 'survived')]}, SAMPLE_ROOT)
 
-        assert checker.verdicts_from_report(shuffled, SAMPLE_ROOT) == checker.verdicts_from_report(
-            in_id_order, SAMPLE_ROOT
-        )
+        assert checker.compare_verdicts(base, head).changed == ()
 
     def it_gives_the_lowest_id_the_bare_name_and_the_next_ids_a_suffix(self) -> None:
         report = {'results': [_twin(2, 'zapped'), _twin(3, 'zapped'), _twin(1, 'survived')]}
@@ -406,23 +408,23 @@ class DescribeTwinNaming:
             'sample.py:10 comparison: boundary shift #2: zapped -> survived',
         )
 
-    @pytest.mark.parametrize('gremlin_id', ['no_number_here', 'sample_g', 'sample_gabc', ''])
-    def it_raises_for_an_id_without_a_number_after_the_last_g(self, gremlin_id: str) -> None:
+    @pytest.mark.parametrize(
+        'gremlin_id', ['no_number_here', 'sample_g', 'sample_gabc', '', 'sample_g12x', 'sample_g12_x']
+    )
+    def it_raises_for_an_id_that_does_not_end_in_g_and_a_number(self, gremlin_id: str) -> None:
         report = {'results': [{**_entry(10, 'zapped'), 'gremlin_id': gremlin_id}]}
 
         with pytest.raises(ValueError, match='gremlin_id'):
             checker.verdicts_from_report(report, SAMPLE_ROOT)
 
     def it_raises_for_an_entry_without_an_id(self) -> None:
-        entry = {key: value for key, value in _entry(10, 'zapped').items() if key != 'gremlin_id'}
-
         with pytest.raises(KeyError):
-            checker.verdicts_from_report({'results': [entry]}, SAMPLE_ROOT)
+            checker.verdicts_from_report({'results': [_entry_without_id(10)]}, SAMPLE_ROOT)
 
-    def it_raises_for_a_lone_entry_with_a_bad_id(self) -> None:
-        report = {'results': [{**_entry(10, 'zapped'), 'gremlin_id': 'bad'}, _entry(11, 'zapped')]}
+    def it_raises_when_only_one_of_several_ids_is_malformed(self) -> None:
+        report = {'results': [_entry(10, 'zapped'), {**_entry(11, 'zapped'), 'gremlin_id': 'bad'}]}
 
-        with pytest.raises(ValueError, match='gremlin_id'):
+        with pytest.raises(ValueError, match="'bad'"):
             checker.verdicts_from_report(report, SAMPLE_ROOT)
 
 
@@ -610,13 +612,22 @@ class DescribeRunCommand:
 
         assert (exit_code, out.exists()) == (checker.EXIT_NO_REPORT, False)
 
+    @pytest.mark.parametrize(
+        'id_field',
+        [{'gremlin_id': 'bad'}, {'gremlin_id': None}, {}],
+        ids=['not-ending-in-g-number', 'null', 'missing'],
+    )
     def it_exits_two_when_a_report_entry_has_no_usable_gremlin_id(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        id_field: dict[str, object],
     ) -> None:
         def write_report(*_args: object, cwd: Path, **_kwargs: object) -> object:
             report = cwd / checker.REPORT_PATH
             report.parent.mkdir(parents=True)
-            entry = {**_entry(10, 'zapped'), 'file_path': str(cwd / 'sample.py'), 'gremlin_id': 'bad'}
+            entry = {**_entry_without_id(10), 'file_path': str(cwd / 'sample.py'), **id_field}
             report.write_text(json.dumps({'results': [entry]}), encoding='utf-8')
             return subprocess.CompletedProcess(args=[], returncode=0, stdout='', stderr='')
 

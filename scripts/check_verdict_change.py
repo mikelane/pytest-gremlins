@@ -186,9 +186,10 @@ def guarded_changes(changed: Iterable[str], deleted: Iterable[str], guarded: Col
     return sorted(guarded_paths | deleted_modules)
 
 
-def _id_number(entry: Mapping[str, Any]) -> int:  # any: a report entry is parsed JSON
+def _gremlin_id_number(entry: Mapping[str, Any]) -> int:  # any: a report entry is parsed JSON
     """Return the number after the last ``_g`` of the entry's gremlin id, so ``g1000`` sorts after ``g999``."""
     gremlin_id = entry['gremlin_id']
+    # Mirrors the id built in src/pytest_gremlins/instrumentation/transformer.py: '{prefix}_g{counter:03d}'.
     match = re.search(r'_g(\d+)$', gremlin_id)
     if match is None:
         raise ValueError(f'gremlin_id {gremlin_id!r} does not end in _g<number>')
@@ -212,7 +213,7 @@ def verdicts_from_report(
     """
     verdicts: dict[str, str] = {}
     seen: Counter[str] = Counter()
-    for entry in sorted(report['results'], key=_id_number):
+    for entry in sorted(report['results'], key=_gremlin_id_number):
         relative_path = Path(entry['file_path']).resolve().relative_to(sample_root.resolve()).as_posix()
         name = f'{relative_path}:{entry["line_number"]} {entry["operator"]}: {entry["description"]}'
         seen[name] += 1
