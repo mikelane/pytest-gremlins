@@ -21,8 +21,6 @@ import re
 import sys
 import sysconfig
 from typing import TYPE_CHECKING
-from urllib.parse import urlparse
-from urllib.request import url2pathname
 import uuid
 
 from pytest_gremlins.cache.hasher import ContentHasher
@@ -154,6 +152,11 @@ def _editable_project_directory(dist: Distribution) -> Path | None:
     PEP 610 makes ``dir_info.editable`` default to false, so a local directory install without the key, a VCS
     install and an archive install are all non-editable. A malformed file is treated as non-editable too.
     """
+    # Imported here, not at module level: every gremlin child loads this module through the plugin, and
+    # urllib.request pulls in http.client, ssl and email, while only the parent's fingerprint reads this file.
+    from urllib.parse import urlparse  # noqa: PLC0415
+    from urllib.request import url2pathname  # noqa: PLC0415
+
     try:
         raw = dist.read_text('direct_url.json')
         direct_url = json.loads(raw) if raw is not None else None
