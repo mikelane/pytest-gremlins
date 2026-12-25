@@ -433,6 +433,8 @@ class GremlinSession:
         skip_coverage_prescan: Whether the coverage pre-scan is skipped because every selection is explicit.
         cache_key_namespace: The API caller's cache namespace, added to every cache key; ``''`` for a command-line
             run and for an API run that gave none.
+        reviewed_run: Whether an API ``review`` callback is active. Such a run with no ``cache_key_namespace`` is
+            keyed under :data:`REVIEWED_NAMESPACE_PART`, so it never reads a verdict nobody reviewed.
         review_hook: Called with the session once the mutation phase has produced its results, before they feed the
             score, the reports and the exit code, so :mod:`pytest_gremlins.api` can review them. ``None`` for a
             command-line run.
@@ -520,6 +522,7 @@ class GremlinSession:
     explicit_selections: dict[str, tuple[str, ...]] = field(default_factory=dict)
     skip_coverage_prescan: bool = False
     cache_key_namespace: str = ''
+    reviewed_run: bool = False
     review_hook: collections.abc.Callable[[GremlinSession], None] | None = None
     recorder: ResultRecorder | None = None
     cache_hit_ids: set[str] = field(default_factory=set)
@@ -6274,11 +6277,17 @@ def _cache_gremlin_result(
     )
 
 
+# Namespaces reach the key as ``ns=<hex digest>``, so a literal with a non-hex letter cannot equal any caller's.
+REVIEWED_NAMESPACE_PART = 'reviewed'
+
+
 def _api_cache_key_suffix(gremlin: Gremlin, selected_tests: Sequence[str], gremlin_session: GremlinSession) -> str:
     """Return the cache key part an API run adds, or ``''`` so a command-line run keeps its key.
 
     The suffix holds a digest of the ordered selection when the plan named the tests, because the order decides which
-    test fails first, and a digest of the caller's cache namespace when it gave one.
+    test fails first, and a digest of the caller's cache namespace when it gave one. A reviewed run with no namespace
+    gets the reserved ``REVIEWED_NAMESPACE_PART`` instead, so cache hits, which skip review, are never verdicts that
+    a command-line run committed without one.
     """
     hasher = ContentHasher()
     parts: list[str] = []
@@ -6287,6 +6296,8 @@ def _api_cache_key_suffix(gremlin: Gremlin, selected_tests: Sequence[str], greml
         parts.append(f'sel={hasher.hash_string(ordered_selection)}')
     if gremlin_session.cache_key_namespace:
         parts.append(f'ns={hasher.hash_string(gremlin_session.cache_key_namespace)}')
+    elif gremlin_session.reviewed_run:
+        parts.append(f'ns={REVIEWED_NAMESPACE_PART}')
     return ':'.join(parts)
 
 

@@ -157,6 +157,40 @@ class DescribeCommit:
 
 @pytest.mark.medium
 @pytest.mark.parametrize(('modes', 'guarded'), ALL_MODES)
+class DescribeTheCacheOfAReviewedRunWithoutANamespace:
+    def it_reviews_every_gremlin_a_command_line_cache_run_already_cached(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
+    ) -> None:
+        unreviewed = run_api(pytester_with_markers, NO_PLAN, extra_args=(*CACHE, *modes), main_guard=guarded)
+
+        reviewed = _run(pytester_with_markers, COMMIT_ALL, modes, guarded=guarded)
+
+        assert unreviewed.outcomes
+        assert _cache_hits(reviewed) == 0
+        assert reviewed.review_calls == (reviewed.outcome_ids,)
+
+    def it_reuses_its_own_committed_verdicts_on_the_next_reviewed_run(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
+    ) -> None:
+        _run(pytester_with_markers, COMMIT_ALL, modes, guarded=guarded)
+
+        second = _run(pytester_with_markers, COMMIT_ALL, modes, guarded=guarded)
+
+        assert _cache_hits(second) == len(second.outcomes)
+        assert second.review_calls == ()
+
+    def it_keeps_a_run_without_review_from_reading_reviewed_verdicts(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
+    ) -> None:
+        _run(pytester_with_markers, COMMIT_ALL, modes, guarded=guarded)
+
+        unreviewed = run_api(pytester_with_markers, NO_PLAN, extra_args=(*CACHE, *modes), main_guard=guarded)
+
+        assert _cache_hits(unreviewed) == 0
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(('modes', 'guarded'), ALL_MODES)
 class DescribeReject:
     def it_reports_a_rejected_result_as_an_error(
         self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool

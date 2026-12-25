@@ -117,7 +117,7 @@ cut short has ended, so `except ApiError` does not catch it.
 
 With `--gremlin-cache`, a gremlin whose plan entry names its tests is cached under a key that includes those tests in
 their order. A run from the command line keeps the command-line key, and so does a plan entry that leaves the tests
-open when you give no namespace, so those runs share cached verdicts as before.
+open when you give no namespace and no `review`, so those runs share cached verdicts as before.
 
 Pass `cache_namespace` to keep your verdicts apart from those of another caller on the same project. Verdicts cached
 under one namespace are never read under another, and never read by a run without one.
@@ -154,12 +154,17 @@ if __name__ == '__main__':
 - **`Commit()`** keeps the verdict and caches it when it is cacheable, exactly as a run without `review` would.
 - **`Reject(reason)`** reports the gremlin as `error`, with the message
   `pytest-gremlins: rejected by the runner: <reason>`, and never caches it. The next run runs the gremlin again.
+  The message appears only in the console output and the result's error output; `GremlinOutcome` carries only the
+  `error` verdict.
   `Decision` is `Commit | Reject`.
 
 What is reviewed, and when:
 
-- **Every result the run produced by running a gremlin.** A cache hit is not reviewed: an earlier run committed it
-  under the same `cache_namespace`, so use a namespace per review policy. Pardoned gremlins are not reviewed either.
+- **Every result the run produced by running a gremlin.** A cache hit is not reviewed: an earlier reviewed run
+  committed it. Without a `cache_namespace`, a reviewed run uses a reserved namespace of its own, so it never reuses
+  verdicts from a command-line `--gremlin-cache` run. A run that gives the same `cache_namespace` but no `review`
+  also writes verdicts under it, and nobody reviewed those: keep reviewed callers and callers without `review` on different
+  namespaces. Pardoned gremlins are not reviewed either.
 - **After the mutation phase ends**, pooled and batch confirmation included, in run order. The results are not
   counted in the score, the reports or the exit code until they are decided.
 - **In batches of at most `review_batch_size` outcomes.** `None` makes one call with all of them. When there is

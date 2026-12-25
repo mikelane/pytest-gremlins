@@ -198,6 +198,7 @@ class ApiPlugin:
 
     def _apply_plan(self, gremlin_session: GremlinSession) -> None:
         gremlin_session.cache_key_namespace = self._cache_namespace
+        gremlin_session.reviewed_run = self._review is not None
         self.inventory = _inventory_of(gremlin_session)
         if self._plan is None:
             return

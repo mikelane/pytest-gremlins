@@ -210,7 +210,10 @@ def run(
             names its tests runs against exactly those. When every entry names its tests the coverage pre-scan is
             skipped. ``None`` runs every gremlin the way the command line does.
         cache_namespace: Keeps cached verdicts apart from those of another caller that uses ``--gremlin-cache`` on the
-            same project. Verdicts cached under one namespace are never read under another.
+            same project. Verdicts cached under one namespace are never read under another. A run with ``review`` and no
+            namespace uses a reserved namespace of its own, so it never reuses command-line verdicts. A run that
+            gives the same ``cache_namespace`` but no ``review`` writes unreviewed verdicts under it: keep reviewed
+            and unreviewed callers on different namespaces.
         plugins: Extra pytest plugin objects to register for the run.
         review: Deferred recording. When given, no verdict is cached while the gremlins run. After the mutation phase
             (pooled and batch confirmation included) it is called with the outcomes this run produced, in run order,
