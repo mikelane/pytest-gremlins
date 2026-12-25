@@ -59,7 +59,7 @@ The key is one string built from these parts, in this order (`IncrementalCache` 
 | `opt=` | The interpreter's optimize level (`PYTHONOPTIMIZE`) |
 | `reruns=` and `rr=` | The rerun budget and the other resolved rerun settings |
 | Operators | The active operator sequence; absent for the five built-in operators in their default order |
-| `v=` | Cache version, the interpreter and platform (implementation, full version, free-threaded build, `sys.platform`, machine architecture) and the versions of packages that supply operators |
+| `v=` | Cache version, the interpreter and platform (implementation name and version, full Python version (so a patch release or a release candidate counts), free-threaded build, pointer width (32 or 64 bit), `sys.platform` and machine architecture) and the versions of packages that supply operators |
 | Markers | Parts that appear only when the session loads pytester, loads xdist, or forwards a config file |
 | Runner marker | `rf23`, raised when a release changes how gremlins run |
 
@@ -86,6 +86,7 @@ The cache is smart about what needs re-analysis. An operator package is any dist
 | Test deleted | Mutations that test was covering |
 | pytest-gremlins upgraded | Nothing, unless the release raised the cache version (then everything) |
 | Operator package installed, removed or changed version | Everything (old entries stop matching) |
+| Run under another interpreter or platform (implementation or its version, Python version, free-threaded build, pointer width, `sys.platform`, machine architecture) | Everything for that run; the other interpreter's entries are kept, and hit again when it returns |
 | Active operator identities, order or multiplicity changed | Entries for a different operator sequence stop matching |
 | Nothing changed | Nothing (every gremlin is a cache hit and starts no subprocess) |
 
@@ -292,11 +293,12 @@ version, so the first run after that upgrade is cold: old entries stop matching.
 The same holds when a package providing a `pytest_gremlins.operators` entry point is installed, removed or
 changes version.
 
-The key also names the interpreter that ran the tests: implementation, full version (so a patch release or a release
-candidate counts), free-threaded build or not, `sys.platform` and machine architecture. A verdict reached under Python
-3.13 is never read under 3.14, because the same tests can kill a gremlin on one and miss it on the other. Entries of
-several interpreters sit side by side in `results.db`, so returning to the first interpreter hits its entries again.
-The key does not name the versions of your project's own dependencies.
+The key also names the interpreter that ran the tests: implementation name and version, full Python version (so a
+patch release or a release candidate counts), free-threaded build, pointer width (32 or 64 bit), `sys.platform` and
+machine architecture. A verdict reached under Python 3.13 is never read under 3.14, because the same tests can kill a
+gremlin on one and miss it on the other. Entries of several interpreters sit side by side in `results.db`, so
+returning to the first interpreter hits its entries again. The key does not name the versions of your project's own
+dependencies.
 
 Neither change deletes anything: every cached verdict misses, and the old rows stay in `results.db` until their
 source file changes and the run prunes them (see
@@ -323,8 +325,8 @@ The cache directory (`.gremlins_cache/`) can also be deleted manually.
 If cache invalidation has bugs, results could be stale. Mitigations:
 
 - Conservative invalidation (when in doubt, re-analyze)
-- Version-keyed entries: the cache version and operator package versions are part of every key, so a change misses
-  every cached verdict
+- Version-keyed entries: the cache version, the interpreter and platform, and operator package versions are part of
+  every key, so a change misses every cached verdict
 - `--gremlin-clear-cache` flag for verification
 
 ### Disk Space

@@ -479,6 +479,15 @@ def _operator_supplier_labels(
     return _SupplierLabels(labels | always_miss_tokens, has_always_miss_token=bool(always_miss_tokens))
 
 
+def _version_label(version: tuple[int, int, int, str, int]) -> str:
+    major, minor, micro, level, serial = version
+    return f'{major}.{minor}.{micro}-{level}.{serial}'
+
+
+def _version_tuple(info: tuple[int, int, int, str, int]) -> tuple[int, int, int, str, int]:
+    return (info[0], info[1], info[2], info[3], info[4])
+
+
 @dataclass(frozen=True)
 class InterpreterIdentity:
     """What makes one Python interpreter's verdicts unreadable to another (#1316).
@@ -486,23 +495,31 @@ class InterpreterIdentity:
     Attributes:
         implementation: ``sys.implementation.name``, such as ``cpython`` or ``pypy``.
         version: ``(major, minor, micro, releaselevel, serial)``, so a patch release or a release candidate counts.
+        implementation_version: ``sys.implementation.version`` in the same shape. PyPy releases that implement one
+            language version differ here.
         free_threaded: Whether the build runs without the GIL.
+        pointer_bits: The pointer width, 32 or 64. ``machine`` reports the operating system, so a 32-bit Python on a
+            64-bit system shares it with a 64-bit one.
         platform: ``sys.platform``.
         machine: ``platform.machine()``.
     """
 
     implementation: str
     version: tuple[int, int, int, str, int]
+    implementation_version: tuple[int, int, int, str, int]
     free_threaded: bool
+    pointer_bits: int
     platform: str
     machine: str
 
     @property
     def label(self) -> str:
         """The identity as one key part, for example ``cpython-3.13.1-final.0-gil-darwin-arm64``."""
-        major, minor, micro, level, serial = self.version
         build = 'freethreaded' if self.free_threaded else 'gil'
-        return f'{self.implementation}-{major}.{minor}.{micro}-{level}.{serial}-{build}-{self.platform}-{self.machine}'
+        return (
+            f'{self.implementation}-{_version_label(self.version)}-impl-{_version_label(self.implementation_version)}'
+            f'-{build}-{self.pointer_bits}bit-{self.platform}-{self.machine}'
+        )
 
 
 def current_interpreter_identity() -> InterpreterIdentity:
@@ -515,11 +532,12 @@ def current_interpreter_identity() -> InterpreterIdentity:
         >>> current_interpreter_identity().implementation == sys.implementation.name
         True
     """
-    info = sys.version_info
     return InterpreterIdentity(
         implementation=sys.implementation.name,
-        version=(info.major, info.minor, info.micro, info.releaselevel, info.serial),
+        version=_version_tuple(tuple(sys.version_info)),
+        implementation_version=_version_tuple(tuple(sys.implementation.version)),
         free_threaded=bool(sysconfig.get_config_var('Py_GIL_DISABLED')),
+        pointer_bits=64 if sys.maxsize > 2**32 else 32,
         platform=sys.platform,
         machine=platform.machine(),
     )

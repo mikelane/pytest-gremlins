@@ -35,7 +35,9 @@ DIFFERENCES = {
     'minor version': {'version': (3, 14, 1, 'final', 0)},
     'patch version': {'version': (3, 13, 2, 'final', 0)},
     'release level': {'version': (3, 13, 1, 'candidate', 1)},
+    'implementation version': {'implementation_version': (3, 13, 2, 'final', 0)},
     'free-threaded build': {'free_threaded': True},
+    'pointer width': {'pointer_bits': 32},
     'sys.platform': {'platform': 'linux'},
     'machine architecture': {'machine': 'x86_64'},
 }
@@ -69,6 +71,20 @@ class DescribeCurrentInterpreterIdentity:
     def it_reads_whether_the_build_is_free_threaded(self) -> None:
         assert current_interpreter_identity().free_threaded is bool(sysconfig.get_config_var('Py_GIL_DISABLED'))
 
+    def it_reads_the_implementation_version(self) -> None:
+        info = sys.implementation.version
+
+        assert current_interpreter_identity().implementation_version == (
+            info.major,
+            info.minor,
+            info.micro,
+            info.releaselevel,
+            info.serial,
+        )
+
+    def it_reads_the_pointer_width_in_bits(self) -> None:
+        assert current_interpreter_identity().pointer_bits == (64 if sys.maxsize > 2**32 else 32)
+
     def it_reads_the_platform_and_machine(self) -> None:
         identity = current_interpreter_identity()
 
@@ -80,14 +96,17 @@ class DescribeInterpreterInFingerprint:
     def it_names_the_interpreter_in_the_fingerprint(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _run_as(monkeypatch, PYTHON_313)
 
-        assert installed_versions_fingerprint().split('|')[1] == 'interpreter=cpython-3.13.1-final.0-gil-darwin-arm64'
+        assert (
+            installed_versions_fingerprint().split('|')[1]
+            == 'interpreter=cpython-3.13.1-final.0-impl-3.13.1-final.0-gil-64bit-darwin-arm64'
+        )
 
     def it_names_a_free_threaded_build_differently(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _run_as(monkeypatch, dataclasses.replace(PYTHON_313, free_threaded=True))
 
         assert (
             installed_versions_fingerprint().split('|')[1]
-            == 'interpreter=cpython-3.13.1-final.0-freethreaded-darwin-arm64'
+            == 'interpreter=cpython-3.13.1-final.0-impl-3.13.1-final.0-freethreaded-64bit-darwin-arm64'
         )
 
     @pytest.mark.parametrize('part', list(DIFFERENCES), ids=list(DIFFERENCES))
