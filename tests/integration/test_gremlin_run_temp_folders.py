@@ -261,7 +261,9 @@ class DescribeOverlappingGremlinRuns:
             'pytest',
             '--gremlins',
             '--gremlin-targets=hang.py',
-            '--gremlin-mutant-timeout=2',
+            # A timeout counts as a kill only if the unmutated tests finish in half of it. Slow Windows runners need
+            # more than 1 s just to start pytest.
+            '--gremlin-mutant-timeout=15',
             *_PARALLEL,
         )
 
