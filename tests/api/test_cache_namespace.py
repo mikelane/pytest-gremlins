@@ -144,11 +144,11 @@ class DescribeApiCacheKeySuffix:
         suffix = _api_cache_key_suffix(self.GREMLIN, ['calc.py::test_a'], session)
 
         assert suffix == f'ns={REVIEWED_NAMESPACE_PART}'
-        assert not re.fullmatch(r'ns=[0-9a-f]+', suffix)
 
     def it_keeps_the_callers_namespace_when_a_review_runs_with_one(self) -> None:
-        session = GremlinSession(reviewed_run=True, cache_key_namespace='review-a')
+        reviewed = GremlinSession(reviewed_run=True, cache_key_namespace='review-a')
+        unreviewed = GremlinSession(cache_key_namespace='review-a')
 
-        suffix = _api_cache_key_suffix(self.GREMLIN, ['calc.py::test_a'], session)
+        reviewed_suffix = _api_cache_key_suffix(self.GREMLIN, ['calc.py::test_a'], reviewed)
 
-        assert re.fullmatch(r'ns=[0-9a-f]+', suffix)
+        assert reviewed_suffix == _api_cache_key_suffix(self.GREMLIN, ['calc.py::test_a'], unreviewed)
