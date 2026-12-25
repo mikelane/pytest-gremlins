@@ -68,6 +68,9 @@ MODULE_SCOPE = '<module>'
 
 _REUSABLE_STATUSES = frozenset({'zapped', 'survived'})
 
+_UNREADABLE = '\0unreadable: '
+"""How :meth:`EntryReuse.covered_sources` marks a file it could not read; the marker hashes the same every time."""
+
 _FAILURE_PHASES = frozenset(get_args(FailurePhase))
 
 OUTSIDE = '<outside>'
@@ -390,12 +393,14 @@ def record_from_recording(
 
     Returns:
         The record, or ``None`` for a verdict other than zapped or survived, a run that did something the recording
-        cannot see, a run that read a project source file outside the covered files or holding gremlins, or entered
-        code that cannot be traced to a function of its file.
+        cannot see, a run that read a project source file outside the covered files, holding gremlins or unreadable,
+        or entered code that cannot be traced to a function of its file.
     """
     if row.get('status') not in _REUSABLE_STATUSES or recording.unseen:
         return None
     if not recording.read <= covered_sources.keys() or recording.read & instrumented:
+        return None
+    if any(covered_sources[path].startswith(_UNREADABLE) for path in recording.read):
         return None
     shapes = _shapes(covered_sources, content_only)
     entered = {path: names for path, names in recording.entered.items() if shapes.get(path) is not None}
@@ -576,7 +581,7 @@ class EntryReuse:
                 try:
                     self._sources[path] = path.read_text(encoding='utf-8', errors='surrogateescape')
                 except OSError as error:
-                    self._sources[path] = f'\0unreadable: {type(error).__name__}'
+                    self._sources[path] = f'{_UNREADABLE}{type(error).__name__}'
             texts[self.relative(path)] = self._sources[path]
         return texts
 

@@ -304,6 +304,17 @@ class DescribeARunThatReadASourceFile:
     def it_keeps_no_record_when_the_run_also_started_a_child_process(self) -> None:
         assert _record(_reading('other.py', unseen=frozenset({CHILD_PROCESS}))) is None
 
+    def it_keeps_no_record_when_the_file_it_read_could_not_be_read(self) -> None:
+        sources = {'lib.py': _LIB, 'other.py': '\0unreadable: PermissionError'}
+
+        assert _record(_reading('other.py'), sources=sources) is None
+
+    def it_rejects_the_record_when_the_file_it_read_can_no_longer_be_read(self) -> None:
+        record = _record(_reading('other.py'))
+        assert record is not None
+
+        assert reused_row(record, _TESTS, {'lib.py': _LIB, 'other.py': '\0unreadable: PermissionError'}) is None
+
     def it_keeps_no_record_when_the_file_it_read_is_outside_the_covered_set(self) -> None:
         assert _record(_reading('data.py')) is None
 
