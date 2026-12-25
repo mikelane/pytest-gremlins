@@ -54,16 +54,16 @@ Good for quick benchmarks and CI validation.
 
 ### Real Projects
 
-The speed scorer (`benchmarks/score.py`, below) runs these. attrs, humanize and a held-out project come in later
-changes (#1109 stays open); until then the corpus is one project.
+The speed scorer (`benchmarks/score.py`, below) runs these. A held-out project comes in a later change (#1109 stays
+open); until then the corpus is three projects.
 
-| Project    | Pin                 | Shape                               | Status        |
-| ---------- | ------------------- | ----------------------------------- | ------------- |
-| cachetools | v8.0.5              | many fast unit tests, 275 gremlins  | Scored        |
-| attrs      | not yet pinned      | hypothesis-heavy, larger            | Not yet added |
-| humanize   | not yet pinned      | small, many parametrized tests      | Not yet added |
-| httpx      | -                   | -                                   | Planned       |
-| rich       | -                   | -                                   | Planned       |
+| Project    | Pin    | Shape                                                 | Status        |
+| ---------- | ------ | ----------------------------------------------------- | ------------- |
+| cachetools | v8.0.5 | many fast unit tests, 275 gremlins                    | Scored        |
+| attrs      | 25.3.0 | hypothesis-heavy (fixed seed), 681 gremlins           | Scored        |
+| humanize   | 4.17.0 | small, parametrized tests and doctests, 492 gremlins  | Scored        |
+| httpx      | -      | -                                                     | Planned       |
+| rich       | -      | -                                                     | Planned       |
 
 ## Speed scorer (`score.py`)
 
@@ -151,15 +151,47 @@ The 184 of 276 on main is partly the #1302 bug (stale warm-cache verdicts when a
 18.3 s edit loop is not a fair target once #1302 lands: a correct import-aware cache re-tests all 276 here (32.6 s
 on #1302's head, one repeat).
 
+attrs and humanize were scored later, at main `39e15dc6`, same machine and options, median of 5 repeats. The load
+average before each run was 60-120, partly from the run itself (it uses all cores).
+
+| Project  | Scenario  | Median (spread)    | Gremlins re-tested |
+| -------- | --------- | ------------------ | ------------------ |
+| attrs    | cold      | 163.8 s (8.0 s)    | 681 of 681         |
+| attrs    | edit loop | 168.7 s (22.5 s)   | 681 of 681         |
+| humanize | cold      | 25.4 s (1.3 s)     | 492 of 492         |
+| humanize | edit loop | 25.7 s (2.2 s)     | 492 of 492         |
+
+humanize was scored twice; the first run read 28.6 s cold and 26.6 s edit loop (spreads 4.8 s and 3.4 s) and hit the
+one-gremlin flake described below. A default `score.py run` (three projects, 5 repeats, cold plus edit loop) takes about
+37 minutes: cachetools about 4, humanize about 4.5 and attrs about 28. The first `prepare` adds the downloads and venv
+builds. `regenerate` is much slower, because it runs sequentially: humanize about 20 minutes and attrs about 1.5 hours.
+
 `compare` of the two runs reports "no significant change" for both scenarios. With every test call delayed by 5 ms
 (a test-only plugin, not shipped), `compare` reports "significantly slower": cold 30.8 s to 40.0 s, edit loop 18.3 s
 to 28.1 s.
 
 ### Known limits
 
-- The cachetools edit rewrites `-= 1` as `= x - 1` in `Cache.__delitem__`, so behavior is unchanged and only one
-  gremlin differs from the unedited tree. It cannot detect stale cached results for gremlins in files that import
-  the edited file (#1302). The attrs edit will have to cover that.
+- Every project's edit is behavior-preserving, so none of them can detect a stale cached verdict (#1302): a stale
+  verdict equals the fresh one. cachetools rewrites `-= 1` as `= x - 1` in `Cache.__delitem__`. attrs rewrites
+  `cls.__dict__` as `vars(cls)` in `_has_own_attribute` (`src/attr/_make.py`), a small helper that most of attrs
+  calls and that the other modules import. humanize swaps the operands of `gnu or binary` in its byte-size formatter
+  (`src/humanize/filesize.py`). Each is the kind of one-line change made while refactoring, not the best or worst
+  case for the cache. Each changes the body of a covered function that has gremlins.
+- attrs and humanize re-test every gremlin in the edit loop ("re-tested 681 of 681", "492 of 492"): every attrs test
+  imports `attr`, and `filesize.py` is imported by the package `__init__`, which every humanize test imports. The
+  edit-loop time is therefore close to the cold time for both.
+- attrs seeds hypothesis through the manifest (`env.PYTEST_ADDOPTS = "--hypothesis-seed=0"`), because the scorer
+  drops inherited `PYTEST_*` variables. The environment reaches the gremlins' child runs. It does not stop
+  hypothesis from reading its example database (#1305); five cold and five edit-loop runs gave no verdict
+  differences.
+- humanize had one verdict change in the first 20 parallel runs (`src/humanize/time.py:262 boolean: False to True`,
+  zapped in 19 runs and error in one edit-loop run). The reference runs (sequential, three per scenario) did not see
+  it, so the reference does not list it as unstable; a parity failure on that gremlin is this flake, not a regression.
+  The cause is not known.
+- A project that takes its version from git (attrs and humanize use hatch-vcs) cannot be built from the work tree,
+  which has no `.git`. The scorer pins `SETUPTOOLS_SCM_PRETEND_VERSION` to the manifest tag for the install and keeps
+  the files the build generates (humanize's `_version.py`) in the checkout, so each fresh work tree has them.
 - Reference generation runs the project sequentially six times, so it is slow; do it deliberately.
 - `prepare`, `run` and `regenerate` are POSIX only (they use `flock`, `venv/bin/python` and process groups). On
   Windows they exit 2 and say so. `compare` and the parity logic work everywhere, so a score file made on macOS
