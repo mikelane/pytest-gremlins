@@ -22,6 +22,8 @@ from pytest_gremlins.parallel.entry_recording import (
 if TYPE_CHECKING:
     from pathlib import Path
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 needs_monitoring = pytest.mark.skipif(sys.version_info < (3, 12), reason='sys.monitoring arrived in Python 3.12')
 
 _SAMPLE = """
