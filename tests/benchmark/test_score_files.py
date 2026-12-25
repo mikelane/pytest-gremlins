@@ -12,6 +12,7 @@ if _REPO not in sys.path:
     sys.path.insert(0, _REPO)
 
 from benchmarks.score_files import (  # noqa: E402
+    ReferenceEnvironment,
     ScorerError,
     parse_corpus,
     parse_reference,
@@ -196,3 +197,47 @@ class DescribeParseReference:
 
         with pytest.raises(ScorerError, match="missing field 'cold'"):
             parse_reference(document, 'proj.json')
+
+
+FULL_SCENARIO = {'verdicts': {'a': 'zapped'}, 'unstable': []}
+
+
+@pytest.mark.small
+class DescribeParseReferenceEnvironment:
+    def _document(self, **extra: object) -> dict[str, object]:
+        scenarios = {'cold': FULL_SCENARIO, 'edit_loop': FULL_SCENARIO}
+        return {'schema': 1, 'project': 'proj', 'tag': 'v1', 'edit': EDIT, 'scenarios': scenarios, **extra}
+
+    def it_reads_the_environment_a_reference_recorded(self) -> None:
+        environment = {'python': '3.13.18', 'packages': ['pytest==8.4.0'], 'backfilled': True}
+
+        reference = parse_reference(self._document(environment=environment), 'proj.json')
+
+        assert reference.environment == ReferenceEnvironment('3.13.18', ('pytest==8.4.0',), backfilled=True)
+
+    def it_reads_a_reference_that_records_no_environment(self) -> None:
+        assert parse_reference(self._document(), 'proj.json').environment is None
+
+    def it_treats_an_environment_as_made_with_the_reference_unless_it_says_backfilled(self) -> None:
+        environment = {'python': '3.13.18', 'packages': []}
+
+        reference = parse_reference(self._document(environment=environment), 'proj.json')
+
+        assert reference.environment == ReferenceEnvironment('3.13.18', (), backfilled=False)
+
+    @pytest.mark.parametrize(
+        ('environment', 'problem'),
+        [
+            ({'python': '3.13.18', 'packages': 'pytest'}, r'proj\.json\.environment\.packages: expected a list'),
+            ({'packages': []}, r"proj\.json\.environment: missing field 'python'"),
+            ({'python': '3.13.18'}, r"proj\.json\.environment: missing field 'packages'"),
+            (
+                {'python': '3.13.18', 'packages': [], 'backfilled': 'yes'},
+                r'proj\.json\.environment\.backfilled: expected a boolean',
+            ),
+            (None, r'proj\.json\.environment: expected'),
+        ],
+    )
+    def it_names_the_bad_field_of_a_malformed_environment(self, environment: object, problem: str) -> None:
+        with pytest.raises(ScorerError, match=problem):
+            parse_reference(self._document(environment=environment), 'proj.json')

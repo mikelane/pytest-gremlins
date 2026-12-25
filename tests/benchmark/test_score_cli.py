@@ -11,6 +11,7 @@ import dataclasses
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -74,7 +75,12 @@ def _corpus(tmp_path: Path, tag: str = 'v1') -> Path:
     return path
 
 
-def _reference_dir(tmp_path: Path, tag: str = 'v1', verdicts: dict[str, str] | None = None) -> Path:
+def _reference_dir(
+    tmp_path: Path,
+    tag: str = 'v1',
+    verdicts: dict[str, str] | None = None,
+    environment: dict[str, object] | None = None,
+) -> Path:
     directory = tmp_path / 'reference'
     directory.mkdir()
     scenario = {'verdicts': verdicts or VERDICTS, 'unstable': []}
@@ -85,6 +91,8 @@ def _reference_dir(tmp_path: Path, tag: str = 'v1', verdicts: dict[str, str] | N
         'edit': EDIT,
         'scenarios': {'cold': scenario, 'edit_loop': scenario},
     }
+    if environment is not None:
+        document['environment'] = environment
     (directory / 'proj.json').write_text(json.dumps(document), encoding='utf-8')
     return directory
 
@@ -512,6 +520,349 @@ class DescribeRegenerateCommand:
         assert (reference_dir / 'proj.json').is_file()
 
 
+OLD_ENVIRONMENT: dict[str, object] = {'python': '3.12.0', 'packages': ['pytest==7.0.0'], 'backfilled': False}
+
+
+@posix_only
+@pytest.mark.medium
+class DescribeReferenceEnvironment:
+    def it_is_recorded_when_a_reference_is_generated(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        reference_dir = tmp_path / 'fresh'
+
+        score.main(['regenerate', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(reference_dir)])
+
+        written = json.loads((reference_dir / 'proj.json').read_text(encoding='utf-8'))
+        assert written['environment'] == {'python': '3.13.0', 'packages': ['pytest==8.0.0'], 'backfilled': False}
+
+    def it_is_listed_beside_a_parity_failure_of_a_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, {'a.py:1 comparison: < to <=': 'zapped'})
+
+        score.main(
+            [
+                *('run', '--ref', 'HEAD', '--repeats', '1', '--out', str(tmp_path / 'r.json')),
+                *('--corpus', str(_corpus(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path, environment=OLD_ENVIRONMENT))),
+            ]
+        )
+
+        output = capsys.readouterr().out
+        assert 'python: 3.12.0 in the reference, 3.13.0 now' in output
+        assert 'pytest: ==7.0.0 in the reference, ==8.0.0 now' in output
+
+    def it_says_the_environment_is_unchanged_when_a_parity_failure_has_no_drift(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, {'a.py:1 comparison: < to <=': 'zapped'})
+        same: dict[str, object] = {'python': '3.13.0', 'packages': ['pytest==8.0.0'], 'backfilled': False}
+
+        score.main(
+            [
+                *('run', '--ref', 'HEAD', '--repeats', '1', '--out', str(tmp_path / 'r.json')),
+                *('--corpus', str(_corpus(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path, environment=same))),
+            ]
+        )
+
+        output = capsys.readouterr().out
+        assert '  environment: same as the reference' in output
+        assert '\n\n' not in output
+
+    def it_is_listed_once_when_only_the_cold_runs_fail_parity(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        references = _reference_dir(tmp_path, environment=OLD_ENVIRONMENT)
+        document = json.loads((references / 'proj.json').read_text(encoding='utf-8'))
+        document['scenarios']['cold']['verdicts'] = {**VERDICTS, 'a.py:2 return: return value to None': 'zapped'}
+        (references / 'proj.json').write_text(json.dumps(document), encoding='utf-8')
+
+        score.main(
+            [
+                *('run', '--ref', 'HEAD', '--repeats', '1', '--out', str(tmp_path / 'r.json')),
+                *('--corpus', str(_corpus(tmp_path)), '--reference-dir', str(references)),
+            ]
+        )
+
+        assert capsys.readouterr().out.count('python: 3.12.0 in the reference, 3.13.0 now') == 1
+
+    def it_says_when_the_reference_environment_was_backfilled(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, {'a.py:1 comparison: < to <=': 'zapped'})
+        backfilled = {**OLD_ENVIRONMENT, 'backfilled': True}
+
+        score.main(
+            [
+                *('run', '--ref', 'HEAD', '--repeats', '1', '--out', str(tmp_path / 'r.json')),
+                *('--corpus', str(_corpus(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path, environment=backfilled))),
+            ]
+        )
+
+        assert 'read from the venv after the reference was made' in capsys.readouterr().out
+
+    def it_prints_the_drift_once_per_project_in_a_comparison_that_fails_two_scenarios(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        baseline = _result(tmp_path / 'a.json')
+        candidate = _result(tmp_path / 'b.json', verdicts={'a.py:1 comparison: < to <=': 'zapped'})
+
+        score.main(
+            [
+                *('compare', str(baseline), str(candidate), '--corpus', str(_corpus(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path, environment=OLD_ENVIRONMENT))),
+            ]
+        )
+
+        assert capsys.readouterr().out.count('pytest: ==7.0.0 in the reference') == 1
+
+    def it_lists_the_environment_differences_when_regenerate_lists_the_verdict_differences(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, {**VERDICTS, 'a.py:1 comparison: < to <=': 'survived'})
+        reference_dir = _reference_dir(tmp_path, environment=OLD_ENVIRONMENT)
+
+        score.main(['regenerate', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(reference_dir)])
+
+        output = capsys.readouterr().out
+        assert 'python: 3.12.0 in the reference, 3.13.0 now' in output
+        assert 'pytest: ==7.0.0 in the reference, ==8.0.0 now' in output
+
+    def it_is_not_listed_when_parity_holds(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+
+        score.main(
+            [
+                *('run', '--ref', 'HEAD', '--repeats', '1', '--out', str(tmp_path / 'r.json')),
+                *('--corpus', str(_corpus(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path, environment=OLD_ENVIRONMENT))),
+            ]
+        )
+
+        assert 'in the reference' not in capsys.readouterr().out
+
+    def it_is_listed_beside_a_parity_failure_of_a_comparison(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        baseline = _result(tmp_path / 'a.json')
+        candidate = _result(tmp_path / 'b.json', verdicts={'a.py:1 comparison: < to <=': 'zapped'})
+
+        score.main(
+            [
+                *('compare', str(baseline), str(candidate), '--corpus', str(_corpus(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path, environment=OLD_ENVIRONMENT))),
+            ]
+        )
+
+        assert 'pytest: ==7.0.0 in the reference, ==8.0.0 now' in capsys.readouterr().out
+
+    def it_describes_the_environment_of_the_baseline_when_only_the_baseline_fails_parity(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        baseline = _result(tmp_path / 'a.json', verdicts={'a.py:1 comparison: < to <=': 'zapped'})
+        document = json.loads(baseline.read_text(encoding='utf-8'))
+        baseline.write_text(json.dumps({**document, 'python': '3.14.0'}), encoding='utf-8')
+        candidate = _result(tmp_path / 'b.json')
+        same_as_candidate: dict[str, object] = {'python': '3.13.0', 'packages': ['pytest==8.0.0'], 'backfilled': False}
+
+        score.main(
+            [
+                *('compare', str(baseline), str(candidate), '--allow-different-environment'),
+                *('--corpus', str(_corpus(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path, environment=same_as_candidate))),
+            ]
+        )
+
+        output = capsys.readouterr().out
+        assert 'environment: python: 3.13.0 in the reference, 3.14.0 now' in output
+        assert 'same as the reference' not in output
+
+    def it_is_compared_with_the_candidate_when_only_the_candidate_fails_parity(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        baseline = _result(tmp_path / 'a.json')
+        candidate = _result(tmp_path / 'b.json', verdicts={'a.py:1 comparison: < to <=': 'zapped'})
+        document = json.loads(candidate.read_text(encoding='utf-8'))
+        document['python'] = '3.14.0'
+        candidate.write_text(json.dumps(document), encoding='utf-8')
+
+        score.main(
+            [
+                *('compare', str(baseline), str(candidate), '--allow-different-environment'),
+                *('--corpus', str(_corpus(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path, environment=OLD_ENVIRONMENT))),
+            ]
+        )
+
+        output = capsys.readouterr().out
+        assert 'python: 3.12.0 in the reference, 3.14.0 now' in output
+        assert '3.13.0 now' not in output
+
+    def it_is_not_listed_when_parity_holds_in_a_comparison(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        baseline, candidate = _result(tmp_path / 'a.json'), _result(tmp_path / 'b.json')
+
+        code = score.main(
+            [
+                *('compare', str(baseline), str(candidate), '--corpus', str(_corpus(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path, environment=OLD_ENVIRONMENT))),
+            ]
+        )
+
+        assert code == 0
+        assert 'in the reference' not in capsys.readouterr().out
+
+
+def _corpus_with_a_held_out_project(tmp_path: Path) -> Path:
+    path = tmp_path / 'corpus.toml'
+    project = (
+        'url = "u"\ntag = "v1"\ncommit = "c"\ngremlin_targets = "t"\ntimeout_seconds = 1\n{extra}'
+        '[projects.{name}.edit]\nfile = "a.py"\nold = "x"\nnew = "y"\ndescription = "fixture edit"\n'
+    )
+    path.write_text(
+        'schema = 1\n'
+        + '[projects.proj]\n'
+        + project.format(name='proj', extra='')
+        + '[projects.held]\n'
+        + project.format(name='held', extra='holdout = true\n'),
+        encoding='utf-8',
+    )
+    return path
+
+
+@posix_only
+@pytest.mark.medium
+class DescribeHeldOutProjects:
+    def _prepared(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *extra: str) -> tuple[int, list[str]]:
+        prepared: list[str] = []
+        monkeypatch.setattr(score, 'resolve_ref', lambda _ref: 'f' * 40)
+        monkeypatch.setattr(score, 'ensure_environment', lambda name, *_a: prepared.append(name))
+        code = score.main(
+            ['prepare', '--ref', 'HEAD', '--corpus', str(_corpus_with_a_held_out_project(tmp_path)), *extra]
+        )
+        return code, prepared
+
+    def it_leaves_a_held_out_project_out_of_prepare_by_default(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert self._prepared(tmp_path, monkeypatch) == (0, ['proj'])
+
+    def it_includes_a_held_out_project_when_asked(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        assert self._prepared(tmp_path, monkeypatch, '--include-holdout') == (0, ['proj', 'held'])
+
+    def it_works_on_only_the_held_out_project_when_named_with_the_flag(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert self._prepared(tmp_path, monkeypatch, '--project', 'held', '--include-holdout') == (0, ['held'])
+
+    def it_refuses_a_held_out_project_named_without_the_flag(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code, prepared = self._prepared(tmp_path, monkeypatch, '--project', 'held')
+
+        assert (code, prepared) == (score.EXIT_CANNOT_RUN, [])
+        assert 'held is a held-out project; pass --include-holdout' in capsys.readouterr().err
+
+    def it_exits_two_when_every_project_in_the_manifest_is_held_out(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.setattr(score, 'resolve_ref', lambda _ref: 'f' * 40)
+        corpus = _corpus(tmp_path)
+        text = corpus.read_text(encoding='utf-8')
+        corpus.write_text(text.replace('[projects.proj]\n', '[projects.proj]\nholdout = true\n'), encoding='utf-8')
+
+        code = score.main(['prepare', '--ref', 'HEAD', '--corpus', str(corpus)])
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert 'no project to work on' in capsys.readouterr().err
+
+    def it_exits_two_when_the_manifest_has_no_project_even_with_the_flag(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.setattr(score, 'resolve_ref', lambda _ref: 'f' * 40)
+        corpus = tmp_path / 'empty.toml'
+        corpus.write_text('schema = 1\n[projects]\n', encoding='utf-8')
+
+        code = score.main(['prepare', '--ref', 'HEAD', '--include-holdout', '--corpus', str(corpus)])
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert 'no project to work on' in capsys.readouterr().err
+
+    def it_leaves_a_held_out_project_out_of_run_by_default(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        out = tmp_path / 'r.json'
+
+        code = score.main(
+            [
+                *('run', '--ref', 'HEAD', '--repeats', '1', '--out', str(out)),
+                *('--corpus', str(_corpus_with_a_held_out_project(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path))),
+            ]
+        )
+
+        assert code == 0
+        assert list(score.load_score_file(out).projects) == ['proj']
+
+    def it_scores_a_held_out_project_when_run_is_asked_to(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        out = tmp_path / 'r.json'
+        references = _reference_dir(tmp_path)
+        document = json.loads((references / 'proj.json').read_text(encoding='utf-8'))
+        (references / 'held.json').write_text(json.dumps({**document, 'project': 'held'}), encoding='utf-8')
+
+        code = score.main(
+            [
+                *('run', '--ref', 'HEAD', '--repeats', '1', '--out', str(out), '--include-holdout'),
+                *('--corpus', str(_corpus_with_a_held_out_project(tmp_path))),
+                *('--reference-dir', str(references)),
+            ]
+        )
+
+        assert code == 0
+        assert sorted(score.load_score_file(out).projects) == ['held', 'proj']
+
+    def it_leaves_a_held_out_project_out_of_regenerate_by_default(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        reference_dir = tmp_path / 'fresh'
+
+        score.main(
+            [
+                'regenerate',
+                '--corpus',
+                str(_corpus_with_a_held_out_project(tmp_path)),
+                '--reference-dir',
+                str(reference_dir),
+            ]
+        )
+
+        assert [path.name for path in reference_dir.iterdir()] == ['proj.json']
+
+    def it_regenerates_a_held_out_project_when_asked(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        reference_dir = tmp_path / 'fresh'
+
+        score.main(
+            [
+                *('regenerate', '--include-holdout', '--reference-dir', str(reference_dir)),
+                *('--corpus', str(_corpus_with_a_held_out_project(tmp_path))),
+            ]
+        )
+
+        assert sorted(path.name for path in reference_dir.iterdir()) == ['held.json', 'proj.json']
+
+
 @pytest.mark.medium
 class DescribeCannotRunExitCodes:
     @posix_only
@@ -714,6 +1065,37 @@ class DescribeEnsureCheckout:
         with pytest.raises(score.ScorerError, match='proj checkout is at moved, not the pinned c'):
             score.ensure_checkout('proj', _project())
 
+    def it_gives_every_fresh_fetch_a_new_token(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv('PYTEST_GREMLINS_SCORER_CACHE', str(tmp_path))
+        self._fake_git(monkeypatch, head='c', fail_checkout=False)
+        checkout = score.ensure_checkout('proj', _project())
+        token_file = checkout.with_name('proj-c.fetched')
+        first = token_file.read_text(encoding='utf-8')
+        shutil.rmtree(checkout)
+
+        score.ensure_checkout('proj', _project())
+
+        assert token_file.read_text(encoding='utf-8') != first
+
+    def it_writes_the_new_token_before_the_checkout_is_swapped_in(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('PYTEST_GREMLINS_SCORER_CACHE', str(tmp_path))
+        self._fake_git(monkeypatch, head='c', fail_checkout=False)
+        checkout = score.ensure_checkout('proj', _project())
+        token_file = checkout.with_name('proj-c.fetched')
+        old = token_file.read_text(encoding='utf-8')
+        shutil.rmtree(checkout)
+
+        def crash(_self: Path, _target: Path) -> Path:
+            raise OSError('killed')
+
+        monkeypatch.setattr(Path, 'rename', crash)
+        with pytest.raises(OSError, match='killed'):
+            score.ensure_checkout('proj', _project())
+
+        assert token_file.read_text(encoding='utf-8') != old
+
     def it_removes_a_partial_directory_a_killed_fetch_left_behind(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -749,6 +1131,148 @@ class DescribeWorkTree:
 
 
 @pytest.mark.medium
+class DescribeBuildFromAPinnedTree:
+    """A project whose version comes from git cannot be built from a tree without ``.git``, so the scorer says it."""
+
+    def it_pins_the_version_to_the_manifest_tag_without_its_v(self) -> None:
+        project = dataclasses.replace(_project(), tag='v8.0.5')
+
+        environment = score.build_env_vars(project, {'HOME': '/h'})
+
+        assert environment == {'HOME': '/h', 'SETUPTOOLS_SCM_PRETEND_VERSION': '8.0.5'}
+
+    def it_keeps_a_tag_that_has_no_v_and_replaces_an_inherited_pin(self) -> None:
+        project = dataclasses.replace(_project(), tag='25.3.0')
+
+        environment = score.build_env_vars(project, {'SETUPTOOLS_SCM_PRETEND_VERSION': '0.0.1'})
+
+        assert environment['SETUPTOOLS_SCM_PRETEND_VERSION'] == '25.3.0'
+
+    def it_copies_files_the_build_generated_into_the_checkout(self, tmp_path: Path) -> None:
+        checkout, work = tmp_path / 'checkout', tmp_path / 'work'
+        (checkout / 'src').mkdir(parents=True)
+        (work / 'src' / 'pkg').mkdir(parents=True)
+        (checkout / 'src' / 'a.py').write_text('pinned', encoding='utf-8')
+        (work / 'src' / 'a.py').write_text('pinned', encoding='utf-8')
+        (work / 'src' / 'pkg' / '_version.py').write_text("version = '1'", encoding='utf-8')
+
+        score.copy_generated_files_to_checkout(work, checkout)
+
+        assert (checkout / 'src' / 'pkg' / '_version.py').read_text(encoding='utf-8') == "version = '1'"
+
+    @posix_only
+    def it_does_not_copy_a_symlink_out_of_the_work_tree(self, tmp_path: Path) -> None:
+        checkout, work = tmp_path / 'checkout', tmp_path / 'work'
+        checkout.mkdir()
+        work.mkdir()
+        (tmp_path / 'secret.txt').write_text('outside', encoding='utf-8')
+        (work / 'link.txt').symlink_to(tmp_path / 'secret.txt')
+
+        score.copy_generated_files_to_checkout(work, checkout)
+
+        assert not (checkout / 'link.txt').exists()
+
+    def it_leaves_no_truncated_file_when_the_copy_is_killed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        checkout, work = tmp_path / 'checkout', tmp_path / 'work'
+        checkout.mkdir()
+        work.mkdir()
+        (work / '_version.py').write_text("version = '1'", encoding='utf-8')
+
+        def killed_halfway(_source: Path, destination: Path) -> None:
+            Path(destination).write_text('vers', encoding='utf-8')
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(shutil, 'copy2', killed_halfway)
+        with pytest.raises(KeyboardInterrupt):
+            score.copy_generated_files_to_checkout(work, checkout)
+
+        assert not (checkout / '_version.py').exists()
+
+    def it_leaves_files_the_checkout_already_has_as_pinned(self, tmp_path: Path) -> None:
+        checkout, work = tmp_path / 'checkout', tmp_path / 'work'
+        checkout.mkdir()
+        work.mkdir()
+        (checkout / 'a.py').write_text('pinned', encoding='utf-8')
+        (work / 'a.py').write_text('edited', encoding='utf-8')
+
+        score.copy_generated_files_to_checkout(work, checkout)
+
+        assert (checkout / 'a.py').read_text(encoding='utf-8') == 'pinned'
+
+    def it_does_not_keep_bytecode_caches(self, tmp_path: Path) -> None:
+        checkout, work = tmp_path / 'checkout', tmp_path / 'work'
+        checkout.mkdir()
+        (work / '__pycache__').mkdir(parents=True)
+        (work / '__pycache__' / 'a.pyc').write_bytes(b'x')
+
+        score.copy_generated_files_to_checkout(work, checkout)
+
+        assert not (checkout / '__pycache__').exists()
+
+    def it_installs_with_the_pinned_version_and_keeps_what_the_install_generated(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('PYTEST_GREMLINS_SCORER_CACHE', str(tmp_path))
+        monkeypatch.setenv('SCORER_PROBE', 'inherited')
+        checkout = tmp_path / 'checkouts' / 'proj-c'
+        checkout.mkdir(parents=True)
+        installs: list[dict[str, str]] = []
+
+        def fake_run(command: list[str], _cwd: Path | None = None, env: dict[str, str] | None = None) -> str:
+            if 'install' in command:
+                installs.append(env or {})
+                work = Path(command[command.index('-e') + 1])
+                (work / '_version.py').write_text("version = '1'", encoding='utf-8')
+            elif 'venv' in command:
+                Path(command[-1]).mkdir(parents=True)
+            return ''
+
+        monkeypatch.setattr(score, '_run', fake_run)
+        monkeypatch.setattr(score, 'ensure_checkout', lambda *_a: checkout)
+
+        score.ensure_environment('proj', _project(), 'a' * 40, '3.13')
+
+        assert installs[0]['SETUPTOOLS_SCM_PRETEND_VERSION'] == '1'
+        assert installs[0]['SCORER_PROBE'] == 'inherited'
+        assert (checkout / '_version.py').is_file()
+
+    def it_hands_the_given_environment_to_the_command_it_runs(self) -> None:
+        command = [sys.executable, '-c', 'import os; print(os.environ["SCORER_PROBE"])']
+
+        assert score._run(command, env={**os.environ, 'SCORER_PROBE': 'seen'}) == 'seen\n'
+
+    def it_restores_the_generated_files_after_the_checkout_is_deleted(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('PYTEST_GREMLINS_SCORER_CACHE', str(tmp_path))
+        installs: list[Path] = []
+
+        def fake_run(command: list[str], _cwd: Path | None = None, **_options: object) -> str:
+            if 'clone' in command:
+                (Path(command[-1]) / '.git').mkdir(parents=True)
+            elif 'install' in command:
+                work = Path(command[command.index('-e') + 1])
+                (work / '_version.py').write_text("version = '1'", encoding='utf-8')
+                installs.append(work)
+            elif 'venv' in command:
+                Path(command[-1]).mkdir(parents=True)
+            return 'c\n'
+
+        monkeypatch.setattr(score, '_run', fake_run)
+        checkout = tmp_path / 'checkouts' / 'proj-c'
+        score.ensure_environment('proj', _project(), 'a' * 40, '3.13')
+        shutil.rmtree(checkout)
+
+        score.ensure_environment('proj', _project(), 'a' * 40, '3.13')
+        score.ensure_environment('proj', _project(), 'a' * 40, '3.13')
+
+        assert len(installs) == 2
+        assert (checkout / '_version.py').read_text(encoding='utf-8') == "version = '1'"
+
+
+@pytest.mark.medium
 class DescribeLoadReferences:
     def it_accepts_every_checked_in_reference_against_the_checked_in_manifest(self) -> None:
         corpus = score.load_corpus()
@@ -756,6 +1280,11 @@ class DescribeLoadReferences:
         references = score.load_references(list(corpus))
 
         assert references.keys() == corpus.keys()
+
+    def it_finds_an_environment_in_every_checked_in_reference(self) -> None:
+        environments = score.reference_environments(list(score.load_corpus()), score.REFERENCE_DIR)
+
+        assert [name for name, environment in environments.items() if environment is None] == []
 
     def it_refuses_a_reference_made_for_another_edit(self, tmp_path: Path) -> None:
         other_edit = dataclasses.replace(_project(), edit=Edit('a.py', 'x', 'z', 'fixture edit'))
@@ -1382,7 +1911,7 @@ class DescribeEnsureEnvironment:
         commands: list[list[str]] = []
         materialized: list[Path] = []
 
-        def run(command: list[str], _cwd: Path | None = None) -> str:
+        def run(command: list[str], _cwd: Path | None = None, **_options: object) -> str:
             commands.append(list(command))
             if command[1] == 'venv':
                 Path(command[-1]).mkdir(parents=True)
@@ -1421,3 +1950,64 @@ class DescribeEnsureEnvironment:
         assert [command[1] for command in commands] == ['venv', 'pip']
         assert materialized == [work]
         assert (venv / '.ready').read_text(encoding='utf-8') == 'f' * 40
+
+    def _ready_venv(self, built_from_checkout: str | None) -> None:
+        venv = self._venv()
+        venv.mkdir(parents=True)
+        (venv / '.ready').write_text('f' * 40, encoding='utf-8')
+        if built_from_checkout is not None:
+            (venv / '.checkout').write_text(built_from_checkout, encoding='utf-8')
+
+    @staticmethod
+    def _fetched_checkout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, token: str | None) -> None:
+        checkout = tmp_path / 'checkout'
+        checkout.mkdir()
+        if token is not None:
+            (tmp_path / 'checkout.fetched').write_text(token, encoding='utf-8')
+        monkeypatch.setattr(score, 'ensure_checkout', lambda *_a, **_k: checkout)
+
+    def it_reuses_a_venv_built_from_the_checkout_that_is_still_there(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        commands, _materialized = self._fake_build(monkeypatch)
+        self._fetched_checkout(monkeypatch, tmp_path, 'one')
+        self._ready_venv('one')
+
+        score.ensure_environment('proj', _project(), 'f' * 40, '3.13')
+
+        assert commands == []
+
+    def it_rebuilds_a_ready_venv_when_its_checkout_was_fetched_again(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        commands, materialized = self._fake_build(monkeypatch)
+        self._fetched_checkout(monkeypatch, tmp_path, 'two')
+        self._ready_venv('one')
+
+        score.ensure_environment('proj', _project(), 'f' * 40, '3.13')
+
+        assert [command[1] for command in commands] == ['venv', 'pip']
+        assert len(materialized) == 1
+        assert (self._venv() / '.checkout').read_text(encoding='utf-8') == 'two'
+
+    def it_rebuilds_a_venv_that_predates_the_record_when_its_checkout_was_fetched_since(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        commands, _materialized = self._fake_build(monkeypatch)
+        self._fetched_checkout(monkeypatch, tmp_path, 'two')
+        self._ready_venv(None)
+
+        score.ensure_environment('proj', _project(), 'f' * 40, '3.13')
+
+        assert [command[1] for command in commands] == ['venv', 'pip']
+
+    def it_reuses_a_venv_and_a_checkout_that_both_predate_the_record(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        commands, _materialized = self._fake_build(monkeypatch)
+        self._fetched_checkout(monkeypatch, tmp_path, None)
+        self._ready_venv(None)
+
+        score.ensure_environment('proj', _project(), 'f' * 40, '3.13')
+
+        assert commands == []

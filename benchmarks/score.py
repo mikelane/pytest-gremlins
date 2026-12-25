@@ -51,12 +51,14 @@ import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from benchmarks.score_core import (
+    ComparisonRow,
     EditError,
     ReferenceRejectedError,
     apply_edit,
     build_reference,
     check_parity,
     compare_results,
+    environment_drift,
     summarize,
     verdicts_from_report,
 )
@@ -68,6 +70,7 @@ from benchmarks.score_files import (
     Pin,
     Project,
     ReferenceDocument,
+    ReferenceEnvironment,
     ReferenceVerdicts,
     RunRecord,
     ScoreFile,
@@ -160,8 +163,8 @@ def load_reference_document(path: Path) -> ReferenceDocument:
     return parse_reference(_read_json(path), str(path))
 
 
-def _run(command: Sequence[str], cwd: Path | None = None) -> str:
-    completed = subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False)
+def _run(command: Sequence[str], cwd: Path | None = None, env: Mapping[str, str] | None = None) -> str:
+    completed = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, check=False)
     if completed.returncode != 0:
         raise ScorerError(f'{" ".join(command)} failed ({completed.returncode}):\n{completed.stdout}{completed.stderr}')
     return completed.stdout
@@ -188,8 +191,23 @@ def _fetch(project: Project, checkout: Path) -> None:
     except ScorerError:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+    write_atomically(_fetch_token_file(checkout), secrets.token_hex(8))
     shutil.rmtree(checkout, ignore_errors=True)
     staging.rename(checkout)
+
+
+def _fetch_token_file(checkout: Path) -> Path:
+    return checkout.with_name(f'{checkout.name}.fetched')
+
+
+def checkout_token(checkout: Path) -> str | None:
+    """Name of the fetch that made ``checkout``, or ``None`` for one fetched before tokens were recorded.
+
+    Every fetch writes a new token next to the checkout. A venv records the token of the checkout it was built from,
+    so a checkout deleted and fetched again, without the files that build generated, is noticed.
+    """
+    token_file = _fetch_token_file(checkout)
+    return token_file.read_text(encoding='utf-8') if token_file.is_file() else None
 
 
 def ensure_checkout(name: str, project: Project) -> Path:
@@ -201,6 +219,31 @@ def ensure_checkout(name: str, project: Project) -> Path:
     if head != project.commit:
         raise ScorerError(f'{name} checkout is at {head}, not the pinned {project.commit}')
     return checkout
+
+
+def build_env_vars(project: Project, base: Mapping[str, str]) -> dict[str, str]:
+    """Return ``base`` plus the version pin a project that takes its version from git needs to build.
+
+    The work tree has no ``.git``, so setuptools-scm and hatch-vcs cannot read a version and the build fails. The
+    manifest's tag is the version.
+    """
+    return {**base, 'SETUPTOOLS_SCM_PRETEND_VERSION': project.tag.removeprefix('v')}
+
+
+def copy_generated_files_to_checkout(work: Path, checkout: Path) -> None:
+    """Copy files the install generated in ``work`` (a ``_version.py``, say) into ``checkout``.
+
+    ``materialize`` replaces the work tree from the checkout before every run, which would delete them and break the
+    editable install. Files the checkout already has stay as pinned, and bytecode caches are not kept.
+    """
+    for path in work.rglob('*'):
+        relative = path.relative_to(work)
+        target = checkout / relative
+        if path.is_file() and not path.is_symlink() and '__pycache__' not in relative.parts and not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            partial = target.with_name(f'{target.name}.partial')
+            shutil.copy2(path, partial)
+            partial.replace(target)
 
 
 def materialize(checkout: Path, work: Path) -> None:
@@ -248,9 +291,12 @@ def ensure_environment(name: str, project: Project, gremlins_sha: str, python: s
     venv = cache_root() / 'venvs' / tag
     work = cache_root() / 'work' / tag
     interpreter = venv / 'bin' / 'python'
-    if not (venv / '.ready').is_file():
+    checkout = ensure_checkout(name, project)
+    venv_token_file = venv / '.checkout'
+    venv_token = venv_token_file.read_text(encoding='utf-8') if venv_token_file.is_file() else None
+    if not (venv / '.ready').is_file() or venv_token != checkout_token(checkout):
         shutil.rmtree(venv, ignore_errors=True)
-        materialize(ensure_checkout(name, project), work)
+        materialize(checkout, work)
         _run([UV, 'venv', '--quiet', '--python', python, str(venv)])
         gremlins = f'pytest-gremlins @ git+file://{REPO_ROOT}@{gremlins_sha}'
         _run(
@@ -265,8 +311,13 @@ def ensure_environment(name: str, project: Project, gremlins_sha: str, python: s
                 str(work),
                 *project.requirements,
                 gremlins,
-            ]
+            ],
+            env=build_env_vars(project, os.environ),
         )
+        copy_generated_files_to_checkout(work, checkout)
+        token = checkout_token(checkout)
+        if token is not None:
+            venv_token_file.write_text(token, encoding='utf-8')
         (venv / '.ready').write_text(gremlins_sha, encoding='utf-8')
     return interpreter, work
 
@@ -440,16 +491,46 @@ def score_project(
     return {scenario: tuple(runs[scenario]) for scenario in SCENARIOS}
 
 
-def _selected(corpus: dict[str, Project], only: Sequence[str] | None) -> dict[str, Project]:
+def _selected(corpus: dict[str, Project], only: Sequence[str] | None, *, include_holdout: bool) -> dict[str, Project]:
+    """The projects a command works on: those named by ``--project``, never a held-out one without its flag."""
     unknown = set(only or ()) - corpus.keys()
     if unknown:
         raise ScorerError(f'unknown project: {", ".join(sorted(unknown))}')
-    return {name: project for name, project in corpus.items() if only is None or name in only}
+    chosen = {name: project for name, project in corpus.items() if only is None or name in only}
+    if include_holdout:
+        if not chosen:
+            raise ScorerError('no project to work on: the manifest has none')
+        return chosen
+    named_held_out = sorted(name for name, project in chosen.items() if project.holdout and only is not None)
+    if named_held_out:
+        raise ScorerError(f'{", ".join(named_held_out)} is a held-out project; pass --include-holdout to use it')
+    scored = {name: project for name, project in chosen.items() if not project.holdout}
+    if not scored:
+        raise ScorerError('no project to work on: the manifest has none that is not held out; see --include-holdout')
+    return scored
 
 
-def _print_scores(score: ScoreFile, references: dict[str, dict[str, ReferenceVerdicts]]) -> bool:
+def reference_environments(names: Sequence[str], directory: Path) -> dict[str, ReferenceEnvironment | None]:
+    """The environment each project's reference was made in; ``None`` for a reference that records none."""
+    return {name: load_reference_document(directory / f'{name}.json').environment for name in names}
+
+
+def _drift_lines(environment: ReferenceEnvironment | None, python: str, packages: Sequence[str]) -> list[str]:
+    drift = environment_drift(environment, python, packages)
+    lines = [f'  environment: {line}' for line in drift] or ['  environment: same as the reference']
+    if environment is not None and environment.backfilled:
+        lines.append('  environment: the reference environment was read from the venv after the reference was made')
+    return lines
+
+
+def _print_scores(
+    score: ScoreFile,
+    references: dict[str, dict[str, ReferenceVerdicts]],
+    environments: Mapping[str, ReferenceEnvironment | None],
+) -> bool:
     ok = True
     for name, scored in score.projects.items():
+        has_parity_problems = False
         for scenario in SCENARIOS:
             runs = scored[scenario]
             timing = summarize([run.seconds for run in runs])
@@ -463,7 +544,10 @@ def _print_scores(score: ScoreFile, references: dict[str, dict[str, ReferenceVer
             )
             for problem in sorted(problems):
                 print(f'  {problem}')
+            has_parity_problems = has_parity_problems or bool(problems)
             ok = ok and not problems
+        if has_parity_problems:
+            print('\n'.join(_drift_lines(environments[name], score.python, score.corpus[name].packages)))
     return ok
 
 
@@ -484,7 +568,7 @@ def _run_command(args: argparse.Namespace) -> int:
     if args.repeats < 1:
         raise ScorerError('--repeats must be at least 1')
     manifest = load_corpus(args.corpus)
-    corpus = _selected(manifest, args.project)
+    corpus = _selected(manifest, args.project, include_holdout=args.include_holdout)
     sha = resolve_ref(args.ref)
     references = load_references(list(corpus), args.reference_dir, manifest)
     gremlins_args = tuple(args.gremlins_arg or DEFAULT_GREMLINS_ARGS)
@@ -515,7 +599,7 @@ def _run_command(args: argparse.Namespace) -> int:
     out = args.out or RESULTS_DIR / f'score_{args.ref.replace("/", "-")}_{time.strftime("%Y%m%d-%H%M%S")}.json'
     write_atomically(out, json.dumps(_score_document(score), indent=1, sort_keys=True))
     print(f'wrote {out}')
-    ok = _print_scores(score, references)
+    ok = _print_scores(score, references, reference_environments(list(corpus), args.reference_dir))
     comparison = compare_results(score, score, references, check_baseline_work=False)
     for finding in comparison.non_parity_problems:
         print(finding)
@@ -523,6 +607,17 @@ def _run_command(args: argparse.Namespace) -> int:
     for note in comparison.notes:
         print(f'note: {note}')
     return 0 if ok else EXIT_FAILED
+
+
+def _pythons_of_failed_runs(rows: Sequence[ComparisonRow], project: str, baseline: str, candidate: str) -> list[str]:
+    """The Pythons of the runs of ``project`` that failed parity, each once, baseline first."""
+    problems = [problem for row in rows if row.project == project for problem in row.parity_problems]
+    pythons: list[str] = []
+    if any(problem.startswith('baseline ') for problem in problems):
+        pythons.append(baseline)
+    if any(not problem.startswith('baseline ') for problem in problems) and candidate not in pythons:
+        pythons.append(candidate)
+    return pythons
 
 
 def _compare_command(args: argparse.Namespace) -> int:
@@ -539,6 +634,7 @@ def _compare_command(args: argparse.Namespace) -> int:
     if comparison.refusal is not None:
         print(comparison.refusal, file=sys.stderr)
         return EXIT_CANNOT_RUN
+    drift_printed: set[str] = set()
     for row in comparison.rows:
         speedup = f'{row.speedup:.2f}x' if row.speedup is not None else 'no speedup reported'
         print(
@@ -548,6 +644,12 @@ def _compare_command(args: argparse.Namespace) -> int:
         )
         for problem in row.parity_problems:
             print(f'  {problem}')
+        if row.parity_problems and row.project not in drift_printed:
+            drift_printed.add(row.project)
+            environment = reference_environments([row.project], args.reference_dir)[row.project]
+            packages = candidate.corpus[row.project].packages  # the baseline's are equal, or compare had refused
+            for python in _pythons_of_failed_runs(comparison.rows, row.project, baseline.python, candidate.python):
+                print('\n'.join(_drift_lines(environment, python, packages)))
     for finding in comparison.non_parity_problems:
         print(finding)
     for note in comparison.notes:
@@ -557,7 +659,9 @@ def _compare_command(args: argparse.Namespace) -> int:
 
 def _prepare_command(args: argparse.Namespace) -> int:
     sha = resolve_ref(args.ref)
-    for name, project in _selected(load_corpus(args.corpus), args.project).items():
+    for name, project in _selected(
+        load_corpus(args.corpus), args.project, include_holdout=args.include_holdout
+    ).items():
         with exclusive_use(name, project, sha, args.python):
             ensure_environment(name, project, sha, args.python)
         print(f'{name}: ready for {sha[:12]}')
@@ -587,8 +691,16 @@ def _edit_document(edit: Edit) -> dict[str, str]:
     return {'file': edit.file, 'old': edit.old, 'new': edit.new, 'description': edit.description}
 
 
+def _environment_document(environment: ReferenceEnvironment) -> dict[str, object]:
+    return {'python': environment.python, 'packages': list(environment.packages), 'backfilled': environment.backfilled}
+
+
 def _reference_document(
-    name: str, project: Project, generated_from: str, scenarios: dict[str, ReferenceVerdicts]
+    name: str,
+    project: Project,
+    generated_from: str,
+    scenarios: dict[str, ReferenceVerdicts],
+    environment: ReferenceEnvironment,
 ) -> dict[str, object]:
     return {
         'schema': REFERENCE_SCHEMA,
@@ -598,6 +710,7 @@ def _reference_document(
         'configuration': 'sequential, no cache, no batch',
         'runs': REFERENCE_RUNS,
         'edit': _edit_document(project.edit),
+        'environment': _environment_document(environment),
         'scenarios': {
             scenario: {'verdicts': dict(sorted(ref.verdicts.items())), 'unstable': list(ref.unstable)}
             for scenario, ref in scenarios.items()
@@ -629,7 +742,10 @@ def _regenerate_project(name: str, project: Project, sha: str, generated_from: s
             name, 'edit_loop', _reference_runs(interpreter, work, project, checkout, edited=True)
         ),
     }
-    fresh = _reference_document(name, project, generated_from, scenarios)
+    environment = ReferenceEnvironment(
+        interpreter_version(interpreter), installed_packages(interpreter), backfilled=False
+    )
+    fresh = _reference_document(name, project, generated_from, scenarios, environment)
     if unreadable is not None:
         print(f'{name}: the old reference was unreadable, so no differences could be listed: {unreadable}')
     elif target.is_file():
@@ -645,6 +761,8 @@ def _regenerate_project(name: str, project: Project, sha: str, generated_from: s
         print(f'{name}: {len(differences)} per-gremlin differences from the checked-in reference')
         for line in differences:
             print(f'  {line}')
+        if differences:
+            print('\n'.join(_drift_lines(old.environment, environment.python, environment.packages)))
         if not args.force:
             print(f'refusing to overwrite {target} without --force', file=sys.stderr)
             return EXIT_FAILED
@@ -656,7 +774,9 @@ def _regenerate_project(name: str, project: Project, sha: str, generated_from: s
 def _regenerate_command(args: argparse.Namespace) -> int:
     sha = resolve_ref(args.ref)
     generated_from = describe_commit(sha)
-    for name, project in _selected(load_corpus(args.corpus), args.project).items():
+    for name, project in _selected(
+        load_corpus(args.corpus), args.project, include_holdout=args.include_holdout
+    ).items():
         with exclusive_use(name, project, sha, args.python):
             code = _regenerate_project(name, project, sha, generated_from, args)
         if code != 0:
@@ -673,6 +793,9 @@ def _parser() -> argparse.ArgumentParser:
             '--ref', default=default_ref, required=default_ref is None, help='git ref of pytest-gremlins'
         )
         command.add_argument('--project', action='append', help='only this project (repeatable)')
+        command.add_argument(
+            '--include-holdout', action='store_true', help='also work on held-out projects (left out by default)'
+        )
         command.add_argument('--python', default=DEFAULT_PYTHON, help='interpreter for the venvs (default %(default)s)')
         command.add_argument('--corpus', type=Path, default=CORPUS, help='the manifest of pinned projects')
         command.add_argument('--reference-dir', type=Path, default=REFERENCE_DIR, help='the reference verdict files')
