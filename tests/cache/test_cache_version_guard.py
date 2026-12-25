@@ -181,7 +181,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/pool_config.py': '92d388fc68203d1e6a15ef69ab96ade058d9c3c9f3fb8a86f444f57c8e0fd74a',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/run_scoring.py': 'cfd5ccc5c90cc9e79f86ddba0448bd0df3af2d22321be26b80e821751f388c0e',  # pragma: allowlist secret  # noqa: E501
+    'parallel/run_scoring.py': 'cefc389285a9ad33c4dfdd73ba8ffe649bfe1f0f8a2552d123ebe748c110c96b',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/run_temp.py': '164bb86a87f620064766e750dd84f6265b1bfc47403aea486fca020eb55dd30f',  # pragma: allowlist secret  # noqa: E501
     # --
