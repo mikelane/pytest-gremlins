@@ -110,3 +110,25 @@ next build in alternating order. attrs gets no reuse because the scorer's edit i
 
 Reflection: reuse is worth more than 2x where it applies, so the idea stays. What blocks it is a 2% cost on every first
 run. Next: make recording close to free, or stop recording runs that can never be reused.
+
+## Experiment 5 (dc79c9d2, scored as e987ee5e): resolve each covered path once. FAILS THE COLD RULE, decision with Mike
+
+Code is on `spike-entry-reuse`; this branch stays at experiment 2. Both builds got the #1317 fix (base 490dc64f). Five
+rounds per project in alternating order. Medians, base then candidate:
+
+| Project | Cold (s) | Edit loop (s) | Re-tested in the edit loop |
+| --- | --- | --- | --- |
+| cachetools | 20.23, 20.11 (noise) | 14.75, 6.97 (2.1x) | 96 to 98 of 276 |
+| humanize | 21.03, 21.16 (0.6% slower) | 21.02, 7.50 (2.8x) | 50 of 492 |
+| attrs | 141.38, 143.57 (1.5% slower) | 139.35, 141.73 (1.7% slower) | 681 of 681 |
+
+Why it fails: attrs was slower than the base in all five rounds, cold and in the edit loop, so this is not noise.
+humanize was also slower cold in all five rounds, by 0.2 to 0.5 s. The cold rule was set before the run and stays as it
+is. Whether to trade about 1.5% on a first run for a 2 to 3 times faster edit loop is Mike's decision.
+
+Verdicts: PASS in all 30 runs. The humanize survived-to-error failures of experiments 3 and 4 did not come back in
+either build. That fits shared temporary folders (#1317) as their cause, but 10 edit loops cannot prove it.
+
+Reflection: alternating the order shows the attrs cost is real, not machine drift. Children pay most of it (17 to 28 ms
+each), so the next cut is there. attrs needs a different idea, because its edit is in a function every class enters:
+fork after import and collection (experiment 6).
