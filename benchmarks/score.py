@@ -221,7 +221,7 @@ def ensure_checkout(name: str, project: Project) -> Path:
     return checkout
 
 
-def install_environment(project: Project, base: Mapping[str, str]) -> dict[str, str]:
+def build_env_vars(project: Project, base: Mapping[str, str]) -> dict[str, str]:
     """Return ``base`` plus the version pin a project that takes its version from git needs to build.
 
     The work tree has no ``.git``, so setuptools-scm and hatch-vcs cannot read a version and the build fails. The
@@ -230,7 +230,7 @@ def install_environment(project: Project, base: Mapping[str, str]) -> dict[str, 
     return {**base, 'SETUPTOOLS_SCM_PRETEND_VERSION': project.tag.removeprefix('v')}
 
 
-def keep_generated_files(work: Path, checkout: Path) -> None:
+def copy_generated_files_to_checkout(work: Path, checkout: Path) -> None:
     """Copy files the install generated in ``work`` (a ``_version.py``, say) into ``checkout``.
 
     ``materialize`` replaces the work tree from the checkout before every run, which would delete them and break the
@@ -292,9 +292,9 @@ def ensure_environment(name: str, project: Project, gremlins_sha: str, python: s
     work = cache_root() / 'work' / tag
     interpreter = venv / 'bin' / 'python'
     checkout = ensure_checkout(name, project)
-    built_from = venv / '.checkout'
-    recorded = built_from.read_text(encoding='utf-8') if built_from.is_file() else None
-    if not (venv / '.ready').is_file() or recorded != checkout_token(checkout):
+    venv_token_file = venv / '.checkout'
+    venv_token = venv_token_file.read_text(encoding='utf-8') if venv_token_file.is_file() else None
+    if not (venv / '.ready').is_file() or venv_token != checkout_token(checkout):
         shutil.rmtree(venv, ignore_errors=True)
         materialize(checkout, work)
         _run([UV, 'venv', '--quiet', '--python', python, str(venv)])
@@ -312,12 +312,12 @@ def ensure_environment(name: str, project: Project, gremlins_sha: str, python: s
                 *project.requirements,
                 gremlins,
             ],
-            env=install_environment(project, os.environ),
+            env=build_env_vars(project, os.environ),
         )
-        keep_generated_files(work, checkout)
+        copy_generated_files_to_checkout(work, checkout)
         token = checkout_token(checkout)
         if token is not None:
-            built_from.write_text(token, encoding='utf-8')
+            venv_token_file.write_text(token, encoding='utf-8')
         (venv / '.ready').write_text(gremlins_sha, encoding='utf-8')
     return interpreter, work
 
@@ -530,7 +530,7 @@ def _print_scores(
 ) -> bool:
     ok = True
     for name, scored in score.projects.items():
-        failed = False
+        has_parity_problems = False
         for scenario in SCENARIOS:
             runs = scored[scenario]
             timing = summarize([run.seconds for run in runs])
@@ -544,9 +544,9 @@ def _print_scores(
             )
             for problem in sorted(problems):
                 print(f'  {problem}')
-            failed = failed or bool(problems)
+            has_parity_problems = has_parity_problems or bool(problems)
             ok = ok and not problems
-        if failed:
+        if has_parity_problems:
             print('\n'.join(_drift_lines(environments[name], score.python, score.corpus[name].packages)))
     return ok
 

@@ -1137,14 +1137,14 @@ class DescribeBuildFromAPinnedTree:
     def it_pins_the_version_to_the_manifest_tag_without_its_v(self) -> None:
         project = dataclasses.replace(_project(), tag='v8.0.5')
 
-        environment = score.install_environment(project, {'HOME': '/h'})
+        environment = score.build_env_vars(project, {'HOME': '/h'})
 
         assert environment == {'HOME': '/h', 'SETUPTOOLS_SCM_PRETEND_VERSION': '8.0.5'}
 
     def it_keeps_a_tag_that_has_no_v_and_replaces_an_inherited_pin(self) -> None:
         project = dataclasses.replace(_project(), tag='25.3.0')
 
-        environment = score.install_environment(project, {'SETUPTOOLS_SCM_PRETEND_VERSION': '0.0.1'})
+        environment = score.build_env_vars(project, {'SETUPTOOLS_SCM_PRETEND_VERSION': '0.0.1'})
 
         assert environment['SETUPTOOLS_SCM_PRETEND_VERSION'] == '25.3.0'
 
@@ -1156,7 +1156,7 @@ class DescribeBuildFromAPinnedTree:
         (work / 'src' / 'a.py').write_text('pinned', encoding='utf-8')
         (work / 'src' / 'pkg' / '_version.py').write_text("version = '1'", encoding='utf-8')
 
-        score.keep_generated_files(work, checkout)
+        score.copy_generated_files_to_checkout(work, checkout)
 
         assert (checkout / 'src' / 'pkg' / '_version.py').read_text(encoding='utf-8') == "version = '1'"
 
@@ -1168,7 +1168,7 @@ class DescribeBuildFromAPinnedTree:
         (tmp_path / 'secret.txt').write_text('outside', encoding='utf-8')
         (work / 'link.txt').symlink_to(tmp_path / 'secret.txt')
 
-        score.keep_generated_files(work, checkout)
+        score.copy_generated_files_to_checkout(work, checkout)
 
         assert not (checkout / 'link.txt').exists()
 
@@ -1186,7 +1186,7 @@ class DescribeBuildFromAPinnedTree:
 
         monkeypatch.setattr(shutil, 'copy2', killed_halfway)
         with pytest.raises(KeyboardInterrupt):
-            score.keep_generated_files(work, checkout)
+            score.copy_generated_files_to_checkout(work, checkout)
 
         assert not (checkout / '_version.py').exists()
 
@@ -1197,7 +1197,7 @@ class DescribeBuildFromAPinnedTree:
         (checkout / 'a.py').write_text('pinned', encoding='utf-8')
         (work / 'a.py').write_text('edited', encoding='utf-8')
 
-        score.keep_generated_files(work, checkout)
+        score.copy_generated_files_to_checkout(work, checkout)
 
         assert (checkout / 'a.py').read_text(encoding='utf-8') == 'pinned'
 
@@ -1207,7 +1207,7 @@ class DescribeBuildFromAPinnedTree:
         (work / '__pycache__').mkdir(parents=True)
         (work / '__pycache__' / 'a.pyc').write_bytes(b'x')
 
-        score.keep_generated_files(work, checkout)
+        score.copy_generated_files_to_checkout(work, checkout)
 
         assert not (checkout / '__pycache__').exists()
 

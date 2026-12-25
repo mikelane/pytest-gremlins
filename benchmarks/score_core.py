@@ -219,7 +219,7 @@ class Comparison:
         return self.refusal is None and not self.problems
 
 
-PACKAGE_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
+_PACKAGE_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
 
 
 def _package_versions(packages: Sequence[str]) -> dict[str, str]:
@@ -229,7 +229,7 @@ def _package_versions(packages: Sequence[str]) -> dict[str, str]:
     """
     versions: dict[str, str] = {}
     for entry in packages:
-        named = PACKAGE_NAME.match(entry)
+        named = _PACKAGE_NAME.match(entry)
         name = named.group() if named else entry
         versions[name] = entry[len(name) :] or 'present'
     return versions
