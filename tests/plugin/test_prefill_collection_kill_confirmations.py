@@ -64,7 +64,7 @@ def _pending(count: int) -> list[tuple[GremlinResult, list[str]]]:
 
 
 def _session(tmp_path: Path, workers: int | None) -> GremlinSession:
-    return GremlinSession(enabled=True, instrumented_dir=tmp_path, parallel_workers=workers)
+    return GremlinSession(enabled=True, instrumented_dir=tmp_path, run_root=tmp_path, parallel_workers=workers)
 
 
 @pytest.fixture

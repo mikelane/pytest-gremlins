@@ -53,7 +53,12 @@ def _no_coverage_in_children(monkeypatch: pytest.MonkeyPatch) -> None:
 class DescribeFirstFailureAtEveryCallSite:
     def it_names_the_failing_test_in_the_sequential_path(self, tmp_path: Path, sample_gremlin: Gremlin) -> None:
         result = _test_gremlin(
-            sample_gremlin, RECORDS_A_SETUP_FAILURE_THEN_FAILS, tmp_path, instrumented_dir=None, timeout=30
+            sample_gremlin,
+            RECORDS_A_SETUP_FAILURE_THEN_FAILS,
+            tmp_path,
+            instrumented_dir=None,
+            timeout=30,
+            run_root=None,
         )
 
         assert (result.status, result.killing_test, result.failure_phase) == EXPECTED

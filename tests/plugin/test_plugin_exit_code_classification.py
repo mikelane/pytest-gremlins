@@ -57,7 +57,7 @@ class DescribeGremlinExitCodeClassification:
             'pytest_gremlins.process_tree.run_bounded', create_autospec(process_tree.run_bounded, side_effect=fake_run)
         )
 
-        result = _test_gremlin(sample_gremlin, ['pytest'], tmp_path, instrumented_dir=None, timeout=30)
+        result = _test_gremlin(sample_gremlin, ['pytest'], tmp_path, instrumented_dir=None, timeout=30, run_root=None)
 
         assert result.status == GremlinResultStatus.SURVIVED
 
@@ -76,7 +76,7 @@ class DescribeGremlinExitCodeClassification:
             'pytest_gremlins.process_tree.run_bounded', create_autospec(process_tree.run_bounded, side_effect=fake_run)
         )
 
-        result = _test_gremlin(sample_gremlin, ['pytest'], tmp_path, instrumented_dir=None, timeout=30)
+        result = _test_gremlin(sample_gremlin, ['pytest'], tmp_path, instrumented_dir=None, timeout=30, run_root=None)
 
         assert result.status == GremlinResultStatus.ZAPPED
 
@@ -100,7 +100,7 @@ class DescribeGremlinExitCodeClassification:
         # Swap the module's own `time` name, not the global `time.monotonic`: no other thread can draw from the clock.
         monkeypatch.setattr('pytest_gremlins.verdicts.time', SimpleNamespace(monotonic=lambda: next(clock)))
 
-        result = _test_gremlin(sample_gremlin, ['pytest'], tmp_path, instrumented_dir=None, timeout=30)
+        result = _test_gremlin(sample_gremlin, ['pytest'], tmp_path, instrumented_dir=None, timeout=30, run_root=None)
 
         assert result.execution_time_ms == 2500.0
 
@@ -129,6 +129,6 @@ class DescribeGremlinExitCodeClassification:
             'pytest_gremlins.process_tree.run_bounded', create_autospec(process_tree.run_bounded, side_effect=fake_run)
         )
 
-        result = _test_gremlin(sample_gremlin, ['pytest'], tmp_path, instrumented_dir=None, timeout=30)
+        result = _test_gremlin(sample_gremlin, ['pytest'], tmp_path, instrumented_dir=None, timeout=30, run_root=None)
 
         assert result.status == GremlinResultStatus.ERROR
