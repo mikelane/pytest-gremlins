@@ -34,6 +34,7 @@ from typing import (
 
 from pytest_gremlins import process_tree
 from pytest_gremlins.instrumentation.spawn_hook import export_spawn_hook
+from pytest_gremlins.parallel import fork_server
 from pytest_gremlins.parallel.lightweight import (
     build_lightweight_command,
     describe_timeout_output,
@@ -131,13 +132,19 @@ def _init_worker(report_queue: _StartReports) -> None:  # pragma: no cover
     _start_reports = report_queue
 
 
+def _report_start(gremlin_id: str) -> None:  # pragma: no cover
+    """Tell the parent this worker (re)started ``gremlin_id`` now; nothing to tell outside a pool worker."""
+    if _start_reports is not None:
+        _start_reports.put((gremlin_id, os.getpid(), time.monotonic()))
+
+
 def _report_start_then_run(  # pragma: no cover
     target: Callable[[str, list[str], str, dict[str, str], int], WorkerResult],
     arguments: tuple[str, list[str], str, dict[str, str], int],
 ) -> WorkerResult:
     """Tell the parent this gremlin started here, then run it; the parent times it from that report."""
     assert _start_reports is not None  # noqa: S101  # set by _init_worker in every pool worker
-    _start_reports.put((arguments[0], os.getpid(), time.monotonic()))
+    _report_start(arguments[0])
     return target(*arguments)
 
 
@@ -175,7 +182,16 @@ def _run_gremlin_test(  # pragma: no cover
     effective_command = lightweight_cmd if lightweight_cmd is not None else test_command
 
     try:
-        scored = run_and_score(effective_command, cwd=rootdir, env=env, timeout=timeout)
+        try:
+            scored = run_and_score(
+                effective_command, cwd=rootdir, env=env, timeout=timeout, runner=fork_server.run_bounded
+            )
+        except fork_server.ForkUnavailableError as unavailable:
+            # A fresh run_and_score: a fresh first-failure file, so nothing a forked attempt recorded is read. Its
+            # time limit starts now, so after a forked attempt the parent's deadline for this gremlin restarts too.
+            if unavailable.attempted:
+                _report_start(gremlin_id)
+            scored = run_and_score(effective_command, cwd=rootdir, env=env, timeout=timeout)
         return worker_result_of(gremlin_id, scored, (time.monotonic() - start_time) * 1000)
     except subprocess.TimeoutExpired as expired:
         execution_time_ms = (time.monotonic() - start_time) * 1000
@@ -503,7 +519,8 @@ class WorkerPool:
         while not self._reports.empty():
             gremlin_id, pid, started_at = self._reports.get()
             job = self._jobs.get(gremlin_id)
-            if job is not None and job.pid is None:
+            # The same worker reports again when it runs the gremlin afresh after a discarded forked attempt.
+            if job is not None and job.pid in (None, pid):
                 job.pid, job.started_at = pid, started_at
 
     def _forget_settled_jobs(self) -> None:

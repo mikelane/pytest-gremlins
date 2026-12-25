@@ -173,11 +173,13 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/first_failure.py': '7e55914f6a10b38580e20f39fed90e6e7e9b2194698b9ffcdea7bb3ae16cd40b',  # pragma: allowlist secret  # noqa: E501
     # --
+    'parallel/fork_server.py': 'a736b56980872cb9541daa4d249097a6b18a47af0cbde1b16ed17baba82dd036',  # pragma: allowlist secret  # noqa: E501
+    # --
     'parallel/lightweight.py': 'd4c76204ffa9f76219507c268b2adbefb069249327bd3307e53587d31ed1815a',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/persistent_pool.py': '594190f387f779ea58190762843d34f652dec24448b1b2fdb82e1805a5c909c6',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/pool.py': '391deedfac5f4343d274134c41a280f4ea93930cd706d8930ed0ceaf5e68d8f5',  # pragma: allowlist secret
+    'parallel/pool.py': '74c0fa5e99e977a6aac7d3d2681799094f0488e021e1419edadc54a241ac47c6',  # pragma: allowlist secret
     # --
     'parallel/pool_config.py': '92d388fc68203d1e6a15ef69ab96ade058d9c3c9f3fb8a86f444f57c8e0fd74a',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -189,7 +191,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': '2b2cd914a19b87efcd51d0529b6e5aed95185dc8e1d441b2887f059827081dc4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': '6b50da355f0f97a8aad1467dc98e372b2fd1c8fa8dea69081a01fed1ca421a08',  # pragma: allowlist secret
+    'plugin.py': '4ae860e58f8cd3dd9fd32bc698051e3a2f1110df7e0370af165babf2632247e6',  # pragma: allowlist secret
     # --
     'process_tree.py': '3c8f86a3b841d58ba8af0ab5cd12c8b2cdfaf23b6e0f45a0a4f3c8ea8b72ee27',  # pragma: allowlist secret
     # --
