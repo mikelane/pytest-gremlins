@@ -1,9 +1,15 @@
 """Killer first (#1109 spike, experiment 7): on an edited run, try a gremlin's last killing test alone first.
 
-This module holds the child side. A gremlin child whose environment names a test in :data:`RUN_ONLY_ENV_VAR`
-collects exactly what today's child collects, then runs only that test and deselects the rest. The first-failure
-recorder registers it, so gremlin commands are unchanged. It imports only the standard library and pytest, because
-it is loaded into gremlin subprocesses.
+This module holds the child side, registered by the first-failure recorder, so gremlin commands are unchanged. It
+imports only the standard library and pytest, because it is loaded into gremlin subprocesses.
+
+- :class:`RunOnly`: a gremlin child whose environment names a test in :data:`RUN_ONLY_ENV_VAR` collects exactly what
+  today's child collects, then runs only that test and deselects the rest.
+- :class:`~pytest_gremlins.parallel.killer_control_child.KillerControls`, imported only when asked for: an unmutated
+  child whose environment names a request file in :data:`CONTROLS_ENV_VAR`
+  collects once, then forks once per killing test; each fork runs only its test. The parent of the forks runs nothing
+  and writes one outcome per test: ``passed``, ``failed``, ``timeout``, ``missing`` (not collected) or ``unsafe``
+  (forking is not safe in this process). Only ``passed`` lets a gremlin try its killer first.
 """
 
 from __future__ import annotations
@@ -14,6 +20,12 @@ import pytest
 
 RUN_ONLY_ENV_VAR = 'PYTEST_GREMLINS_RUN_ONLY'
 """Environment variable naming the one collected node id a gremlin child runs; the rest is deselected."""
+
+CONTROLS_ENV_VAR = 'PYTEST_GREMLINS_KILLER_CONTROLS'
+"""Environment variable naming the JSON request of an unmutated killer-control child."""
+
+ControlOutcome = Literal['passed', 'failed', 'timeout', 'missing', 'unsafe']
+"""What a killing test did alone on unmutated code; only ``passed`` lets its gremlins try it first."""
 
 KillerFirstOutcome = Literal['zapped', 'fell_back']
 """How a killer-first gremlin was scored: by its killer run alone, or by today's run after that."""

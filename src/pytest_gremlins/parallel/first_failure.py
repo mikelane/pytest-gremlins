@@ -21,6 +21,7 @@ from typing import (
 import pytest
 
 from pytest_gremlins.parallel.killer_first import (
+    CONTROLS_ENV_VAR,
     RUN_ONLY_ENV_VAR,
     RunOnly,
 )
@@ -129,6 +130,11 @@ def pytest_configure(config: pytest.Config) -> None:
     run_only = os.environ.pop(RUN_ONLY_ENV_VAR, '')
     if run_only:
         config.pluginmanager.register(RunOnly(run_only), 'gremlin-killer-first')
+    controls_request = os.environ.pop(CONTROLS_ENV_VAR, '')
+    if controls_request:
+        from pytest_gremlins.parallel.killer_control_child import KillerControls  # noqa: PLC0415 - controls only
+
+        config.pluginmanager.register(KillerControls(Path(controls_request)), 'gremlin-killer-controls')
 
 
 def read_first_failure(record_file: Path) -> RecordedFailure | None:
