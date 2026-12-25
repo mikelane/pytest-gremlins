@@ -31,7 +31,6 @@ from pytest_gremlins.control_run import (
 from pytest_gremlins.instrumentation.spawn_hook import SOURCES_FILE_ENV_VAR as GREMLIN_SOURCES_ENV_VAR
 from pytest_gremlins.instrumentation.spawn_hook import export_spawn_hook
 from pytest_gremlins.instrumentation.switcher import ACTIVE_GREMLIN_ENV_VAR
-from pytest_gremlins.parallel.entry_recording import ENTRY_RECORDER_PLUGIN_MODULE
 from pytest_gremlins.parallel.exit_codes import COLLECTION_KILLING_TEST
 from pytest_gremlins.parallel.first_failure import (
     RECORDER_PLUGIN_MODULE,
@@ -420,8 +419,6 @@ def _build_test_command(
             '-q',
             '-p',
             RECORDER_PLUGIN_MODULE,
-            '-p',
-            ENTRY_RECORDER_PLUGIN_MODULE,
             '-o',
             f'addopts={gremlin_addopts}',
             *doctest_ini_overrides,
@@ -437,8 +434,6 @@ def _build_test_command(
             '-q',
             '-p',
             RECORDER_PLUGIN_MODULE,
-            '-p',
-            ENTRY_RECORDER_PLUGIN_MODULE,
             '-o',
             f'addopts={gremlin_addopts}',
             *doctest_ini_overrides,

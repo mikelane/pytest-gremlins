@@ -57,3 +57,32 @@ Verdict check, cachetools only: 13 edits written, 9 gave verdicts (the others br
 report). One miss: an edit made more tests reach a survivor its old run never connected to the edited function. Guard: also
 re-run a gremlin whose fresh pre-scan selection changed. With it, 0 misses in 9. Not checked: attrs edits, line shifts,
 `inspect.getsource`, files read as data, child processes. The build must cover these with tests or fall back.
+
+## Experiment 3 (ddd792b4): reuse verdicts whose run entered nothing that changed. NOT KEPT, code parked
+
+Code is on `spike-entry-reuse`; this branch is back at experiment 2. Medians of 5, 4068a777 then ddd792b4:
+
+| Project | Cold (s) | Edit loop (s) | Reused in the edit loop |
+| --- | --- | --- | --- |
+| cachetools | 20.0, 20.5 (noise) | 14.6, 12.2 (1.20x) | 178 to 180 of 276 |
+| humanize | 20.3, 22.6 (within its wide spread) | 20.3, 14.9 | 442 of 492 |
+| attrs | 140.2, 146.4 (slower) | 138.2, 149.2 (slower) | 0 of 681 |
+
+Why not kept: attrs is slower cold and in the edit loop beyond noise, which breaks the cold constraint.
+
+Verdicts: 16 edits replayed on cachetools and attrs, 0 differences by gremlin id. The scorer reported a parity FAIL on
+humanize. Two of its three changes (`number.py:338`) are a scorer bug: it numbers identical gremlins in report order, and
+the plugin lists cached results before fresh ones. A separate run compared by gremlin id had 442 reused, 492 of 492 equal.
+The third (`number.py:203`, survived to error, 1 repeat of 5) is a flake; experiment 2's build had one too
+(`time.py:263`, zapped to error, 1 of 5). Cause unknown, so it may come from experiments 1 or 2, or from main.
+
+Open problem: humanize reuse depends on the setup. The scorer's work tree under `~/.cache` counts Homebrew's standard
+library and the test files as covered and reuses 442. A clone under `/private/tmp` covers only `src/humanize`, gets a
+new key after the edit, and reuses 0, on Python 3.13 and 3.14, with and without `.git`. So the 14.9 s may not hold for
+real users.
+
+Limits seen earlier: an edit that adds or removes a line reuses nothing (0 of 275), and the scorer's edits hide that.
+
+Reflection: the idea works where records survive, but recording costs every run and attrs gets nothing back. Next try:
+find the setup dependence, make recording cheap enough for the cold rule, then stop test-file reads (Hypothesis reading
+test source) from dropping records.

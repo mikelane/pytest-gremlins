@@ -45,10 +45,10 @@
     "commit": "4068a777",
     "improvement_pct": 33.9
   },
-  "iteration": 2,
+  "iteration": 3,
   "budget": 20,
   "phase": "bold",
-  "plateau_counter": 0,
+  "plateau_counter": 1,
   "experiments": [
     {
       "id": 1,
@@ -94,6 +94,44 @@
         "tests/integration/test_duration_hint_order.py"
       ],
       "notes": "Edit loop only; a cold run has no durations. Now bounded by 3.6 s of pre-scan and setup plus one 10.3 s gremlin."
+    },
+    {
+      "id": 3,
+      "hypothesis": "Reuse a cached verdict after an edit when nothing its recorded run entered changed (rule A+)",
+      "category": "caching",
+      "is_fork_point": false,
+      "result": "constraint-violation",
+      "metric_before": 14.6,
+      "metric_after": 12.2,
+      "constraint_values": {
+        "parity": "PASS by gremlin id; the scorer's humanize FAIL is a labelling bug plus one error flake",
+        "cold_median_s": 20.5,
+        "attrs_cold_s": [
+          140.2,
+          146.4
+        ],
+        "attrs_edit_loop_s": [
+          138.2,
+          149.2
+        ],
+        "humanize_cold_s": [
+          20.3,
+          22.6
+        ],
+        "humanize_edit_loop_s": [
+          20.3,
+          14.9
+        ]
+      },
+      "improvement_pct": 16.4,
+      "commit": null,
+      "parked": "spike-entry-reuse at ddd792b4",
+      "files_changed": [
+        "src/pytest_gremlins/cache/entry_reuse.py",
+        "src/pytest_gremlins/parallel/entry_recording.py",
+        "src/pytest_gremlins/plugin.py"
+      ],
+      "notes": "attrs cold 4% and edit loop 8% slower beyond noise, 0 of 681 reused there. humanize reuse depends on where the work tree lives: 442 of 492 under ~/.cache, 0 of 492 under /private/tmp. Unexplained."
     }
   ],
   "fork_points": [

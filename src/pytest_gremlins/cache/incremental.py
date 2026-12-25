@@ -238,11 +238,6 @@ def _with_timeout(result: CachedGremlinResult, mutant_timeout: int | None) -> Ca
     return cast('CachedGremlinResult', stored)
 
 
-def stamped_row(result: CachedGremlinResult, mutant_timeout: int | None) -> CachedGremlinResult:
-    """Return ``result`` as the cache stores it: with the timeout it was reached under, for the reuse rule."""
-    return _with_timeout(result, mutant_timeout)
-
-
 def _reusable_result(stored: CachedGremlinResult | None, mutant_timeout: int | None) -> CachedGremlinResult | None:
     """Return the stored verdict without bookkeeping if it still holds at ``mutant_timeout``, else None."""
     if stored is None:
@@ -431,69 +426,6 @@ class IncrementalCache:
             f'{self._operators_key_part}:v={self._versions_hash}{pytester_part}{xdist_part}'
             f'{config_file_part}{suffix_part}:{RUNNER_FIDELITY_VERSION}'
         )
-
-    def entry_key(
-        self,
-        identity: str,
-        test_hashes: dict[str, str],
-        optimize_level: int = 0,
-        *,
-        rerun_budget: RerunBudget = NO_RERUNS,
-        rerun_settings: str = '',
-        key_suffix: str = '',
-    ) -> str:
-        """Return the key an entry-reuse record is stored under: today's key without its project-source part.
-
-        ``identity`` stands in for the gremlin id, which an edit renumbers, and ``test_hashes`` must leave out the
-        project sources the record checks itself. Every other part, the versions and runner fidelity included, is
-        the result key's own.
-        """
-        identity_digest = self._hasher.hash_string(identity)
-        return self._build_cache_key(
-            f'entry:{identity_digest}',
-            'entry',
-            test_hashes,
-            optimize_level,
-            rerun_budget=rerun_budget,
-            rerun_settings=rerun_settings,
-            key_suffix=key_suffix,
-        )
-
-    def store_reused_result(
-        self,
-        gremlin_id: str,
-        source_hash: str,
-        test_hashes: dict[str, str],
-        result: CachedGremlinResult,
-        mutant_timeout: int | None = None,
-        *,
-        optimize_level: int = 0,
-        rerun_budget: RerunBudget = NO_RERUNS,
-        rerun_settings: str = '',
-        key_suffix: str = '',
-    ) -> CachedGremlinResult | None:
-        """Take a verdict entry reuse found as this lookup's hit, store it under today's key, and return it.
-
-        The verdict is reused under the same timeout rule as a stored row; ``None`` means the rule rejects it and the
-        lookup stays a miss. The stored row lets the next run of the same code hit without the record.
-        """
-        reusable = _reusable_result(result, mutant_timeout)
-        if reusable is None:
-            return None
-        self._misses -= 1
-        self._hits += 1
-        self.cache_result_deferred(
-            gremlin_id,
-            source_hash,
-            test_hashes,
-            reusable,
-            mutant_timeout,
-            optimize_level=optimize_level,
-            rerun_budget=rerun_budget,
-            rerun_settings=rerun_settings,
-            key_suffix=key_suffix,
-        )
-        return reusable
 
     def get_cached_result(
         self,
