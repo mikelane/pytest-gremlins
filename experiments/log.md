@@ -86,3 +86,27 @@ Limits seen earlier: an edit that adds or removes a line reuses nothing (0 of 27
 Reflection: the idea works where records survive, but recording costs every run and attrs gets nothing back. Next try:
 find the setup dependence, make recording cheap enough for the cold rule, then stop test-file reads (Hypothesis reading
 test source) from dropping records.
+
+## Experiment 4 (f14e7438): rule A+ with cheaper recording. NOT KEPT, code parked
+
+Code is on `spike-entry-reuse`; this branch stays at experiment 2. Medians of 5, 4068a777 then f14e7438:
+
+| Project | Cold (s) | Edit loop (s) | Re-tested in the edit loop |
+| --- | --- | --- | --- |
+| cachetools | 20.01, 19.78 (noise) | 14.64, 6.98 (2.1x) | 93 to 99 of 275 |
+| humanize | 20.78, 21.30 (2.5% slower) | 20.76, 7.63 (2.7x) | 50 of 492 |
+| attrs | 140.56, 142.72 (1.5% slower) | 138.55, 141.44 (2.1% slower) | 681 of 681 |
+
+Why not kept: on attrs and humanize every cold run was slower than every cold run of the current best, so the cold rule
+fails. The gap matches the recorder's own measured cost of about 2%. The rule was set before the run and stays as it is.
+
+Verdicts: cachetools and attrs PASS. humanize FAILS in both builds, one gremlin going from survived to error in 1 of 5
+edit loops: `number.py:203` on 4068a777 (which reuses nothing) and `time.py:17` on f14e7438. The current best has the same
+kind of failure, so reuse is not needed to cause it. Suspected cause: runs sharing a temporary folder (#1317). Not proven.
+Test that by putting the #1317 fix under both builds before the next scoring.
+
+Limits: the builds ran in blocks, not interleaved, so slow drift of the machine could explain part of a 2% gap. Score the
+next build in alternating order. attrs gets no reuse because the scorer's edit is in a function every attrs class enters.
+
+Reflection: reuse is worth more than 2x where it applies, so the idea stays. What blocks it is a 2% cost on every first
+run. Next: make recording close to free, or stop recording runs that can never be reused.
