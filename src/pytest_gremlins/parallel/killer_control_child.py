@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 from typing import TYPE_CHECKING
+import warnings
 
 import pytest
 
@@ -27,6 +28,7 @@ FORK_UNSAFE_MODULES = frozenset({'_scproxy', 'objc', 'Foundation', 'AppKit', '_t
 """Modules whose state does not survive a fork on macOS; with any of them imported, no control forks."""
 
 _POLL_SECONDS = 0.005
+_RERUNFAILURES_MODULE = 'pytest_rerunfailures'
 _PASSED_PHASES = {'setup': 'passed', 'call': 'passed', 'teardown': 'passed'}
 
 
@@ -37,9 +39,19 @@ def fork_unsafe_reason() -> str | None:
     imported = sorted(FORK_UNSAFE_MODULES.intersection(sys.modules))
     if imported:
         return f'imported {", ".join(imported)}'
-    if threading.active_count() != 1:
-        return 'more than one thread'
+    others = [thread for thread in threading.enumerate() if thread is not threading.current_thread()]
+    if any(not _is_idle_server_thread(thread) for thread in others):
+        return 'another thread runs'
     return None
+
+
+def _is_idle_server_thread(thread: threading.Thread) -> bool:
+    """Whether ``thread`` is pytest-rerunfailures' socket server.
+
+    Without the xdist workers it serves, it only waits in ``accept``, so a fork cannot catch it holding a lock.
+    """
+    target = getattr(thread, '_target', None)
+    return thread.daemon and str(getattr(target, '__module__', '')) == _RERUNFAILURES_MODULE
 
 
 class _PhaseRecorder:
@@ -83,7 +95,10 @@ class KillerControls:
                     outcomes[killer] = 'unsafe'
                     continue
                 report_file = Path(report_dir) / f'{index}.json'
-                pid = os.fork()
+                with warnings.catch_warnings():
+                    # Python 3.12+ warns on a fork with other threads; a project's error filter must not raise it here.
+                    warnings.simplefilter('ignore', DeprecationWarning)
+                    pid = os.fork()
                 if pid == 0:
                     self._become_fork(config, items, item, report_file)
                     return

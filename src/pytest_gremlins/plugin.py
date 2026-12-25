@@ -12,6 +12,8 @@ import base64
 import collections.abc
 from concurrent.futures import (
     FIRST_COMPLETED,
+    ThreadPoolExecutor,
+    as_completed,
     wait,
 )
 import contextlib
@@ -41,6 +43,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import tokenize
 from typing import (
     TYPE_CHECKING,
@@ -141,6 +144,8 @@ from pytest_gremlins.operators.registry import GremlinOperatorWarning
 from pytest_gremlins.parallel import (
     duration_hints,
     fork_server,
+    killer_first_plan,
+    killer_hints,
 )
 from pytest_gremlins.parallel.aggregator import ResultAggregator
 from pytest_gremlins.parallel.batch_executor import (
@@ -148,6 +153,8 @@ from pytest_gremlins.parallel.batch_executor import (
     CommandGroup,
 )
 from pytest_gremlins.parallel.exit_codes import GREMLIN_COLLECTION_FAILED_EXIT_CODE
+from pytest_gremlins.parallel.killer_controls import run_killer_controls
+from pytest_gremlins.parallel.killer_first import RUN_ONLY_ENV_VAR
 from pytest_gremlins.parallel.lightweight import (
     LIGHTWEIGHT_CANNOT_VERIFY_EXIT_CODE,
 )
@@ -218,6 +225,7 @@ from pytest_gremlins.verdicts import (
     _result_from_cached_row,
     _result_from_worker,
     _test_gremlin,
+    _unmutated_command_and_env,
     pooled_verdict_is_final,
 )
 from pytest_gremlins.xdist_options import (
@@ -229,6 +237,7 @@ if TYPE_CHECKING:
     from collections.abc import (
         Callable,
         Iterable,
+        Iterator,
         Mapping,
         Sequence,
     )
@@ -242,6 +251,7 @@ if TYPE_CHECKING:
     from pytest_gremlins.instrumentation.gremlin import Gremlin
     from pytest_gremlins.operators import GremlinOperator
     from pytest_gremlins.operators.registry import OperatorRegistry
+    from pytest_gremlins.parallel.killer_first import ControlOutcome
     from pytest_gremlins.parallel.pool import WorkerResult
 
 
@@ -5694,8 +5704,6 @@ def _run_parallel_mutation_testing(  # pragma: no cover
     aggregator = ResultAggregator(total_gremlins=len(uncached_gremlins))
 
     # Prepare instrumented dir path for env var
-    instrumented_dir_str = str(gremlin_session.instrumented_dir) if gremlin_session.instrumented_dir else None
-
     # Map gremlin_id -> Gremlin for result reconstruction
     gremlin_by_id = {g.gremlin_id: g for g in uncached_gremlins}
 
@@ -5707,36 +5715,23 @@ def _run_parallel_mutation_testing(  # pragma: no cover
     # Gremlins scored ERROR because their worker could not be launched or crashed (#981): their tests never
     # ran, so the verdict is neither confirmed nor cached, and the next run tests them again.
     not_run_ids: set[str] = set()
+    killer_first = _KillerFirst.for_session(gremlins, gremlin_session, rootdir)
+    node_ids_by_gremlin = {
+        gremlin.gremlin_id: _node_ids_for_tests(gremlin_tests[gremlin.gremlin_id], gremlin_session)
+        for gremlin in uncached_gremlins
+    }
+    candidates = killer_first.candidates(node_ids_by_gremlin)
     with WorkerPool(
         max_workers=gremlin_session.parallel_workers,
         timeout=gremlin_session.mutant_timeout,
     ) as pool:
-        # Submit all gremlins
-        futures = {}
-        for gremlin in hints.submission_order(uncached_gremlins):
-            selected_tests = gremlin_tests[gremlin.gremlin_id]
-
-            try:
-                test_command = _build_filtered_test_command(
-                    base_test_command,
-                    selected_tests,
-                    gremlin_session,
-                )
-            except OSError as write_error:
-                logger.warning('Cannot launch gremlin %s: %s', gremlin.gremlin_id, write_error)
-                aggregator.add_error(gremlin.gremlin_id, OSError(_node_ids_write_failure_output(write_error)))
-                not_run_ids.add(gremlin.gremlin_id)
-                continue
-            test_commands[gremlin.gremlin_id] = test_command
-
-            future = pool.submit(
-                gremlin_id=gremlin.gremlin_id,
-                test_command=test_command,
-                rootdir=str(rootdir),
-                instrumented_dir=instrumented_dir_str,
-                env_vars=run_root_env(required_run_root(gremlin_session.run_root)),
-            )
-            futures[future] = gremlin.gremlin_id
+        submission = _PooledSubmission(
+            pool, base_test_command, gremlin_tests, gremlin_session, rootdir, aggregator, test_commands, not_run_ids
+        )
+        approved = submission.submit_all(
+            hints.submission_order(uncached_gremlins), candidates, node_ids_by_gremlin, killer_first
+        )
+        futures = submission.futures
 
         early_cached_ids = _collect_pooled_results(
             futures,
@@ -5763,10 +5758,13 @@ def _run_parallel_mutation_testing(  # pragma: no cover
             continue
         unconfirmed.append(gremlin_result)
 
-    results.extend(
-        _confirm_and_cache_pooled_results(unconfirmed, test_commands, gremlin_session, rootdir, early_cached_ids)
+    confirmed = _confirm_and_cache_pooled_results(
+        unconfirmed, test_commands, gremlin_session, rootdir, early_cached_ids
     )
+    results.extend(confirmed)
     hints.record(unconfirmed)
+    killer_first.record(confirmed)
+    killer_first.report(candidates, approved, aggregator.get_results())
 
     return results
 
@@ -5802,6 +5800,170 @@ class _DurationHints:
             if result.execution_time_ms is not None
         }
         duration_hints.save_hints(self.path, self.previous, self.identities, seconds)
+
+
+@dataclass
+class _PooledSubmission:
+    """Submits the uncached gremlins of a pooled run, each with today's command, keeping their futures."""
+
+    pool: WorkerPool
+    base_test_command: list[str]
+    gremlin_tests: Mapping[str, list[str]]
+    gremlin_session: GremlinSession
+    rootdir: Path
+    aggregator: ResultAggregator
+    test_commands: dict[str, list[str]]
+    not_run_ids: set[str]
+    futures: dict[Future[WorkerResult], str] = field(default_factory=dict)
+
+    def submit_all(
+        self,
+        ordered: Sequence[Gremlin],
+        candidates: Mapping[str, str],
+        node_ids_by_gremlin: Mapping[str, Sequence[str]],
+        killer_first: _KillerFirst,
+    ) -> dict[str, str]:
+        """Submit every gremlin; return the candidates whose control passed, which try their killer first.
+
+        Gremlins that are not candidates go first. The controls run meanwhile, and each selection's candidates are
+        submitted once its control ends.
+        """
+        for gremlin in ordered:
+            if gremlin.gremlin_id not in candidates:
+                self.submit(gremlin, None)
+        approved: dict[str, str] = {}
+        for selection, outcomes in killer_first.run_controls(
+            candidates, node_ids_by_gremlin, self.gremlin_session, self.rootdir
+        ):
+            in_selection = [
+                gremlin
+                for gremlin in ordered
+                if gremlin.gremlin_id in candidates and tuple(node_ids_by_gremlin[gremlin.gremlin_id]) == selection
+            ]
+            group_approved = killer_first_plan.approved_killers(
+                {gremlin.gremlin_id: candidates[gremlin.gremlin_id] for gremlin in in_selection},
+                node_ids_by_gremlin,
+                {selection: outcomes},
+            )
+            approved.update(group_approved)
+            for gremlin in in_selection:
+                self.submit(gremlin, group_approved.get(gremlin.gremlin_id))
+        return approved
+
+    def submit(self, gremlin: Gremlin, killer: str | None) -> None:
+        """Submit one gremlin with today's command; a ``killer`` makes its worker try that test alone first."""
+        gremlin_id = gremlin.gremlin_id
+        try:
+            test_command = _build_filtered_test_command(
+                self.base_test_command, self.gremlin_tests[gremlin_id], self.gremlin_session
+            )
+        except OSError as write_error:
+            logger.warning('Cannot launch gremlin %s: %s', gremlin_id, write_error)
+            self.aggregator.add_error(gremlin_id, OSError(_node_ids_write_failure_output(write_error)))
+            self.not_run_ids.add(gremlin_id)
+            return
+        self.test_commands[gremlin_id] = test_command
+        env_vars = run_root_env(required_run_root(self.gremlin_session.run_root))
+        if killer is not None:
+            env_vars[RUN_ONLY_ENV_VAR] = killer
+        instrumented_dir = self.gremlin_session.instrumented_dir
+        future = self.pool.submit(
+            gremlin_id=gremlin_id,
+            test_command=test_command,
+            rootdir=str(self.rootdir),
+            instrumented_dir=str(instrumented_dir) if instrumented_dir else None,
+            env_vars=env_vars,
+        )
+        self.futures[future] = gremlin_id
+
+
+@dataclass
+class _KillerFirst:
+    """Killer first (#1109 spike, experiment 7) for one cached pooled run.
+
+    With the cache off or :data:`killer_first_plan.KILLER_FIRST_ENV_VAR` set to ``0``, ``path`` is ``None``: no
+    gremlin tries its killer first and nothing is written. Hints exist only after a cached run, so a cold run has no
+    candidates.
+    """
+
+    path: Path | None
+    identities: Mapping[str, str]
+    previous: Mapping[str, str]
+    control_children: int = 0
+    control_seconds: float = 0.0
+
+    @classmethod
+    def for_session(cls, gremlins: Sequence[Gremlin], gremlin_session: GremlinSession, rootdir: Path) -> _KillerFirst:
+        if not gremlin_session.cache_enabled or gremlin_session.cache is None:
+            return cls(None, {}, {})
+        if not killer_first_plan.killer_first_enabled(os.environ):
+            return cls(None, {}, {})
+        path = rootdir / '.gremlins_cache' / killer_hints.KILLER_HINTS_FILE_NAME
+        return cls(path, duration_hints.gremlin_identities(gremlins), killer_hints.load_killers(path))
+
+    def candidates(self, node_ids_by_gremlin: Mapping[str, Sequence[str]]) -> dict[str, str]:
+        if self.path is None:
+            return {}
+        return killer_first_plan.killer_first_candidates(node_ids_by_gremlin, self.identities, self.previous)
+
+    def run_controls(
+        self,
+        candidates: Mapping[str, str],
+        node_ids_by_gremlin: Mapping[str, Sequence[str]],
+        gremlin_session: GremlinSession,
+        rootdir: Path,
+    ) -> Iterator[tuple[killer_first_plan.Selection, dict[str, ControlOutcome]]]:
+        """Yield each selection's control outcomes as its unmutated child finishes."""
+        groups = killer_first_plan.control_groups(candidates, node_ids_by_gremlin)
+        if not groups:
+            return
+        command, env = _unmutated_command_and_env(gremlin_session, rootdir)
+        started = time.monotonic()
+        with ThreadPoolExecutor(max_workers=gremlin_session.parallel_workers or os.cpu_count() or 1) as executor:
+            pending = {
+                executor.submit(
+                    run_killer_controls,
+                    command,
+                    selection,
+                    killers,
+                    rootdir,
+                    env,
+                    timeout=gremlin_session.mutant_timeout,
+                    node_ids_dir=gremlin_session.instrumented_dir,
+                ): selection
+                for selection, killers in groups.items()
+            }
+            self.control_children = len(pending)
+            for future in as_completed(pending):
+                yield pending[future], future.result()
+        self.control_seconds = time.monotonic() - started
+
+    def record(self, ran: Sequence[GremlinResult]) -> None:
+        """Save each ran gremlin's killer when a named test zapped it; forget it otherwise."""
+        if self.path is None:
+            return
+        killers = {
+            result.gremlin.gremlin_id: killer_hints.named_killer(result.status.value, result.killing_test)
+            for result in ran
+        }
+        killer_hints.save_killers(self.path, self.previous, self.identities, killers)
+
+    def report(
+        self, candidates: Mapping[str, str], approved: Mapping[str, str], worker_results: Sequence[WorkerResult]
+    ) -> None:
+        if self.path is None:
+            return
+        outcomes = [result.killer_first for result in worker_results if result.gremlin_id in approved]
+        counters = killer_first_plan.KillerFirstCounters(
+            candidates=len(candidates),
+            controls_failed=len(candidates) - len(approved),
+            tried=len(approved),
+            zapped=outcomes.count('zapped'),
+            fell_back=outcomes.count('fell_back'),
+            control_children=self.control_children,
+            control_seconds=self.control_seconds,
+        )
+        _print_to_stdout(counters.summary())
 
 
 def _collect_one_result(

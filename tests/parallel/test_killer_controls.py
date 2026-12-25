@@ -51,6 +51,12 @@ def test_hangs():
     time.sleep(60)
 """
 
+THREAD_CONFTEST_LINES = """
+import threading
+
+threading.Thread(target=threading.Event().wait, name='other', daemon=True).start()
+"""
+
 UNSAFE_CONFTEST_LINES = """
 import sys
 import types
@@ -61,19 +67,7 @@ sys.modules['_scproxy'] = types.ModuleType('_scproxy')
 
 def _controls(pytester: pytest.Pytester, killers: list[str], *, timeout: int = 30) -> dict[str, str]:
     pytester.makepyfile(test_suite=SUITE)
-    # pytest-rerunfailures starts a server thread when xdist is installed, and a process with two threads never forks.
-    command = [
-        sys.executable,
-        '-m',
-        'pytest',
-        '-q',
-        '-p',
-        RECORDER_PLUGIN_MODULE,
-        '-p',
-        'no:randomly',
-        '-p',
-        'no:rerunfailures',
-    ]
+    command = [sys.executable, '-m', 'pytest', '-q', '-p', RECORDER_PLUGIN_MODULE, '-p', 'no:randomly']
     names = ['test_passes', 'test_fails', 'test_sets', 'test_needs_state', 'test_fails_once_set', 'test_setup_error']
     node_ids = [f'test_suite.py::{name}' for name in [*names, 'test_hangs']]
     outcomes = run_killer_controls(
@@ -129,3 +123,9 @@ class DescribeKillerControls:
         )
 
         assert outcomes == {'t.py::k': 'missing'}
+
+    def it_forks_nothing_while_another_thread_runs(self, pytester_with_markers: pytest.Pytester) -> None:
+        conftest = pytester_with_markers.path / 'conftest.py'
+        conftest.write_text(conftest.read_text(encoding='utf-8') + THREAD_CONFTEST_LINES, encoding='utf-8')
+
+        assert _controls(pytester_with_markers, ['test_passes']) == {'test_passes': 'unsafe'}

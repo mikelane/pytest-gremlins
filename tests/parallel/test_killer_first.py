@@ -18,6 +18,7 @@ from pytest_gremlins.parallel.entry_recording import (
     ENTRY_RECORDER_PLUGIN_MODULE,
 )
 from pytest_gremlins.parallel.first_failure import RECORDER_PLUGIN_MODULE
+from pytest_gremlins.parallel.killer_controls import run_killer_controls
 from pytest_gremlins.parallel.killer_first import RUN_ONLY_ENV_VAR
 from pytest_gremlins.parallel.pool import (
     WorkerPool,
@@ -237,6 +238,60 @@ class DescribeTheKillerFirstWorker:
         result = _run(pytester_with_markers, ['test_passes', 'test_fails'], None)
 
         assert _verdict(result) == (GremlinResultStatus.ZAPPED, 'test_suite.py::test_fails', 'call', None)
+
+
+MASKED_SUITE = """
+import os
+
+STATE = {'warm': False}
+
+
+def compute():
+    if os.environ.get('ACTIVE_GREMLIN', 'NONE') != 'NONE' and not STATE['warm']:
+        return 0
+    return 1
+
+
+def test_warms():
+    STATE['warm'] = True
+
+
+def test_k():
+    assert compute() == 1
+"""
+"""The gremlin breaks ``compute`` until ``test_warms`` runs: in today's order it survives, alone it is zapped."""
+
+
+@pytest.mark.medium
+class DescribeTheMaskedKiller:
+    """The one difference killer first can make, open for a decision (see :mod:`pytest_gremlins.parallel.killer_first`).
+
+    ``test_k`` passes alone on unmutated code, so its control passes. On the mutant it fails alone, but in today's
+    order ``test_warms`` runs first and hides the failure. Today says survived; killer first says zapped.
+    """
+
+    def it_zaps_a_gremlin_that_todays_order_lets_survive(
+        self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv('COVERAGE_PROCESS_START', raising=False)
+        pytester_with_markers.makepyfile(test_suite=MASKED_SUITE)
+        command = [sys.executable, '-m', 'pytest', '-x', '-q', '-p', RECORDER_PLUGIN_MODULE, '-p', 'no:randomly']
+        selection = ['test_suite.py::test_warms', 'test_suite.py::test_k']
+        rootdir = str(pytester_with_markers.path)
+
+        control = run_killer_controls(
+            command, selection, ['test_suite.py::test_k'], pytester_with_markers.path, {}, timeout=30, node_ids_dir=None
+        )
+        today = _run_gremlin_test('g001', [*command, *selection], rootdir, {}, 60)
+        killer_first = _run_gremlin_test(
+            'g001', [*command, *selection], rootdir, {RUN_ONLY_ENV_VAR: 'test_suite.py::test_k'}, 60
+        )
+
+        assert (control, today.status, _verdict(killer_first)) == (
+            {'test_suite.py::test_k': 'passed'},
+            GremlinResultStatus.SURVIVED,
+            (GremlinResultStatus.ZAPPED, 'test_suite.py::test_k', 'call', 'zapped'),
+        )
 
 
 @pytest.mark.medium
