@@ -178,9 +178,9 @@ operators run changes mutation results, so the old cache is invalid.
 ### Matrix builds: put the Python version in the outer key
 
 The inner cache keys every verdict on the interpreter and platform that produced it, so a job never reads another
-interpreter's verdicts. The outer key should say the same. If a matrix over Python versions shares one outer key, the
-jobs overwrite each other's `.gremlins_cache/` and each starts cold (correct, but slow). Add the version to the key
-and to the `restore-keys` prefix:
+interpreter's verdicts. The outer key should say the same. If a matrix over Python versions shares one outer key, only
+one job's `.gremlins_cache/` is kept under it, and the other jobs start cold (correct, but slow). Add the version to
+the key and to the `restore-keys` prefix:
 
 ```yaml
 # GitHub Actions: strategy.matrix.python-version is set on the job

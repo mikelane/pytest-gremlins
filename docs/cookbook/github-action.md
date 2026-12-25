@@ -176,8 +176,8 @@ With `cache: 'true'`, the action passes `--gremlin-cache` and caches the directo
 
 These are the rules in [CI/CD Integration](ci-integration.md#how-caching-works-in-ci), built in. Two limits matter for
 some layouts. The key has no `runner.os` prefix and no Python version, so a matrix over operating systems or Python
-versions shares one key. The jobs then overwrite each other's cache and start cold, which is correct but slow: the inner
-cache never reads verdicts another interpreter or platform wrote. The key also hashes `src/` and `tests/` at the
+versions shares one key. Only one job's cache is kept under it, so the others start cold, which is correct but slow: the
+inner cache never reads verdicts another interpreter or platform wrote. The key also hashes `src/` and `tests/` at the
 repository root only, so a monorepo with `packages/*/src` gets one key that never changes when a package changes. For
 either layout, set `cache: 'false'` and use the manual workflow in
 [CI/CD Integration](ci-integration.md#how-caching-works-in-ci), with the Python version in the key

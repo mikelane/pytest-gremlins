@@ -65,8 +65,7 @@ CACHE_LINE = re.compile(r'Cache: (\d+) hits, (\d+) misses')
 
 
 @pytest.fixture(autouse=True)
-def project(pytester: pytest.Pytester, utf8_child_output: None, monkeypatch: pytest.MonkeyPatch) -> Path:
-    del utf8_child_output
+def project(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv('COVERAGE_PROCESS_START', raising=False)
     pytester.makefile('.toml', pyproject=PYPROJECT)
     pytester.makepyfile(**{'src/ver': SOURCE, 'test_ver': TEST})
@@ -78,8 +77,7 @@ def _cache_counts(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, mi
     monkeypatch.setenv(PRETEND_MINOR_VARIABLE, minor)
     run = pytester.runpytest_subprocess('--gremlins', '--gremlin-cache', '-p', 'no:cacheprovider')
     match = CACHE_LINE.search(run.stdout.str())
-    if match is None:
-        pytest.fail(f'run printed no cache line (exit {run.ret}):\n{run.stdout.str()}\n{run.stderr.str()}')
+    assert match, f'run printed no cache line (exit {run.ret}):\n{run.stdout.str()}\n{run.stderr.str()}'
     return int(match.group(1)), int(match.group(2))
 
 
@@ -88,25 +86,24 @@ class DescribeTheCacheAcrossPythonVersions:
     def it_retests_every_gremlin_under_another_python(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _cache_counts(pytester, monkeypatch, '13')
+        gremlins = _cache_counts(pytester, monkeypatch, '13')[1]
 
-        hits, _misses = _cache_counts(pytester, monkeypatch, '14')
-
-        assert hits == 0
+        assert gremlins > 0
+        assert _cache_counts(pytester, monkeypatch, '14') == (0, gremlins)
 
     def it_reads_every_gremlin_from_the_cache_under_the_same_python(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _cache_counts(pytester, monkeypatch, '13')
+        gremlins = _cache_counts(pytester, monkeypatch, '13')[1]
 
-        _hits, misses = _cache_counts(pytester, monkeypatch, '13')
-
-        assert misses == 0
+        assert gremlins > 0
+        assert _cache_counts(pytester, monkeypatch, '13') == (gremlins, 0)
 
     def it_reads_every_gremlin_again_when_the_first_python_returns(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        first_run_misses = _cache_counts(pytester, monkeypatch, '13')[1]
+        gremlins = _cache_counts(pytester, monkeypatch, '13')[1]
         _cache_counts(pytester, monkeypatch, '14')
 
-        assert _cache_counts(pytester, monkeypatch, '13') == (first_run_misses, 0)
+        assert gremlins > 0
+        assert _cache_counts(pytester, monkeypatch, '13') == (gremlins, 0)

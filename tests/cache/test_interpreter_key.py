@@ -85,7 +85,10 @@ class DescribeInterpreterInFingerprint:
     def it_names_a_free_threaded_build_differently(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _run_as(monkeypatch, dataclasses.replace(PYTHON_313, free_threaded=True))
 
-        assert 'freethreaded' in installed_versions_fingerprint()
+        assert (
+            installed_versions_fingerprint().split('|')[1]
+            == 'interpreter=cpython-3.13.1-final.0-freethreaded-darwin-arm64'
+        )
 
     @pytest.mark.parametrize('part', list(DIFFERENCES), ids=list(DIFFERENCES))
     def it_changes_the_fingerprint_when_one_part_of_the_identity_differs(
@@ -152,10 +155,16 @@ class DescribeInterpreterInCacheKey:
     def it_keeps_the_other_interpreters_rows_when_pruning_stale_sources(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        self._write(tmp_path, monkeypatch, PYTHON_313, ZAPPED)
+        _run_as(monkeypatch, PYTHON_313)
+        with IncrementalCache(tmp_path / '.gremlins_cache') as cache:
+            cache.cache_result('mod_ab12_g001', 'src', TEST_HASHES, ZAPPED)
         _run_as(monkeypatch, OTHER)
         with IncrementalCache(tmp_path / '.gremlins_cache') as cache:
-            cache.cache_result('mod_ab12_g001', 'src', TEST_HASHES, SURVIVED)
+            cache.cache_result('mod_ab12_g001', 'stale_src', TEST_HASHES, SURVIVED)
             cache.prune_stale_sources({'mod_ab12': {'src'}})
+        _run_as(monkeypatch, PYTHON_313)
+        with IncrementalCache(tmp_path / '.gremlins_cache') as cache:
+            kept = cache.get_cached_result('mod_ab12_g001', 'src', TEST_HASHES)
+            rows_left = cache.get_stats()['total_entries']
 
-        assert self._read(tmp_path, monkeypatch, PYTHON_313) == ZAPPED
+        assert (kept, rows_left) == (ZAPPED, 1)
