@@ -284,6 +284,7 @@ class _Job:
     caller_future: Future[WorkerResult]
     pid: int | None = None
     started_at: float | None = None
+    restarted: bool = False
 
     def settle(self, outcome: WorkerResult | BaseException) -> bool:
         """Resolve the future the caller holds, once; return whether this call did it (a later attempt is ignored)."""
@@ -499,6 +500,7 @@ class WorkerPool:
         assert self._executor is not None  # noqa: S101
         job.pid = None
         job.started_at = None
+        job.restarted = False
         executor_future = self._executor.submit(_report_start_then_run, self._worker_target, job.arguments)
         executor_future.add_done_callback(partial(self._relay_to_caller_future, job, self._generation))
 
@@ -519,9 +521,14 @@ class WorkerPool:
         while not self._reports.empty():
             gremlin_id, pid, started_at = self._reports.get()
             job = self._jobs.get(gremlin_id)
-            # The same worker reports again when it runs the gremlin afresh after a discarded forked attempt.
-            if job is not None and job.pid in (None, pid):
+            if job is None:
+                continue
+            if job.pid is None:
                 job.pid, job.started_at = pid, started_at
+            elif job.pid == pid and not job.restarted:
+                # The worker runs the gremlin afresh after a discarded forked attempt, with a full time limit. Only
+                # once, so a gremlin cannot keep extending its own deadline.
+                job.started_at, job.restarted = started_at, True
 
     def _forget_settled_jobs(self) -> None:
         """Drop jobs whose future is settled, so each call scans only the gremlins still in flight."""

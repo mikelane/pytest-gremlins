@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import ast
+from concurrent.futures import (
+    Future,
+    wait,
+)
 import json
 import logging
 import os
@@ -22,7 +26,11 @@ from pytest_gremlins import (
 )
 from pytest_gremlins.instrumentation.spawn_hook import export_spawn_hook
 from pytest_gremlins.parallel import fork_server
-from pytest_gremlins.parallel.pool import _run_gremlin_test
+from pytest_gremlins.parallel.pool import (
+    WorkerPool,
+    WorkerResult,
+    _run_gremlin_test,
+)
 from tests.process_helpers import (
     is_gone,
     wait_for_pid,
@@ -410,3 +418,49 @@ class DescribeAPooledGremlinRun:
 
         assert fork_server._template is not None
         assert json.loads(probe_file.read_text())['ppid'] == fork_server._template.process.pid
+
+
+LATE_CRASH_TIMEOUT_SECONDS = 6
+LATE_CRASH_SLEEP_SECONDS = 4
+
+
+def _serviced_result(pool: WorkerPool, future: Future[WorkerResult]) -> WorkerResult:
+    """Run the pool's watchdog, as the plugin does, until the gremlin's result arrives."""
+    while not wait([future], timeout=0.1).done:
+        pool.service()
+    return future.result()
+
+
+class DescribeAPooledGremlinThatCrashesLate:
+    def it_gets_a_full_time_limit_for_its_fresh_rerun(self, tmp_path: Path) -> None:
+        # The forked attempt crashes after most of its limit, and the fresh rerun needs most of its own. Timed from the
+        # first start, the pair overruns timeout + grace and the pool would score a TIMEOUT.
+        bootstrap, env = _bootstrap(tmp_path)
+        crashed_once = tmp_path / 'crashed-once'
+        project = _project(
+            tmp_path,
+            'import os, signal, time\n\n'
+            'def test_fails():\n'
+            f'    time.sleep({LATE_CRASH_SLEEP_SECONDS})\n'
+            f'    if not os.path.exists({str(crashed_once)!r}):\n'
+            f'        open({str(crashed_once)!r}, "w").close()\n'
+            '        os.kill(os.getpid(), signal.SIGSEGV)\n'
+            '    assert False\n',
+        )
+        pool = WorkerPool(max_workers=1, timeout=LATE_CRASH_TIMEOUT_SECONDS, grace_seconds=1)
+
+        with pool:
+            future = pool.submit(
+                gremlin_id='g1',
+                test_command=_command(bootstrap, project),
+                rootdir=str(project),
+                instrumented_dir=None,
+                env_vars={'PYTEST_GREMLINS_SOURCES_FILE': env['PYTEST_GREMLINS_SOURCES_FILE']},
+            )
+            result = _serviced_result(pool, future)
+
+        assert (result.status.value, result.killing_test, crashed_once.exists()) == (
+            'zapped',
+            'check_it.py::test_fails',
+            True,
+        )
