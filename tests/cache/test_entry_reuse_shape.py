@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from pytest_gremlins.cache.entry_reuse import (
+    OUTSIDE,
     function_of_code,
     shape_of,
 )
@@ -24,6 +25,9 @@ def outer(x):
     def inner(y):
         return y * 2
 
+    class Local:
+        pass
+
     return inner(x) + LIMIT
 
 
@@ -34,6 +38,25 @@ class Box:
     def area(self, scale=2):
         return self.size * scale
 """
+
+
+_PROPERTY = (
+    'class C:\n'
+    '    @property\n'
+    '    def x(self):\n'
+    '        return 1\n'
+    '\n'
+    '    @x.setter\n'
+    '    def x(self, v):\n'
+    '        self.v = v\n',
+    'return 1',
+    'return 2',
+)
+_REDEFINED = (
+    'if FLAG:\n    def f():\n        return 1\nelse:\n    def f():\n        return 2\n',
+    'return 1',
+    'return 3',
+)
 
 
 def _edited(old: str, new: str) -> str:
@@ -98,6 +121,20 @@ class DescribeShapeOf:
     def it_counts_code_outside_function_bodies_as_outside(self, old: str, new: str) -> None:
         assert (_outside_changed(old, new), _changed_functions(old, new)) == (True, set())
 
+    @pytest.mark.parametrize(
+        'definitions',
+        [
+            pytest.param(_PROPERTY, id='property getter and setter'),
+            pytest.param(_REDEFINED, id='conditional redefinition'),
+        ],
+    )
+    def it_sees_an_edit_to_any_def_sharing_a_qualname(self, definitions: tuple[str, str, str]) -> None:
+        source, old, new = definitions
+        before, after = shape_of(source), shape_of(source.replace(old, new))
+        assert before is not None
+        assert after is not None
+        assert before.functions != after.functions
+
     def it_returns_none_for_source_that_does_not_parse(self) -> None:
         assert shape_of('def broken(:\n') is None
 
@@ -109,10 +146,10 @@ class DescribeShapeScopeOfLine:
         [
             pytest.param(8, 'add', id='function body'),
             pytest.param(13, 'outer.<locals>.inner', id='nested body'),
-            pytest.param(23, 'Box.area', id='method body'),
+            pytest.param(26, 'Box.area', id='method body'),
             pytest.param(3, None, id='module level'),
-            pytest.param(19, None, id='class body'),
-            pytest.param(21, None, id='decorator'),
+            pytest.param(22, None, id='class body'),
+            pytest.param(24, None, id='decorator'),
         ],
     )
     def it_names_the_innermost_function_body_holding_a_line(self, line: int, scope: str | None) -> None:
@@ -132,10 +169,14 @@ class DescribeFunctionOfCode:
             pytest.param('outer.<locals>.<lambda>', 'outer', id='lambda'),
             pytest.param('Box.area.<locals>.<genexpr>', 'Box.area', id='generator expression'),
             pytest.param('add.<locals>.<listcomp>', 'add', id='comprehension'),
-            pytest.param('<module>', None, id='module code'),
-            pytest.param('Box', None, id='class body'),
-            pytest.param('<lambda>', None, id='module-level lambda'),
-            pytest.param('Box.<lambda>', None, id='class-level lambda'),
+            pytest.param('<module>', OUTSIDE, id='module code'),
+            pytest.param('Box', OUTSIDE, id='class body'),
+            pytest.param('<lambda>', OUTSIDE, id='module-level lambda'),
+            pytest.param('Box.<lambda>', OUTSIDE, id='class-level lambda'),
+            pytest.param('outer.<locals>.Local', 'outer', id='class body inside a function'),
+            pytest.param('outer.<locals>.Local.<lambda>', 'outer', id='lambda in a class body inside a function'),
+            pytest.param('helper', None, id='a function the file does not define'),
+            pytest.param('Crate.<lambda>', None, id='a class the file does not define'),
         ],
     )
     def it_folds_code_into_the_function_whose_body_holds_it(self, qualname: str, function: str | None) -> None:
