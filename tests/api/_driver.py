@@ -10,20 +10,17 @@ import sys
 from textwrap import dedent
 from typing import (
     TYPE_CHECKING,
-    TypeVar,
+    cast,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     import pytest
 
-Result = TypeVar('Result')
 
-
-def call_unchecked(function: Callable[..., Result], *args: object, **kwargs: object) -> Result:
-    """Call ``function`` with arguments the type checker is not shown, to hand it deliberately invalid values."""
-    return function(*args, **kwargs)
+def unvalidated_reason(value: object) -> str:
+    """Return ``value`` typed as a reason, to hand ``api.Reject`` a deliberately invalid one."""
+    # cast: deliberately invalid input, to test that the validation rejects it
+    return cast('str', value)
 
 
 CALC = """

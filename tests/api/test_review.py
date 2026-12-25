@@ -7,7 +7,10 @@ import re
 import sqlite3
 import sys
 from textwrap import dedent
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+    cast,
+)
 from unittest.mock import (
     create_autospec,
     patch,
@@ -34,8 +37,8 @@ from tests.api._driver import (
     NO_PLAN,
     TESTS,
     Reply,
-    call_unchecked,
     run_api,
+    unvalidated_reason,
 )
 from tests.api.test__api_plugin import LyingSequence
 
@@ -43,6 +46,12 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
+
+def _unvalidated_batch_size(value: object) -> int:
+    # cast: deliberately invalid input, to test that the validation rejects it
+    return cast('int', value)
+
 
 SERIAL = pytest.param((), False, id='serial')
 PARALLEL = pytest.param(('--gremlin-parallel', '--gremlin-workers=2'), True, id='parallel')
@@ -410,11 +419,10 @@ class DescribeReviewBatchSize:
             patch('pytest.main') as pytest_main,
             pytest.raises(TypeError, match='review_batch_size must be an int'),
         ):
-            call_unchecked(
-                api.run,
+            api.run(
                 [],
                 review=lambda outcomes: [api.Commit() for _ in outcomes],
-                review_batch_size=review_batch_size,
+                review_batch_size=_unvalidated_batch_size(review_batch_size),
             )
 
         pytest_main.assert_not_called()
@@ -568,7 +576,7 @@ class DescribeABatchWithANonStringRejectionReason:
             results=[GremlinResult(gremlin, GremlinResultStatus.ZAPPED) for gremlin in gremlins],
             recorder=_recorder_holding(gremlins),
         )
-        plugin = ApiPlugin(None, '', lambda _outcomes: [api.Commit(), call_unchecked(api.Reject, None)])
+        plugin = ApiPlugin(None, '', lambda _outcomes: [api.Commit(), api.Reject(unvalidated_reason(None))])
         return plugin, session
 
     def it_caches_nothing_from_the_batch(self) -> None:
