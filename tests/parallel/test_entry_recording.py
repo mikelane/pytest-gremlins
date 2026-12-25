@@ -163,6 +163,14 @@ class DescribeEntryRecording:
             pytest.param('io.open_code(sample.__file__).close()', id='io.open_code'),
             pytest.param('pathlib.Path(sample.__file__).read_text()', id='Path.read_text'),
             pytest.param('tokenize.open(sample.__file__).close()', id='tokenize.open'),
+            pytest.param("pkgutil.get_data('sample', 'sample.py')", id='pkgutil.get_data'),
+            pytest.param('sample.__loader__.get_data(sample.__file__)', id='loader.get_data'),
+            pytest.param("sample.__loader__.get_source('sample')", id='loader.get_source'),
+            pytest.param(
+                "pathlib.Path('data.txt').write_text('x')\n    root = os.open('.', os.O_RDONLY)\n"
+                "    os.close(os.open('data.txt', os.O_RDONLY, dir_fd=root))",
+                id='os.open with dir_fd',
+            ),
             pytest.param('_io.open(sample.__file__).close()', id='_io.open'),
             pytest.param('_io.open_code(sample.__file__).close()', id='_io.open_code'),
             pytest.param('os.close(posix.open(sample.__file__, os.O_RDONLY))', id='posix.open'),
@@ -177,7 +185,8 @@ class DescribeEntryRecording:
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, read: str
     ) -> None:
         tests = (
-            'import _io\nimport io\nimport mmap\nimport os\nimport pathlib\nimport posix\nimport tokenize\n'
+            'import _io\nimport io\nimport mmap\nimport os\nimport pathlib\n'
+            'import pkgutil\nimport posix\nimport tokenize\n'
             f'from io import open as early_open\nimport sample\n\ndef test_read():\n    {read}\n'
         )
 

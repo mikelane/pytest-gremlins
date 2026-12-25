@@ -14,8 +14,9 @@ The recording also notes what it cannot see, so the parent falls back to the who
   end of the session, so it leaves no recording;
 - project or test code reading a project ``.py`` file as data: an ``open``, ``io.open_code`` or ``os.open`` of one, or
   a ``linecache`` lookup of one (``inspect.getsource``, ``traceback`` formatting), with a project frame on the stack
-  and no import machinery between them. pytest formatting its own report and the import system loading modules are
-  not counted;
+  and no import between them (a loader's ``get_data`` or ``get_source`` called from project code counts as a read).
+  An ``os.open`` given a ``dir_fd`` always counts, because its path is not resolved against cwd. pytest formatting
+  its own report and the import system loading modules are not counted;
 - project code already imported before recording started, whose import the recording missed.
 
 It sees them without an audit hook, which Python calls for every audited event in the process. The C entry points are
@@ -93,6 +94,9 @@ _LAUNCHERS = (
     ('_winapi', 'CreateProcess'),
 )
 """The C functions that start a process or an interpreter; forks are seen by ``os.register_at_fork``."""
+
+_IMPORT_SYSTEM_FILES = ('<frozen importlib._bootstrap>', f'importlib{os.sep}_bootstrap.py')
+"""Where the import machinery runs; a source read beneath it is an import, not a read of the file as data."""
 
 _LINE_BUFFERING_WARNING = (
     "line buffering (buffering=1) isn't supported in binary mode, the default buffer size will be used"
@@ -277,6 +281,8 @@ class _Recorder:
         def read(*args: object, **kwargs: object) -> object:
             __tracebackhide__ = True
             try:
+                if kwargs.get('dir_fd') is not None:
+                    unseen.add(SOURCE_READ)
                 note_open(args[0] if args else kwargs.get(path_argument))
             except Exception:
                 unseen.add(SOURCE_READ)
@@ -318,10 +324,14 @@ class _Recorder:
         return isinstance(path, str) and path.endswith('.py') and self.is_project_file(path)
 
     def _note_read(self, frame: FrameType | None) -> None:
-        """Count a read when a project frame asked for it, unless the import system stands between them."""
+        """Count a read when a project frame asked for it, unless an import stands between them.
+
+        Only ``importlib._bootstrap`` counts as an import: a loader's ``get_data`` or ``get_source`` called from
+        project code (``pkgutil.get_data``) runs in ``_bootstrap_external`` alone and is a read.
+        """
         while frame is not None:
             filename = frame.f_code.co_filename
-            if 'importlib' in filename and '_bootstrap' in filename:
+            if filename.endswith(_IMPORT_SYSTEM_FILES):
                 return
             if self.is_project_file(filename):
                 self._unseen.add(SOURCE_READ)
