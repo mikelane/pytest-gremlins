@@ -11,6 +11,7 @@ from collections.abc import (
     Iterable,
     Sequence,
 )
+import reprlib
 from typing import TYPE_CHECKING
 
 import pytest
@@ -126,20 +127,33 @@ def _in_run_order(gremlin_session: GremlinSession) -> list[GremlinResult]:
     return sorted(gremlin_session.results, key=lambda result: position[result.gremlin.gremlin_id])
 
 
-def checked_decisions(returned: object, expected: int) -> list[api.Decision]:
-    """Return the decisions ``review`` gave, or raise ``ReviewError`` naming what is wrong with them."""
+def _wrong_count(count: int, expected_count: int) -> api.ReviewError:
+    return api.ReviewError(
+        f'the review callback returned {count} decisions for {expected_count} outcomes; '
+        'it must return exactly one per outcome, in the same order'
+    )
+
+
+def checked_decisions(returned: object, expected_count: int) -> list[api.Decision]:
+    """Return the decisions ``review`` gave, or raise ``ReviewError`` naming what is wrong with them.
+
+    The length is checked before the items are read, so a sequence of the wrong length is never walked.
+    """
     if isinstance(returned, str) or not isinstance(returned, Sequence):
-        raise api.ReviewError(f'the review callback returned {returned!r}, which is not a sequence of decisions')
-    returned_once = tuple(returned)
-    if len(returned_once) != expected:
         raise api.ReviewError(
-            f'the review callback returned {len(returned_once)} decisions for {expected} outcomes; '
-            'it must return exactly one per outcome, in the same order'
+            f'the review callback returned {reprlib.repr(returned)}, which is not a sequence of decisions'
         )
+    if len(returned) != expected_count:
+        raise _wrong_count(len(returned), expected_count)
+    returned_decisions = tuple(returned)
+    if len(returned_decisions) != expected_count:
+        raise _wrong_count(len(returned_decisions), expected_count)
     decisions: list[api.Decision] = []
-    for decision in returned_once:
+    for decision in returned_decisions:
         if not isinstance(decision, (api.Commit, api.Reject)):
-            raise api.ReviewError(f'the review callback returned {decision!r}, which is not a Commit or a Reject')
+            raise api.ReviewError(
+                f'the review callback returned {reprlib.repr(decision)}, which is not a Commit or a Reject'
+            )
         decisions.append(decision)
     return decisions
 

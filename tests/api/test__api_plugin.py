@@ -152,6 +152,24 @@ class LyingSequence(Sequence[api.Decision]):
         raise IndexError(index)
 
 
+class HugeLazySequence(Sequence[api.Decision]):
+    """Claims a billion decisions and counts how many items were read from it."""
+
+    def __init__(self) -> None:
+        self.reads = 0
+
+    @override
+    def __len__(self) -> int:
+        return 10**9
+
+    @override
+    def __getitem__(self, index):  # noqa: ANN001, ANN204
+        self.reads += 1
+        if self.reads > 100:
+            raise AssertionError('checked_decisions read a sequence whose length already mismatched')
+        return api.Commit()
+
+
 @pytest.mark.small
 class DescribeCheckedDecisions:
     def it_returns_the_decisions_when_there_is_one_per_outcome(self) -> None:
@@ -182,3 +200,23 @@ class DescribeCheckedDecisions:
     def it_rejects_a_sequence_whose_length_does_not_match_what_it_yields(self) -> None:
         with pytest.raises(api.ReviewError, match='1 decisions for 2 outcomes'):
             checked_decisions(LyingSequence(), 2)
+
+    def it_rejects_a_sequence_of_the_wrong_length_without_reading_its_items(self) -> None:
+        returned = HugeLazySequence()
+
+        with pytest.raises(api.ReviewError, match='1000000000 decisions for 2 outcomes'):
+            checked_decisions(returned, 2)
+
+        assert returned.reads == 0
+
+    def it_shortens_a_huge_value_it_names_in_the_message(self) -> None:
+        with pytest.raises(api.ReviewError) as raised:
+            checked_decisions(set(range(5000)), 2)
+
+        assert len(str(raised.value)) < 200
+
+    def it_shortens_a_huge_item_it_names_in_the_message(self) -> None:
+        with pytest.raises(api.ReviewError) as raised:
+            checked_decisions(['x' * 5000], 1)
+
+        assert len(str(raised.value)) < 200
