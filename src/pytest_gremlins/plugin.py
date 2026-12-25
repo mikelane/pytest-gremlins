@@ -144,6 +144,12 @@ from pytest_gremlins.parallel.pool import (
     WATCHDOG_TICK_SECONDS,
     WorkerPool,
 )
+from pytest_gremlins.parallel.run_temp import (
+    RunRootUnavailableError,
+    required_run_root,
+    run_root_env,
+    session_run_root,
+)
 from pytest_gremlins.reporting.console import (
     completeness_gate_line,
     errored_gremlin_lines,
@@ -494,6 +500,7 @@ class GremlinSession:
     coverage_attempt_timeout: int | None = None
     prescan_workers: int = DEFAULT_PRESCAN_WORKERS
     basetemp: Path | None = None
+    run_root: Path | None = None
     mutant_timeout: int = DEFAULT_MUTANT_TIMEOUT_SECONDS
     mutant_attempt_timeout: int | None = None
     rerun_budget: RerunBudget = NO_RERUNS
@@ -3810,9 +3817,26 @@ def _collect_coverage_then_run_gremlins(
         return False
 
     _warn_about_slow_baseline_tests(gremlin_session)
-    _verify_suite_loads_unmutated(session, gremlin_session)
-    gremlin_session.results = _dispatch_mutation_run(session, gremlin_session)
+    # Overlapping runs that share a temporary folder delete each other's files (#1317).
+    with _session_run_root_or_exit(gremlin_session.basetemp) as run_root:
+        gremlin_session.run_root = run_root
+        try:
+            _verify_suite_loads_unmutated(session, gremlin_session)
+            gremlin_session.results = _dispatch_mutation_run(session, gremlin_session)
+        finally:
+            gremlin_session.run_root = None
     return True
+
+
+@contextlib.contextmanager
+def _session_run_root_or_exit(session_basetemp: Path | None) -> collections.abc.Generator[Path]:
+    """Open the session's run root, or end the run with a usage error that names the folder and its setting."""
+    with contextlib.ExitStack() as stack:
+        try:
+            run_root = stack.enter_context(session_run_root(session_basetemp))
+        except RunRootUnavailableError as unavailable:
+            pytest.exit(str(unavailable), returncode=_USAGE_ERROR_EXIT_CODE)
+        yield run_root
 
 
 def _reload_pytest_cov_data(config: pytest.Config) -> None:
@@ -5479,7 +5503,7 @@ def _run_batch_groups(  # pragma: no cover
             command_groups,
             rootdir=str(rootdir),
             instrumented_dir=instrumented_dir_str,
-            env_vars={},
+            env_vars=run_root_env(required_run_root(gremlin_session.run_root)),
             idle_tick_seconds=FLUSH_EVERY_SECONDS,
             on_hung_gremlins=functools.partial(_queue_hung_worker_notices, gremlin_session=gremlin_session),
         ),
@@ -5577,7 +5601,7 @@ def _run_parallel_mutation_testing(  # pragma: no cover
                 test_command=test_command,
                 rootdir=str(rootdir),
                 instrumented_dir=instrumented_dir_str,
-                env_vars={},
+                env_vars=run_root_env(required_run_root(gremlin_session.run_root)),
             )
             futures[future] = gremlin.gremlin_id
 
@@ -6080,6 +6104,7 @@ def _run_gremlins_one_by_one(
             rootdir,
             gremlin_session.instrumented_dir,
             timeout=gremlin_session.mutant_timeout,
+            run_root=required_run_root(gremlin_session.run_root),
         )
         # Attach selected tests for debuggability in reports
         gremlin_result = dataclass_replace(gremlin_result, selected_tests=selected_tests)

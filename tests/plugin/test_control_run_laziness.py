@@ -55,6 +55,7 @@ def session(tmp_path: Path) -> GremlinSession:
     return GremlinSession(
         enabled=True,
         instrumented_dir=tmp_path,
+        run_root=tmp_path,
         gremlins=[_gremlin('g1'), _gremlin('g2'), _gremlin('g3')],
         test_node_ids=dict(NODE_IDS),
     )

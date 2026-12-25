@@ -14,6 +14,8 @@
   ],
   "words": [
     "pgid",
+    "basetemp",
+    "TEMPROOT",
     "loadgroup",
     "confcutdir",
     "taskkill",

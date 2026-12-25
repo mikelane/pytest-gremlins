@@ -74,7 +74,7 @@ class DescribeCollectionFailedMapping:
             'pytest_gremlins.process_tree.run_bounded', create_autospec(process_tree.run_bounded, side_effect=fake_run)
         )
 
-        result = _test_gremlin(sample_gremlin, ['pytest'], tmp_path, instrumented_dir=None, timeout=30)
+        result = _test_gremlin(sample_gremlin, ['pytest'], tmp_path, instrumented_dir=None, timeout=30, run_root=None)
 
         assert (result.status, result.killing_test) == (GremlinResultStatus.ZAPPED, COLLECTION_KILLING_TEST)
 
@@ -133,7 +133,7 @@ class DescribeUsageErrorsStayErrors:
             'pytest_gremlins.process_tree.run_bounded', create_autospec(process_tree.run_bounded, side_effect=fake_run)
         )
 
-        result = _test_gremlin(sample_gremlin, ['pytest'], tmp_path, instrumented_dir=None, timeout=30)
+        result = _test_gremlin(sample_gremlin, ['pytest'], tmp_path, instrumented_dir=None, timeout=30, run_root=None)
 
         assert result.status == GremlinResultStatus.ERROR
 
