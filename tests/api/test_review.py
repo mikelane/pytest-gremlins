@@ -60,6 +60,8 @@ ALL_MODES = [SERIAL, PARALLEL, BATCH]
 
 CACHE = ('--gremlin-cache',)
 
+ALL_REPORT_FORMATS = '--gremlin-report=html,json,stryker,sonarqube'
+
 COMMIT_ALL = """
 def review(outcomes):
     print('REVIEW-CALL:' + ','.join(outcome.gremlin_id for outcome in outcomes))
@@ -231,7 +233,7 @@ def _run_with_reports(pytester: pytest.Pytester, review_source: str, modes: tupl
     return run_api(
         pytester,
         NO_PLAN,
-        extra_args=(*CACHE, *modes, '--gremlin-report=html,json'),
+        extra_args=(*CACHE, *modes, ALL_REPORT_FORMATS),
         main_guard=guarded,
         review_source=review_source,
         review_batch_size=1,
@@ -264,6 +266,30 @@ class DescribeAReviewThatRaises:
             'pytest-gremlins: the review callback raised ValueError on batch 2; '
             'no reports written, 1 outcome committed to the cache.'
         ) in failed.output
+
+    def it_leaves_no_report_file_on_disk_when_the_review_raises(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
+    ) -> None:
+        _run_with_reports(pytester_with_markers, RAISE_ON_SECOND_CALL, modes, guarded=guarded)
+
+        assert list((pytester_with_markers.path / 'coverage' / 'gremlins').glob('*')) == []
+
+    def it_prints_the_notice_to_stderr_when_no_terminal_reporter_is_loaded(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
+    ) -> None:
+        failed = run_api(
+            pytester_with_markers,
+            NO_PLAN,
+            extra_args=(*CACHE, *modes, '-p', 'no:terminal', ALL_REPORT_FORMATS),
+            main_guard=guarded,
+            review_source=RAISE_ON_SECOND_CALL,
+            review_batch_size=1,
+        )
+
+        assert (
+            'pytest-gremlins: the review callback raised ValueError on batch 2; '
+            'no reports written, 1 outcome committed to the cache.'
+        ) in failed.error_output
 
     @pytest.mark.parametrize(
         'review_source',

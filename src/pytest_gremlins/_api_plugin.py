@@ -220,6 +220,11 @@ def _failure_notice(failure: Exception, batch_number: int, committed_count: int)
     )
 
 
+def _plan_failure_notice(failure: Exception) -> str:
+    """Return the terminal line that says a raising plan callback left the run without reports."""
+    return f'pytest-gremlins: the plan callback raised {type(failure).__name__}; no reports written.'
+
+
 def _decide_batch(
     review: Callable[[Sequence[api.GremlinOutcome]], Sequence[api.Decision]],
     recorder: ResultRecorder,
@@ -291,6 +296,8 @@ class ApiPlugin:
         except Exception as failure:
             self._callback_failure = failure
             gremlin_session.gremlins = []
+            gremlin_session.reports_withheld = True
+            _queue_terminal_notice(gremlin_session, _plan_failure_notice(failure))
             return
         gremlins_by_id = {gremlin.gremlin_id: gremlin for gremlin in gremlin_session.gremlins}
         gremlin_session.gremlins = [gremlins_by_id[entry.gremlin_id] for entry in entries]

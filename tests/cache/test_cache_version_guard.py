@@ -63,7 +63,7 @@ RECORDED_RUNNER_FIDELITY_VERSION = 'rf23'
 # One entry per guarded file, sorted, one per line, with a separator comment between entries: every entry sits
 # between unchanged lines, so git merges re-records of different files, even neighbours, without a conflict.
 RECORDED_DIGESTS: dict[str, str] = {
-    '_api_plugin.py': 'f1219466dbb9c7ed9467f94688d6c7276578ebf18f37c8e413f1fe7e14d616f3',  # pragma: allowlist secret
+    '_api_plugin.py': 'f7669585a04dafa183336f32e5ffbb1a5230f42881db5976014225b4e8f006f0',  # pragma: allowlist secret
     # --
     '_typing_compat.py': '53d1485b95fb0307e8b4acaddab760c006afa9ce37a451a896308903a5e27618',  # pragma: allowlist secret
     # --
