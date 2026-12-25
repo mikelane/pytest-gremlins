@@ -163,6 +163,10 @@ The 184 of 276 on main is partly the #1302 bug (stale warm-cache verdicts when a
 18.3 s edit loop is not a fair target once #1302 lands: a correct import-aware cache re-tests all 276 here (32.6 s
 on #1302's head, one repeat).
 
+`compare` of the two runs reports "no significant change" for both scenarios. With every test call delayed by 5 ms
+(a test-only plugin, not shipped), `compare` reports "significantly slower": cold 30.8 s to 40.0 s, edit loop 18.3 s
+to 28.1 s.
+
 attrs and humanize were scored later, at main `39e15dc6`, same machine and options, median of 5 repeats. The load
 average before each run was 60-120, partly from the run itself (it uses all cores).
 
@@ -178,10 +182,6 @@ one-gremlin flake described below. A default `score.py run` (three projects, 5 r
 37 minutes: cachetools about 4, humanize about 4.5 and attrs about 28. The first `prepare` adds the downloads and venv
 builds. `regenerate` is much slower, because it runs sequentially: humanize about 20 minutes and attrs about 1.5 hours.
 
-`compare` of the two runs reports "no significant change" for both scenarios. With every test call delayed by 5 ms
-(a test-only plugin, not shipped), `compare` reports "significantly slower": cold 30.8 s to 40.0 s, edit loop 18.3 s
-to 28.1 s.
-
 ### Known limits
 
 - Every project's edit is behavior-preserving, so none of them can detect a stale cached verdict (#1302): a stale
@@ -194,9 +194,11 @@ to 28.1 s.
   imports `attr`, and `filesize.py` is imported by the package `__init__`, which every humanize test imports. The
   edit-loop time is therefore close to the cold time for both.
 - attrs seeds hypothesis through the manifest (`env.PYTEST_ADDOPTS = "--hypothesis-seed=0"`), because the scorer
-  drops inherited `PYTEST_*` variables. The environment reaches the gremlins' child runs. It does not stop
-  hypothesis from reading its example database (#1305); five cold and five edit-loop runs gave no verdict
-  differences.
+  drops inherited `PYTEST_*` variables. The seed reaches the gremlins' child runs: a one-off check (a tiny project with
+  a hypothesis test that logs the examples it draws, run with `--gremlins --gremlin-parallel` in an empty
+  environment plus that variable) gave each child the same examples as a plain run with `--hypothesis-seed=0`, and
+  `--hypothesis-seed=1` gave others. The seed does not stop hypothesis from reading its example database (#1305).
+  Five cold and five edit-loop runs gave no verdict differences.
 - humanize had one verdict change in the first 20 parallel runs (`src/humanize/time.py:262 boolean: False to True`,
   zapped in 19 runs and error in one edit-loop run). The reference runs (sequential, three per scenario) did not see
   it, so the reference does not list it as unstable; a parity failure on that gremlin is this flake, not a regression.
@@ -204,6 +206,9 @@ to 28.1 s.
 - A project that takes its version from git (attrs and humanize use hatch-vcs) cannot be built from the work tree,
   which has no `.git`. The scorer pins `SETUPTOOLS_SCM_PRETEND_VERSION` to the manifest tag for the install and keeps
   the files the build generates (humanize's `_version.py`) in the checkout, so each fresh work tree has them.
+  Every fetch of a checkout writes a new token beside it and a venv records the token of the checkout it was built
+  from, so a checkout deleted and fetched again rebuilds the venv instead of running without those files. A venv and
+  checkout made before tokens existed are reused as they are.
 - Reference generation runs the project sequentially six times, so it is slow; do it deliberately.
 - `prepare`, `run` and `regenerate` are POSIX only (they use `flock`, `venv/bin/python` and process groups). On
   Windows they exit 2 and say so. `compare` and the parity logic work everywhere, so a score file made on macOS

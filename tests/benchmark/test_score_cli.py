@@ -11,6 +11,7 @@ import dataclasses
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -963,6 +964,18 @@ class DescribeEnsureCheckout:
         with pytest.raises(score.ScorerError, match='proj checkout is at moved, not the pinned c'):
             score.ensure_checkout('proj', _project())
 
+    def it_gives_every_fresh_fetch_a_new_token(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv('PYTEST_GREMLINS_SCORER_CACHE', str(tmp_path))
+        self._fake_git(monkeypatch, head='c', fail_checkout=False)
+        checkout = score.ensure_checkout('proj', _project())
+        token_file = checkout.with_name('proj-c.fetched')
+        first = token_file.read_text(encoding='utf-8')
+        shutil.rmtree(checkout)
+
+        score.ensure_checkout('proj', _project())
+
+        assert token_file.read_text(encoding='utf-8') != first
+
     def it_removes_a_partial_directory_a_killed_fetch_left_behind(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1747,3 +1760,65 @@ class DescribeEnsureEnvironment:
         assert [command[1] for command in commands] == ['venv', 'pip']
         assert materialized == [work]
         assert (venv / '.ready').read_text(encoding='utf-8') == 'f' * 40
+
+    def _ready_venv(self, built_from_checkout: str | None) -> Path:
+        venv = self._venv()
+        venv.mkdir(parents=True)
+        (venv / '.ready').write_text('f' * 40, encoding='utf-8')
+        if built_from_checkout is not None:
+            (venv / '.checkout').write_text(built_from_checkout, encoding='utf-8')
+        return venv
+
+    @staticmethod
+    def _fetched_checkout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, token: str | None) -> None:
+        checkout = tmp_path / 'checkout'
+        checkout.mkdir()
+        if token is not None:
+            (tmp_path / 'checkout.fetched').write_text(token, encoding='utf-8')
+        monkeypatch.setattr(score, 'ensure_checkout', lambda *_a, **_k: checkout)
+
+    def it_reuses_a_venv_built_from_the_checkout_that_is_still_there(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        commands, _materialized = self._fake_build(monkeypatch)
+        self._fetched_checkout(monkeypatch, tmp_path, 'one')
+        self._ready_venv('one')
+
+        score.ensure_environment('proj', _project(), 'f' * 40, '3.13')
+
+        assert commands == []
+
+    def it_rebuilds_a_ready_venv_when_its_checkout_was_fetched_again(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        commands, materialized = self._fake_build(monkeypatch)
+        self._fetched_checkout(monkeypatch, tmp_path, 'two')
+        self._ready_venv('one')
+
+        score.ensure_environment('proj', _project(), 'f' * 40, '3.13')
+
+        assert [command[1] for command in commands] == ['venv', 'pip']
+        assert len(materialized) == 1
+        assert (self._venv() / '.checkout').read_text(encoding='utf-8') == 'two'
+
+    def it_rebuilds_a_venv_that_predates_the_record_when_its_checkout_was_fetched_since(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        commands, _materialized = self._fake_build(monkeypatch)
+        self._fetched_checkout(monkeypatch, tmp_path, 'two')
+        self._ready_venv(None)
+
+        score.ensure_environment('proj', _project(), 'f' * 40, '3.13')
+
+        assert [command[1] for command in commands] == ['venv', 'pip']
+
+    def it_reuses_a_venv_and_a_checkout_that_both_predate_the_record(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        commands, _materialized = self._fake_build(monkeypatch)
+        self._fetched_checkout(monkeypatch, tmp_path, None)
+        self._ready_venv(None)
+
+        score.ensure_environment('proj', _project(), 'f' * 40, '3.13')
+
+        assert commands == []

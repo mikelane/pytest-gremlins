@@ -193,6 +193,21 @@ def _fetch(project: Project, checkout: Path) -> None:
         raise
     shutil.rmtree(checkout, ignore_errors=True)
     staging.rename(checkout)
+    write_atomically(_fetch_token_file(checkout), secrets.token_hex(8))
+
+
+def _fetch_token_file(checkout: Path) -> Path:
+    return checkout.with_name(f'{checkout.name}.fetched')
+
+
+def checkout_token(checkout: Path) -> str | None:
+    """Name of the fetch that made ``checkout``, or ``None`` for one fetched before tokens were recorded.
+
+    Every fetch writes a new token next to the checkout. A venv records the token of the checkout it was built from,
+    so a checkout deleted and fetched again, without the files that build generated, is noticed.
+    """
+    token_file = _fetch_token_file(checkout)
+    return token_file.read_text(encoding='utf-8') if token_file.is_file() else None
 
 
 def ensure_checkout(name: str, project: Project) -> Path:
@@ -274,9 +289,11 @@ def ensure_environment(name: str, project: Project, gremlins_sha: str, python: s
     venv = cache_root() / 'venvs' / tag
     work = cache_root() / 'work' / tag
     interpreter = venv / 'bin' / 'python'
-    if not (venv / '.ready').is_file():
+    checkout = ensure_checkout(name, project)
+    built_from = venv / '.checkout'
+    recorded = built_from.read_text(encoding='utf-8') if built_from.is_file() else None
+    if not (venv / '.ready').is_file() or recorded != checkout_token(checkout):
         shutil.rmtree(venv, ignore_errors=True)
-        checkout = ensure_checkout(name, project)
         materialize(checkout, work)
         _run([UV, 'venv', '--quiet', '--python', python, str(venv)])
         gremlins = f'pytest-gremlins @ git+file://{REPO_ROOT}@{gremlins_sha}'
@@ -296,6 +313,9 @@ def ensure_environment(name: str, project: Project, gremlins_sha: str, python: s
             env=install_environment(project, os.environ),
         )
         keep_generated_files(work, checkout)
+        token = checkout_token(checkout)
+        if token is not None:
+            built_from.write_text(token, encoding='utf-8')
         (venv / '.ready').write_text(gremlins_sha, encoding='utf-8')
     return interpreter, work
 
