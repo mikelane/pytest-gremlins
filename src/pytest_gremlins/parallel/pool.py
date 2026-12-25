@@ -18,7 +18,10 @@ from concurrent.futures import (
     ProcessPoolExecutor,
 )
 from concurrent.futures.process import BrokenProcessPool
-from dataclasses import dataclass
+from dataclasses import (
+    dataclass,
+    replace,
+)
 from functools import partial
 import logging
 import multiprocessing
@@ -35,6 +38,11 @@ from typing import (
 from pytest_gremlins import process_tree
 from pytest_gremlins.instrumentation.spawn_hook import export_spawn_hook
 from pytest_gremlins.parallel import fork_server
+from pytest_gremlins.parallel.killer_first import (
+    RUN_ONLY_ENV_VAR,
+    KillerFirstOutcome,
+    is_plain_failure_of,
+)
 from pytest_gremlins.parallel.lightweight import (
     build_lightweight_command,
     describe_timeout_output,
@@ -94,6 +102,8 @@ class WorkerResult:
         execution_time_ms: Time taken to test this gremlin.
         error_output: Captured stderr or exception message when status is ERROR.
         failure_phase: The phase the killing failure happened in, or ``None`` when it is not known.
+        killer_first: For a gremlin that tried its last killing test first: ``'zapped'`` when that test failed
+            alone, ``'fell_back'`` when today's run then scored it; ``None`` for every other gremlin.
     """
 
     gremlin_id: str
@@ -102,6 +112,7 @@ class WorkerResult:
     execution_time_ms: float | None = None
     error_output: str = ''
     failure_phase: FailurePhase | None = None
+    killer_first: KillerFirstOutcome | None = None
 
 
 def worker_result_of(gremlin_id: str, scored: ScoredRun, execution_time_ms: float) -> WorkerResult:
@@ -142,6 +153,15 @@ def _report_start_then_run(  # pragma: no cover
     return target(*arguments)
 
 
+def report_fresh_start(gremlin_id: str) -> None:  # pragma: no cover - runs in a pool worker
+    """Restart the parent's deadline for this worker's gremlin: a new child is about to run it from scratch.
+
+    Called outside a pool worker (a test calling the worker function directly), it does nothing.
+    """
+    if _start_reports is not None:
+        _start_reports.put((gremlin_id, os.getpid(), time.monotonic()))
+
+
 def _run_gremlin_test(  # pragma: no cover
     gremlin_id: str,
     test_command: list[str],
@@ -154,6 +174,9 @@ def _run_gremlin_test(  # pragma: no cover
     This function runs in a separate process and executes the test command
     with the ACTIVE_GREMLIN environment variable set.
 
+    When ``env_vars`` names a killing test (:data:`~pytest_gremlins.parallel.killer_first.RUN_ONLY_ENV_VAR`), a
+    child runs that test alone first; see :mod:`pytest_gremlins.parallel.killer_first`.
+
     Args:
         gremlin_id: The ID of the gremlin to test.
         test_command: Command to run tests.
@@ -164,6 +187,27 @@ def _run_gremlin_test(  # pragma: no cover
     Returns:
         WorkerResult with the outcome of testing.
     """
+    killer = env_vars.get(RUN_ONLY_ENV_VAR, '')
+    if not killer:
+        return _score_one_child(gremlin_id, test_command, rootdir, env_vars, timeout)
+    start_time = time.monotonic()
+    attempt = _score_one_child(gremlin_id, test_command, rootdir, env_vars, timeout)
+    if is_plain_failure_of(attempt.status.value, attempt.killing_test, attempt.failure_phase, killer):
+        return replace(attempt, killer_first='zapped')
+    today_env_vars = {name: value for name, value in env_vars.items() if name != RUN_ONLY_ENV_VAR}
+    report_fresh_start(gremlin_id)
+    today = _score_one_child(gremlin_id, test_command, rootdir, today_env_vars, timeout)
+    return replace(today, killer_first='fell_back', execution_time_ms=(time.monotonic() - start_time) * 1000)
+
+
+def _score_one_child(  # pragma: no cover
+    gremlin_id: str,
+    test_command: list[str],
+    rootdir: str,
+    env_vars: dict[str, str],
+    timeout: int,
+) -> WorkerResult:
+    """Run the gremlin's test command once, in a fresh child, and score it."""
     start_time = time.monotonic()
 
     env = env_without_xdist_addopts({**without_inherited_run_root(os.environ), **env_vars})
@@ -510,7 +554,8 @@ class WorkerPool:
         while not self._reports.empty():
             gremlin_id, pid, started_at = self._reports.get()
             job = self._jobs.get(gremlin_id)
-            if job is not None and job.pid is None:
+            if job is not None and job.pid in {None, pid}:
+                # A second report from the same worker restarts the deadline for a fresh child (killer first).
                 job.pid, job.started_at = pid, started_at
 
     def _forget_settled_jobs(self) -> None:

@@ -10,7 +10,10 @@ import time
 from typing import TYPE_CHECKING
 
 from pytest_gremlins import process_tree
-from pytest_gremlins.parallel.pool import WorkerResult
+from pytest_gremlins.parallel.pool import (
+    WorkerResult,
+    report_fresh_start,
+)
 from pytest_gremlins.reporting.results import GremlinResultStatus
 
 if TYPE_CHECKING:
@@ -124,3 +127,18 @@ def run_hanging_when_named_hung(
     seconds = 3600.0 if gremlin_id.startswith('hung') else float(test_command[0])
     time.sleep(seconds)
     return WorkerResult(gremlin_id=gremlin_id, status=GremlinResultStatus.SURVIVED, execution_time_ms=seconds * 1000)
+
+
+def run_restarting(
+    gremlin_id: str,
+    test_command: list[str],
+    rootdir: str,  # noqa: ARG001
+    env_vars: dict[str, str],  # noqa: ARG001
+    timeout: int,  # noqa: ARG001
+) -> WorkerResult:
+    """Sleep the seconds ``test_command`` names, report a fresh start, then sleep again, as a fallback child does."""
+    seconds = float(test_command[0])
+    time.sleep(seconds)
+    report_fresh_start(gremlin_id)
+    time.sleep(seconds)
+    return WorkerResult(gremlin_id=gremlin_id, status=GremlinResultStatus.SURVIVED, execution_time_ms=seconds * 2000)

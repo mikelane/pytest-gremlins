@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from concurrent.futures import wait
 import os
+from pathlib import Path
+import sys
 
 import pytest
 
@@ -16,6 +19,16 @@ from pytest_gremlins.parallel.entry_recording import (
 )
 from pytest_gremlins.parallel.first_failure import RECORDER_PLUGIN_MODULE
 from pytest_gremlins.parallel.killer_first import RUN_ONLY_ENV_VAR
+from pytest_gremlins.parallel.pool import (
+    WorkerPool,
+    WorkerResult,
+    _run_gremlin_test,
+)
+from pytest_gremlins.reporting.results import GremlinResultStatus
+from tests.parallel.watchdog_workers import run_restarting
+
+WATCHDOG_TIMEOUT_SECONDS = 2
+WATCHDOG_GRACE_SECONDS = 0.5
 
 SUITE = """
 def test_passes():
@@ -88,3 +101,157 @@ class DescribeTheRunOnlyChild:
 class DescribeTheForkServer:
     def it_lets_the_named_test_differ_between_a_template_and_its_gremlins(self) -> None:
         assert RUN_ONLY_ENV_VAR in fork_server.PER_GREMLIN_ENV_VARS
+
+
+ORDERED_SUITE = """
+import pytest
+
+STATE = {'set': False}
+
+
+@pytest.fixture
+def broken():
+    raise RuntimeError('setup breaks')
+
+
+@pytest.fixture
+def breaks_on_teardown():
+    yield
+    raise RuntimeError('teardown breaks')
+
+
+def test_passes():
+    pass
+
+
+def test_fails():
+    assert False
+
+
+def test_sets():
+    STATE['set'] = True
+
+
+def test_fails_once_set():
+    assert not STATE['set']
+
+
+def test_setup_error(broken):
+    pass
+
+
+def test_teardown_error(breaks_on_teardown):
+    pass
+"""
+
+
+def _run(pytester: pytest.Pytester, selection: list[str], killer: str | None) -> WorkerResult:
+    pytester.makepyfile(test_suite=ORDERED_SUITE)
+    command = [
+        sys.executable,
+        '-m',
+        'pytest',
+        '-x',
+        '-q',
+        '-p',
+        RECORDER_PLUGIN_MODULE,
+        '-p',
+        'no:randomly',
+        '-p',
+        'no:cacheprovider',
+        *(f'test_suite.py::{name}' for name in selection),
+    ]
+    env_vars = {} if killer is None else {RUN_ONLY_ENV_VAR: f'test_suite.py::{killer}'}
+    return _run_gremlin_test('g001', command, str(pytester.path), env_vars, 60)
+
+
+def _verdict(result: WorkerResult) -> tuple[GremlinResultStatus, str | None, str | None, str | None]:
+    return result.status, result.killing_test, result.failure_phase, result.killer_first
+
+
+@pytest.mark.medium
+class DescribeTheKillerFirstWorker:
+    def it_scores_a_plain_failure_of_the_killer_run_alone_as_its_zap(
+        self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv('COVERAGE_PROCESS_START', raising=False)
+
+        result = _run(pytester_with_markers, ['test_passes', 'test_fails'], 'test_fails')
+
+        assert _verdict(result) == (GremlinResultStatus.ZAPPED, 'test_suite.py::test_fails', 'call', 'zapped')
+
+    @pytest.mark.parametrize(
+        ('selection', 'killer', 'today'),
+        [
+            pytest.param(
+                ['test_fails', 'test_passes'],
+                'test_passes',
+                (GremlinResultStatus.ZAPPED, 'test_suite.py::test_fails', 'call'),
+                id='killer passes alone',
+            ),
+            pytest.param(
+                ['test_passes', 'test_setup_error'],
+                'test_setup_error',
+                (GremlinResultStatus.ZAPPED, 'test_suite.py::test_setup_error', 'setup'),
+                id='killer errors in setup',
+            ),
+            pytest.param(
+                ['test_passes', 'test_teardown_error'],
+                'test_teardown_error',
+                (GremlinResultStatus.ZAPPED, 'test_suite.py::test_teardown_error', 'teardown'),
+                id='killer fails in teardown',
+            ),
+            pytest.param(
+                ['test_passes'],
+                'test_gone',
+                (GremlinResultStatus.SURVIVED, None, None),
+                id='killer not collected',
+            ),
+            pytest.param(
+                ['test_fails_once_set', 'test_sets'],
+                'test_sets',
+                (GremlinResultStatus.SURVIVED, None, None),
+                id='killer leaves state behind',
+            ),
+        ],
+    )
+    def it_scores_every_other_outcome_with_todays_run_in_a_fresh_child(
+        self,
+        pytester_with_markers: pytest.Pytester,
+        monkeypatch: pytest.MonkeyPatch,
+        selection: list[str],
+        killer: str,
+        today: tuple[GremlinResultStatus, str | None, str | None],
+    ) -> None:
+        monkeypatch.delenv('COVERAGE_PROCESS_START', raising=False)
+
+        result = _run(pytester_with_markers, selection, killer)
+
+        assert _verdict(result) == (*today, 'fell_back')
+
+    def it_leaves_a_gremlin_without_a_killer_as_today(
+        self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv('COVERAGE_PROCESS_START', raising=False)
+
+        result = _run(pytester_with_markers, ['test_passes', 'test_fails'], None)
+
+        assert _verdict(result) == (GremlinResultStatus.ZAPPED, 'test_suite.py::test_fails', 'call', None)
+
+
+@pytest.mark.medium
+class DescribeTheFallbackDeadline:
+    def it_gives_todays_child_a_full_deadline_after_the_killer_ran(self, tmp_path: Path) -> None:
+        seconds_per_child = 0.65 * (WATCHDOG_TIMEOUT_SECONDS + WATCHDOG_GRACE_SECONDS)
+        with WorkerPool(
+            max_workers=1,
+            timeout=WATCHDOG_TIMEOUT_SECONDS,
+            grace_seconds=WATCHDOG_GRACE_SECONDS,
+            worker_target=run_restarting,
+        ) as pool:
+            future = pool.submit('g001', [str(seconds_per_child)], str(tmp_path), None, {})
+            while not future.done():
+                pool.service()
+                wait([future], timeout=0.1)
+
+        assert future.result().status == GremlinResultStatus.SURVIVED
