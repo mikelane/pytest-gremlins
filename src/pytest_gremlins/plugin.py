@@ -58,11 +58,18 @@ from pytest_gremlins import (
 )
 from pytest_gremlins.addopts import inherited_addopts_tokens
 from pytest_gremlins.argument_files import expand_argument_files
+from pytest_gremlins.cache.entry_reuse import (
+    EntryReuse,
+    entry_reuse_enabled,
+    record_from_recording,
+    reused_row,
+)
 from pytest_gremlins.cache.hasher import ContentHasher
 from pytest_gremlins.cache.incremental import (
     NO_RERUNS,
     IncrementalCache,
     RerunBudget,
+    stamped_row,
     subprocess_optimize_level,
 )
 from pytest_gremlins.cache.periodic_flush import (
@@ -148,6 +155,12 @@ from pytest_gremlins.parallel.pool import (
     WATCHDOG_TICK_SECONDS,
     WorkerPool,
 )
+from pytest_gremlins.parallel.run_temp import (
+    RunRootUnavailableError,
+    required_run_root,
+    run_root_env,
+    session_run_root,
+)
 from pytest_gremlins.reporting.console import (
     completeness_gate_line,
     errored_gremlin_lines,
@@ -225,6 +238,7 @@ if TYPE_CHECKING:
 
     import coverage
 
+    from pytest_gremlins.cache.types import CachedGremlinResult
     from pytest_gremlins.instrumentation.gremlin import Gremlin
     from pytest_gremlins.operators import GremlinOperator
     from pytest_gremlins.operators.registry import OperatorRegistry
@@ -450,7 +464,13 @@ class GremlinSession:
     total_tests: int = 0
     cache_enabled: bool = False
     cache: IncrementalCache | None = None
+    entry_reuse: EntryReuse | None = None
     source_hashes: dict[str, str] = field(default_factory=dict)
+    source_reach: dict[str, frozenset[Path]] = field(default_factory=dict)
+    entry_test_hashes: collections.abc.Callable[[str, frozenset[Path]], str | None] | None = None
+    entry_test_reach: collections.abc.Callable[[str], frozenset[Path]] | None = None
+    entry_test_side: collections.abc.Callable[[Path], bool] = lambda _path: False
+    entry_covered_by_selection: dict[tuple[str, frozenset[str]], frozenset[Path]] = field(default_factory=dict)
     test_hashes: dict[str, str] = field(default_factory=dict)
     cache_key_inputs: _CacheKeyInputs | None = None
     cache_hits: int = 0
@@ -498,6 +518,7 @@ class GremlinSession:
     coverage_attempt_timeout: int | None = None
     prescan_workers: int = DEFAULT_PRESCAN_WORKERS
     basetemp: Path | None = None
+    run_root: Path | None = None
     mutant_timeout: int = DEFAULT_MUTANT_TIMEOUT_SECONDS
     mutant_attempt_timeout: int | None = None
     rerun_budget: RerunBudget = NO_RERUNS
@@ -707,6 +728,8 @@ def _release_session(config: pytest.Config) -> None:
         _cleanup_instrumented_dir(owned.instrumented_dir)
         if owned.cache is not None:
             owned.cache.close()
+        if owned.entry_reuse is not None:
+            owned.entry_reuse.close()
     finally:
         if _get_session() is owned:
             _set_session(displaced)
@@ -1071,6 +1094,19 @@ def _init_cache(
     return cache
 
 
+def _open_entry_reuse(cache: IncrementalCache | None, rootdir: Path, *, clear: bool) -> EntryReuse | None:
+    """Open entry reuse beside an open cache, unless it cannot run here or ``GREMLIN_ENTRY_REUSE=0`` turns it off."""
+    if cache is None or not entry_reuse_enabled(os.environ):
+        return None
+    try:
+        entry_reuse = EntryReuse(rootdir / '.gremlins_cache', rootdir, os.environ)
+    except (OSError, sqlite3.Error):
+        return None
+    if clear:
+        entry_reuse.clear()
+    return entry_reuse
+
+
 def _extract_toml_fields(
     merged_config: object,
 ) -> tuple[bool | None, int | str | None, list[str] | None, int | None, float | None, int | None]:
@@ -1411,6 +1447,7 @@ def pytest_configure(config: pytest.Config) -> None:
             exclude_patterns=(merged_config.exclude or []),
             cache_enabled=cache_enabled,
             cache=cache,
+            entry_reuse=_open_entry_reuse(cache, rootdir, clear=bool(config.option.gremlin_clear_cache)),
             parallel_enabled=parallel_enabled,
             parallel_workers=parallel_workers,
             batch_enabled=batch_enabled,
@@ -1820,6 +1857,81 @@ def _hash_sources_and_tests_for_cache(
             hasher, rootdir, test_file, test_file_patterns, memo
         )
     _hash_sources_with_their_reach(gremlin_session, source_files, rootdir, hasher, memo)
+    gremlin_session.entry_test_hashes = _entry_test_hasher(gremlin_session, rootdir, test_file_patterns, memo)
+    gremlin_session.entry_test_reach = _entry_test_reach(rootdir, test_file_patterns, memo)
+    gremlin_session.entry_test_side = functools.partial(_is_test_side_file, test_file_patterns=test_file_patterns)
+
+
+def _entry_test_hasher(
+    gremlin_session: GremlinSession, rootdir: Path, test_file_patterns: tuple[str, ...], memo: _KeyMemo
+) -> collections.abc.Callable[[str, frozenset[Path]], str | None]:
+    """Return a hash of a test file like its key part, but without the project sources an entry record checks."""
+    hasher = ContentHasher()
+    hashes: dict[tuple[str, frozenset[Path]], str] = {}
+
+    def entry_test_hash(test_file: str, covered: frozenset[Path]) -> str | None:
+        if test_file not in gremlin_session.test_hashes:
+            return None
+        if (test_file, covered) not in hashes:
+            hashes[test_file, covered] = _hash_test_file_without(
+                hasher, rootdir, test_file, test_file_patterns, memo, covered
+            )
+        return hashes[test_file, covered]
+
+    return entry_test_hash
+
+
+def _entry_test_reach(
+    rootdir: Path, test_file_patterns: tuple[str, ...], memo: _KeyMemo
+) -> collections.abc.Callable[[str], frozenset[Path]]:
+    """Return the files a test file's key part hashes, the test file included, memoized by test file.
+
+    The test file stays in its test hash too; it is here so the record's raw-read scan sees its text.
+    """
+    reach: dict[str, frozenset[Path]] = {}
+
+    def files_of(test_file: str) -> frozenset[Path]:
+        if test_file not in reach:
+            key_part = _test_key_part_files(rootdir, test_file, test_file_patterns, memo)
+            reach[test_file] = key_part | {rootdir / test_file}
+        return reach[test_file]
+
+    return files_of
+
+
+def _is_test_side_file(path: Path, test_file_patterns: tuple[str, ...]) -> bool:
+    """Whether an entry record checks ``path`` by whole content: a conftest or a file named like a test file."""
+    return path.name == 'conftest.py' or _is_test_file_name(path, test_file_patterns)
+
+
+def _test_key_part_files(
+    rootdir: Path, test_file: str, test_file_patterns: tuple[str, ...], memo: _KeyMemo
+) -> frozenset[Path]:
+    """Return what :func:`_hash_test_file_with_conftests` hashes a test file with, besides the test file itself."""
+    test_path = rootdir / test_file
+    conftests = _conftests_on_path(rootdir, test_path.parent, memo)
+    sweep = _helper_sweep(rootdir, test_file)
+    helpers = _helper_modules(sweep, test_file_patterns, memo)
+    imported = _imported_test_files(rootdir, sweep[0], [test_path, *conftests], test_file_patterns, memo)
+    reached = _test_file_reach(rootdir, test_file, test_file_patterns, memo)
+    widened = memo.run_reach if _holds_an_unresolved_import(reached, memo) else frozenset[Path]()
+    return frozenset({*conftests, *helpers, *imported, *reached, *widened} - {test_path})
+
+
+def _hash_test_file_without(  # noqa: PLR0917 - mirrors _hash_test_file_with_conftests, plus what to leave out
+    hasher: ContentHasher,
+    rootdir: Path,
+    test_file: str,
+    test_file_patterns: tuple[str, ...],
+    memo: _KeyMemo,
+    covered: frozenset[Path],
+) -> str:
+    """Hash a test file with what :func:`_hash_test_file_with_conftests` hashes it with, except ``covered``."""
+    test_path = rootdir / test_file
+    parts = [_file_hash(hasher, test_path, memo)]
+    hashed = _test_key_part_files(rootdir, test_file, test_file_patterns, memo) - covered
+    parts.extend(sorted(_hash_part(hasher, rootdir, path, memo) for path in hashed))
+    return hasher.hash_string('|'.join(parts))
 
 
 def _walk_every_test_file_under_rootdir(
@@ -1864,6 +1976,8 @@ def _hash_sources_with_their_reach(
         reached = _project_reach(rootdir, [target], memo) | in_every_key
         if _needs_the_record(reached, memo):
             continue
+        widened = memo.run_reach if _holds_an_unresolved_import(reached, memo) else frozenset[Path]()
+        gremlin_session.source_reach[file_path] = reached | widened
         content_hash = hasher.hash_string(source)
         gremlin_session.source_hashes[file_path] = (
             hasher.hash_string(f'{content_hash}|{_widened_reach_digest(hasher, rootdir, reached, reached, memo)}')
@@ -3834,9 +3948,26 @@ def _collect_coverage_then_run_gremlins(
         return False
 
     _warn_about_slow_baseline_tests(gremlin_session)
-    _verify_suite_loads_unmutated(session, gremlin_session)
-    gremlin_session.results = _dispatch_mutation_run(session, gremlin_session)
+    # Overlapping runs that share a temporary folder delete each other's files (#1317).
+    with _session_run_root_or_exit(gremlin_session.basetemp) as run_root:
+        gremlin_session.run_root = run_root
+        try:
+            _verify_suite_loads_unmutated(session, gremlin_session)
+            gremlin_session.results = _dispatch_mutation_run(session, gremlin_session)
+        finally:
+            gremlin_session.run_root = None
     return True
+
+
+@contextlib.contextmanager
+def _session_run_root_or_exit(session_basetemp: Path | None) -> collections.abc.Generator[Path]:
+    """Open the session's run root, or end the run with a usage error that names the folder and its setting."""
+    with contextlib.ExitStack() as stack:
+        try:
+            run_root = stack.enter_context(session_run_root(session_basetemp))
+        except RunRootUnavailableError as unavailable:
+            pytest.exit(str(unavailable), returncode=_USAGE_ERROR_EXIT_CODE)
+        yield run_root
 
 
 def _reload_pytest_cov_data(config: pytest.Config) -> None:
@@ -5503,7 +5634,7 @@ def _run_batch_groups(  # pragma: no cover
             command_groups,
             rootdir=str(rootdir),
             instrumented_dir=instrumented_dir_str,
-            env_vars={},
+            env_vars=run_root_env(required_run_root(gremlin_session.run_root)),
             idle_tick_seconds=FLUSH_EVERY_SECONDS,
             on_hung_gremlins=functools.partial(_queue_hung_worker_notices, gremlin_session=gremlin_session),
         ),
@@ -5603,7 +5734,7 @@ def _run_parallel_mutation_testing(  # pragma: no cover
                 test_command=test_command,
                 rootdir=str(rootdir),
                 instrumented_dir=instrumented_dir_str,
-                env_vars={},
+                env_vars=run_root_env(required_run_root(gremlin_session.run_root)),
             )
             futures[future] = gremlin.gremlin_id
 
@@ -6140,6 +6271,7 @@ def _run_gremlins_one_by_one(
             rootdir,
             gremlin_session.instrumented_dir,
             timeout=gremlin_session.mutant_timeout,
+            run_root=required_run_root(gremlin_session.run_root),
         )
         # Attach selected tests for debuggability in reports
         gremlin_result = dataclass_replace(gremlin_result, selected_tests=selected_tests)
@@ -6244,10 +6376,117 @@ def _check_cache_for_gremlin(
     )
 
     if cached is None:
+        cached = _reuse_entry_record(gremlin, selected_tests, source_hash, test_hashes, gremlin_session)
+    if cached is None:
         return None
 
     # The key covers these tests, so the cached verdict was reached against them.
     return dataclass_replace(_result_from_cached_row(gremlin, cached), selected_tests=list(selected_tests))
+
+
+def _entry_covered(
+    gremlin: Gremlin, selected_tests: Sequence[str], gremlin_session: GremlinSession
+) -> frozenset[Path] | None:
+    """Return the files an entry record checks by fingerprint: the target's reach and its selected tests' reach.
+
+    Everything else a key part hashes stays in the entry key by content.
+    """
+    reach = gremlin_session.source_reach.get(gremlin.file_path)
+    test_reach = gremlin_session.entry_test_reach
+    if reach is None or test_reach is None:
+        return None
+    test_files = frozenset(_node_id_for_test(name, gremlin_session).split('::')[0] for name in selected_tests)
+    memo_key = (gremlin.file_path, test_files)
+    if memo_key not in gremlin_session.entry_covered_by_selection:
+        gremlin_session.entry_covered_by_selection[memo_key] = reach.union(*map(test_reach, sorted(test_files)))
+    return gremlin_session.entry_covered_by_selection[memo_key]
+
+
+def _entry_key(gremlin: Gremlin, selected_tests: Sequence[str], gremlin_session: GremlinSession) -> str | None:
+    """Return the key of the gremlin's entry record: its identity and the key parts outside the project sources."""
+    entry_reuse, cache = gremlin_session.entry_reuse, gremlin_session.cache
+    covered = _entry_covered(gremlin, selected_tests, gremlin_session)
+    entry_test_hash = gremlin_session.entry_test_hashes
+    if entry_reuse is None or cache is None or covered is None or entry_test_hash is None:
+        return None
+    identity = entry_reuse.identity_of(gremlin, gremlin_session.gremlins, gremlin_session.source_files)
+    if identity is None:
+        return None
+    test_hashes: dict[str, str] = {}
+    for test_name in selected_tests:
+        test_hash = entry_test_hash(_node_id_for_test(test_name, gremlin_session).split('::')[0], covered)
+        if test_hash is None:
+            return None
+        test_hashes[test_name] = test_hash
+    return cache.entry_key(
+        identity.key,
+        test_hashes,
+        subprocess_optimize_level(os.environ),
+        rerun_budget=gremlin_session.rerun_budget,
+        rerun_settings=gremlin_session.rerun_cache_settings,
+        key_suffix=_api_cache_key_suffix(gremlin, selected_tests, gremlin_session),
+    )
+
+
+def _reuse_entry_record(
+    gremlin: Gremlin,
+    selected_tests: Sequence[str],
+    source_hash: str,
+    test_hashes: dict[str, str],
+    gremlin_session: GremlinSession,
+) -> CachedGremlinResult | None:
+    """Return a recorded verdict whose run entered nothing an edit changed, stored as this lookup's hit."""
+    entry_reuse, cache = gremlin_session.entry_reuse, gremlin_session.cache
+    entry_key = _entry_key(gremlin, selected_tests, gremlin_session)
+    if entry_reuse is None or cache is None or entry_key is None:
+        return None
+    record = entry_reuse.get(entry_key)
+    if record is None:
+        return None
+    covered_files = _entry_covered(gremlin, selected_tests, gremlin_session) or frozenset()
+    covered = entry_reuse.covered_sources(covered_files)
+    content_only = entry_reuse.content_only(covered_files, gremlin_session.entry_test_side)
+    row = reused_row(record, selected_tests, covered, content_only=content_only)
+    if row is None:
+        return None
+    return cache.store_reused_result(
+        gremlin.gremlin_id,
+        source_hash,
+        test_hashes,
+        row,
+        gremlin_session.mutant_timeout,
+        optimize_level=subprocess_optimize_level(os.environ),
+        rerun_budget=gremlin_session.rerun_budget,
+        rerun_settings=gremlin_session.rerun_cache_settings,
+        key_suffix=_api_cache_key_suffix(gremlin, selected_tests, gremlin_session),
+    )
+
+
+def _remember_entry_record(
+    gremlin: Gremlin, selected_tests: Sequence[str], row: CachedGremlinResult, gremlin_session: GremlinSession
+) -> None:
+    """Keep what the gremlin's run entered beside its fresh verdict, so a later edit elsewhere can reuse it."""
+    entry_reuse = gremlin_session.entry_reuse
+    entry_key = _entry_key(gremlin, selected_tests, gremlin_session)
+    if entry_reuse is None or entry_key is None:
+        return
+    recording = entry_reuse.recording_of(gremlin.gremlin_id)
+    identity = entry_reuse.identity_of(gremlin, gremlin_session.gremlins, gremlin_session.source_files)
+    if recording is None or identity is None:
+        return
+    covered_files = _entry_covered(gremlin, selected_tests, gremlin_session) or frozenset()
+    covered = entry_reuse.covered_sources(covered_files)
+    content_only = entry_reuse.content_only(covered_files, gremlin_session.entry_test_side)
+    record = record_from_recording(
+        stamped_row(row, gremlin_session.mutant_timeout),
+        selected_tests,
+        recording,
+        covered,
+        identity.own,
+        content_only=content_only,
+    )
+    if record is not None:
+        entry_reuse.put(entry_key, record)
 
 
 def _cache_gremlin_result(
@@ -6279,12 +6518,14 @@ def _cache_gremlin_result(
 
     test_hashes = _build_test_hashes_for_gremlin(selected_tests, gremlin_session)
 
+    row = _cache_row_from_result(result)
+    _remember_entry_record(gremlin, selected_tests, row, gremlin_session)
     # Use deferred writes to batch commits for better performance
     gremlin_session.cache.cache_result_deferred(
         gremlin_id=gremlin.gremlin_id,
         source_hash=source_hash,
         test_hashes=test_hashes,
-        result=_cache_row_from_result(result),
+        result=row,
         mutant_timeout=gremlin_session.mutant_timeout,
         optimize_level=subprocess_optimize_level(os.environ),
         rerun_budget=gremlin_session.rerun_budget,

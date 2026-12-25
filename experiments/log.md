@@ -111,7 +111,7 @@ next build in alternating order. attrs gets no reuse because the scorer's edit i
 Reflection: reuse is worth more than 2x where it applies, so the idea stays. What blocks it is a 2% cost on every first
 run. Next: make recording close to free, or stop recording runs that can never be reused.
 
-## Experiment 5 (dc79c9d2, scored as e987ee5e): resolve each covered path once. FAILS THE COLD RULE, decision with Mike
+## Experiment 5 (dc79c9d2, scored as e987ee5e): resolve each covered path once. KEPT, by Mike's decision
 
 Code is on `spike-entry-reuse`; this branch stays at experiment 2. Both builds got the #1317 fix (base 490dc64f). Five
 rounds per project in alternating order. Medians, base then candidate:
@@ -132,3 +132,7 @@ either build. That fits shared temporary folders (#1317) as their cause, but 10 
 Reflection: alternating the order shows the attrs cost is real, not machine drift. Children pay most of it (17 to 28 ms
 each), so the next cut is there. attrs needs a different idea, because its edit is in a function every class enters:
 fork after import and collection (experiment 6).
+
+**Decision (Mike, 2026-12-25): keep it.** First runs may be up to about 2% slower in exchange for the faster edit loop.
+The allowance is one total, measured against 490dc64f (experiment 2 plus the #1317 fix), not 2% more per experiment.
+Best is now e987ee5e: cachetools edit loop 6.97 s, 3.2x faster than the 22.1 s start. The plateau counter goes back to 0.

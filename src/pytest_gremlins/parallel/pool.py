@@ -43,6 +43,7 @@ from pytest_gremlins.parallel.run_scoring import (
     ScoredRun,
     run_and_score,
 )
+from pytest_gremlins.parallel.run_temp import without_inherited_run_root
 from pytest_gremlins.parallel.worker_kill import (
     kill_children_of,
     kill_process_trees,
@@ -165,7 +166,7 @@ def _run_gremlin_test(  # pragma: no cover
     """
     start_time = time.monotonic()
 
-    env = env_without_xdist_addopts({**os.environ, **env_vars})
+    env = env_without_xdist_addopts({**without_inherited_run_root(os.environ), **env_vars})
     env['ACTIVE_GREMLIN'] = gremlin_id
     env['GREMLIN_ROOTDIR'] = rootdir
     export_spawn_hook(env)

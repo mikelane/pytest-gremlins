@@ -16,7 +16,7 @@
       {
         "name": "cold_median_s",
         "operator": "<=",
-        "threshold": "best cold + noise",
+        "threshold": "490dc64f cold + 2% in total (cachetools 20.23, humanize 21.03, attrs 141.38); Mike, 2026-12-25",
         "extraction": "score.py"
       }
     ],
@@ -35,20 +35,22 @@
     "commit": "5cfcfad6"
   },
   "best": {
-    "metric_value": 14.6,
-    "spread": 0.2,
+    "metric_value": 6.97,
+    "spread": 0.17,
     "constraint_values": {
       "parity": "PASS",
-      "cold_median_s": 19.9,
-      "cold_spread_s": 1.3
+      "cold_median_s": 20.11,
+      "cold_spread_s": 0.48,
+      "humanize_cold_s": 21.16,
+      "attrs_cold_s": 143.57
     },
-    "commit": "4068a777",
-    "improvement_pct": 33.9
+    "commit": "e987ee5e",
+    "improvement_pct": 68.5
   },
   "iteration": 5,
   "budget": 20,
   "phase": "bold",
-  "plateau_counter": 3,
+  "plateau_counter": 0,
   "experiments": [
     {
       "id": 1,
@@ -176,7 +178,7 @@
       "hypothesis": "Rule A+ with each covered path resolved once per session makes recording free enough for the cold rule",
       "category": "caching",
       "is_fork_point": false,
-      "result": "constraint-violation",
+      "result": "success",
       "metric_before": 14.75,
       "metric_after": 6.97,
       "constraint_values": {
@@ -200,14 +202,13 @@
         ]
       },
       "improvement_pct": 52.7,
-      "commit": null,
-      "parked": "spike-entry-reuse at e987ee5e (dc79c9d2 plus the #1317 fix)",
+      "commit": "e987ee5e",
       "files_changed": [
         "src/pytest_gremlins/cache/entry_reuse.py",
         "src/pytest_gremlins/parallel/entry_recording.py",
         "src/pytest_gremlins/plugin.py"
       ],
-      "notes": "attrs cold 1.5% slower, slower in all 5 alternating rounds. Awaiting Mike's decision on the cold trade-off."
+      "notes": "attrs cold 1.5% slower, slower in all 5 alternating rounds. Kept by Mike's decision on 2026-12-25."
     }
   ],
   "fork_points": [

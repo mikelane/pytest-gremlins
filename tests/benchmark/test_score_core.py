@@ -18,8 +18,10 @@ from benchmarks.score_core import (  # noqa: E402
     ReferenceVerdicts,
     build_reference,
     check_parity,
+    environment_drift,
     verdicts_from_report,
 )
+from benchmarks.score_files import ReferenceEnvironment  # noqa: E402
 
 ROOT = Path('/project')
 
@@ -180,3 +182,49 @@ class DescribeLoadingTheVerdictKeyScript:
             score_core._load_verdict_change()
 
         assert 'check_verdict_change' not in sys.modules
+
+
+@pytest.mark.small
+class DescribeEnvironmentDrift:
+    """When parity fails, what differs from the reference's environment tells a new release from a regression."""
+
+    REFERENCE = ReferenceEnvironment('3.13.18', ('coverage==7.0', 'pytest==8.4.0'), backfilled=False)
+
+    def it_reports_nothing_when_the_environment_is_the_one_the_reference_was_made_in(self) -> None:
+        assert environment_drift(self.REFERENCE, '3.13.18', ('coverage==7.0', 'pytest==8.4.0')) == []
+
+    def it_compares_an_entry_that_has_no_version_separator(self) -> None:
+        assert environment_drift(self.REFERENCE, '3.13.18', ('coverage==7.0', 'pytest==8.4.0', 'bare')) == [
+            'bare: absent in the reference, present now'
+        ]
+
+    def it_keeps_entries_without_a_package_name_apart(self) -> None:
+        reference = ReferenceEnvironment('3.13.18', ('-e /a', '-e /b'), backfilled=False)
+
+        assert environment_drift(reference, '3.13.18', ('-e /a', '-e /c')) == [
+            '-e /b: present in the reference, absent now',
+            '-e /c: absent in the reference, present now',
+        ]
+
+    def it_names_a_changed_python(self) -> None:
+        drift = environment_drift(self.REFERENCE, '3.13.19', ('coverage==7.0', 'pytest==8.4.0'))
+
+        assert drift == ['python: 3.13.18 in the reference, 3.13.19 now']
+
+    def it_names_a_package_that_changed_version(self) -> None:
+        drift = environment_drift(self.REFERENCE, '3.13.18', ('coverage==7.0', 'pytest==9.0.1'))
+
+        assert drift == ['pytest: ==8.4.0 in the reference, ==9.0.1 now']
+
+    def it_names_a_package_that_was_added_or_removed(self) -> None:
+        drift = environment_drift(self.REFERENCE, '3.13.18', ('pytest==8.4.0', 'hypothesis==6.1'))
+
+        assert drift == [
+            'coverage: ==7.0 in the reference, absent now',
+            'hypothesis: absent in the reference, ==6.1 now',
+        ]
+
+    def it_says_so_when_the_reference_records_no_environment(self) -> None:
+        assert environment_drift(None, '3.13.18', ()) == [
+            'the reference records no environment, so none can be compared'
+        ]

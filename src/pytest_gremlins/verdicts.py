@@ -31,6 +31,7 @@ from pytest_gremlins.control_run import (
 from pytest_gremlins.instrumentation.spawn_hook import SOURCES_FILE_ENV_VAR as GREMLIN_SOURCES_ENV_VAR
 from pytest_gremlins.instrumentation.spawn_hook import export_spawn_hook
 from pytest_gremlins.instrumentation.switcher import ACTIVE_GREMLIN_ENV_VAR
+from pytest_gremlins.parallel.entry_recording import ENTRY_RECORDER_PLUGIN_MODULE
 from pytest_gremlins.parallel.exit_codes import COLLECTION_KILLING_TEST
 from pytest_gremlins.parallel.first_failure import (
     RECORDER_PLUGIN_MODULE,
@@ -42,6 +43,11 @@ from pytest_gremlins.parallel.lightweight import (
     describe_timeout_output,
 )
 from pytest_gremlins.parallel.run_scoring import run_and_score
+from pytest_gremlins.parallel.run_temp import (
+    required_run_root,
+    run_root_env,
+    without_inherited_run_root,
+)
 from pytest_gremlins.reporting.results import (
     TIMEOUT_NOT_CONFIRMED_PREFIX,
     GremlinResult,
@@ -89,9 +95,10 @@ def _unmutated_command_and_env(gremlin_session: GremlinSession, rootdir: Path) -
         rerun_options=gremlin_session.rerun_options,
         pytest_cov_options=gremlin_session.pytest_cov_options,
     )
-    env = env_without_xdist_addopts(os.environ)
+    env = env_without_xdist_addopts(without_inherited_run_root(os.environ))
     env.pop(ACTIVE_GREMLIN_ENV_VAR, None)
     env['GREMLIN_ROOTDIR'] = str(rootdir)
+    env.update(run_root_env(required_run_root(gremlin_session.run_root)))
     if instrumented_dir is not None:
         env[GREMLIN_SOURCES_ENV_VAR] = str(instrumented_dir / 'sources.json')
     export_spawn_hook(env)
@@ -336,6 +343,7 @@ def _rerun_timeout_alone(
         rootdir,
         gremlin_session.instrumented_dir,
         timeout=gremlin_session.mutant_timeout,
+        run_root=required_run_root(gremlin_session.run_root),
     )
     logger.debug('Pooled timeout of %s re-run alone: %s', result.gremlin.gremlin_id, solo_result.status.value)
     return dataclass_replace(solo_result, selected_tests=result.selected_tests)
@@ -419,6 +427,8 @@ def _build_test_command(
             '-q',
             '-p',
             RECORDER_PLUGIN_MODULE,
+            '-p',
+            ENTRY_RECORDER_PLUGIN_MODULE,
             '-o',
             f'addopts={gremlin_addopts}',
             *doctest_ini_overrides,
@@ -434,6 +444,8 @@ def _build_test_command(
             '-q',
             '-p',
             RECORDER_PLUGIN_MODULE,
+            '-p',
+            ENTRY_RECORDER_PLUGIN_MODULE,
             '-o',
             f'addopts={gremlin_addopts}',
             *doctest_ini_overrides,
@@ -457,6 +469,7 @@ def _test_gremlin(
     instrumented_dir: Path | None,
     *,
     timeout: int,
+    run_root: Path | None,
 ) -> GremlinResult:
     """Test a single gremlin and record how long the run took.
 
@@ -468,12 +481,16 @@ def _test_gremlin(
         rootdir: Root directory of the project.
         instrumented_dir: Directory containing bootstrap infrastructure.
         timeout: Seconds the test run may take before the gremlin is reported as a timeout.
+        run_root: The session's run root, under which the run gets its own ``--basetemp``. ``None`` only for a
+            caller outside a gremlin session, whose run keeps the command's own temporary folder.
 
     Returns:
         Result of testing the gremlin, with ``execution_time_ms`` set.
     """
     started = time.monotonic()
-    result = _run_gremlin_subprocess(gremlin, test_command, rootdir, instrumented_dir, timeout=timeout)
+    result = _run_gremlin_subprocess(
+        gremlin, test_command, rootdir, instrumented_dir, timeout=timeout, run_root=run_root
+    )
     elapsed_ms = (time.monotonic() - started) * MILLISECONDS_PER_SECOND
     return dataclass_replace(result, execution_time_ms=elapsed_ms)
 
@@ -485,6 +502,7 @@ def _run_gremlin_subprocess(
     instrumented_dir: Path | None,
     *,
     timeout: int,
+    run_root: Path | None,
 ) -> GremlinResult:
     """Test a single gremlin by running tests with the mutation active.
 
@@ -498,11 +516,13 @@ def _run_gremlin_subprocess(
         rootdir: Root directory of the project.
         instrumented_dir: Directory containing bootstrap infrastructure.
         timeout: Seconds the test run may take before the gremlin is reported as a timeout.
+        run_root: The session's run root, or ``None`` outside a gremlin session (see :func:`_test_gremlin`).
 
     Returns:
         Result of testing the gremlin.
     """
-    env = env_without_xdist_addopts(os.environ)
+    env = env_without_xdist_addopts(without_inherited_run_root(os.environ))
+    env.update(run_root_env(run_root))
     env[ACTIVE_GREMLIN_ENV_VAR] = gremlin.gremlin_id
     env['GREMLIN_ROOTDIR'] = str(rootdir)
 

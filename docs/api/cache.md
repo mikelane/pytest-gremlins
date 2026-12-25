@@ -389,7 +389,7 @@ Parts in square brackets appear only when they apply. The key ends with the runn
 | `reruns=<r>x<d>` | The rerun count or rerun delay changes |
 | `rr=<settings>` | Any other resolved rerun setting changes |
 | `ops=<hash>` | The run uses an operator sequence other than the built-in default. The part is absent for the default sequence |
-| `v=<hash>` | An operator package, the cache version or a registered `conftest.py` operator changes |
+| `v=<hash>` | An operator package, the cache version, the Python interpreter or platform (implementation and version, Python version, free-threaded build, pointer width, `sys.platform`, machine), or a registered `conftest.py` operator changes |
 | `pytester-615`, `xdist-668`, `config-file-951` | The session loads pytester, loads xdist itself, or forwards a `-c` file |
 | `rf23` | The runner-fidelity marker changes |
 
@@ -422,6 +422,7 @@ keyword arguments `loaded_conftests` and `config_file_forwarded`.
 | Test file modified | Miss for gremlins covered by that test |
 | New test added | Miss for gremlins the new test covers |
 | Test deleted | Miss for gremlins that test was zapping |
+| Run under another Python interpreter or platform (implementation or its version, Python version including the patch level, free-threaded build, pointer width, `sys.platform` or machine architecture) | Miss for every gremlin; each interpreter's entries are kept side by side, so returning to the first one hits again |
 | pytest-gremlins upgraded | Hit, unless the release raised the cache version (then a miss for every gremlin) |
 | Distribution providing a `pytest_gremlins.operators` entry point installed, removed or changed version | Miss for every gremlin (old entries stop matching) |
 | Installed package (including a PEP 610 editable install) that owns the module of a `conftest.py`-registered operator changes version | Miss for every gremlin (old entries stop matching) |

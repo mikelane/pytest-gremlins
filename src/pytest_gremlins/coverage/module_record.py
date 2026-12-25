@@ -90,7 +90,7 @@ def project_file_of(module: object) -> str | None:
     path = os.path.normpath(str(Path(file).absolute()))
     if _INSTALLED_CODE_DIRECTORY_NAMES.intersection(Path(path).parts) or _is_under(path, _OWN_PACKAGE_DIRECTORY):
         return None
-    if any(_is_under(path, directory) for directory in _standard_library_directories()):
+    if _is_in_standard_library(path):
         return None
     return path
 
@@ -130,9 +130,22 @@ def _spec_attribute(module: object) -> object:
         raise UnknownModuleFileError from error
 
 
-def _standard_library_directories() -> list[str]:
+def _is_in_standard_library(path: str) -> bool:
+    """Whether ``path`` lies in the standard library, compared both as spelled and with symlinks resolved.
+
+    Homebrew's sysconfig names the standard library through a symlink (``/opt/homebrew/opt/...``) while its modules
+    load from the resolved directory (``/opt/homebrew/Cellar/...``), so a comparison of the spelled paths alone
+    would record the whole standard library as project code.
+    """
+    directories = _standard_library_directories()
+    candidates = {path, os.path.realpath(path)}
+    return any(_is_under(candidate, directory) for candidate in candidates for directory in directories)
+
+
+def _standard_library_directories() -> set[str]:
     paths = sysconfig.get_paths()
-    return [os.path.abspath(paths[name]) for name in ('stdlib', 'platstdlib') if name in paths]  # noqa: PTH100
+    spelled = {os.path.abspath(paths[name]) for name in ('stdlib', 'platstdlib') if name in paths}  # noqa: PTH100
+    return spelled | {os.path.realpath(directory) for directory in spelled}
 
 
 def _is_under(path: str, directory: str) -> bool:

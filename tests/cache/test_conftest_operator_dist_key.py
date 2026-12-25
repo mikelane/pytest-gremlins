@@ -18,6 +18,7 @@ from pytest_gremlins.cache.versions import (
 from pytest_gremlins.operators import ComparisonOperator
 
 from .dynamic_operators import instantiate_operator
+from .interpreter_pin import PINNED_INTERPRETER_PART
 
 if TYPE_CHECKING:
     import ast
@@ -80,27 +81,39 @@ class DescribeFingerprintNamesOperatorOwners:
 
         fingerprint = installed_versions_fingerprint([_supplied_operator()])
 
-        assert fingerprint == f'cache-version={CACHE_VERSION}|supplied_dist==1.0'
+        assert fingerprint == f'cache-version={CACHE_VERSION}|{PINNED_INTERPRETER_PART}|supplied_dist==1.0'
 
     def it_changes_when_the_owning_distribution_is_upgraded(self, site: Path) -> None:
         _install_package(site, 'supplied_dist', '1.0', 'supplied_ops')
         operator = _supplied_operator()
-        assert installed_versions_fingerprint([operator]) == f'cache-version={CACHE_VERSION}|supplied_dist==1.0'
+        assert (
+            installed_versions_fingerprint([operator])
+            == f'cache-version={CACHE_VERSION}|{PINNED_INTERPRETER_PART}|supplied_dist==1.0'
+        )
 
         _uninstall_package(site, 'supplied_dist', '1.0')
         _install_package(site, 'supplied_dist', '2.0', 'supplied_ops')
 
-        assert installed_versions_fingerprint([operator]) == f'cache-version={CACHE_VERSION}|supplied_dist==2.0'
+        assert (
+            installed_versions_fingerprint([operator])
+            == f'cache-version={CACHE_VERSION}|{PINNED_INTERPRETER_PART}|supplied_dist==2.0'
+        )
 
     def it_changes_when_the_owning_distribution_is_downgraded(self, site: Path) -> None:
         _install_package(site, 'supplied_dist', '2.0', 'supplied_ops')
         operator = _supplied_operator()
-        assert installed_versions_fingerprint([operator]) == f'cache-version={CACHE_VERSION}|supplied_dist==2.0'
+        assert (
+            installed_versions_fingerprint([operator])
+            == f'cache-version={CACHE_VERSION}|{PINNED_INTERPRETER_PART}|supplied_dist==2.0'
+        )
 
         _uninstall_package(site, 'supplied_dist', '2.0')
         _install_package(site, 'supplied_dist', '1.0', 'supplied_ops')
 
-        assert installed_versions_fingerprint([operator]) == f'cache-version={CACHE_VERSION}|supplied_dist==1.0'
+        assert (
+            installed_versions_fingerprint([operator])
+            == f'cache-version={CACHE_VERSION}|{PINNED_INTERPRETER_PART}|supplied_dist==1.0'
+        )
 
     def it_misses_for_an_operator_defined_in_no_installed_distribution(self) -> None:
         operators = [LocalOperator()]
@@ -133,7 +146,7 @@ class DescribeFingerprintNamesOperatorOwners:
 
         fingerprint = installed_versions_fingerprint([_supplied_operator()])
 
-        assert fingerprint == f'cache-version={CACHE_VERSION}|supplied_dist==1.0'
+        assert fingerprint == f'cache-version={CACHE_VERSION}|{PINNED_INTERPRETER_PART}|supplied_dist==1.0'
 
     def it_ignores_the_built_in_operators(self) -> None:
         assert installed_versions_fingerprint([ComparisonOperator()]) == installed_versions_fingerprint()
