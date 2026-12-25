@@ -6,6 +6,18 @@
   "new": "            self.__currsize = self.__currsize - 1\n        else:\n            itemsize = size.pop(key)",
   "old": "            self.__currsize -= 1\n        else:\n            itemsize = size.pop(key)"
  },
+ "environment": {
+  "backfilled": true,
+  "packages": [
+   "coverage==7.18.0",
+   "iniconfig==2.3.1",
+   "packaging==26.4",
+   "pluggy==1.7.0",
+   "pygments==2.21.1",
+   "pytest==9.2.0"
+  ],
+  "python": "3.13.18"
+ },
  "generated_from": "v1.18.0-4-g0acbf382104f",
  "project": "cachetools",
  "runs": 3,

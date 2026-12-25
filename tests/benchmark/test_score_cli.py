@@ -74,7 +74,13 @@ def _corpus(tmp_path: Path, tag: str = 'v1') -> Path:
     return path
 
 
-def _reference_dir(tmp_path: Path, tag: str = 'v1', verdicts: dict[str, str] | None = None) -> Path:
+def _reference_dir(
+    tmp_path: Path,
+    tag: str = 'v1',
+    verdicts: dict[str, str] | None = None,
+    environment: dict[str, object] | None = None,
+    generated_from: str | None = None,
+) -> Path:
     directory = tmp_path / 'reference'
     directory.mkdir()
     scenario = {'verdicts': verdicts or VERDICTS, 'unstable': []}
@@ -85,6 +91,10 @@ def _reference_dir(tmp_path: Path, tag: str = 'v1', verdicts: dict[str, str] | N
         'edit': EDIT,
         'scenarios': {'cold': scenario, 'edit_loop': scenario},
     }
+    if environment is not None:
+        document['environment'] = environment
+    if generated_from is not None:
+        document['generated_from'] = generated_from
     (directory / 'proj.json').write_text(json.dumps(document), encoding='utf-8')
     return directory
 
@@ -510,6 +520,164 @@ class DescribeRegenerateCommand:
 
         assert code == 0
         assert (reference_dir / 'proj.json').is_file()
+
+
+OLD_ENVIRONMENT: dict[str, object] = {'python': '3.12.0', 'packages': ['pytest==7.0.0'], 'backfilled': False}
+
+
+@posix_only
+@pytest.mark.medium
+class DescribeReferenceEnvironment:
+    def it_is_recorded_when_a_reference_is_generated(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        reference_dir = tmp_path / 'fresh'
+
+        score.main(['regenerate', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(reference_dir)])
+
+        written = json.loads((reference_dir / 'proj.json').read_text(encoding='utf-8'))
+        assert written['environment'] == {'python': '3.13.0', 'packages': ['pytest==8.0.0'], 'backfilled': False}
+
+    def it_is_listed_beside_a_parity_failure_of_a_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, {'a.py:1 comparison: < to <=': 'zapped'})
+
+        score.main(
+            [
+                *('run', '--ref', 'HEAD', '--repeats', '1', '--out', str(tmp_path / 'r.json')),
+                *('--corpus', str(_corpus(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path, environment=OLD_ENVIRONMENT))),
+            ]
+        )
+
+        output = capsys.readouterr().out
+        assert 'python: 3.12.0 in the reference, 3.13.0 now' in output
+        assert 'pytest: ==7.0.0 in the reference, ==8.0.0 now' in output
+
+    def it_is_not_listed_when_parity_holds(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+
+        score.main(
+            [
+                *('run', '--ref', 'HEAD', '--repeats', '1', '--out', str(tmp_path / 'r.json')),
+                *('--corpus', str(_corpus(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path, environment=OLD_ENVIRONMENT))),
+            ]
+        )
+
+        assert 'in the reference' not in capsys.readouterr().out
+
+    def it_is_listed_beside_a_parity_failure_of_a_comparison(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        baseline = _result(tmp_path / 'a.json')
+        candidate = _result(tmp_path / 'b.json', verdicts={'a.py:1 comparison: < to <=': 'zapped'})
+
+        score.main(
+            [
+                *('compare', str(baseline), str(candidate), '--corpus', str(_corpus(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path, environment=OLD_ENVIRONMENT))),
+            ]
+        )
+
+        assert 'pytest: ==7.0.0 in the reference, ==8.0.0 now' in capsys.readouterr().out
+
+
+@posix_only
+@pytest.mark.medium
+class DescribeBackfillEnvironmentCommand:
+    SHA = 'f' * 40
+
+    def _arrange(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        ready: str = SHA,
+        generated_from: str = 'v1.0.0-2-gffffffffffff',
+        venv_newer_than_reference: bool = False,
+        environment: dict[str, object] | None = None,
+    ) -> Path:
+        monkeypatch.setattr(score, 'resolve_ref', lambda _ref: self.SHA)
+        monkeypatch.setattr(score, 'interpreter_version', lambda _: '3.13.0')
+        monkeypatch.setattr(score, 'installed_packages', lambda _interpreter: ('pytest==8.0.0',))
+        venv = score.cache_root() / 'venvs' / score.environment_tag('proj', _project(), self.SHA, score.DEFAULT_PYTHON)
+        (venv / 'lib').mkdir(parents=True)
+        (venv / '.ready').write_text(ready, encoding='utf-8')
+        installed = venv / 'lib' / 'pkg.py'
+        installed.write_text('x', encoding='utf-8')
+        reference_dir = _reference_dir(tmp_path, generated_from=generated_from, environment=environment)
+        reference = reference_dir / 'proj.json'
+        os.utime(reference, (2_000_000, 2_000_000))
+        built = 3_000_000 if venv_newer_than_reference else 1_000_000
+        for path in (installed, venv / '.ready'):
+            os.utime(path, (built, built))
+        return reference_dir
+
+    def _backfill(self, tmp_path: Path, reference_dir: Path, *extra: str) -> int:
+        return score.main(
+            [
+                *('backfill-environment', '--ref', 'HEAD', '--corpus', str(_corpus(tmp_path))),
+                *('--reference-dir', str(reference_dir), *extra),
+            ]
+        )
+
+    def it_records_the_venvs_environment_and_marks_it_backfilled(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        reference_dir = self._arrange(tmp_path, monkeypatch)
+
+        code = self._backfill(tmp_path, reference_dir)
+
+        written = json.loads((reference_dir / 'proj.json').read_text(encoding='utf-8'))
+        assert code == 0
+        assert written['environment'] == {'python': '3.13.0', 'packages': ['pytest==8.0.0'], 'backfilled': True}
+        assert written['scenarios']['cold']['verdicts'] == VERDICTS
+
+    def it_refuses_a_venv_built_for_another_commit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        reference_dir = self._arrange(tmp_path, monkeypatch, ready='e' * 40)
+
+        code = self._backfill(tmp_path, reference_dir)
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert 'was built for' in capsys.readouterr().err
+        assert 'environment' not in json.loads((reference_dir / 'proj.json').read_text(encoding='utf-8'))
+
+    def it_refuses_a_venv_changed_after_the_reference_was_made(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        reference_dir = self._arrange(tmp_path, monkeypatch, venv_newer_than_reference=True)
+
+        code = self._backfill(tmp_path, reference_dir)
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert 'changed after the reference was made' in capsys.readouterr().err
+
+    def it_refuses_a_reference_generated_from_another_commit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        reference_dir = self._arrange(tmp_path, monkeypatch, generated_from='v1.0.0-2-g111111111111')
+
+        code = self._backfill(tmp_path, reference_dir)
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert 'generated from v1.0.0-2-g111111111111' in capsys.readouterr().err
+
+    def it_leaves_a_reference_that_already_records_an_environment(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        reference_dir = self._arrange(tmp_path, monkeypatch, environment=OLD_ENVIRONMENT)
+
+        code = self._backfill(tmp_path, reference_dir)
+
+        written = json.loads((reference_dir / 'proj.json').read_text(encoding='utf-8'))
+        assert code == score.EXIT_CANNOT_RUN
+        assert written['environment'] == OLD_ENVIRONMENT
+        assert 'already records an environment' in capsys.readouterr().err
 
 
 @pytest.mark.medium

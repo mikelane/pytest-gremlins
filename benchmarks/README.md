@@ -94,6 +94,15 @@ change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results
   raw id. A reference records the pytest-gremlins
   build that made it as `generated_from`, git's short version name of that commit (`git describe --tags --abbrev=12`,
   for example a tag, a commit count and a 12-character abbreviation), never the full hash.
+- **Reference environment**: a reference also records the Python version and the installed packages of the venv that
+  made it (`environment`). When a run or `compare` fails parity, the scorer prints every difference from the current
+  environment (a changed Python, a package with another version, one added or removed), so a verdict changed by a new
+  pytest or coverage release is not mistaken for a pytest-gremlins regression. The three references now in the
+  repository were made before this field existed, so theirs was backfilled with `score.py backfill-environment --ref
+  REF` from the venvs that made them, marked `"backfilled": true`. It refuses unless the venv's `.ready` file names
+  REF, the reference says it was generated from REF, and no file in the venv (bytecode caches aside) is newer than the
+  reference file or its commit, whichever is earlier. A reference without the field still works; the scorer then says
+  it records no environment. `regenerate` records the field itself.
 - **Noise**: `compare` calls a change faster or slower only when the medians differ by more than the larger of the two
   runs' ranges (max minus min). It refuses (exit 2) files from another machine or Python unless
   `--allow-different-environment` is given (the comparison then notes both machines or Python versions), and files run

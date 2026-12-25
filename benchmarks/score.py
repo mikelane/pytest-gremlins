@@ -5,6 +5,7 @@
     score.py run --ref REF                # score REF: cold and edit-loop timings, verdict parity for both
     score.py compare BASELINE CANDIDATE   # speedup per project and scenario, or why there is none
     score.py regenerate [--force]         # rebuild the checked-in reference verdicts from REF (default HEAD)
+    score.py backfill-environment --ref REF  # record the venv's Python and packages in an existing reference
 
 Scenarios, per project and repeat (default 5), each on a fresh copy of the pinned tree:
 
@@ -57,6 +58,7 @@ from benchmarks.score_core import (
     build_reference,
     check_parity,
     compare_results,
+    environment_drift,
     summarize,
     verdicts_from_report,
 )
@@ -68,6 +70,7 @@ from benchmarks.score_files import (
     Pin,
     Project,
     ReferenceDocument,
+    ReferenceEnvironment,
     ReferenceVerdicts,
     RunRecord,
     ScoreFile,
@@ -473,9 +476,25 @@ def _selected(corpus: dict[str, Project], only: Sequence[str] | None) -> dict[st
     return {name: project for name, project in corpus.items() if only is None or name in only}
 
 
-def _print_scores(score: ScoreFile, references: dict[str, dict[str, ReferenceVerdicts]]) -> bool:
+def reference_environments(
+    names: Sequence[str], directory: Path = REFERENCE_DIR
+) -> dict[str, ReferenceEnvironment | None]:
+    """The environment each project's reference was made in; ``None`` for a reference that records none."""
+    return {name: load_reference_document(directory / f'{name}.json').environment for name in names}
+
+
+def _drift_lines(environment: ReferenceEnvironment | None, python: str, packages: Sequence[str]) -> list[str]:
+    return [f'  environment: {line}' for line in environment_drift(environment, python, packages)]
+
+
+def _print_scores(
+    score: ScoreFile,
+    references: dict[str, dict[str, ReferenceVerdicts]],
+    environments: Mapping[str, ReferenceEnvironment | None],
+) -> bool:
     ok = True
     for name, scored in score.projects.items():
+        failed = False
         for scenario in SCENARIOS:
             runs = scored[scenario]
             timing = summarize([run.seconds for run in runs])
@@ -489,7 +508,10 @@ def _print_scores(score: ScoreFile, references: dict[str, dict[str, ReferenceVer
             )
             for problem in sorted(problems):
                 print(f'  {problem}')
+            failed = failed or bool(problems)
             ok = ok and not problems
+        if failed:
+            print(*_drift_lines(environments[name], score.python, score.corpus[name].packages), sep='\n')
     return ok
 
 
@@ -541,7 +563,7 @@ def _run_command(args: argparse.Namespace) -> int:
     out = args.out or RESULTS_DIR / f'score_{args.ref.replace("/", "-")}_{time.strftime("%Y%m%d-%H%M%S")}.json'
     write_atomically(out, json.dumps(_score_document(score), indent=1, sort_keys=True))
     print(f'wrote {out}')
-    ok = _print_scores(score, references)
+    ok = _print_scores(score, references, reference_environments(list(corpus), args.reference_dir))
     comparison = compare_results(score, score, references, check_baseline_work=False)
     for finding in comparison.non_parity_problems:
         print(finding)
@@ -555,10 +577,11 @@ def _compare_command(args: argparse.Namespace) -> int:
     baseline = load_score_file(args.baseline)
     candidate = load_score_file(args.candidate)
     shared = sorted(baseline.projects.keys() & candidate.projects.keys())
+    references = load_references(shared, args.reference_dir, load_corpus(args.corpus))
     comparison = compare_results(
         baseline,
         candidate,
-        load_references(shared, args.reference_dir, load_corpus(args.corpus)),
+        references,
         allow_different_environment=args.allow_different_environment,
         allow_different_args=args.allow_different_args,
     )
@@ -574,6 +597,10 @@ def _compare_command(args: argparse.Namespace) -> int:
         )
         for problem in row.parity_problems:
             print(f'  {problem}')
+        if row.parity_problems:
+            environment = reference_environments([row.project], args.reference_dir)[row.project]
+            packages = candidate.corpus[row.project].packages
+            print(*_drift_lines(environment, candidate.python, packages), sep='\n')
     for finding in comparison.non_parity_problems:
         print(finding)
     for note in comparison.notes:
@@ -613,8 +640,16 @@ def _edit_document(edit: Edit) -> dict[str, str]:
     return {'file': edit.file, 'old': edit.old, 'new': edit.new, 'description': edit.description}
 
 
+def _environment_document(environment: ReferenceEnvironment) -> dict[str, object]:
+    return {'python': environment.python, 'packages': list(environment.packages), 'backfilled': environment.backfilled}
+
+
 def _reference_document(
-    name: str, project: Project, generated_from: str, scenarios: dict[str, ReferenceVerdicts]
+    name: str,
+    project: Project,
+    generated_from: str,
+    scenarios: dict[str, ReferenceVerdicts],
+    environment: ReferenceEnvironment,
 ) -> dict[str, object]:
     return {
         'schema': REFERENCE_SCHEMA,
@@ -624,6 +659,7 @@ def _reference_document(
         'configuration': 'sequential, no cache, no batch',
         'runs': REFERENCE_RUNS,
         'edit': _edit_document(project.edit),
+        'environment': _environment_document(environment),
         'scenarios': {
             scenario: {'verdicts': dict(sorted(ref.verdicts.items())), 'unstable': list(ref.unstable)}
             for scenario, ref in scenarios.items()
@@ -655,7 +691,8 @@ def _regenerate_project(name: str, project: Project, sha: str, generated_from: s
             name, 'edit_loop', _reference_runs(interpreter, work, project, checkout, edited=True)
         ),
     }
-    fresh = _reference_document(name, project, generated_from, scenarios)
+    environment = ReferenceEnvironment(interpreter_version(interpreter), installed_packages(interpreter), False)
+    fresh = _reference_document(name, project, generated_from, scenarios, environment)
     if unreadable is not None:
         print(f'{name}: the old reference was unreadable, so no differences could be listed: {unreadable}')
     elif target.is_file():
@@ -687,6 +724,62 @@ def _regenerate_command(args: argparse.Namespace) -> int:
             code = _regenerate_project(name, project, sha, generated_from, args)
         if code != 0:
             return code
+    return 0
+
+
+def reference_made_at(target: Path) -> float:
+    """When the reference file was made: its modification time, or its commit time if that is earlier."""
+    modified = target.stat().st_mtime
+    try:
+        committed = _run([GIT, 'log', '-1', '--format=%ct', '--', str(target)], REPO_ROOT).strip()
+    except ScorerError:
+        return modified
+    return min(modified, float(committed)) if committed else modified
+
+
+def newest_modification(venv: Path) -> float:
+    """The latest modification time of any file in ``venv``, not counting bytecode caches."""
+    times = [0.0]
+    for directory, subdirectories, files in os.walk(venv):
+        subdirectories[:] = [name for name in subdirectories if name != '__pycache__']
+        times.extend(os.lstat(Path(directory) / name).st_mtime for name in files)
+    return max(times)
+
+
+def _backfill_project(name: str, project: Project, sha: str, args: argparse.Namespace) -> None:
+    """Record the environment of the venv that made a reference, once it is shown that nothing rebuilt it since.
+
+    Raises:
+        ScorerError: When the reference already records an environment, was generated from another commit, or the
+            venv was built for another commit or changed after the reference was made.
+    """
+    target = args.reference_dir / f'{name}.json'
+    document = load_reference_document(target)
+    if document.environment is not None:
+        raise ScorerError(f'{target} already records an environment; backfilling would replace what was measured')
+    if not document.generated_from.endswith(f'g{sha[:12]}'):
+        raise ScorerError(
+            f'{target} was generated from {document.generated_from or "an unknown commit"}, not {sha[:12]}'
+        )
+    venv = cache_root() / 'venvs' / environment_tag(name, project, sha, args.python)
+    ready = venv / '.ready'
+    built_for = ready.read_text(encoding='utf-8').strip() if ready.is_file() else 'nothing'
+    if built_for != sha:
+        raise ScorerError(f'the {name} venv {venv} was built for {built_for}, not {sha}')
+    if newest_modification(venv) > reference_made_at(target):
+        raise ScorerError(f'the {name} venv {venv} changed after the reference was made, so it may not have made it')
+    interpreter = venv / 'bin' / 'python'
+    environment = ReferenceEnvironment(interpreter_version(interpreter), installed_packages(interpreter), True)
+    raw = as_object(_read_json(target), str(target))
+    raw['environment'] = _environment_document(environment)
+    write_atomically(target, json.dumps(raw, indent=1, sort_keys=True) + '\n')
+    print(f'{name}: recorded the environment of {venv.name} in {target} (backfilled)')
+
+
+def _backfill_command(args: argparse.Namespace) -> int:
+    sha = resolve_ref(args.ref)
+    for name, project in _selected(load_corpus(args.corpus), args.project).items():
+        _backfill_project(name, project, sha, args)
     return 0
 
 
@@ -731,6 +824,12 @@ def _parser() -> argparse.ArgumentParser:
     common(regenerate, 'HEAD')
     regenerate.add_argument('--force', action='store_true', help='overwrite an existing reference')
     regenerate.set_defaults(handler=_regenerate_command, needs_posix=True)
+
+    backfill = commands.add_parser(
+        'backfill-environment', help='record the Python and packages of the venv that made an existing reference'
+    )
+    common(backfill, None)
+    backfill.set_defaults(handler=_backfill_command, needs_posix=True)
     return parser
 
 

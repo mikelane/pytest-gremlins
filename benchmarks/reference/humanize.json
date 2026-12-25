@@ -6,6 +6,21 @@
   "new": "    base = 1024 if (binary or gnu) else 1000\n",
   "old": "    base = 1024 if (gnu or binary) else 1000\n"
  },
+ "environment": {
+  "backfilled": true,
+  "packages": [
+   "coverage==7.18.0",
+   "freezegun==1.5.5",
+   "iniconfig==2.3.1",
+   "packaging==26.4",
+   "pluggy==1.7.0",
+   "pygments==2.21.1",
+   "pytest==9.2.0",
+   "python-dateutil==4.0.0",
+   "tzdata==2026.6"
+  ],
+  "python": "3.13.18"
+ },
  "generated_from": "v1.18.0-7-g39e15dc64661",
  "project": "humanize",
  "runs": 3,
