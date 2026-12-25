@@ -43,3 +43,17 @@ start. This matches the predicted floor of about 14 s: 3.6 s of pre-scan and set
 Reflection: faster startup cannot move the edit loop now, because one gremlin's run is the critical path. The edit loop
 only gets faster by not re-running gremlins (rule A) or running less of each (snapshot). Measure both next. One project
 is also too narrow a target: add attrs and humanize to the corpus now.
+
+## Fork point: rule A or snapshot. Rule A chosen, from recordings, before building either
+
+Snapshot: does not shorten the longest gremlin on cachetools (10.3 s) or attrs, because those gremlins enter their
+mutated function in the first test or during collection. Dropped.
+
+Rule A on cachetools: a one-function edit re-runs a median of 14 of 275 gremlins (worst 233). Estimated edit loop for the
+scorer's edit 5.9 s against 14.2 s for a full re-run. On attrs it helps little: test modules build classes at import, so
+a median of 186 of 681 re-run, about 50 s against 66 s (rough, unlocked timings).
+
+Verdict check, cachetools only: 13 edits written, 9 gave verdicts (the others broke the unmutated suite or left no
+report). One miss: an edit made more tests reach a survivor its old run never connected to the edited function. Guard: also
+re-run a gremlin whose fresh pre-scan selection changed. With it, 0 misses in 9. Not checked: attrs edits, line shifts,
+`inspect.getsource`, files read as data, child processes. The build must cover these with tests or fall back.

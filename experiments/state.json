@@ -96,5 +96,26 @@
       "notes": "Edit loop only; a cold run has no durations. Now bounded by 3.6 s of pre-scan and setup plus one 10.3 s gremlin."
     }
   ],
-  "fork_points": []
+  "fork_points": [
+    {
+      "decision": "Snapshot before the first test that enters the mutated function, or re-run only gremlins whose run entered a changed function (rule A)",
+      "method": "measured from recordings before building either",
+      "alternatives": [
+        {
+          "name": "rule A",
+          "cachetools_scorer_edit_estimate_s": 5.9,
+          "cachetools_full_rerun_estimate_s": 14.2,
+          "attrs_median_estimate_s": 50,
+          "attrs_full_rerun_estimate_s": 66
+        },
+        {
+          "name": "snapshot",
+          "cachetools_longest_gremlin_s": "10.33 before, 10.33 after",
+          "summed_saving": "67 of 128 s on cachetools, 64 of 796 s on attrs"
+        }
+      ],
+      "winner": "rule A",
+      "winner_reason": "The snapshot does not shorten the longest gremlin on either project. Rule A avoids running it. 9 edits: 0 misses once a changed test selection also forces a re-run, 1 miss without that guard."
+    }
+  ]
 }
