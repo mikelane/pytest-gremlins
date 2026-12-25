@@ -191,7 +191,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'plugin.py': '6b50da355f0f97a8aad1467dc98e372b2fd1c8fa8dea69081a01fed1ca421a08',  # pragma: allowlist secret
     # --
-    'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
+    'process_tree.py': '3c8f86a3b841d58ba8af0ab5cd12c8b2cdfaf23b6e0f45a0a4f3c8ea8b72ee27',  # pragma: allowlist secret
     # --
     'recording.py': 'f5a4bdcdc774d6225c8f400bc670fa856140e30ff8fc276fc413ad27e0b758b2',  # pragma: allowlist secret
     # --
