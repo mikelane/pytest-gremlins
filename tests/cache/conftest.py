@@ -4,6 +4,16 @@ from __future__ import annotations
 
 import pytest
 
+from pytest_gremlins.cache import versions
+
+from .interpreter_pin import PINNED_INTERPRETER
+
+
+@pytest.fixture(autouse=True)
+def pinned_interpreter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run every cache test as the same interpreter, so a pinned key or fingerprint is the same on every machine."""
+    monkeypatch.setattr(versions, 'current_interpreter_identity', lambda: PINNED_INTERPRETER)
+
 
 @pytest.fixture()
 def pytester_with_conftest(pytester: pytest.Pytester) -> pytest.Pytester:

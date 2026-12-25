@@ -96,6 +96,15 @@ class ScoreFile:
 
 
 @dataclass(frozen=True)
+class ReferenceEnvironment:
+    """The Python and the installed packages a reference was made in; ``backfilled`` when read from the venv later."""
+
+    python: str
+    packages: tuple[str, ...]
+    backfilled: bool
+
+
+@dataclass(frozen=True)
 class ReferenceDocument:
     """A checked-in reference file: the verdicts of an uncached sequential run, per scenario."""
 
@@ -103,6 +112,7 @@ class ReferenceDocument:
     tag: str
     edit: Edit
     scenarios: dict[str, ReferenceVerdicts]
+    environment: ReferenceEnvironment | None
 
 
 def as_object(value: object, where: str) -> dict[str, object]:
@@ -258,6 +268,17 @@ def parse_score_file(document: object, where: str) -> ScoreFile:
     )
 
 
+def _reference_environment(value: object, where: str) -> ReferenceEnvironment:
+    obj = as_object(value, where)
+    return ReferenceEnvironment(
+        python=_text(obj, 'python', where),
+        packages=_strings(obj, 'packages', where),
+        backfilled=_typed(obj['backfilled'], bool, f'{where}.backfilled', 'a boolean')
+        if 'backfilled' in obj
+        else False,
+    )
+
+
 def parse_reference(document: object, where: str) -> ReferenceDocument:
     """Read a checked-in reference file."""
     obj = as_object(document, where)
@@ -278,4 +299,7 @@ def parse_reference(document: object, where: str) -> ReferenceDocument:
         tag=_text(obj, 'tag', where),
         edit=_edit(_member(obj, 'edit', where), f'{where}.edit'),
         scenarios=parsed,
+        environment=_reference_environment(obj['environment'], f'{where}.environment')
+        if 'environment' in obj
+        else None,
     )

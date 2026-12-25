@@ -54,16 +54,16 @@ Good for quick benchmarks and CI validation.
 
 ### Real Projects
 
-The speed scorer (`benchmarks/score.py`, below) runs these. attrs, humanize and a held-out project come in later
-changes (#1109 stays open); until then the corpus is one project.
+The speed scorer (`benchmarks/score.py`, below) runs these. A held-out project comes in a later change (#1109 stays
+open); until then the corpus is three projects.
 
-| Project    | Pin                 | Shape                               | Status        |
-| ---------- | ------------------- | ----------------------------------- | ------------- |
-| cachetools | v8.0.5              | many fast unit tests, 275 gremlins  | Scored        |
-| attrs      | not yet pinned      | hypothesis-heavy, larger            | Not yet added |
-| humanize   | not yet pinned      | small, many parametrized tests      | Not yet added |
-| httpx      | -                   | -                                   | Planned       |
-| rich       | -                   | -                                   | Planned       |
+| Project    | Pin    | Shape                                                 | Status        |
+| ---------- | ------ | ----------------------------------------------------- | ------------- |
+| cachetools | v8.0.5 | many fast unit tests, 275 gremlins                    | Scored        |
+| attrs      | 25.3.0 | hypothesis-heavy (fixed seed), 681 gremlins           | Scored        |
+| humanize   | 4.17.0 | small, parametrized tests and doctests, 492 gremlins  | Scored        |
+| httpx      | -      | -                                                     | Planned       |
+| rich       | -      | -                                                     | Planned       |
 
 ## Speed scorer (`score.py`)
 
@@ -81,6 +81,9 @@ Projects, pins and each project's scripted edit live in `benchmarks/corpus.toml`
 change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results go to `benchmarks/results/`
 (ignored by git).
 
+- **Held-out projects**: a project with `holdout = true` in the manifest is for checking that a speed-up is not tuned
+  to the corpus. `prepare`, `run` and `regenerate` leave it out unless given
+  `--include-holdout`, and naming it with `--project` without the flag exits 2. No project is held out yet.
 - **cold**: a fresh copy of the pinned tree, no `.gremlins_cache`, a full run.
 - **edit loop**: the cache the cold run left, then the manifest's one-line edit, then a re-run. It fails only when the
   re-run re-tested 0 gremlins, because then it timed nothing. Re-testing every gremlin is legitimate when every test
@@ -94,6 +97,13 @@ change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results
   raw id. A reference records the pytest-gremlins
   build that made it as `generated_from`, git's short version name of that commit (`git describe --tags --abbrev=12`,
   for example a tag, a commit count and a 12-character abbreviation), never the full hash.
+- **Reference environment**: a reference also records the Python version and the installed packages of the venv that
+  made it (`environment`). When a run or `compare` fails parity, the scorer prints every difference from the current
+  environment (a changed Python, a package with another version, one added or removed), so a verdict changed by a new
+  pytest or coverage release is not mistaken for a pytest-gremlins regression. The three references now in the
+  repository predate the field. Their environment was read afterwards from the venvs that made them, hence
+  `"backfilled": true`. A reference without the field still works; the scorer then says it records no environment.
+  `regenerate` records the field itself.
 - **Noise**: `compare` calls a change faster or slower only when the medians differ by more than the larger of the two
   runs' ranges (max minus min). It refuses (exit 2) files from another machine or Python unless
   `--allow-different-environment` is given (the comparison then notes both machines or Python versions), and files run
@@ -155,11 +165,51 @@ on #1302's head, one repeat).
 (a test-only plugin, not shipped), `compare` reports "significantly slower": cold 30.8 s to 40.0 s, edit loop 18.3 s
 to 28.1 s.
 
+attrs and humanize were scored later, at main `39e15dc6`, same machine and options, median of 5 repeats. The load
+average before each run was 60-120, partly from the run itself (it uses all cores).
+
+| Project  | Scenario  | Median (spread)    | Gremlins re-tested |
+| -------- | --------- | ------------------ | ------------------ |
+| attrs    | cold      | 163.8 s (8.0 s)    | 681 of 681         |
+| attrs    | edit loop | 168.7 s (22.5 s)   | 681 of 681         |
+| humanize | cold      | 25.4 s (1.3 s)     | 492 of 492         |
+| humanize | edit loop | 25.7 s (2.2 s)     | 492 of 492         |
+
+humanize was scored twice; the first run read 28.6 s cold and 26.6 s edit loop (spreads 4.8 s and 3.4 s) and hit the
+one-gremlin flake described below. A default `score.py run` (three projects, 5 repeats, cold plus edit loop) takes about
+37 minutes: cachetools about 4, humanize about 4.5 and attrs about 28. The first `prepare` adds the downloads and venv
+builds. `regenerate` is much slower, because it runs sequentially: humanize about 20 minutes and attrs about 1.5 hours.
+
 ### Known limits
 
-- The cachetools edit rewrites `-= 1` as `= x - 1` in `Cache.__delitem__`, so behavior is unchanged and only one
-  gremlin differs from the unedited tree. It cannot detect stale cached results for gremlins in files that import
-  the edited file (#1302). The attrs edit will have to cover that.
+- Every project's edit is behavior-preserving, so none of them can detect a stale cached verdict (#1302): a stale
+  verdict equals the fresh one. cachetools rewrites `-= 1` as `= x - 1` in `Cache.__delitem__`. attrs rewrites
+  `cls.__dict__` as `vars(cls)` in `_has_own_attribute` (`src/attr/_make.py`), a small helper that most of attrs
+  calls and that the other modules import. humanize swaps the operands of `gnu or binary` in its byte-size formatter
+  (`src/humanize/filesize.py`). Each is the kind of one-line change made while refactoring, not the best or worst
+  case for the cache. Each changes the body of a covered function that has gremlins.
+- attrs and humanize re-test every gremlin in the edit loop ("re-tested 681 of 681", "492 of 492"): every attrs test
+  imports `attr`, and `filesize.py` is imported by the package `__init__`, which every humanize test imports. The
+  edit-loop time is therefore close to the cold time for both.
+- attrs seeds hypothesis through the manifest (`env.PYTEST_ADDOPTS = "--hypothesis-seed=0"`), because the scorer
+  drops inherited `PYTEST_*` variables. The seed reaches the gremlins' child runs: a one-off check (a tiny project with
+  a hypothesis test that logs the examples it draws, run with `--gremlins --gremlin-parallel` in an empty
+  environment plus that variable) gave each child the same examples as a plain run with `--hypothesis-seed=0`, and
+  `--hypothesis-seed=1` gave others. The seed does not stop hypothesis from reading its example database (#1305).
+  Five cold and five edit-loop runs gave no verdict differences.
+- humanize had one verdict change in the first 20 parallel runs (`src/humanize/time.py:262 boolean: False to True`,
+  zapped in 19 runs and error in one edit-loop run). The reference runs (sequential, three per scenario) did not see
+  it, so the reference does not list it as unstable; a parity failure on that gremlin is this flake, not a regression.
+  The cause is not known.
+- humanize's `tests/test_i18n.py::test_update_translations` runs only where bash and the gettext command-line tools
+  (the extract, merge and compile programs) are on `PATH`, and is skipped elsewhere. The reference was made on a
+  machine that has them. The recorded environment lists Python packages only, so it does not cover them.
+- A project that takes its version from git (attrs and humanize use hatch-vcs) cannot be built from the work tree,
+  which has no `.git`. The scorer pins `SETUPTOOLS_SCM_PRETEND_VERSION` to the manifest tag for the install and keeps
+  the files the build generates (humanize's `_version.py`) in the checkout, so each fresh work tree has them.
+  Every fetch of a checkout writes a new token beside it and a venv records the token of the checkout it was built
+  from, so a checkout deleted and fetched again rebuilds the venv instead of running without those files. A venv and
+  checkout made before tokens existed are reused as they are.
 - Reference generation runs the project sequentially six times, so it is slow; do it deliberately.
 - `prepare`, `run` and `regenerate` are POSIX only (they use `flock`, `venv/bin/python` and process groups). On
   Windows they exit 2 and say so. `compare` and the parity logic work everywhere, so a score file made on macOS

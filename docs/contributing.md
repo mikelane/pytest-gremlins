@@ -109,8 +109,8 @@ output that is not captured from a real run.
 
 The incremental cache keeps each gremlin's verdict until `CACHE_VERSION`
 (`src/pytest_gremlins/cache/versions.py`) or `RUNNER_FIDELITY_VERSION`
-(`src/pytest_gremlins/cache/incremental.py`) changes. A PR that changes a verdict without raising
-one of them leaves every user with a warm cache on the old verdict.
+(`src/pytest_gremlins/cache/incremental.py`) changes, or the run's interpreter or platform differs. A PR that changes
+a verdict without raising one of them leaves every user with a warm cache on the old verdict.
 
 **When it runs.** The `Verdict Change Check` CI job runs on a PR or merge group that changes a
 file the cache-version guard covers: every `.py` file under `src/pytest_gremlins/` except the

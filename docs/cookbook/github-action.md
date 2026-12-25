@@ -175,11 +175,14 @@ With `cache: 'true'`, the action passes `--gremlin-cache` and caches the directo
 - **Save:** `if: always()`, so a failing score gate does not throw the cache away.
 
 These are the rules in [CI/CD Integration](ci-integration.md#how-caching-works-in-ci), built in. Two limits matter for
-some layouts. The key has no `runner.os` prefix, so a matrix over operating systems shares one key. It also hashes
-`src/` and `tests/` at the repository root only, so a monorepo with `packages/*/src` gets one key that never
-changes when a package changes. For either layout, set `cache: 'false'` and use the manual workflow in
-[CI/CD Integration](ci-integration.md#how-caching-works-in-ci) or [Monorepo](monorepo.md), which key the cache per
-package.
+some layouts. The key has no `runner.os` prefix and no Python version, so a matrix over operating systems or Python
+versions shares one key. Only one job's cache is kept under it, so the others start cold, which is correct but slow: the
+inner cache never reads verdicts another interpreter or platform wrote. The key also hashes `src/` and `tests/` at the
+repository root only, so a monorepo with `packages/*/src` gets one key that never changes when a package changes. For
+either layout, set `cache: 'false'` and use the manual workflow in
+[CI/CD Integration](ci-integration.md#how-caching-works-in-ci), with the Python version in the key
+([matrix builds](ci-integration.md#matrix-builds-put-the-python-version-in-the-outer-key)), or the
+[Monorepo](monorepo.md) recipe, which keys the cache per package.
 
 Releases before v1.2.1 cached `.gremlin-cache.db`, a file pytest-gremlins never writes, so those runs started cold.
 The first run after you move to a newer release builds the cache once.

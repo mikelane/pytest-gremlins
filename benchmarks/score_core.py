@@ -5,8 +5,8 @@ import from outside the package is ``scripts/check_verdict_change.py``, loaded b
 ``benchmarks/score.py`` is the command-line shell around it.
 
 Gremlins are keyed by (path relative to the project, line, operator, description), plus an occurrence number when
-several share all four. The pytest-gremlins report carries no column, so two gremlins that differ only in column
-cannot be told apart by anything but report order. A follow-up issue should add the column to the report.
+several share all four. The pytest-gremlins report carries no column, so gremlins that differ only in column are
+numbered in the order of their gremlin ids. A follow-up issue should add the column to the report.
 """
 
 from __future__ import annotations
@@ -18,12 +18,14 @@ from collections.abc import (
 from dataclasses import dataclass
 import importlib.util
 from pathlib import Path
+import re
 import statistics
 import sys
 from types import ModuleType
 
 from benchmarks.score_files import (
     SCENARIOS,
+    ReferenceEnvironment,
     ReferenceVerdicts,
     RunRecord,
     ScoreFile,
@@ -215,6 +217,39 @@ class Comparison:
     def ok(self) -> bool:
         """Whether the comparison ran, parity held everywhere and every edit loop did real work."""
         return self.refusal is None and not self.problems
+
+
+_PACKAGE_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
+
+
+def _package_versions(packages: Sequence[str]) -> dict[str, str]:
+    """Map each ``uv pip freeze`` entry to its name and the rest of the entry (``==8.4.0``).
+
+    An entry that does not start with a package name (``-e /path``) is its own key, so two never overwrite each other.
+    """
+    versions: dict[str, str] = {}
+    for entry in packages:
+        named = _PACKAGE_NAME.match(entry)
+        name = named.group() if named else entry
+        versions[name] = entry[len(name) :] or 'present'
+    return versions
+
+
+def environment_drift(reference: ReferenceEnvironment | None, python: str, packages: Sequence[str]) -> list[str]:
+    """How the current environment differs from the one the reference was made in, one line per difference.
+
+    A verdict that changed because pytest or coverage released a new version looks like a pytest-gremlins regression
+    until this is printed beside it.
+    """
+    if reference is None:
+        return ['the reference records no environment, so none can be compared']
+    drift = [] if reference.python == python else [f'python: {reference.python} in the reference, {python} now']
+    before, now = _package_versions(reference.packages), _package_versions(packages)
+    changed = [name for name in sorted(before.keys() | now.keys()) if before.get(name) != now.get(name)]
+    drift.extend(
+        f'{name}: {before.get(name, "absent")} in the reference, {now.get(name, "absent")} now' for name in changed
+    )
+    return drift
 
 
 def _environment_differences(baseline: ScoreFile, candidate: ScoreFile) -> list[tuple[str, str, str]]:

@@ -1077,7 +1077,9 @@ Mutation testing works locally but fails in CI with:
    ```
 
    The cache is used only when you run with `--gremlin-cache`. For the full recipe, including saving the cache
-   when a gate fails, see [CI Integration](../cookbook/ci-integration.md).
+   when a gate fails, see [CI Integration](../cookbook/ci-integration.md). If you test several Python versions,
+   put the version in the key too (see
+   [matrix builds](../cookbook/ci-integration.md#matrix-builds-put-the-python-version-in-the-outer-key)).
 
 ---
 

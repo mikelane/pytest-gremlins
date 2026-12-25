@@ -29,6 +29,7 @@ from pytest_gremlins.parallel.first_failure import (
     read_first_failure,
 )
 from pytest_gremlins.parallel.lightweight import describe_runner_error
+from pytest_gremlins.parallel.run_temp import private_basetemp
 from pytest_gremlins.reporting.results import GremlinResultStatus
 
 if TYPE_CHECKING:
@@ -120,7 +121,8 @@ def run_and_score(
     Args:
         command: The gremlin's test command.
         cwd: The directory to run it in.
-        env: The environment for the child; the record file's variable is added to a copy.
+        env: The environment for the child; the record file's variable is added to a copy. When it names a run root
+            (see :mod:`pytest_gremlins.parallel.run_temp`), the child gets its own ``--basetemp`` under it.
         timeout: Seconds the command may run.
         runner: Runs the command; :func:`process_tree.run_bounded` (looked up at call time) when ``None``.
 
@@ -137,7 +139,11 @@ def run_and_score(
     try:
         record_file = Path(record_dir) / _RECORD_FILE_NAME
         run = runner or process_tree.run_bounded
-        completed = run(command, cwd=cwd, env={**env, FIRST_FAILURE_FILE_ENV_VAR: str(record_file)}, timeout=timeout)
+        with private_basetemp(command, {**env, FIRST_FAILURE_FILE_ENV_VAR: str(record_file)}) as (
+            run_command,
+            run_env,
+        ):
+            completed = run(run_command, cwd=cwd, env=run_env, timeout=timeout)
         return score_returncode(completed.returncode, completed.stderr, read_first_failure(record_file))
     finally:
         shutil.rmtree(record_dir, ignore_errors=True)
