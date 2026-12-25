@@ -548,6 +548,7 @@ class EntryReuse:
         self._sources: dict[Path, str] = {}
         self._relative: dict[Path, str] = {}
         self._identities: dict[str, MutationIdentity] | None = None
+        self._instrumented: frozenset[str] | None = None
         cache_dir.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(cache_dir / ENTRY_RECORDS_FILE_NAME)
         self._conn.execute('CREATE TABLE IF NOT EXISTS records (entry_key TEXT PRIMARY KEY, record_json TEXT NOT NULL)')
@@ -561,6 +562,12 @@ class EntryReuse:
             relative = {path: self.relative(Path(path)) for path in sources}
             self._identities = mutation_identities(gremlins, sources, relative)
         return self._identities.get(gremlin.gremlin_id)
+
+    def instrumented(self, files: Iterable[str]) -> frozenset[str]:
+        """Return the files holding gremlins, relative to rootdir, worked out on first use and kept for the session."""
+        if self._instrumented is None:
+            self._instrumented = frozenset(self.relative(Path(path)) for path in files)
+        return self._instrumented
 
     def relative(self, path: Path) -> str:
         """Return ``path`` relative to rootdir, with symlinks resolved once per session, as a POSIX path.

@@ -6487,7 +6487,7 @@ def _remember_entry_record(
         covered,
         identity.own,
         content_only=content_only,
-        instrumented=frozenset(entry_reuse.relative(Path(path)) for path in gremlin_session.source_files),
+        instrumented=entry_reuse.instrumented(gremlin_session.source_files),
     )
     if record is not None:
         entry_reuse.put(entry_key, record)

@@ -527,3 +527,26 @@ class DescribeASessionsReads:
             assert record.reads.keys() == {'other.py'}
         finally:
             entry_reuse.close()
+
+
+@pytest.mark.medium
+class DescribeASessionsInstrumentedFiles:
+    def it_names_the_files_holding_gremlins_relative_to_rootdir(self, tmp_path: Path) -> None:
+        project = tmp_path / 'project'
+        project.mkdir()
+        entry_reuse = EntryReuse(tmp_path / 'cache', project, {})
+        try:
+            assert entry_reuse.instrumented([str(project / 'src' / 'lib.py')]) == {'src/lib.py'}
+        finally:
+            entry_reuse.close()
+
+    def it_works_them_out_once_per_session(self, tmp_path: Path) -> None:
+        project = tmp_path / 'project'
+        project.mkdir()
+        entry_reuse = EntryReuse(tmp_path / 'cache', project, {})
+        try:
+            first = entry_reuse.instrumented([str(project / 'lib.py')])
+
+            assert entry_reuse.instrumented([str(project / 'other.py')]) is first
+        finally:
+            entry_reuse.close()
