@@ -15,6 +15,7 @@ from importlib.metadata import (
 import inspect
 import json
 from pathlib import Path
+import platform
 import posixpath
 import re
 import sys
@@ -479,6 +480,52 @@ def _operator_supplier_labels(
 
 
 @dataclass(frozen=True)
+class InterpreterIdentity:
+    """What makes one Python interpreter's verdicts unreadable to another (#1316).
+
+    Attributes:
+        implementation: ``sys.implementation.name``, such as ``cpython`` or ``pypy``.
+        version: ``(major, minor, micro, releaselevel, serial)``, so a patch release or a release candidate counts.
+        free_threaded: Whether the build runs without the GIL.
+        platform: ``sys.platform``.
+        machine: ``platform.machine()``.
+    """
+
+    implementation: str
+    version: tuple[int, int, int, str, int]
+    free_threaded: bool
+    platform: str
+    machine: str
+
+    @property
+    def label(self) -> str:
+        """The identity as one key part, for example ``cpython-3.13.1-final.0-gil-darwin-arm64``."""
+        major, minor, micro, level, serial = self.version
+        build = 'freethreaded' if self.free_threaded else 'gil'
+        return f'{self.implementation}-{major}.{minor}.{micro}-{level}.{serial}-{build}-{self.platform}-{self.machine}'
+
+
+def current_interpreter_identity() -> InterpreterIdentity:
+    """Return the identity of the running interpreter.
+
+    Gremlins run in child processes of ``sys.executable``, so the parent's identity is the one to record. Two
+    virtual environments over the same interpreter share it.
+
+    Example:
+        >>> current_interpreter_identity().implementation == sys.implementation.name
+        True
+    """
+    info = sys.version_info
+    return InterpreterIdentity(
+        implementation=sys.implementation.name,
+        version=(info.major, info.minor, info.micro, info.releaselevel, info.serial),
+        free_threaded=bool(sysconfig.get_config_var('Py_GIL_DISABLED')),
+        platform=sys.platform,
+        machine=platform.machine(),
+    )
+
+
+@dataclass(frozen=True)
 class VersionsFingerprint:
     """The versions part of the cache key, and whether a later run can read what this run writes under it.
 
@@ -523,7 +570,13 @@ def versions_fingerprint(
     operator_suppliers = _operator_supplier_labels(operators, project_root, loaded_conftests)
     suppliers |= operator_suppliers.labels
     return VersionsFingerprint(
-        text='|'.join([f'cache-version={CACHE_VERSION}', *sorted(suppliers)]),
+        text='|'.join(
+            [
+                f'cache-version={CACHE_VERSION}',
+                f'interpreter={current_interpreter_identity().label}',
+                *sorted(suppliers),
+            ]
+        ),
         writes_are_readable=not operator_suppliers.has_always_miss_token,
     )
 
@@ -533,7 +586,7 @@ def installed_versions_fingerprint(
     project_root: Path | None = None,
     loaded_conftests: Iterable[Path] = (),
 ) -> str:
-    """Return a string naming the cache version and each distribution that supplies operators.
+    """Return a string naming the cache version, the interpreter and each distribution that supplies operators.
 
     A distribution counts when it provides a ``pytest_gremlins.operators`` entry point, or when it owns the module
     of an operator in ``operators`` (the operators registered for the run, including those a ``conftest.py``
@@ -548,6 +601,9 @@ def installed_versions_fingerprint(
         loaded_conftests: The ``conftest.py`` files the session has loaded. When an operator is defined in a
             conftest, their paths (rootdir-relative, or absolute outside the rootdir) and contents are hashed
             into one ``conftest-operators=`` label, so an edit to any of them misses for every gremlin (#899).
+
+    The interpreter part names the implementation, the full version, the free-threaded build, ``sys.platform`` and
+    the machine architecture, so verdicts are never reused under another Python or platform (#1316).
 
     Raising ``CACHE_VERSION`` or any upgrade, downgrade, install or removal of an operator distribution
     changes the string, so verdicts cached under an older string are never reused. A pytest-gremlins

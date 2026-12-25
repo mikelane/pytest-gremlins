@@ -389,7 +389,7 @@ Parts in square brackets appear only when they apply. The key ends with the runn
 | `reruns=<r>x<d>` | The rerun count or rerun delay changes |
 | `rr=<settings>` | Any other resolved rerun setting changes |
 | `ops=<hash>` | The run uses an operator sequence other than the built-in default. The part is absent for the default sequence |
-| `v=<hash>` | An operator package, the cache version or a registered `conftest.py` operator changes |
+| `v=<hash>` | An operator package, the cache version, the Python interpreter or platform, or a registered `conftest.py` operator changes |
 | `pytester-615`, `xdist-668`, `config-file-951` | The session loads pytester, loads xdist itself, or forwards a `-c` file |
 | `rf23` | The runner-fidelity marker changes |
 
