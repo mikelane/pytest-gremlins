@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from tests.api._driver import run_api
+from tests.api._driver import (
+    ALL_REPORT_FORMATS,
+    run_api,
+)
 
 UNKNOWN_GREMLIN = """
 def plan(inventory):
@@ -41,8 +44,6 @@ RAISING_PLAN = """
 def plan(inventory):
     raise ValueError('the planner crashed')
 """
-
-ALL_REPORT_FORMATS = '--gremlin-report=html,json,stryker,sonarqube'
 
 PLAN_NOTICE = 'pytest-gremlins: the plan callback raised ValueError; no reports written.'
 

@@ -6796,7 +6796,7 @@ def _apply_exit_gates(session: pytest.Session) -> None:
     if gremlin_session is None or not gremlin_session.enabled or _is_xdist_worker(config):
         return
     score = gremlin_session.gate_score
-    if score is None or gremlin_session.reports_withheld:
+    if score is None:
         return
     terminal_loaded = config.pluginmanager.get_plugin('terminalreporter') is not None
     gremlin_session.gate_outcomes = _evaluate_exit_gates(gremlin_session, score, terminal_loaded=terminal_loaded)

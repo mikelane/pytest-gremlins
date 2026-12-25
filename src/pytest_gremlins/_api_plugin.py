@@ -211,7 +211,7 @@ def _cache_writer_for(gremlin_session: GremlinSession) -> Callable[[Gremlin, Seq
     return write
 
 
-def _failure_notice(failure: Exception, batch_number: int, committed_count: int) -> str:
+def _review_failure_notice(failure: Exception, batch_number: int, committed_count: int) -> str:
     """Return the terminal line that says a raising review callback left the run without reports."""
     outcomes = f'{committed_count} outcome' if committed_count == 1 else f'{committed_count} outcomes'
     return (
@@ -230,16 +230,12 @@ def _decide_batch(
     recorder: ResultRecorder,
     batch: Sequence[GremlinResult],
     gremlin_session: GremlinSession,
-) -> tuple[list[GremlinResult], int]:
-    """Ask ``review`` about one batch, cache what it commits and flush before the next batch.
-
-    Returns the decided results and how many of them were committed.
-    """
+) -> list[GremlinResult]:
+    """Ask ``review`` about one batch, cache what it commits and flush before the next batch."""
     decisions = checked_decisions(review([_outcome_of(result) for result in batch]), len(batch))
     flusher = _cache_flusher_for(gremlin_session)
     write = _cache_writer_for(gremlin_session)
     decided: list[GremlinResult] = []
-    committed_count = 0
     for result, decision in zip(batch, decisions, strict=True):
         if isinstance(decision, api.Reject):
             recorder.drop(result.gremlin.gremlin_id)
@@ -247,10 +243,9 @@ def _decide_batch(
             continue
         recorder.commit(result, write)
         flusher.note_result()
-        committed_count += 1
         decided.append(result)
     flusher.flush()
-    return decided, committed_count
+    return decided
 
 
 class ApiPlugin:
@@ -316,21 +311,18 @@ class ApiPlugin:
         ordered = _in_run_order(gremlin_session.results, gremlin_session.gremlins)
         reviewable, unreviewable = _split_by_reviewability(ordered, gremlin_session.cache_hit_ids)
         decided: list[GremlinResult] = []
-        committed_count = 0
         batch_number = 0
         try:
             for batch in _batches_of(reviewable, self._review_batch_size):
                 batch_number += 1
-                batch_decided, batch_committed = _decide_batch(review, recorder, batch, gremlin_session)
-                decided.extend(batch_decided)
-                committed_count += batch_committed
+                decided.extend(_decide_batch(review, recorder, batch, gremlin_session))
         except api.AbortRun as abort:
             self._aborted = True
             _queue_terminal_notice(gremlin_session, _abort_notice(abort, len(decided), len(reviewable)))
         except Exception as failure:
             self._callback_failure = failure
             gremlin_session.reports_withheld = True
-            _queue_terminal_notice(gremlin_session, _failure_notice(failure, batch_number, committed_count))
+            _queue_terminal_notice(gremlin_session, _review_failure_notice(failure, batch_number, len(decided)))
         gremlin_session.results = _in_run_order([*unreviewable, *decided], gremlin_session.gremlins)
 
     @pytest.hookimpl(hookwrapper=True)

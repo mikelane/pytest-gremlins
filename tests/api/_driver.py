@@ -23,6 +23,8 @@ def unvalidated_reason(value: object) -> str:
     return cast('str', value)
 
 
+ALL_REPORT_FORMATS = '--gremlin-report=html,json,stryker,sonarqube'
+
 CALC = """
 def add(a, b):
     return a + b
