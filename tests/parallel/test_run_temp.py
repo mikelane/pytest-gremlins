@@ -9,9 +9,16 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 
+from pytest_gremlins.control_run import (
+    run_control,
+    run_unmutated,
+)
+from pytest_gremlins.parallel.run_scoring import run_and_score
 from pytest_gremlins.parallel.run_temp import (
     RUN_TEMP_ROOT_ENV_VAR,
     private_basetemp,
@@ -131,3 +138,50 @@ class DescribePublishedRunRoot:
 
         with published_run_root(tmp_path) as run_root:
             assert len(run_root.name) <= len('pgXXXXXXXX')
+
+
+_SLEEP = 'import time; time.sleep(30)'
+_ECHO_LAST_ARGUMENT = 'import pathlib, sys; pathlib.Path(sys.argv[1]).write_text(sys.argv[-1])'
+
+
+@pytest.mark.medium
+class DescribeLaunchersUsePrivateBasetemps:
+    def it_runs_a_scored_gremlin_with_a_basetemp_under_the_run_root(self, tmp_path: Path) -> None:
+        run_root = tmp_path / 'root'
+        run_root.mkdir()
+        echoed = tmp_path / 'argument.txt'
+        env = {**os.environ, RUN_TEMP_ROOT_ENV_VAR: str(run_root)}
+
+        run_and_score([sys.executable, '-c', _ECHO_LAST_ARGUMENT, str(echoed)], cwd=str(tmp_path), env=env, timeout=30)
+
+        assert Path(echoed.read_text().removeprefix('--basetemp=')).parent.parent == run_root
+
+    def it_removes_a_scored_gremlin_folder_after_a_timeout(self, tmp_path: Path) -> None:
+        env = {**os.environ, RUN_TEMP_ROOT_ENV_VAR: str(tmp_path)}
+
+        with pytest.raises(subprocess.TimeoutExpired):
+            run_and_score(
+                [sys.executable, '-c', 'import time; time.sleep(30)'], cwd=str(tmp_path), env=env, timeout=0.5
+            )
+
+        assert list(tmp_path.iterdir()) == []
+
+    def it_runs_the_unmutated_timeout_rerun_with_a_basetemp_under_the_run_root(self, tmp_path: Path) -> None:
+        run_root = tmp_path / 'root'
+        run_root.mkdir()
+        echoed = tmp_path / 'argument.txt'
+        env = {**os.environ, RUN_TEMP_ROOT_ENV_VAR: str(run_root)}
+
+        run_unmutated([sys.executable, '-c', _ECHO_LAST_ARGUMENT, str(echoed)], [], tmp_path, env, timeout=30)
+
+        assert Path(echoed.read_text().removeprefix('--basetemp=')).parent.parent == run_root
+
+    def it_runs_the_control_run_with_a_basetemp_under_the_run_root(self, tmp_path: Path) -> None:
+        run_root = tmp_path / 'root'
+        run_root.mkdir()
+        echoed = tmp_path / 'argument.txt'
+        env = {**os.environ, RUN_TEMP_ROOT_ENV_VAR: str(run_root)}
+
+        run_control([sys.executable, '-c', _ECHO_LAST_ARGUMENT, str(echoed)], [], tmp_path, env, timeout=30)
+
+        assert Path(echoed.read_text().removeprefix('--basetemp=')).parent.parent == run_root
