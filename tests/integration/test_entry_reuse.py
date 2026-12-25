@@ -282,3 +282,92 @@ class DescribeEntryReuse:
         warm, hits, cold = _edited_run(pytester_with_markers, 'return a + b', 'return b + a')
 
         assert (warm, hits) == (cold, 0)
+
+
+_UTIL = """\
+OFFSET = 0
+
+
+def check(value):
+    return value + OFFSET
+
+
+def unused(value):
+    return value * 2
+"""
+
+_UTIL_TESTS = _TESTS.replace('import sample\n', 'import sample\nimport util\n').replace(
+    'assert sample.first(2, 3) == 5', 'assert util.check(sample.first(2, 3)) == 5'
+)
+
+
+def _edited_util_run(pytester: pytest.Pytester, old: str, new: str) -> tuple[_Report, int, _Report]:
+    """Warm the cache with ``util.py`` beside the target, edit only ``util.py``, and return warm, hits and cold."""
+    pytester.makepyfile(util=_UTIL)
+    _write(pytester, tests=_UTIL_TESTS)
+    _run(pytester)
+    assert _UTIL.count(old) == 1
+    pytester.makepyfile(util=_UTIL.replace(old, new))
+    warm, hits = _run(pytester)
+    return warm, hits, _cold(pytester)
+
+
+@pytest.mark.medium
+class DescribeEntryReuseAcrossFilesOnlyTheTestsReach:
+    def it_reuses_every_verdict_after_an_edit_to_a_function_no_run_entered(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        warm, hits, cold = _edited_util_run(pytester_with_markers, 'return value * 2', 'return 2 * value')
+
+        assert (warm, hits) == (cold, len(cold))
+
+    def it_reruns_the_gremlins_whose_run_entered_an_edited_function_only_test_code_calls(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        warm, hits, cold = _edited_util_run(pytester_with_markers, 'return value + OFFSET', 'return OFFSET + value')
+
+        assert (warm, hits) == (cold, _all_but(cold, _FIRST))
+
+    def it_reruns_every_gremlin_after_a_module_level_edit_in_a_file_only_the_tests_reach(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        warm, hits, cold = _edited_util_run(pytester_with_markers, 'OFFSET = 0', 'OFFSET = int(0)')
+
+        assert (warm, hits) == (cold, 0)
+
+    def it_reruns_every_gremlin_after_an_edit_to_a_conftest_function_no_run_entered(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        conftest = 'def never_called():\n    return 1\n'
+        pytester_with_markers.makeconftest(conftest)
+        _write(pytester_with_markers)
+        _run(pytester_with_markers)
+        pytester_with_markers.makeconftest(conftest.replace('return 1', 'return 2'))
+
+        warm, hits = _run(pytester_with_markers)
+
+        cold = _cold(pytester_with_markers)
+        assert (warm, hits) == (cold, 0)
+
+    @pytest.mark.parametrize(
+        ('old', 'new', 'rerun'),
+        [
+            pytest.param('return value + OFFSET', 'return OFFSET + value', (_FIRST,), id='entered function'),
+            pytest.param('return value * 2', 'return 2 * value', (), id='function no run entered'),
+            pytest.param('OFFSET = 0', 'OFFSET = int(0)', None, id='module level'),
+        ],
+    )
+    def it_reruns_the_gremlins_an_edit_to_a_helper_imported_through_a_package_init_affects(
+        self, pytester_with_markers: pytest.Pytester, old: str, new: str, rerun: tuple[int, ...] | None
+    ) -> None:
+        package = pytester_with_markers.mkpydir('helpers')
+        (package / '__init__.py').write_text('from helpers._impl import check, unused\n')
+        (package / '_impl.py').write_text(_UTIL)
+        _write(pytester_with_markers, tests=_UTIL_TESTS.replace('import util\n', 'import helpers as util\n'))
+        _run(pytester_with_markers)
+        (package / '_impl.py').write_text(_UTIL.replace(old, new))
+
+        warm, hits = _run(pytester_with_markers)
+
+        cold = _cold(pytester_with_markers)
+        assert (warm, hits) == (cold, 0 if rerun is None else _all_but(cold, *rerun))

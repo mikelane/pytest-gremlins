@@ -462,6 +462,9 @@ class GremlinSession:
     source_hashes: dict[str, str] = field(default_factory=dict)
     source_reach: dict[str, frozenset[Path]] = field(default_factory=dict)
     entry_test_hashes: collections.abc.Callable[[str, frozenset[Path]], str | None] | None = None
+    entry_test_reach: collections.abc.Callable[[str], frozenset[Path]] | None = None
+    entry_test_side: collections.abc.Callable[[Path], bool] = lambda _path: False
+    entry_covered_by_selection: dict[tuple[str, frozenset[str]], frozenset[Path]] = field(default_factory=dict)
     test_hashes: dict[str, str] = field(default_factory=dict)
     cache_key_inputs: _CacheKeyInputs | None = None
     cache_hits: int = 0
@@ -1848,6 +1851,8 @@ def _hash_sources_and_tests_for_cache(
         )
     _hash_sources_with_their_reach(gremlin_session, source_files, rootdir, hasher, memo)
     gremlin_session.entry_test_hashes = _entry_test_hasher(gremlin_session, rootdir, test_file_patterns, memo)
+    gremlin_session.entry_test_reach = _entry_test_reach(rootdir, test_file_patterns, memo)
+    gremlin_session.entry_test_side = functools.partial(_is_test_side_file, test_file_patterns=test_file_patterns)
 
 
 def _entry_test_hasher(
@@ -1869,6 +1874,39 @@ def _entry_test_hasher(
     return entry_test_hash
 
 
+def _entry_test_reach(
+    rootdir: Path, test_file_patterns: tuple[str, ...], memo: _KeyMemo
+) -> collections.abc.Callable[[str], frozenset[Path]]:
+    """Return the files a test file's key part hashes besides the test file itself, memoized by test file."""
+    reach: dict[str, frozenset[Path]] = {}
+
+    def files_of(test_file: str) -> frozenset[Path]:
+        if test_file not in reach:
+            reach[test_file] = _test_key_part_files(rootdir, test_file, test_file_patterns, memo)
+        return reach[test_file]
+
+    return files_of
+
+
+def _is_test_side_file(path: Path, test_file_patterns: tuple[str, ...]) -> bool:
+    """Whether an entry record checks ``path`` by whole content: a conftest or a file named like a test file."""
+    return path.name == 'conftest.py' or _is_test_file_name(path, test_file_patterns)
+
+
+def _test_key_part_files(
+    rootdir: Path, test_file: str, test_file_patterns: tuple[str, ...], memo: _KeyMemo
+) -> frozenset[Path]:
+    """Return what :func:`_hash_test_file_with_conftests` hashes a test file with, besides the test file itself."""
+    test_path = rootdir / test_file
+    conftests = _conftests_on_path(rootdir, test_path.parent, memo)
+    sweep = _helper_sweep(rootdir, test_file)
+    helpers = _helper_modules(sweep, test_file_patterns, memo)
+    imported = _imported_test_files(rootdir, sweep[0], [test_path, *conftests], test_file_patterns, memo)
+    reached = _test_file_reach(rootdir, test_file, test_file_patterns, memo)
+    widened = memo.run_reach if _holds_an_unresolved_import(reached, memo) else frozenset[Path]()
+    return frozenset({*conftests, *helpers, *imported, *reached, *widened} - {test_path})
+
+
 def _hash_test_file_without(  # noqa: PLR0917 - mirrors _hash_test_file_with_conftests, plus what to leave out
     hasher: ContentHasher,
     rootdir: Path,
@@ -1880,13 +1918,7 @@ def _hash_test_file_without(  # noqa: PLR0917 - mirrors _hash_test_file_with_con
     """Hash a test file with what :func:`_hash_test_file_with_conftests` hashes it with, except ``covered``."""
     test_path = rootdir / test_file
     parts = [_file_hash(hasher, test_path, memo)]
-    conftests = _conftests_on_path(rootdir, test_path.parent, memo)
-    sweep = _helper_sweep(rootdir, test_file)
-    helpers = _helper_modules(sweep, test_file_patterns, memo)
-    imported = _imported_test_files(rootdir, sweep[0], [test_path, *conftests], test_file_patterns, memo)
-    reached = _test_file_reach(rootdir, test_file, test_file_patterns, memo)
-    widened = memo.run_reach if _holds_an_unresolved_import(reached, memo) else frozenset[Path]()
-    hashed = {*conftests, *helpers, *imported, *reached, *widened} - covered - {test_path}
+    hashed = _test_key_part_files(rootdir, test_file, test_file_patterns, memo) - covered
     parts.extend(sorted(_hash_part(hasher, rootdir, path, memo) for path in hashed))
     return hasher.hash_string('|'.join(parts))
 
@@ -6323,10 +6355,28 @@ def _check_cache_for_gremlin(
     return dataclass_replace(_result_from_cached_row(gremlin, cached), selected_tests=list(selected_tests))
 
 
+def _entry_covered(
+    gremlin: Gremlin, selected_tests: Sequence[str], gremlin_session: GremlinSession
+) -> frozenset[Path] | None:
+    """Return the files an entry record checks by fingerprint: the target's reach and its selected tests' reach.
+
+    Everything else a key part hashes stays in the entry key by content.
+    """
+    reach = gremlin_session.source_reach.get(gremlin.file_path)
+    test_reach = gremlin_session.entry_test_reach
+    if reach is None or test_reach is None:
+        return None
+    test_files = frozenset(_node_id_for_test(name, gremlin_session).split('::')[0] for name in selected_tests)
+    memo_key = (gremlin.file_path, test_files)
+    if memo_key not in gremlin_session.entry_covered_by_selection:
+        gremlin_session.entry_covered_by_selection[memo_key] = reach.union(*map(test_reach, sorted(test_files)))
+    return gremlin_session.entry_covered_by_selection[memo_key]
+
+
 def _entry_key(gremlin: Gremlin, selected_tests: Sequence[str], gremlin_session: GremlinSession) -> str | None:
     """Return the key of the gremlin's entry record: its identity and the key parts outside the project sources."""
     entry_reuse, cache = gremlin_session.entry_reuse, gremlin_session.cache
-    covered = gremlin_session.source_reach.get(gremlin.file_path)
+    covered = _entry_covered(gremlin, selected_tests, gremlin_session)
     entry_test_hash = gremlin_session.entry_test_hashes
     if entry_reuse is None or cache is None or covered is None or entry_test_hash is None:
         return None
@@ -6364,8 +6414,10 @@ def _reuse_entry_record(
     record = entry_reuse.get(entry_key)
     if record is None:
         return None
-    covered = entry_reuse.covered_sources(gremlin_session.source_reach[gremlin.file_path])
-    row = reused_row(record, selected_tests, covered)
+    covered_files = _entry_covered(gremlin, selected_tests, gremlin_session) or frozenset()
+    covered = entry_reuse.covered_sources(covered_files)
+    content_only = entry_reuse.content_only(covered_files, gremlin_session.entry_test_side)
+    row = reused_row(record, selected_tests, covered, content_only=content_only)
     if row is None:
         return None
     return cache.store_reused_result(
@@ -6393,9 +6445,16 @@ def _remember_entry_record(
     identity = entry_reuse.identity_of(gremlin, gremlin_session.gremlins, gremlin_session.source_files)
     if recording is None or identity is None:
         return
-    covered = entry_reuse.covered_sources(gremlin_session.source_reach[gremlin.file_path])
+    covered_files = _entry_covered(gremlin, selected_tests, gremlin_session) or frozenset()
+    covered = entry_reuse.covered_sources(covered_files)
+    content_only = entry_reuse.content_only(covered_files, gremlin_session.entry_test_side)
     record = record_from_recording(
-        stamped_row(row, gremlin_session.mutant_timeout), selected_tests, recording, covered, identity.own
+        stamped_row(row, gremlin_session.mutant_timeout),
+        selected_tests,
+        recording,
+        covered,
+        identity.own,
+        content_only=content_only,
     )
     if record is not None:
         entry_reuse.put(entry_key, record)

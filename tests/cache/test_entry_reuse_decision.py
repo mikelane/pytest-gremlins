@@ -201,3 +201,28 @@ class DescribeShapeReuse:
             reused_row(record, _TESTS, sources)
 
         assert len(parses) == len(sources)
+
+
+@pytest.mark.small
+class DescribeAContentOnlyFile:
+    def it_rejects_any_edit_to_it_even_in_a_function_no_run_entered(self) -> None:
+        sources = {'lib.py': _LIB, 'other.py': _OTHER}
+        record = record_from_recording(
+            _ROW, _TESTS, _ENTERED, sources, ('lib.py', 'used'), content_only=frozenset({'other.py'})
+        )
+        assert record is not None
+
+        edited = {**sources, 'other.py': _OTHER.replace('return 1', 'return 2')}
+
+        assert reused_row(record, _TESTS, edited, content_only=frozenset({'other.py'})) is None
+
+    def it_keeps_a_record_whose_run_entered_code_it_cannot_trace_there(self) -> None:
+        recording = EntryRecording({**_ENTERED.entered, 'other.py': frozenset({'not_a_function'})}, frozenset())
+        sources = {'lib.py': _LIB, 'other.py': _OTHER}
+
+        record = record_from_recording(
+            _ROW, _TESTS, recording, sources, ('lib.py', 'used'), content_only=frozenset({'other.py'})
+        )
+
+        assert record is not None
+        assert reused_row(record, _TESTS, sources, content_only=frozenset({'other.py'})) == record.row

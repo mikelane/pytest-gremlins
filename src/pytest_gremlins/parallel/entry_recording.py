@@ -144,12 +144,42 @@ def _directory_prefix(path: str) -> str:
     return os.path.join(os.path.normcase(os.path.abspath(path)), '')  # noqa: PTH100, PTH118 - a string prefix
 
 
+def _spellings(path: str) -> set[str]:
+    """Return ``path`` as a directory prefix both as spelled and with symlinks resolved."""
+    return {_directory_prefix(path), _directory_prefix(os.path.realpath(path))}
+
+
+class Recordable:
+    """Which files a recorder attributes entered code to: under rootdir and outside every installed directory.
+
+    A path counts when it, or its symlink-resolved form, lies under rootdir, and neither form lies under an
+    installation prefix or a ``site-packages`` directory. The parent asks the same question of a file it will check
+    by its entered functions, so a file the recorder could not see is checked by its whole content instead.
+    """
+
+    def __init__(self, rootdir: str) -> None:
+        """Take rootdir and this interpreter's installation directories, each also with symlinks resolved."""
+        self._roots = tuple(_spellings(rootdir))
+        installed = {sys.prefix, sys.base_prefix, sys.exec_prefix, *sysconfig.get_paths().values()}
+        self._installed = tuple(prefix for path in installed for prefix in _spellings(path))
+
+    def __call__(self, filename: str) -> bool:
+        """Whether code from ``filename`` is attributed; a name like ``<string>`` names no file and is not."""
+        if filename.startswith('<'):
+            return False
+        spelled = os.path.join(os.path.normcase(os.path.abspath(filename)), '')  # noqa: PTH100, PTH118
+        if spelled.startswith(self._installed) or 'site-packages' in spelled:
+            return False
+        if spelled.startswith(self._roots):
+            return True
+        real = _directory_prefix(os.path.realpath(filename))
+        return real.startswith(self._roots) and not real.startswith(self._installed) and 'site-packages' not in real
+
+
 class _Recorder:
     def __init__(self, record_file: Path, rootdir: str) -> None:
         self._record_file = record_file
-        self._root = _directory_prefix(rootdir)
-        installed = {sys.prefix, sys.base_prefix, sys.exec_prefix, *sysconfig.get_paths().values()}
-        self._installed = tuple(_directory_prefix(path) for path in installed)
+        self._recordable = Recordable(rootdir)
         self._project_files: dict[str, bool] = {}
         self._entered: dict[str, set[str]] = {}
         self._unseen: set[str] = set()
@@ -158,13 +188,7 @@ class _Recorder:
     def is_project_file(self, filename: str) -> bool:
         known = self._project_files.get(filename)
         if known is None:
-            if filename.startswith('<'):  # <stdin>, <string>, <frozen ...>: code no project file holds
-                self._project_files[filename] = False
-                return False
-            path = os.path.normcase(os.path.abspath(filename))  # noqa: PTH100 - a string prefix test, per file
-            known = path.startswith(self._root) and not path.startswith(self._installed)
-            known = known and 'site-packages' not in path
-            self._project_files[filename] = known
+            known = self._project_files[filename] = self._recordable(filename)
         return known
 
     def note_preimported(self) -> None:

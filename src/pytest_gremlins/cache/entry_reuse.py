@@ -37,12 +37,14 @@ from pytest_gremlins._typing_compat import override
 from pytest_gremlins.parallel.entry_recording import (
     ENTRY_RECORD_DIR_ENV_VAR,
     EntryRecording,
+    Recordable,
     read_entry_recording,
     record_file_for,
 )
 
 if TYPE_CHECKING:
     from collections.abc import (
+        Callable,
         Iterable,
         Mapping,
         MutableMapping,
@@ -305,6 +307,8 @@ def record_from_recording(
     recording: EntryRecording,
     covered_sources: Mapping[str, str],
     own: tuple[str, str],
+    *,
+    content_only: frozenset[str] = frozenset(),
 ) -> EntryRecord | None:
     """Return the record to keep for a fresh verdict, or ``None`` when it could not be reused safely later.
 
@@ -314,6 +318,7 @@ def record_from_recording(
         recording: What the run entered, by path relative to rootdir.
         covered_sources: The text of every project file the cache key covers, by path relative to rootdir.
         own: The gremlin's file and the function holding it, or :data:`MODULE_SCOPE`.
+        content_only: Covered files checked by their whole content, whose entered functions are not needed.
 
     Returns:
         The record, or ``None`` for a verdict other than zapped or survived, a run that did something the recording
@@ -321,10 +326,10 @@ def record_from_recording(
     """
     if row.get('status') not in _REUSABLE_STATUSES or recording.unseen:
         return None
-    shapes = {path: _memoized_shape_of(source) for path, source in covered_sources.items()}
-    entered = {path: names for path, names in recording.entered.items() if path in shapes}
+    shapes = _shapes(covered_sources, content_only)
+    entered = {path: names for path, names in recording.entered.items() if shapes.get(path) is not None}
     own_file, own_scope = own
-    if own_scope != MODULE_SCOPE:
+    if own_scope != MODULE_SCOPE and own_file not in content_only:
         entered[own_file] = entered.get(own_file, frozenset()) | {own_scope}
     functions: dict[str, dict[str, str]] = {}
     for path, names in entered.items():
@@ -342,7 +347,11 @@ def record_from_recording(
 
 
 def reused_row(
-    record: EntryRecord, selected_tests: Sequence[str], covered_sources: Mapping[str, str]
+    record: EntryRecord,
+    selected_tests: Sequence[str],
+    covered_sources: Mapping[str, str],
+    *,
+    content_only: frozenset[str] = frozenset(),
 ) -> CachedGremlinResult | None:
     """Return the recorded verdict when it still holds for today's tests and covered files, else ``None``.
 
@@ -351,7 +360,7 @@ def reused_row(
     """
     if tuple(selected_tests) != record.selected_tests or set(covered_sources) != set(record.covered):
         return None
-    shapes = {path: _memoized_shape_of(source) for path, source in covered_sources.items()}
+    shapes = _shapes(covered_sources, content_only)
     for path, fingerprint in record.covered.items():
         if _outside_fingerprint(shapes[path], covered_sources[path]) != fingerprint:
             return None
@@ -360,6 +369,13 @@ def reused_row(
         if shape is None or any(shape.functions.get(name) != body for name, body in functions.items()):
             return None
     return record.row
+
+
+def _shapes(covered_sources: Mapping[str, str], content_only: frozenset[str]) -> dict[str, FileShape | None]:
+    """Return each covered file's shape; a content-only file gets none, so its whole text is its fingerprint."""
+    return {
+        path: None if path in content_only else _memoized_shape_of(source) for path, source in covered_sources.items()
+    }
 
 
 def _outside_fingerprint(shape: FileShape | None, source: str) -> str:
@@ -437,6 +453,7 @@ class EntryReuse:
             environ: The environment gremlin subprocesses inherit; :meth:`close` restores it.
         """
         self._rootdir = os.path.realpath(rootdir)
+        self._recordable = Recordable(os.fspath(rootdir))
         self._environ = environ
         self._previous_record_dir = environ.get(ENTRY_RECORD_DIR_ENV_VAR)
         self.record_dir = Path(tempfile.mkdtemp(prefix='pytest_gremlins_entries_'))
@@ -472,6 +489,12 @@ class EntryReuse:
                     self._sources[path] = f'\0unreadable: {type(error).__name__}'
             texts[self.relative(path)] = self._sources[path]
         return texts
+
+    def content_only(self, covered: Iterable[Path], is_test_side: Callable[[Path], bool]) -> frozenset[str]:
+        """Return the covered files to check by whole content: test-side files and files no recorder attributes."""
+        return frozenset(
+            self.relative(path) for path in covered if is_test_side(path) or not self._recordable(os.fspath(path))
+        )
 
     def recording_of(self, gremlin_id: str) -> EntryRecording | None:
         """Return the recording the gremlin's child wrote, with paths relative to rootdir."""

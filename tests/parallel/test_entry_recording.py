@@ -14,6 +14,7 @@ from pytest_gremlins.parallel.entry_recording import (
     ENTRY_RECORDER_PLUGIN_MODULE,
     SOURCE_READ,
     EntryRecording,
+    Recordable,
     read_entry_recording,
     record_file_for,
 )
@@ -193,3 +194,28 @@ class DescribeReadEntryRecording:
         record_file.write_text(json.dumps({'complete': True, 'entered': {'/p/a.py': ['f', 'g']}, 'unseen': []}))
 
         assert read_entry_recording(record_file) == EntryRecording({'/p/a.py': frozenset({'f', 'g'})}, frozenset())
+
+
+@pytest.mark.medium
+class DescribeRecordable:
+    def it_attributes_a_file_under_rootdir(self, tmp_path: Path) -> None:
+        assert Recordable(str(tmp_path))(str(tmp_path / 'pkg' / 'mod.py'))
+
+    def it_attributes_a_file_spelled_through_rootdir_s_resolved_path(self, tmp_path: Path) -> None:
+        (tmp_path / 'real').mkdir()
+        (tmp_path / 'link').symlink_to(tmp_path / 'real')
+
+        assert Recordable(str(tmp_path / 'link'))(str(tmp_path / 'real' / 'mod.py'))
+
+    @pytest.mark.parametrize(
+        'name',
+        [
+            pytest.param('outside/mod.py', id='outside rootdir'),
+            pytest.param('root/.venv/lib/site-packages/pkg/mod.py', id='site-packages under rootdir'),
+            pytest.param('<string>', id='no file'),
+        ],
+    )
+    def it_does_not_attribute(self, tmp_path: Path, name: str) -> None:
+        filename = name if name.startswith('<') else str(tmp_path / name)
+
+        assert not Recordable(str(tmp_path / 'root'))(filename)
