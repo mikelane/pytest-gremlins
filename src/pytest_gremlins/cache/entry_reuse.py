@@ -268,12 +268,14 @@ class EntryRecord:
         covered: The outside fingerprint of every project file the cache key covered, by path relative to rootdir.
         functions: The body fingerprint of every function the run entered, and of the gremlin's own function, by
             file and qualname.
+        reads: The whole-content hash of every project source file the run read as data, by path relative to rootdir.
     """
 
     row: CachedGremlinResult
     selected_tests: tuple[str, ...]
     covered: dict[str, str]
     functions: dict[str, dict[str, str]]
+    reads: dict[str, str]
 
     def to_json(self) -> str:
         """Return the record as JSON text."""
@@ -283,26 +285,32 @@ class EntryRecord:
                 'selected_tests': list(self.selected_tests),
                 'covered': self.covered,
                 'functions': self.functions,
+                'reads': self.reads,
             }
         )
 
     @classmethod
     def from_json(cls, text: str) -> EntryRecord | None:
-        """Return the record ``text`` holds, or ``None`` when it holds none to trust."""
+        """Return the record ``text`` holds, or ``None`` when it holds none to trust.
+
+        A record from a version that kept no reads is not trusted: it would otherwise read as a run that read nothing.
+        """
         try:
             payload = json.loads(text)
         except ValueError:
             return None
         if not isinstance(payload, dict):
             return None
-        row, tests, covered, functions = (payload.get(key) for key in ('row', 'selected_tests', 'covered', 'functions'))
-        if not (isinstance(row, dict) and isinstance(tests, list) and _is_text_map(covered)):
+        row, tests, covered, functions, reads = (
+            payload.get(key) for key in ('row', 'selected_tests', 'covered', 'functions', 'reads')
+        )
+        if not (isinstance(row, dict) and isinstance(tests, list) and _is_text_map(covered) and _is_text_map(reads)):
             return None
         if not (isinstance(functions, dict) and all(_is_text_map(names) for names in functions.values())):
             return None
         if not _is_trusted_verdict(row) or not all(isinstance(test, str) for test in tests):
             return None
-        return cls(row, tuple(tests), covered, functions)
+        return cls(row, tuple(tests), covered, functions, reads)
 
 
 def _is_text_map(value: object) -> bool:
@@ -367,6 +375,7 @@ def record_from_recording(
     own: tuple[str, str],
     *,
     content_only: frozenset[str] = frozenset(),
+    instrumented: frozenset[str] = frozenset(),
 ) -> EntryRecord | None:
     """Return the record to keep for a fresh verdict, or ``None`` when it could not be reused safely later.
 
@@ -377,12 +386,16 @@ def record_from_recording(
         covered_sources: The text of every project file the cache key covers, by path relative to rootdir.
         own: The gremlin's file and the function holding it, or :data:`MODULE_SCOPE`.
         content_only: Covered files checked by their whole content, whose entered functions are not needed.
+        instrumented: Files holding gremlins, by path relative to rootdir; a run that read one keeps no record.
 
     Returns:
         The record, or ``None`` for a verdict other than zapped or survived, a run that did something the recording
-        cannot see or read a project source file, or entered code that cannot be traced to a function of its file.
+        cannot see, a run that read a project source file outside the covered files or holding gremlins, or entered
+        code that cannot be traced to a function of its file.
     """
-    if row.get('status') not in _REUSABLE_STATUSES or recording.unseen or recording.read:
+    if row.get('status') not in _REUSABLE_STATUSES or recording.unseen:
+        return None
+    if not recording.read <= covered_sources.keys() or recording.read & instrumented:
         return None
     shapes = _shapes(covered_sources, content_only)
     entered = {path: names for path, names in recording.entered.items() if shapes.get(path) is not None}
@@ -401,7 +414,8 @@ def record_from_recording(
             if function != OUTSIDE:
                 functions.setdefault(path, {})[function] = shape.functions[function]
     covered = {path: _outside_fingerprint(shape, covered_sources[path]) for path, shape in shapes.items()}
-    return EntryRecord(row, tuple(selected_tests), covered, functions)
+    reads = {path: _content_hash(covered_sources[path]) for path in sorted(recording.read)}
+    return EntryRecord(row, tuple(selected_tests), covered, functions, reads)
 
 
 def reused_row(
@@ -414,7 +428,8 @@ def reused_row(
     """Return the recorded verdict when it still holds for today's tests and covered files, else ``None``.
 
     It holds when the selection is the same tests in the same order, the covered files are the same files with the
-    same code outside function bodies, and every function the run entered has the same body. It never holds when a
+    same code outside function bodies, every function the run entered has the same body, and every project source
+    file the run read as data has the same whole content, comments included. It never holds when a
     covered file names ``FileIO``, which reads a file without passing anything the recorder watches.
     """
     if tuple(selected_tests) != record.selected_tests or set(covered_sources) != set(record.covered):
@@ -429,6 +444,8 @@ def reused_row(
         shape = shapes[path]
         if shape is None or any(shape.functions.get(name) != body for name, body in functions.items()):
             return None
+    if any(_content_hash(covered_sources[path]) != content for path, content in record.reads.items()):
+        return None
     return record.row
 
 
@@ -443,6 +460,10 @@ def _outside_fingerprint(shape: FileShape | None, source: str) -> str:
     if shape is None:
         return 'unparsed:' + hashlib.sha256(source.encode('utf-8', 'surrogatepass')).hexdigest()
     return shape.outside
+
+
+def _content_hash(source: str) -> str:
+    return hashlib.sha256(source.encode('utf-8', 'surrogateescape')).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -559,6 +580,25 @@ class EntryReuse:
             texts[self.relative(path)] = self._sources[path]
         return texts
 
+    def reads_unchanged(self, covered: Iterable[Path], read: frozenset[str]) -> bool:
+        """Whether every covered file in ``read`` still holds, on disk, the text this session first read of it.
+
+        :meth:`covered_sources` keeps a file's text from its first read, which a gremlin's lookup makes before its run.
+        A read file that changed since then, is gone, or was never read this session cannot vouch for what the run
+        read, so its record is not kept.
+        """
+        for path in covered:
+            if self.relative(path) not in read:
+                continue
+            first = self._sources.get(path)
+            try:
+                now = path.read_text(encoding='utf-8', errors='surrogateescape')
+            except OSError:
+                return False
+            if first is None or now != first:
+                return False
+        return True
+
     def content_only(self, covered: Iterable[Path], is_test_side: Callable[[Path], bool]) -> frozenset[str]:
         """Return the covered files to check by whole content: test-side files and files no recorder attributes."""
         return frozenset(
@@ -571,7 +611,8 @@ class EntryReuse:
         if recording is None:
             return None
         entered = {self.relative(Path(path)): names for path, names in recording.entered.items()}
-        return EntryRecording(entered, recording.unseen)
+        read = frozenset(self.relative(Path(path)) for path in recording.read)
+        return EntryRecording(entered, recording.unseen, read)
 
     def get(self, entry_key: str) -> EntryRecord | None:
         """Return the record stored under ``entry_key``, or ``None``."""

@@ -143,6 +143,20 @@ class DescribeReusedRow:
     def it_reads_no_record_from_text_it_cannot_trust(self, text: str) -> None:
         assert EntryRecord.from_json(text) is None
 
+    def it_reads_no_record_from_an_older_version_that_kept_no_reads(self) -> None:
+        record = _record()
+        assert record is not None
+        payload = json.loads(record.to_json())
+        del payload['reads']
+
+        assert EntryRecord.from_json(json.dumps(payload)) is None
+
+    def it_survives_a_round_trip_through_json_with_its_reads(self) -> None:
+        record = _record(_reading('other.py'), row=stamped_row(_ROW, 10))
+        assert record is not None
+
+        assert EntryRecord.from_json(record.to_json()) == record
+
 
 _STAMPED_ROW: dict[str, object] = {
     'status': 'zapped',
@@ -237,9 +251,6 @@ class DescribeRecordFromRecording:
     def it_keeps_no_record_of_a_run_that_did_something_the_recording_cannot_see(self) -> None:
         assert _record(EntryRecording(_ENTERED.entered, frozenset({CHILD_PROCESS}))) is None
 
-    def it_keeps_no_record_of_a_run_that_read_a_project_source_file(self) -> None:
-        assert _record(EntryRecording(_ENTERED.entered, frozenset(), frozenset({'other.py'}))) is None
-
     def it_keeps_no_record_when_the_run_entered_code_the_file_does_not_define(self) -> None:
         assert _record(EntryRecording({'lib.py': frozenset({'exec_made'})}, frozenset())) is None
 
@@ -250,6 +261,61 @@ class DescribeRecordFromRecording:
 
     def it_keeps_a_record_of_a_survivor(self) -> None:
         assert _record(row={'status': 'survived', 'killing_test': None, 'execution_time_ms': 1.0}) is not None
+
+
+def _reading(*paths: str, unseen: frozenset[str] = frozenset()) -> EntryRecording:
+    return EntryRecording(_ENTERED.entered, unseen, frozenset(paths))
+
+
+def _reused_after_reading(paths: tuple[str, ...], file: str, old: str, new: str) -> CachedGremlinResult | None:
+    sources = {'lib.py': _LIB, 'other.py': _OTHER}
+    record = record_from_recording(_ROW, _TESTS, _reading(*paths), sources, ('lib.py', 'used'))
+    assert record is not None
+    assert sources[file].count(old) == 1
+    return reused_row(record, _TESTS, {**sources, file: sources[file].replace(old, new)})
+
+
+@pytest.mark.small
+class DescribeARunThatReadASourceFile:
+    def it_reuses_the_verdict_when_nothing_changed(self) -> None:
+        assert _reused_after_reading(('other.py',), 'other.py', 'return 1', 'return 1') == _ROW
+
+    def it_rejects_the_record_after_a_comment_only_edit_to_the_file_it_read(self) -> None:
+        assert _reused_after_reading(('other.py',), 'other.py', 'return 1\n', 'return 1  # note\n') is None
+
+    def it_keeps_the_record_after_an_edit_to_a_file_it_did_not_read(self) -> None:
+        assert _reused_after_reading(('other.py',), 'lib.py', 'return x - LIMIT', 'return x + LIMIT') == _ROW
+
+    @pytest.mark.parametrize(
+        ('file', 'old', 'new'),
+        [
+            pytest.param('lib.py', 'return x\n', 'return x  # note\n', id='the first file'),
+            pytest.param('other.py', 'return 1\n', 'return 1  # note\n', id='the second file'),
+        ],
+    )
+    def it_needs_every_file_it_read_unchanged(self, file: str, old: str, new: str) -> None:
+        assert _reused_after_reading(('lib.py', 'other.py'), file, old, new) is None
+
+    def it_keeps_no_record_when_the_run_also_started_a_child_process(self) -> None:
+        assert _record(_reading('other.py', unseen=frozenset({CHILD_PROCESS}))) is None
+
+    def it_keeps_no_record_when_the_file_it_read_is_outside_the_covered_set(self) -> None:
+        assert _record(_reading('data.py')) is None
+
+    def it_keeps_no_record_when_the_file_it_read_is_instrumented(self) -> None:
+        sources = {'lib.py': _LIB, 'other.py': _OTHER}
+
+        record = record_from_recording(
+            _ROW, _TESTS, _reading('other.py'), sources, ('lib.py', 'used'), instrumented=frozenset({'other.py'})
+        )
+
+        assert record is None
+
+    def it_rejects_the_record_when_the_file_it_read_is_no_longer_covered(self) -> None:
+        record = _record(_reading('other.py'))
+        assert record is not None
+
+        assert reused_row(record, _TESTS, {'lib.py': _LIB}) is None
 
 
 _TWICE = """\
@@ -333,5 +399,74 @@ class DescribeASessionsPathResolution:
             link.symlink_to(project / 'two.py')
 
             assert entry_reuse.content_only([link], lambda _path: True) == frozenset(first)
+        finally:
+            entry_reuse.close()
+
+
+@pytest.mark.medium
+class DescribeASessionsReads:
+    def it_names_a_read_by_its_path_relative_to_rootdir(self, tmp_path: Path) -> None:
+        project = tmp_path / 'project'
+        project.mkdir()
+        entry_reuse = EntryReuse(tmp_path / 'cache', project, {})
+        try:
+            payload = {'complete': True, 'entered': {}, 'unseen': [], 'read': [str(project / 'tests' / 'a.py')]}
+            (entry_reuse.record_dir / 'g001.json').write_text(json.dumps(payload))
+
+            recording = entry_reuse.recording_of('g001')
+
+            assert recording is not None
+            assert recording.read == {'tests/a.py'}
+        finally:
+            entry_reuse.close()
+
+    def it_vouches_for_a_read_file_still_holding_the_text_it_first_read(self, tmp_path: Path) -> None:
+        project = tmp_path / 'project'
+        project.mkdir()
+        (project / 'data.py').write_text('A = 1\n')
+        entry_reuse = EntryReuse(tmp_path / 'cache', project, {})
+        try:
+            entry_reuse.covered_sources([project / 'data.py'])
+
+            assert entry_reuse.reads_unchanged([project / 'data.py'], frozenset({'data.py'})) is True
+        finally:
+            entry_reuse.close()
+
+    def it_does_not_vouch_for_a_read_file_that_changed_since_it_was_first_read(self, tmp_path: Path) -> None:
+        project = tmp_path / 'project'
+        project.mkdir()
+        (project / 'data.py').write_text('A = 1\n')
+        (project / 'other.py').write_text('B = 1\n')
+        covered = [project / 'data.py', project / 'other.py']
+        entry_reuse = EntryReuse(tmp_path / 'cache', project, {})
+        try:
+            entry_reuse.covered_sources(covered)
+            (project / 'data.py').write_text('A = 1  # edited during the run\n')
+            (project / 'other.py').write_text('B = 2\n')
+
+            assert entry_reuse.reads_unchanged(covered, frozenset({'other.py'})) is False
+        finally:
+            entry_reuse.close()
+
+    def it_does_not_vouch_for_a_read_file_that_is_gone(self, tmp_path: Path) -> None:
+        project = tmp_path / 'project'
+        project.mkdir()
+        (project / 'data.py').write_text('A = 1\n')
+        entry_reuse = EntryReuse(tmp_path / 'cache', project, {})
+        try:
+            entry_reuse.covered_sources([project / 'data.py'])
+            (project / 'data.py').unlink()
+
+            assert entry_reuse.reads_unchanged([project / 'data.py'], frozenset({'data.py'})) is False
+        finally:
+            entry_reuse.close()
+
+    def it_does_not_vouch_for_a_read_file_this_session_never_read_before(self, tmp_path: Path) -> None:
+        project = tmp_path / 'project'
+        project.mkdir()
+        (project / 'data.py').write_text('A = 1\n')
+        entry_reuse = EntryReuse(tmp_path / 'cache', project, {})
+        try:
+            assert entry_reuse.reads_unchanged([project / 'data.py'], frozenset({'data.py'})) is False
         finally:
             entry_reuse.close()
