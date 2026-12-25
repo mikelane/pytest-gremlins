@@ -231,6 +231,7 @@ if TYPE_CHECKING:
     from pytest_gremlins.operators import GremlinOperator
     from pytest_gremlins.operators.registry import OperatorRegistry
     from pytest_gremlins.parallel.pool import WorkerResult
+    from pytest_gremlins.recording import ResultRecorder
 
 
 DEFAULT_TEST_FILE_PATTERNS = ('test_*.py', '*_test.py')
@@ -432,6 +433,14 @@ class GremlinSession:
         skip_coverage_prescan: Whether the coverage pre-scan is skipped because every selection is explicit.
         cache_key_namespace: The API caller's cache namespace, added to every cache key; ``''`` for a command-line
             run and for an API run that gave none.
+        reviewed_run: Whether an API ``review`` callback is active. Such a run with no ``cache_key_namespace`` is
+            keyed under :data:`REVIEWED_NAMESPACE_PART`, so it never reads a verdict nobody reviewed.
+        review_hook: Called with the session once the mutation phase has produced its results, before they feed the
+            score, the reports and the exit code, so :mod:`pytest_gremlins.api` can review them. ``None`` for a
+            command-line run.
+        recorder: While a review is active, the :class:`~pytest_gremlins.recording.ResultRecorder` that holds every
+            cache write until it is decided; ``None`` otherwise, and results are cached as they arrive.
+        cache_hit_ids: The ids of gremlins whose verdict was read from the cache, which a review does not see.
         config_file_options: ``-c`` with the session's config file, and its rootdir and ``confcutdir``, so gremlin
             runs and the coverage pre-scan read the config the session read (#951, #1023).
     """
@@ -513,6 +522,10 @@ class GremlinSession:
     explicit_selections: dict[str, tuple[str, ...]] = field(default_factory=dict)
     skip_coverage_prescan: bool = False
     cache_key_namespace: str = ''
+    reviewed_run: bool = False
+    review_hook: collections.abc.Callable[[GremlinSession], None] | None = None
+    recorder: ResultRecorder | None = None
+    cache_hit_ids: set[str] = field(default_factory=set)
 
 
 _gremlin_session: GremlinSession | None = None
@@ -662,6 +675,7 @@ def _set_session(session: GremlinSession | None) -> None:
     _gremlin_session = session
 
 
+# Also used by pytest_gremlins._api_plugin.
 def _session_for(config: pytest.Config) -> GremlinSession | None:
     """Return the session ``config`` owns, or None when gremlins never installed one for it."""
     return config.stash.get(_own_session_key, None)
@@ -2956,6 +2970,7 @@ def _describe_exception(exc: BaseException) -> str:
     return f'{type(exc).__name__}: {message}' if message else type(exc).__name__
 
 
+# Also used by pytest_gremlins._api_plugin.
 def _queue_terminal_notice(gremlin_session: GremlinSession, message: str) -> None:
     """Queue a line for the terminal summary, once per distinct message."""
     if message not in gremlin_session.terminal_notices:
@@ -3823,6 +3838,8 @@ def _collect_coverage_then_run_gremlins(
         try:
             _verify_suite_loads_unmutated(session, gremlin_session)
             gremlin_session.results = _dispatch_mutation_run(session, gremlin_session)
+            if gremlin_session.review_hook is not None:
+                gremlin_session.review_hook(gremlin_session)
         finally:
             gremlin_session.run_root = None
     return True
@@ -5770,6 +5787,7 @@ def _cache_final_worker_result(
     return True
 
 
+# Also used by pytest_gremlins._api_plugin.
 def _cache_flusher_for(gremlin_session: GremlinSession) -> PeriodicFlusher:
     """Return the flusher that commits the session cache's deferred writes, doing nothing when caching is off."""
     cache = gremlin_session.cache
@@ -6211,10 +6229,12 @@ def _check_cache_for_gremlin(
     if cached is None:
         return None
 
+    gremlin_session.cache_hit_ids.add(gremlin.gremlin_id)
     # The key covers these tests, so the cached verdict was reached against them.
     return dataclass_replace(_result_from_cached_row(gremlin, cached), selected_tests=list(selected_tests))
 
 
+# Also used by pytest_gremlins._api_plugin.
 def _cache_gremlin_result(
     gremlin: Gremlin,
     selected_tests: Sequence[str],
@@ -6230,6 +6250,9 @@ def _cache_gremlin_result(
         gremlin_session: The current gremlin session.
     """
     if not gremlin_session.cache_enabled or gremlin_session.cache is None:
+        return
+
+    if gremlin_session.recorder is not None and gremlin_session.recorder.hold(gremlin, selected_tests):
         return
 
     if not _is_cacheable(result, load_failures_attributable=gremlin_session.load_failures_attributable):
@@ -6258,11 +6281,17 @@ def _cache_gremlin_result(
     )
 
 
+# Namespaces reach the key as ``ns=<hex digest>``, so a literal with a non-hex letter cannot equal any caller's.
+REVIEWED_NAMESPACE_PART = 'reviewed'
+
+
 def _api_cache_key_suffix(gremlin: Gremlin, selected_tests: Sequence[str], gremlin_session: GremlinSession) -> str:
     """Return the cache key part an API run adds, or ``''`` so a command-line run keeps its key.
 
     The suffix holds a digest of the ordered selection when the plan named the tests, because the order decides which
-    test fails first, and a digest of the caller's cache namespace when it gave one.
+    test fails first, and a digest of the caller's cache namespace when it gave one. A reviewed run with no namespace
+    gets the reserved ``REVIEWED_NAMESPACE_PART`` instead, so cache hits, which skip review, are never verdicts that
+    a command-line run committed without one.
     """
     hasher = ContentHasher()
     parts: list[str] = []
@@ -6271,6 +6300,8 @@ def _api_cache_key_suffix(gremlin: Gremlin, selected_tests: Sequence[str], greml
         parts.append(f'sel={hasher.hash_string(ordered_selection)}')
     if gremlin_session.cache_key_namespace:
         parts.append(f'ns={hasher.hash_string(gremlin_session.cache_key_namespace)}')
+    elif gremlin_session.reviewed_run:
+        parts.append(f'ns={REVIEWED_NAMESPACE_PART}')
     return ':'.join(parts)
 
 

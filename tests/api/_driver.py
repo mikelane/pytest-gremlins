@@ -8,10 +8,20 @@ from dataclasses import (
 import json
 import sys
 from textwrap import dedent
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+    cast,
+)
 
 if TYPE_CHECKING:
     import pytest
+
+
+def unvalidated_reason(value: object) -> str:
+    """Return ``value`` typed as a reason, to hand ``api.Reject`` a deliberately invalid one."""
+    # cast: deliberately invalid input, to test that the validation rejects it
+    return cast('str', value)
+
 
 CALC = """
 def add(a, b):
@@ -46,11 +56,15 @@ from pytest_gremlins import api
 
 {plan_source}
 
+{review_source}
+
 
 def main():
     try:
-        result = api.run({args!r}, plan=plan, cache_namespace={namespace!r})
-    except api.ApiError as error:
+        result = api.run(
+            {args!r}, plan=plan, review=review, review_batch_size={review_batch_size!r}, cache_namespace={namespace!r}
+        )
+    except Exception as error:
         print('{prefix}' + json.dumps({{'error': type(error).__name__, 'message': str(error)}}))
         return
     print('{prefix}' + json.dumps({{
@@ -83,6 +97,10 @@ GUARDED_INVOCATION = "if __name__ == '__main__':\n    main()"
 
 NO_PLAN = 'plan = None'
 
+NO_REVIEW = 'review = None'
+
+REVIEW_CALL_PREFIX = 'REVIEW-CALL:'
+
 
 @dataclass(frozen=True)
 class Outcome:
@@ -105,6 +123,7 @@ class Reply:
     error: str = ''
     message: str = ''
     output: str = ''
+    review_calls: tuple[tuple[str, ...], ...] = ()
 
     @property
     def outcome_ids(self) -> tuple[str, ...]:
@@ -121,6 +140,8 @@ def run_api(
     namespace: str = '',
     extra_args: tuple[str, ...] = (),
     main_guard: bool = False,
+    review_source: str = NO_REVIEW,
+    review_batch_size: int | None = None,
 ) -> Reply:
     """Write the sample project and, beside it, a driver around ``plan_source``, run it, and return the driver's JSON.
 
@@ -132,6 +153,8 @@ def run_api(
     pytester.makepyfile(calc=CALC, test_calc=TESTS)
     driver = _TEMPLATE.format(
         plan_source=dedent(plan_source),
+        review_source=dedent(review_source),
+        review_batch_size=review_batch_size,
         args=[*ARGS, *extra_args],
         namespace=namespace,
         prefix=RESULT_PREFIX,
@@ -145,13 +168,19 @@ def run_api(
     reply = [line for line in completed.outlines if line.startswith(RESULT_PREFIX)]
     assert len(reply) == 1, '\n'.join([*completed.outlines, *completed.errlines])
     output = '\n'.join(completed.outlines)
+    review_calls = tuple(
+        tuple(line.removeprefix(REVIEW_CALL_PREFIX).split(','))
+        for line in completed.outlines
+        if line.startswith(REVIEW_CALL_PREFIX)
+    )
     parsed = json.loads(reply[0].removeprefix(RESULT_PREFIX))
     if 'error' in parsed:
-        return Reply(error=parsed['error'], message=parsed['message'], output=output)
+        return Reply(error=parsed['error'], message=parsed['message'], output=output, review_calls=review_calls)
     inventory = parsed['inventory']
     return Reply(
         exit_code=parsed['exit_code'],
         output=output,
+        review_calls=review_calls,
         gremlin_ids=tuple(inventory['gremlin_ids']) if inventory else (),
         skipped_files=tuple((path, reason) for path, reason in inventory['skipped_files']) if inventory else (),
         tests=tuple(inventory['tests']) if inventory else (),

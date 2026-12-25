@@ -109,15 +109,15 @@ gremlin's own batch, not against every test the plan names.
 - gives an entry an empty `tests` tuple, since a gremlin with no tests cannot be judged, or
 - names a test that was not collected.
 
-`PlanError` and its base class `ApiError` are the errors `run` raises on its own account. An exception your plan
-callback raises itself is not wrapped: it propagates out of `run` unchanged, once the pytest run it cut short has
-ended, so `except ApiError` does not catch it.
+`PlanError`, `ReviewError` and their base class `ApiError` are the errors `run` raises on its own account. An
+exception your plan callback raises itself is not wrapped: it propagates out of `run` unchanged, once the pytest run it
+cut short has ended, so `except ApiError` does not catch it.
 
 ## Cache namespaces
 
 With `--gremlin-cache`, a gremlin whose plan entry names its tests is cached under a key that includes those tests in
 their order. A run from the command line keeps the command-line key, and so does a plan entry that leaves the tests
-open when you give no namespace, so those runs share cached verdicts as before.
+open when you give no namespace and no `review`, so those runs share cached verdicts as before.
 
 Pass `cache_namespace` to keep your verdicts apart from those of another caller on the same project. Verdicts cached
 under one namespace are never read under another, and never read by a run without one.
@@ -127,11 +127,80 @@ if __name__ == '__main__':
     api.run(args, plan=plan, cache_namespace='nightly-review')
 ```
 
+## Review results before they are cached
+
+By default a verdict reaches `--gremlin-cache` as soon as it is final. Pass `review` to hold every result a run
+produces until your code has decided on it. Only results you commit reach the cache.
+
+```python
+from collections.abc import Sequence
+
+from pytest_gremlins import api
+
+
+def review(outcomes: Sequence[api.GremlinOutcome]) -> list[api.Decision]:
+    return [
+        api.Commit() if outcome.verdict == 'zapped' else api.Reject('look at this by hand')
+        for outcome in outcomes
+    ]
+
+
+if __name__ == '__main__':
+    result = api.run(args, plan=plan, review=review, review_batch_size=50)
+```
+
+`review` returns one decision per outcome, in the order it received them:
+
+- **`Commit()`** keeps the verdict and caches it when it is cacheable, exactly as a run without `review` would.
+- **`Reject(reason)`** reports the gremlin as `error`, with the message
+  `pytest-gremlins: rejected by the runner: <reason>` (`(no reason given)` when the reason is blank), and never
+  caches it. The next run runs the gremlin again.
+  The message appears only in the console output and the result's error output; `GremlinOutcome` carries only the
+  `error` verdict.
+  `Decision` is `Commit | Reject`.
+
+What is reviewed, and when:
+
+- **Every result the run produced, whether or not its gremlin ran tests.** A cache hit is not reviewed: an earlier
+  reviewed run committed it. Without a `cache_namespace`, a reviewed run uses a reserved namespace of its own, so it
+  never reuses verdicts from a command-line `--gremlin-cache` run. A run that gives the same `cache_namespace` but no
+  `review` also writes verdicts under it, and nobody reviewed those: keep reviewed callers and callers without
+  `review` on different namespaces. Pardoned gremlins are not reviewed either.
+- **After the mutation phase ends**, pooled and batch confirmation included, in run order. The results are not
+  counted in the score, the reports or the exit code until they are decided.
+- **In batches of at most `review_batch_size` outcomes.** `None` makes one call with all of them. When there is
+  nothing to review, `review` is not called. `run` raises `TypeError` before the mutation run starts when the size is
+  not an `int` (a `bool` included), and `ValueError` when it is below 1.
+- **Each batch is committed and flushed to the cache before the next call.** If `review` raises on batch N, batches
+  1 to N-1 stay cached.
+
+`run` raises `ReviewError`, a subclass of `ApiError`, when `review` returns something that is not a sequence, a
+different number of decisions than outcomes, an item that is neither a `Commit` nor a `Reject`, or a `Reject` whose
+reason is not a `str`. Nothing from that
+batch or a later one is cached. Any other exception your `review` raises propagates out of `run` unchanged, once the
+pytest run has ended, as one from `plan` does.
+
+Raise `AbortRun`, also an `ApiError`, from `review` to stop cleanly. `run` then returns a `RunResult` with exit code
+2. Its `outcomes` and the reports cover only the cache hits, the pardoned gremlins and the batches decided before the
+abort. Results held but not yet decided are neither cached nor reported.
+The console says how far the review got and why it stopped, in one line:
+`pytest-gremlins: the review callback aborted the run after N of M outcomes were decided: <reason>`, where the
+reason is the message you gave `AbortRun` and is left out when it has none.
+
+!!! warning "A held run loses undecided results if it is killed"
+    Without `review`, finished verdicts are cached while the run goes on, so a killed run keeps them. With `review`,
+    a run holds every result until it is decided, and `review` is called only after the whole mutation phase ends.
+    If the process dies first, every result not yet committed is lost and the next run starts those gremlins again.
+    `review_batch_size` does not change that. It bounds the loss only once the review phase has started: each
+    committed batch is cached before the next `review` call, so a kill during review loses only the batches not yet
+    committed.
+
 ## Extra plugins
 
 `plugins` takes pytest plugin objects and registers them for the run, as `pytest.main(..., plugins=...)` does.
 
 ## What is not here yet
 
-`run` reports verdicts after the run. A hook that confirms a kill before it reaches the cache is planned for a later
-release and is not part of this API yet. See [#1286](https://github.com/mikelane/pytest-gremlins/issues/1286).
+A hook that confirms a kill before it reaches the cache is planned for a later release and is not part of this API
+yet. `review` decides after a result exists; it does not re-run a gremlin. See
+[#1286](https://github.com/mikelane/pytest-gremlins/issues/1286).

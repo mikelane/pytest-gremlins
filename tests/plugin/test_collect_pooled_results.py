@@ -73,6 +73,7 @@ def gremlin_session(cache: MagicMock) -> GremlinSession:
     # Real values: autospec only exposes default_factory dataclass fields on Python 3.14 and later.
     session.source_hashes = {}
     session.terminal_notices = []
+    session.recorder = None
     session.load_failures_attributable = True
     # cast: create_autospec returns Any; the autospecced mock has the GremlinSession fields the code under test reads
     return cast('GremlinSession', session)

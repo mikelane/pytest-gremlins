@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import (
     TYPE_CHECKING,
     Literal,
+    TypeAlias,
 )
 
 import pytest
@@ -42,6 +43,18 @@ class ApiError(Exception):
 
 class PlanError(ApiError):
     """Raised when the ``plan`` callback names something the run cannot honor."""
+
+
+class ReviewError(ApiError):
+    """Raised when the ``review`` callback returns something other than one ``Commit`` or ``Reject`` per outcome."""
+
+
+class AbortRun(ApiError):  # noqa: N818 - a signal the callback raises, named for what it does
+    """Raised by the ``review`` callback to end the run cleanly.
+
+    ``run`` then returns a ``RunResult`` with exit code 2. Its outcomes cover only cache hits, pardoned gremlins and
+    the batches decided before the abort.
+    """
 
 
 @dataclass(frozen=True)
@@ -143,6 +156,29 @@ class GremlinOutcome:
 
 
 @dataclass(frozen=True)
+class Commit:
+    """The ``review`` decision that accepts a result: it keeps its verdict and is cached when it is cacheable."""
+
+
+@dataclass(frozen=True)
+class Reject:
+    """The ``review`` decision that refuses a result.
+
+    The gremlin is reported as ``error`` with the message ``pytest-gremlins: rejected by the runner: <reason>``, and the
+    result is never cached.
+
+    Attributes:
+        reason: Why the result was refused.
+    """
+
+    reason: str
+
+
+Decision: TypeAlias = Commit | Reject
+"""What ``review`` returns for one outcome."""
+
+
+@dataclass(frozen=True)
 class RunResult:
     """The result of ``run``.
 
@@ -157,12 +193,24 @@ class RunResult:
     outcomes: tuple[GremlinOutcome, ...]
 
 
+def _checked_review_batch_size(value: object) -> None:
+    """Raise ``TypeError`` or ``ValueError`` when ``value`` is neither ``None`` nor an ``int`` of at least 1."""
+    if value is None:
+        return
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError(f'review_batch_size must be an int or None, got {value!r}')
+    if value < 1:
+        raise ValueError(f'review_batch_size must be at least 1, got {value}')
+
+
 def run(
     pytest_args: Sequence[str],
     *,
     plan: Callable[[Inventory], Sequence[GremlinPlan]] | None = None,
     cache_namespace: str = '',
     plugins: Sequence[object] = (),
+    review: Callable[[Sequence[GremlinOutcome]], Sequence[Decision]] | None = None,
+    review_batch_size: int | None = None,
 ) -> RunResult:
     """Run a mutation pass in this process and return what happened to each gremlin.
 
@@ -173,8 +221,20 @@ def run(
             names its tests runs against exactly those. When every entry names its tests the coverage pre-scan is
             skipped. ``None`` runs every gremlin the way the command line does.
         cache_namespace: Keeps cached verdicts apart from those of another caller that uses ``--gremlin-cache`` on the
-            same project. Verdicts cached under one namespace are never read under another.
+            same project. Verdicts cached under one namespace are never read under another. A run with ``review`` and no
+            namespace uses a reserved namespace of its own, so it never reuses command-line verdicts. A run that
+            gives the same ``cache_namespace`` but no ``review`` writes unreviewed verdicts under it: keep reviewed
+            and unreviewed callers on different namespaces.
         plugins: Extra pytest plugin objects to register for the run.
+        review: Deferred recording. When given, no verdict is cached while the gremlins run. After the mutation phase
+            (pooled and batch confirmation included) it is called with the outcomes this run produced, in run order,
+            and returns one ``Commit`` or ``Reject`` per outcome, in the same order. Cache hits and pardoned gremlins
+            are not reviewed, and with nothing to review it is not called. A committed result is cached when it is
+            cacheable; a rejected one is reported as ``error`` and never cached. Each batch is committed and flushed
+            before the next call. ``None`` keeps the default: results are cached as they arrive.
+        review_batch_size: The most outcomes one ``review`` call gets. ``None`` means one call with all of them.
+            ``review`` is called only after the mutation phase ends, so the size does not limit what a killed run
+            loses before then: it bounds the loss once the review phase has started.
 
     Returns:
         The exit code, the inventory and the outcomes.
@@ -182,15 +242,21 @@ def run(
     Raises:
         PlanError: ``plan`` returned something that is not a sequence of entries, an entry that is not a
             ``GremlinPlan``, an unknown or repeated gremlin id, an unknown test, or an empty test list.
-        Exception: Whatever ``plan`` itself raised, re-raised unchanged once the pytest run it cut short has ended.
+        ReviewError: ``review`` returned a different number of decisions than outcomes, or something that is not a
+            ``Commit`` or ``Reject``. Nothing from that batch or a later one is cached.
+        TypeError: ``review_batch_size`` is not an ``int`` (a ``bool`` is not accepted either) and not ``None``.
+        ValueError: ``review_batch_size`` is below 1.
+        Exception: Whatever ``plan`` or ``review`` itself raised (``AbortRun`` aside), re-raised unchanged once the
+            pytest run it cut short has ended.
     """
+    _checked_review_batch_size(review_batch_size)
     # Imported here, not at the top: _api_plugin imports this module for its types, and this module stays the leaf
     # of that pair, so importing the public types never loads the mutation plugin.
     from pytest_gremlins import _api_plugin  # noqa: PLC0415
 
-    api_plugin = _api_plugin.ApiPlugin(plan, cache_namespace)
+    api_plugin = _api_plugin.ApiPlugin(plan, cache_namespace, review, review_batch_size)
     exit_code = pytest.main([*pytest_args, '--gremlins'], plugins=[api_plugin, *plugins])
-    api_plugin.raise_plan_failure()
+    api_plugin.raise_callback_failure()
     return RunResult(
         exit_code=int(exit_code),
         inventory=api_plugin.inventory,

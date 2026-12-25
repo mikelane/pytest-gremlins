@@ -63,13 +63,13 @@ RECORDED_RUNNER_FIDELITY_VERSION = 'rf23'
 # One entry per guarded file, sorted, one per line, with a separator comment between entries: every entry sits
 # between unchanged lines, so git merges re-records of different files, even neighbours, without a conflict.
 RECORDED_DIGESTS: dict[str, str] = {
-    '_api_plugin.py': '59748729a4df082366be3b35b09f55487b1be6c15e1355b6df076962fcba2869',  # pragma: allowlist secret
+    '_api_plugin.py': '881e9b7922fcb3359034ace329de68c22dc0244f8f61b7cab1232fdebfcaed7d',  # pragma: allowlist secret
     # --
     '_typing_compat.py': '53d1485b95fb0307e8b4acaddab760c006afa9ce37a451a896308903a5e27618',  # pragma: allowlist secret
     # --
     'addopts.py': '05843979478c59fc70ab4ed4fbbe14567a8220feab7748d528d9ac2b623b1525',  # pragma: allowlist secret
     # --
-    'api.py': '3b3ae50345df16897fd856340b05608cc1e6cbb3d8d41f309a4f3619881531f3',  # pragma: allowlist secret
+    'api.py': '68cec39661bcb73eb03bb820e3a36b13a66c0bdecbf4bce8c3a46e98ee7e3b89',  # pragma: allowlist secret
     # --
     'argument_files.py': '1bd1374b822df8936a6967d37d38c95b04ba7b325d0cbceb677c4e32f6ecf2a6',  # pragma: allowlist secret
     # --
@@ -189,9 +189,11 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': '2b2cd914a19b87efcd51d0529b6e5aed95185dc8e1d441b2887f059827081dc4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': 'ff5b9658f0611f1eb476e506cbe1ef659f58ce57e7880ba9d80ab991ed1faa08',  # pragma: allowlist secret
+    'plugin.py': '9da660e45f53906998b8904f44b7b1c24bf9ed14be49df2bd6bc28b31989ec2d',  # pragma: allowlist secret
     # --
     'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
+    # --
+    'recording.py': 'f5a4bdcdc774d6225c8f400bc670fa856140e30ff8fc276fc413ad27e0b758b2',  # pragma: allowlist secret
     # --
     'reporting/__init__.py': '89554da09af979ba49dee1f14ae15bfc210a64f59b7de9f99e7fd1ab31480401',  # pragma: allowlist secret  # noqa: E501
     # --
