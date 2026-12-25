@@ -19,6 +19,7 @@ from pytest_gremlins.parallel.exit_codes import (
 )
 from pytest_gremlins.plugin import (
     GremlinSession,
+    _cache_flusher_for,
     _cache_gremlin_result,
     _session_for,
 )
@@ -149,6 +150,7 @@ def _decide_batch(
 ) -> list[GremlinResult]:
     """Ask ``review`` about one batch, cache what it commits and flush before the next batch."""
     decisions = checked_decisions(review([_outcome_of(result) for result in batch]), len(batch))
+    flusher = _cache_flusher_for(gremlin_session)
     decided: list[GremlinResult] = []
     for result, decision in zip(batch, decisions, strict=True):
         if isinstance(decision, api.Reject):
@@ -156,9 +158,9 @@ def _decide_batch(
             decided.append(rejected_result(result, decision.reason))
             continue
         recorder.commit(result, _cache_writer_for(gremlin_session))
+        flusher.note_result()
         decided.append(result)
-    if gremlin_session.cache_enabled and gremlin_session.cache is not None:
-        gremlin_session.cache.flush()
+    flusher.flush()
     return decided
 
 

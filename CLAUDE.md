@@ -56,6 +56,7 @@ pytest-gremlins/
 │   ├── plugin.py             # pytest plugin hooks and the run orchestration
 │   ├── api.py                # The one public module: api.run, its plan callback and result types
 │   ├── gremlins_options.py   # --gremlin-* option parsing helpers
+│   ├── recording.py          # Holds cache writes until api.run's review callback decides
 │   ├── control_run.py        # Unmutated control run that vouches for the suite
 │   ├── verdicts.py           # Verdict rules for killed, survived and errored gremlins
 │   ├── rerun_options.py      # pytest-rerunfailures settings for subprocesses

@@ -228,9 +228,12 @@ def run(
             ``GremlinPlan``, an unknown or repeated gremlin id, an unknown test, or an empty test list.
         ReviewError: ``review`` returned a different number of decisions than outcomes, or something that is not a
             ``Commit`` or ``Reject``. Nothing from that batch or a later one is cached.
+        ValueError: ``review_batch_size`` is below 1.
         Exception: Whatever ``plan`` or ``review`` itself raised (``AbortRun`` aside), re-raised unchanged once the
             pytest run it cut short has ended.
     """
+    if review_batch_size is not None and review_batch_size < 1:
+        raise ValueError(f'review_batch_size must be at least 1, got {review_batch_size}')
     # Imported here, not at the top: _api_plugin imports this module for its types, and this module stays the leaf
     # of that pair, so importing the public types never loads the mutation plugin.
     from pytest_gremlins import _api_plugin  # noqa: PLC0415

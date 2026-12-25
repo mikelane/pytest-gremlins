@@ -4,12 +4,21 @@ from __future__ import annotations
 
 import ast
 import re
+import sqlite3
 from typing import TYPE_CHECKING
+from unittest.mock import (
+    create_autospec,
+    patch,
+)
 
 import pytest
 
-from pytest_gremlins import api
+from pytest_gremlins import (
+    _api_plugin,
+    api,
+)
 from pytest_gremlins._api_plugin import ApiPlugin
+from pytest_gremlins.cache.incremental import IncrementalCache
 from pytest_gremlins.instrumentation.gremlin import Gremlin
 from pytest_gremlins.plugin import GremlinSession
 from pytest_gremlins.recording import ResultRecorder
@@ -156,6 +165,7 @@ class DescribeReject:
 
         assert reply.outcomes
         assert set(reply.verdicts().values()) == {'error'}
+        assert 'pytest-gremlins: rejected by the runner: not convincing' in reply.output
 
     def it_never_caches_a_rejected_result(
         self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
@@ -328,3 +338,33 @@ class DescribeWhatIsReviewed:
         ApiPlugin(None, '', lambda outcomes: calls.append(len(outcomes)) or [])._review_results(session)
 
         assert calls == []
+
+
+@pytest.mark.small
+class DescribeReviewBatchSize:
+    @pytest.mark.parametrize('review_batch_size', [0, -1])
+    def it_rejects_a_size_below_one_before_anything_runs(self, review_batch_size: int) -> None:
+        with pytest.raises(ValueError, match='review_batch_size must be at least 1'):
+            api.run([], review=lambda outcomes: [api.Commit() for _ in outcomes], review_batch_size=review_batch_size)
+
+
+@pytest.mark.small
+class DescribeAFailingCacheFlush:
+    def it_keeps_the_run_going_and_the_batch_decided(self) -> None:
+        cache = create_autospec(IncrementalCache, instance=True)
+        cache.flush.side_effect = sqlite3.OperationalError('database is locked')
+        gremlins = [_gremlin('g001'), _gremlin('g002')]
+        session = GremlinSession(
+            gremlins=gremlins,
+            results=[GremlinResult(gremlin, GremlinResultStatus.ZAPPED) for gremlin in gremlins],
+            cache=cache,
+            cache_enabled=True,
+            recorder=ResultRecorder(),
+        )
+        plugin = ApiPlugin(None, '', lambda outcomes: [api.Commit() for _ in outcomes])
+
+        with patch.object(_api_plugin, '_cache_gremlin_result'):
+            plugin._review_results(session)
+
+        plugin.raise_plan_failure()
+        assert [result.gremlin.gremlin_id for result in session.results] == ['g001', 'g002']
