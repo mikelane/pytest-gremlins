@@ -187,6 +187,10 @@ when the files its tests or its target reach include one that may change where i
 import the walk cannot name counts every file the run reaches statically. Plugin modules named by `-p` or
 `PYTEST_PLUGINS`, and project entry-point plugins, are in every key in every run, with or without a pre-scan.
 
+**Deferred writes under `review`.** When `api.run` is given a `review` callback, a finished result is held in memory
+instead of being handed to the cache, so nothing reaches the cache's pending list or `results.db` until the callback
+commits it. A rejected result is never written. See [Python API](../guide/api.md#review-results-before-they-are-cached).
+
 **When nothing is cached.** If the pre-scan ran but a process left no readable record (it timed out, could not start,
 crashed, or a shard failed), no gremlin result is read from or written to the cache in that run, and the run says so on
 stderr. A pre-scan process writes its record only when its session ran every test it collected: it ended with exit code

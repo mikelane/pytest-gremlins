@@ -9,6 +9,7 @@ import pytest
 
 from pytest_gremlins.instrumentation.gremlin import Gremlin
 from pytest_gremlins.plugin import (
+    REVIEWED_NAMESPACE_PART,
     GremlinSession,
     _api_cache_key_suffix,
 )
@@ -136,3 +137,18 @@ class DescribeApiCacheKeySuffix:
         suffix = _api_cache_key_suffix(self.GREMLIN, ['calc.py::test_a'], session)
 
         assert re.fullmatch(r'sel=[0-9a-f]+:ns=[0-9a-f]+', suffix)
+
+    def it_uses_the_reserved_reviewed_part_when_a_review_runs_without_a_namespace(self) -> None:
+        session = GremlinSession(reviewed_run=True)
+
+        suffix = _api_cache_key_suffix(self.GREMLIN, ['calc.py::test_a'], session)
+
+        assert suffix == f'ns={REVIEWED_NAMESPACE_PART}'
+
+    def it_keeps_the_callers_namespace_when_a_review_runs_with_one(self) -> None:
+        reviewed = GremlinSession(reviewed_run=True, cache_key_namespace='review-a')
+        unreviewed = GremlinSession(cache_key_namespace='review-a')
+
+        reviewed_suffix = _api_cache_key_suffix(self.GREMLIN, ['calc.py::test_a'], reviewed)
+
+        assert reviewed_suffix == _api_cache_key_suffix(self.GREMLIN, ['calc.py::test_a'], unreviewed)

@@ -115,7 +115,7 @@ class DescribeInRunOrder:
         finished_first = [GremlinResult(gremlin, GremlinResultStatus.ZAPPED) for gremlin in reversed(gremlins)]
         session = GremlinSession(gremlins=gremlins, results=finished_first)
 
-        ordered = _in_run_order(session)
+        ordered = _in_run_order(session.results, session.gremlins)
 
         assert [result.gremlin.gremlin_id for result in ordered] == ['g003', 'g001', 'g002']
 
@@ -244,7 +244,7 @@ class DescribeFailingPlan:
         plugin._apply_plan(_session())
 
         with pytest.raises(RuntimeError) as raised:
-            plugin.raise_plan_failure()
+            plugin.raise_callback_failure()
         assert raised.value is failure
 
     def it_runs_no_gremlin_when_the_plan_is_rejected(self) -> None:
@@ -254,7 +254,7 @@ class DescribeFailingPlan:
 
         assert session.gremlins == []
         with pytest.raises(api.PlanError, match="'no_such_gremlin', which is not in the inventory"):
-            plugin.raise_plan_failure()
+            plugin.raise_callback_failure()
 
     @pytest.mark.parametrize(
         ('returned', 'expected_message'),
@@ -274,12 +274,12 @@ class DescribeFailingPlan:
 
         assert session.gremlins == []
         with pytest.raises(api.PlanError, match=expected_message):
-            plugin.raise_plan_failure()
+            plugin.raise_callback_failure()
 
     def it_raises_nothing_after_an_accepted_plan(self) -> None:
         session = _session()
         plugin = _apply([api.GremlinPlan('g001')], session)
 
-        plugin.raise_plan_failure()  # raising here fails the test
+        plugin.raise_callback_failure()  # raising here fails the test
 
         assert [gremlin.gremlin_id for gremlin in session.gremlins] == ['g001']
