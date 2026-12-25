@@ -514,7 +514,10 @@ class InterpreterIdentity:
 
     @property
     def label(self) -> str:
-        """The identity as one key part, for example ``cpython-3.13.1-final.0-gil-darwin-arm64``."""
+        """The identity as one key part.
+
+        On CPython 3.13.1: ``cpython-3.13.1-final.0-impl-3.13.1-final.0-gil-64bit-darwin-arm64``.
+        """
         build = 'freethreaded' if self.free_threaded else 'gil'
         return (
             f'{self.implementation}-{_version_label(self.version)}-impl-{_version_label(self.implementation_version)}'
