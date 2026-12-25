@@ -8,8 +8,10 @@ the session's run folder, placed last so it overrides a ``--basetemp`` from addo
 from __future__ import annotations
 
 import ast
+from contextlib import ExitStack
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from typing import TYPE_CHECKING
@@ -111,6 +113,25 @@ class DescribePrivateBasetemp:
             _leave_read_only_folder(_basetemp_of(command))
 
         assert list(tmp_path.iterdir()) == []
+
+    def it_keeps_the_folder_another_run_claims_as_soon_as_its_number_is_free(self, tmp_path: Path) -> None:
+        env = {RUN_TEMP_ROOT_ENV_VAR: str(tmp_path)}
+        remove = shutil.rmtree
+        claimed: list[Path] = []
+        lost: list[Path] = []
+
+        with ExitStack() as other_runs:
+
+            def remove_then_let_another_run_claim(folder: Path, *, ignore_errors: bool) -> None:
+                remove(folder, ignore_errors=ignore_errors)
+                lost.extend(other for other in claimed if not other.is_dir())
+                command, _env = other_runs.enter_context(private_basetemp(['pytest'], env))
+                claimed.append(_basetemp_of(command).parent)
+
+            with patch('shutil.rmtree', remove_then_let_another_run_claim), private_basetemp(['pytest'], env):
+                pass
+
+            assert (lost, tmp_path / '0' in claimed) == ([], True)
 
     @_NEEDS_POSIX_PERMISSIONS
     def it_leaves_the_permissions_of_a_folder_a_test_linked_to(self, tmp_path: Path) -> None:

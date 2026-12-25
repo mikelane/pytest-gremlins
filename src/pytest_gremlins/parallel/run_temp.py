@@ -118,7 +118,9 @@ def private_basetemp(command: Sequence[str], env: Mapping[str, str]) -> Generato
     try:
         yield [*command, f'--basetemp={run_folder / _BASETEMP_NAME}'], child_env
     finally:
-        _remove_tree(run_folder)
+        # Another run may claim the number the moment its folder is gone, so that folder goes last, in one attempt.
+        _remove_tree(run_folder / _BASETEMP_NAME)
+        shutil.rmtree(run_folder, ignore_errors=True)
 
 
 @contextmanager
@@ -190,7 +192,10 @@ def _claim_numbered_folder(run_root: Path) -> Path:
 
 
 def _remove_tree(folder: Path) -> None:
-    """Remove ``folder``, unlocking what a test left read-only; a folder that still will not go is left behind."""
+    """Remove ``folder``, unlocking what a test left read-only; a folder that still will not go is left behind.
+
+    It may take two attempts, so ``folder`` must be one that no other run can claim in between.
+    """
     shutil.rmtree(folder, ignore_errors=True)
     if not folder.exists():
         return
