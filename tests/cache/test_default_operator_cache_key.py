@@ -25,12 +25,13 @@ if TYPE_CHECKING:
     from pytest_gremlins.operators.protocol import GremlinOperator
 
 TEST_HASHES = {'tests/test_x.py::test_a': 'hash_a'}
-# Fixed SHA-256 digests of the public synthetic test mapping and cache-version=1.
+# Fixed SHA-256 digests of the public synthetic test mapping and of the versions fingerprint, which names cache
+# version 1 and the pinned interpreter from interpreter_pin.py.
 DEFAULT_SEQUENCE_KEY = (
     'g001:src_hash:'
     '0bba2ec2ece7ff84ddcaf45ee587240f8bfb569f101ff8f671884f83c10c807d'  # pragma: allowlist secret
     ':opt=0:reruns=0x0.0:rr=:v='
-    '49744e9db4a64507ab454ee90720aa367c18924eb7aaef14a52bc349707d6cb5'  # pragma: allowlist secret
+    '003fb5c80f1c9b7b959b78d4365726563bf605e5a17f65db58720b541696c050'  # pragma: allowlist secret
     ':rf23'
 )
 
