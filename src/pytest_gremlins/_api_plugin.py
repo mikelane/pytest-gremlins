@@ -12,7 +12,10 @@ from collections.abc import (
     Sequence,
 )
 import reprlib
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+    TypeVar,
+)
 
 import pytest
 
@@ -36,11 +39,14 @@ from pytest_gremlins.recording import (
 if TYPE_CHECKING:
     from collections.abc import (
         Callable,
+        Collection,
         Generator,
     )
 
     from pytest_gremlins.instrumentation.gremlin import Gremlin
     from pytest_gremlins.reporting.results import GremlinResult
+
+_Item = TypeVar('_Item')
 
 
 def _inventory_of(gremlin_session: GremlinSession) -> api.Inventory:
@@ -121,10 +127,24 @@ def _outcome_of(result: GremlinResult) -> api.GremlinOutcome:
     )
 
 
-def _in_run_order(gremlin_session: GremlinSession) -> list[GremlinResult]:
-    """Return the session's results in the order of its gremlins; parallel runs collect them in another order."""
-    position = {gremlin.gremlin_id: index for index, gremlin in enumerate(gremlin_session.gremlins)}
-    return sorted(gremlin_session.results, key=lambda result: position[result.gremlin.gremlin_id])
+def _in_run_order(results: Iterable[GremlinResult], gremlins: Sequence[Gremlin]) -> list[GremlinResult]:
+    """Return ``results`` in the order of ``gremlins``; parallel runs collect them in another order."""
+    run_index_by_gremlin_id = {gremlin.gremlin_id: index for index, gremlin in enumerate(gremlins)}
+    return sorted(results, key=lambda result: run_index_by_gremlin_id[result.gremlin.gremlin_id])
+
+
+def _split_by_reviewability(
+    results: Iterable[GremlinResult], cache_hit_ids: Collection[str]
+) -> tuple[list[GremlinResult], list[GremlinResult]]:
+    """Return the results that came from running their gremlin, then the cache hits and pardons, each in order."""
+    reviewable: list[GremlinResult] = []
+    unreviewable: list[GremlinResult] = []
+    for result in results:
+        if is_reviewable(result, cache_hit_ids):
+            reviewable.append(result)
+        else:
+            unreviewable.append(result)
+    return reviewable, unreviewable
 
 
 def _wrong_count(count: int, expected_count: int) -> api.ReviewError:
@@ -158,7 +178,7 @@ def checked_decisions(returned: object, expected_count: int) -> list[api.Decisio
     return decisions
 
 
-def _batches_of(results: Sequence[GremlinResult], batch_size: int | None) -> list[Sequence[GremlinResult]]:
+def _batches_of(results: Sequence[_Item], batch_size: int | None) -> list[Sequence[_Item]]:
     """Split ``results`` into review batches of at most ``batch_size``; ``None`` makes one batch with all of them."""
     if not results:
         return []
@@ -184,13 +204,14 @@ def _decide_batch(
     """Ask ``review`` about one batch, cache what it commits and flush before the next batch."""
     decisions = checked_decisions(review([_outcome_of(result) for result in batch]), len(batch))
     flusher = _cache_flusher_for(gremlin_session)
+    write = _cache_writer_for(gremlin_session)
     decided: list[GremlinResult] = []
     for result, decision in zip(batch, decisions, strict=True):
         if isinstance(decision, api.Reject):
             recorder.drop(result.gremlin.gremlin_id)
             decided.append(rejected_result(result, decision.reason))
             continue
-        recorder.commit(result, _cache_writer_for(gremlin_session))
+        recorder.commit(result, write)
         flusher.note_result()
         decided.append(result)
     flusher.flush()
@@ -213,13 +234,13 @@ class ApiPlugin:
         self._review_batch_size = review_batch_size
         self.inventory: api.Inventory | None = None
         self.outcomes: tuple[api.GremlinOutcome, ...] = ()
-        self._plan_failure: Exception | None = None
+        self._callback_failure: Exception | None = None
         self._aborted = False
 
-    def raise_plan_failure(self) -> None:
+    def raise_callback_failure(self) -> None:
         """Raise what the plan or review callback raised, now that the pytest run it cut short has ended."""
-        if self._plan_failure is not None:
-            raise self._plan_failure
+        if self._callback_failure is not None:
+            raise self._callback_failure
 
     def pytest_sessionstart(self, session: pytest.Session) -> None:
         gremlin_session = _session_for(session.config)
@@ -238,7 +259,7 @@ class ApiPlugin:
         try:
             entries = _validated_plan_entries(_entries_of(self._plan(self.inventory)), gremlin_session)
         except Exception as failure:
-            self._plan_failure = failure
+            self._callback_failure = failure
             gremlin_session.gremlins = []
             return
         gremlins_by_id = {gremlin.gremlin_id: gremlin for gremlin in gremlin_session.gremlins}
@@ -252,11 +273,11 @@ class ApiPlugin:
         """Review what the run produced, batch by batch, and leave only decided results on the session."""
         review = self._review
         recorder = gremlin_session.recorder
-        if review is None or recorder is None:
-            return
-        ordered = _in_run_order(gremlin_session)
-        unreviewed = [result for result in ordered if not is_reviewable(result, gremlin_session.cache_hit_ids)]
-        reviewable = [result for result in ordered if is_reviewable(result, gremlin_session.cache_hit_ids)]
+        # The hook is installed together with the recorder, and only when a review callback was given.
+        assert review is not None  # noqa: S101
+        assert recorder is not None  # noqa: S101
+        ordered = _in_run_order(gremlin_session.results, gremlin_session.gremlins)
+        reviewable, unreviewable = _split_by_reviewability(ordered, gremlin_session.cache_hit_ids)
         decided: list[GremlinResult] = []
         try:
             for batch in _batches_of(reviewable, self._review_batch_size):
@@ -264,11 +285,8 @@ class ApiPlugin:
         except api.AbortRun:
             self._aborted = True
         except Exception as failure:
-            self._plan_failure = failure
-        position = {gremlin.gremlin_id: index for index, gremlin in enumerate(gremlin_session.gremlins)}
-        gremlin_session.results = sorted(
-            [*unreviewed, *decided], key=lambda result: position[result.gremlin.gremlin_id]
-        )
+            self._callback_failure = failure
+        gremlin_session.results = _in_run_order([*unreviewable, *decided], gremlin_session.gremlins)
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_sessionfinish(self, session: pytest.Session) -> Generator[None, None, None]:
@@ -278,4 +296,6 @@ class ApiPlugin:
         gremlin_session = _session_for(session.config)
         if gremlin_session is None:
             return
-        self.outcomes = tuple(_outcome_of(result) for result in _in_run_order(gremlin_session))
+        self.outcomes = tuple(
+            _outcome_of(result) for result in _in_run_order(gremlin_session.results, gremlin_session.gremlins)
+        )

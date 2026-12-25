@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import (
     TYPE_CHECKING,
     Literal,
+    TypeAlias,
 )
 
 import pytest
@@ -173,7 +174,7 @@ class Reject:
     reason: str
 
 
-Decision = Commit | Reject
+Decision: TypeAlias = Commit | Reject
 """What ``review`` returns for one outcome."""
 
 
@@ -190,6 +191,16 @@ class RunResult:
     exit_code: int
     inventory: Inventory | None
     outcomes: tuple[GremlinOutcome, ...]
+
+
+def _checked_review_batch_size(value: object) -> None:
+    """Raise ``TypeError`` or ``ValueError`` when ``value`` is neither ``None`` nor an ``int`` of at least 1."""
+    if value is None:
+        return
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError(f'review_batch_size must be an int or None, got {value!r}')
+    if value < 1:
+        raise ValueError(f'review_batch_size must be at least 1, got {value}')
 
 
 def run(
@@ -238,19 +249,14 @@ def run(
         Exception: Whatever ``plan`` or ``review`` itself raised (``AbortRun`` aside), re-raised unchanged once the
             pytest run it cut short has ended.
     """
-    if review_batch_size is not None and (
-        not isinstance(review_batch_size, int) or isinstance(review_batch_size, bool)
-    ):
-        raise TypeError(f'review_batch_size must be an int or None, got {review_batch_size!r}')
-    if review_batch_size is not None and review_batch_size < 1:
-        raise ValueError(f'review_batch_size must be at least 1, got {review_batch_size}')
+    _checked_review_batch_size(review_batch_size)
     # Imported here, not at the top: _api_plugin imports this module for its types, and this module stays the leaf
     # of that pair, so importing the public types never loads the mutation plugin.
     from pytest_gremlins import _api_plugin  # noqa: PLC0415
 
     api_plugin = _api_plugin.ApiPlugin(plan, cache_namespace, review, review_batch_size)
     exit_code = pytest.main([*pytest_args, '--gremlins'], plugins=[api_plugin, *plugins])
-    api_plugin.raise_plan_failure()
+    api_plugin.raise_callback_failure()
     return RunResult(
         exit_code=int(exit_code),
         inventory=api_plugin.inventory,

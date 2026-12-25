@@ -63,13 +63,13 @@ RECORDED_RUNNER_FIDELITY_VERSION = 'rf23'
 # One entry per guarded file, sorted, one per line, with a separator comment between entries: every entry sits
 # between unchanged lines, so git merges re-records of different files, even neighbours, without a conflict.
 RECORDED_DIGESTS: dict[str, str] = {
-    '_api_plugin.py': '0fae90c10befcb0e9f41d7153dd2ef386e5854d38c7fc34164f7d53f8db40d9c',  # pragma: allowlist secret
+    '_api_plugin.py': '05f9561daf7bf9eee4da8c4d79d048e3a14a1a0661d9ecd1b07c9f030292bab2',  # pragma: allowlist secret
     # --
     '_typing_compat.py': '53d1485b95fb0307e8b4acaddab760c006afa9ce37a451a896308903a5e27618',  # pragma: allowlist secret
     # --
     'addopts.py': '05843979478c59fc70ab4ed4fbbe14567a8220feab7748d528d9ac2b623b1525',  # pragma: allowlist secret
     # --
-    'api.py': 'ed56c74da2c467ca6a4f191b3465544c8b148c95c6efc64304715ef9747e292a',  # pragma: allowlist secret
+    'api.py': '68cec39661bcb73eb03bb820e3a36b13a66c0bdecbf4bce8c3a46e98ee7e3b89',  # pragma: allowlist secret
     # --
     'argument_files.py': '1bd1374b822df8936a6967d37d38c95b04ba7b325d0cbceb677c4e32f6ecf2a6',  # pragma: allowlist secret
     # --
@@ -189,11 +189,11 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': '2b2cd914a19b87efcd51d0529b6e5aed95185dc8e1d441b2887f059827081dc4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': '66a21c55e4c885c07b9c59dab2b39c17690001bb81c5385aa1cf538176088f54',  # pragma: allowlist secret
+    'plugin.py': 'bb3b6533a91613c096a066e42c9395de9bde2d44175cd48409946a935097e506',  # pragma: allowlist secret
     # --
     'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
     # --
-    'recording.py': '723897f41f956275d1a159036fefeb22331ae7962a7e36a37c1ad3477c08237e',  # pragma: allowlist secret
+    'recording.py': 'f5a4bdcdc774d6225c8f400bc670fa856140e30ff8fc276fc413ad27e0b758b2',  # pragma: allowlist secret
     # --
     'reporting/__init__.py': '89554da09af979ba49dee1f14ae15bfc210a64f59b7de9f99e7fd1ab31480401',  # pragma: allowlist secret  # noqa: E501
     # --

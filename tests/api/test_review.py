@@ -133,7 +133,7 @@ class DescribeCommit:
 
         second = _run(pytester_with_markers, COMMIT_ALL, modes, guarded=guarded)
 
-        assert first.outcomes
+        assert len(first.outcomes) == len(first.gremlin_ids) > 0
         assert _cache_hits(second) == len(second.outcomes)
         assert second.verdicts() == first.verdicts()
 
@@ -171,7 +171,7 @@ class DescribeTheCacheOfAReviewedRunWithoutANamespace:
 
         reviewed = _run(pytester_with_markers, COMMIT_ALL, modes, guarded=guarded)
 
-        assert unreviewed.outcomes
+        assert len(unreviewed.outcomes) == len(unreviewed.gremlin_ids) > 0
         assert _cache_hits(reviewed) == 0
         assert reviewed.review_calls == (reviewed.outcome_ids,)
 
@@ -203,7 +203,7 @@ class DescribeReject:
     ) -> None:
         reply = _run(pytester_with_markers, REJECT_ALL, modes, guarded=guarded)
 
-        assert reply.outcomes
+        assert len(reply.outcomes) == len(reply.gremlin_ids) > 0
         assert set(reply.verdicts().values()) == {'error'}
         assert 'pytest-gremlins: rejected by the runner: not convincing' in reply.output
 
@@ -321,6 +321,13 @@ class DescribeADriverThatHoldsResultsOnWorkers:
         assert second.verdicts() == first.verdicts()
 
 
+def _recorder_holding(gremlins: Sequence[Gremlin]) -> ResultRecorder:
+    recorder = ResultRecorder()
+    for gremlin in gremlins:
+        recorder.hold(gremlin, ['test_calc.py::test_add'])
+    return recorder
+
+
 def _gremlin(gremlin_id: str, *, pardoned: bool = False) -> Gremlin:
     return Gremlin(
         gremlin_id=gremlin_id,
@@ -384,8 +391,13 @@ class DescribeWhatIsReviewed:
 class DescribeReviewBatchSize:
     @pytest.mark.parametrize('review_batch_size', [0, -1])
     def it_rejects_a_size_below_one_before_anything_runs(self, review_batch_size: int) -> None:
-        with pytest.raises(ValueError, match='review_batch_size must be at least 1'):
+        with (
+            patch('pytest.main') as pytest_main,
+            pytest.raises(ValueError, match='review_batch_size must be at least 1'),
+        ):
             api.run([], review=lambda outcomes: [api.Commit() for _ in outcomes], review_batch_size=review_batch_size)
+
+        pytest_main.assert_not_called()
 
     @pytest.mark.parametrize('review_batch_size', [1.5, 2.0, True])
     def it_rejects_a_size_that_is_not_an_int_before_the_mutation_run_starts(self, review_batch_size: object) -> None:
@@ -420,17 +432,58 @@ class DescribeAFailingCacheFlush:
         with patch.object(_api_plugin, '_cache_gremlin_result'):
             plugin._review_results(session)
 
-        plugin.raise_plan_failure()
+        plugin.raise_callback_failure()
+        cache.flush.assert_called()
+        assert any('could not write finished results to the cache' in notice for notice in session.terminal_notices)
         assert [result.gremlin.gremlin_id for result in session.results] == ['g001', 'g002']
+
+
+@pytest.mark.small
+class DescribeAMixedBatch:
+    def it_writes_the_committed_result_and_reports_the_rejected_one_as_an_error(self) -> None:
+        gremlins = [_gremlin('g001'), _gremlin('g002')]
+        recorder = _recorder_holding(gremlins)
+        session = GremlinSession(
+            gremlins=gremlins,
+            results=[GremlinResult(gremlin, GremlinResultStatus.ZAPPED) for gremlin in gremlins],
+            recorder=recorder,
+        )
+        plugin = ApiPlugin(None, '', lambda _outcomes: [api.Commit(), api.Reject('flaky')])
+
+        with patch.object(_api_plugin, '_cache_gremlin_result') as write:
+            plugin._review_results(session)
+        recorder.commit(session.results[1], write)
+
+        plugin.raise_callback_failure()
+        write.assert_called_once()
+        assert write.call_args.args[0].gremlin_id == 'g001'
+        assert session.results[1].status is GremlinResultStatus.ERROR
+        assert session.results[1].error_output.endswith('flaky')
+
+
+@pytest.mark.small
+class DescribeBatchesOf:
+    @pytest.mark.parametrize(
+        ('size', 'expected'),
+        [
+            pytest.param(2, [['a', 'b'], ['c']], id='size-2'),
+            pytest.param(3, [['a', 'b', 'c']], id='size-3'),
+            pytest.param(5, [['a', 'b', 'c']], id='size-5'),
+            pytest.param(None, [['a', 'b', 'c']], id='none'),
+        ],
+    )
+    def it_splits_into_batches_of_at_most_the_size(self, size: int | None, expected: list[list[str]]) -> None:
+        assert _api_plugin._batches_of(['a', 'b', 'c'], size) == expected
+
+    def it_makes_no_batch_for_no_results(self) -> None:
+        assert _api_plugin._batches_of([], 2) == []
 
 
 @pytest.mark.small
 class DescribeADecisionSequenceWhoseLengthLies:
     def it_commits_nothing_from_the_batch(self) -> None:
         gremlins = [_gremlin('g001'), _gremlin('g002')]
-        recorder = ResultRecorder()
-        for gremlin in gremlins:
-            recorder.hold(gremlin, ['test_calc.py::test_add'])
+        recorder = _recorder_holding(gremlins)
         session = GremlinSession(
             gremlins=gremlins,
             results=[GremlinResult(gremlin, GremlinResultStatus.ZAPPED) for gremlin in gremlins],
@@ -443,7 +496,7 @@ class DescribeADecisionSequenceWhoseLengthLies:
 
         write.assert_not_called()
 
-    def it_raises_review_error_for_it(self) -> None:
+    def it_raises_review_error_for_a_length_that_lies(self) -> None:
         gremlins = [_gremlin('g001'), _gremlin('g002')]
         session = GremlinSession(
             gremlins=gremlins,
@@ -454,8 +507,8 @@ class DescribeADecisionSequenceWhoseLengthLies:
 
         plugin._review_results(session)
 
-        with pytest.raises(api.ReviewError):
-            plugin.raise_plan_failure()
+        with pytest.raises(api.ReviewError, match='1 decisions for 2 outcomes'):
+            plugin.raise_callback_failure()
 
 
 KILLED_AT_SECOND_REVIEW = """
@@ -478,12 +531,6 @@ if __name__ == '__main__':
 """
 
 
-def _cache_hits(reply: Reply) -> int:
-    match = re.search(r'Cache: (\d+) hits', reply.output)
-    assert match is not None, reply.output
-    return int(match.group(1))
-
-
 @pytest.mark.medium
 class DescribeWhatAKilledRunLoses:
     def it_keeps_only_the_batches_committed_before_the_review_phase_was_cut_short(
@@ -492,8 +539,9 @@ class DescribeWhatAKilledRunLoses:
         pytester_with_markers.makepyfile(calc=CALC, test_calc=TESTS)
         driver = pytester_with_markers.path.parent / 'killed_driver.py'
         driver.write_text(dedent(KILLED_AT_SECOND_REVIEW.format(args=[*ARGS, *CACHE])), encoding='utf-8')
-        pytester_with_markers.run(sys.executable, str(driver))
+        killed = pytester_with_markers.run(sys.executable, str(driver))
 
         retry = run_api(pytester_with_markers, NO_PLAN, extra_args=CACHE, review_source=COMMIT_ALL)
 
+        assert killed.ret == 0
         assert _cache_hits(retry) == 1

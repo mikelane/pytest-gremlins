@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import replace
 
 import pytest
 
@@ -44,23 +45,16 @@ class DescribeResultRecorder:
 
         assert recorder.hold(_gremlin(), ['test_calc.py::test_add']) is True
 
-    def it_remembers_the_tests_a_held_write_was_reached_against(self) -> None:
-        recorder = ResultRecorder()
-        recorder.hold(_gremlin(), ['test_calc.py::test_add'])
-
-        held = recorder.held_write('calc_1a2b_g001')
-
-        assert held is not None
-        assert held.selected_tests == ('test_calc.py::test_add',)
-
     def it_lets_a_write_through_while_releasing(self) -> None:
         recorder = ResultRecorder()
 
         with recorder.releasing():
-            diverted = recorder.hold(_gremlin(), ['test_calc.py::test_add'])
+            was_held = recorder.hold(_gremlin(), ['test_calc.py::test_add'])
+        written: list[str] = []
+        recorder.commit(_result(), lambda gremlin, _tests, _outcome: written.append(gremlin.gremlin_id))
 
-        assert diverted is False
-        assert recorder.held_write('calc_1a2b_g001') is None
+        assert was_held is False
+        assert written == []
 
     def it_holds_again_once_the_release_ends(self) -> None:
         recorder = ResultRecorder()
@@ -69,7 +63,7 @@ class DescribeResultRecorder:
 
         assert recorder.hold(_gremlin(), []) is True
 
-    def it_writes_a_committed_outcomewith_the_tests_it_was_held_with(self) -> None:
+    def it_writes_a_committed_outcome_with_the_tests_it_was_held_with(self) -> None:
         recorder = ResultRecorder()
         recorder.hold(_gremlin(), ['test_calc.py::test_add'])
         written: list[tuple[str, tuple[str, ...], GremlinResultStatus]] = []
@@ -84,13 +78,13 @@ class DescribeResultRecorder:
     def it_lets_the_commit_write_reach_the_cache_instead_of_holding_it_again(self) -> None:
         recorder = ResultRecorder()
         recorder.hold(_gremlin(), [])
-        diverted: list[bool] = []
+        held_flags: list[bool] = []
 
-        recorder.commit(_result(), lambda gremlin, tests, _outcome: diverted.append(recorder.hold(gremlin, tests)))
+        recorder.commit(_result(), lambda gremlin, tests, _outcome: held_flags.append(recorder.hold(gremlin, tests)))
 
-        assert diverted == [False]
+        assert held_flags == [False]
 
-    def it_writes_nothing_for_a_outcomeit_never_held(self) -> None:
+    def it_writes_nothing_for_an_outcome_it_never_held(self) -> None:
         recorder = ResultRecorder()
         written: list[str] = []
 
@@ -124,6 +118,13 @@ class DescribeRejectedResult:
 
         assert rejected.error_output == 'pytest-gremlins: rejected by the runner: (no reason given)'
 
+    def it_forgets_the_failure_phase_of_the_kill_it_overrules(self) -> None:
+        result = replace(_result(), failure_phase='call')
+
+        rejected = rejected_result(result, 'looks flaky')
+
+        assert rejected.failure_phase is None
+
     def it_forgets_the_kill_it_overrules(self) -> None:
         rejected = rejected_result(_result(), 'looks flaky')
 
@@ -132,7 +133,7 @@ class DescribeRejectedResult:
 
 @pytest.mark.small
 class DescribeIsReviewable:
-    def it_reviews_a_outcomethe_run_produced(self) -> None:
+    def it_reviews_an_outcome_the_run_produced(self) -> None:
         assert is_reviewable(_result(), set()) is True
 
     def it_skips_a_cache_hit(self) -> None:

@@ -53,10 +53,6 @@ class ResultRecorder:
         self._held[gremlin.gremlin_id] = HeldWrite(gremlin, tuple(selected_tests))
         return True
 
-    def held_write(self, gremlin_id: str) -> HeldWrite | None:
-        """Return the write kept back for ``gremlin_id``, or ``None`` when the run never offered one."""
-        return self._held.get(gremlin_id)
-
     @contextlib.contextmanager
     def releasing(self) -> Generator[None]:
         """Let writes through to the cache for the duration of the block."""

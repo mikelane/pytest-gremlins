@@ -675,6 +675,7 @@ def _set_session(session: GremlinSession | None) -> None:
     _gremlin_session = session
 
 
+# Also used by pytest_gremlins._api_plugin.
 def _session_for(config: pytest.Config) -> GremlinSession | None:
     """Return the session ``config`` owns, or None when gremlins never installed one for it."""
     return config.stash.get(_own_session_key, None)
@@ -5785,6 +5786,7 @@ def _cache_final_worker_result(
     return True
 
 
+# Also used by pytest_gremlins._api_plugin.
 def _cache_flusher_for(gremlin_session: GremlinSession) -> PeriodicFlusher:
     """Return the flusher that commits the session cache's deferred writes, doing nothing when caching is off."""
     cache = gremlin_session.cache
@@ -6231,6 +6233,7 @@ def _check_cache_for_gremlin(
     return dataclass_replace(_result_from_cached_row(gremlin, cached), selected_tests=list(selected_tests))
 
 
+# Also used by pytest_gremlins._api_plugin.
 def _cache_gremlin_result(
     gremlin: Gremlin,
     selected_tests: Sequence[str],
