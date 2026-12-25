@@ -160,15 +160,16 @@ if __name__ == '__main__':
 
 What is reviewed, and when:
 
-- **Every result the run produced by running a gremlin.** A cache hit is not reviewed: an earlier reviewed run
-  committed it. Without a `cache_namespace`, a reviewed run uses a reserved namespace of its own, so it never reuses
-  verdicts from a command-line `--gremlin-cache` run. A run that gives the same `cache_namespace` but no `review`
-  also writes verdicts under it, and nobody reviewed those: keep reviewed callers and callers without `review` on different
-  namespaces. Pardoned gremlins are not reviewed either.
+- **Every result the run produced, whether or not its gremlin ran tests.** A cache hit is not reviewed: an earlier
+  reviewed run committed it. Without a `cache_namespace`, a reviewed run uses a reserved namespace of its own, so it
+  never reuses verdicts from a command-line `--gremlin-cache` run. A run that gives the same `cache_namespace` but no
+  `review` also writes verdicts under it, and nobody reviewed those: keep reviewed callers and callers without
+  `review` on different namespaces. Pardoned gremlins are not reviewed either.
 - **After the mutation phase ends**, pooled and batch confirmation included, in run order. The results are not
   counted in the score, the reports or the exit code until they are decided.
 - **In batches of at most `review_batch_size` outcomes.** `None` makes one call with all of them. When there is
-  nothing to review, `review` is not called.
+  nothing to review, `review` is not called. `run` raises `TypeError` before the mutation run starts when the size is
+  not an `int` (a `bool` included), and `ValueError` when it is below 1.
 - **Each batch is committed and flushed to the cache before the next call.** If `review` raises on batch N, batches
   1 to N-1 stay cached.
 
@@ -183,8 +184,11 @@ abort. Results held but not yet decided are neither cached nor reported.
 
 !!! warning "A held run loses undecided results if it is killed"
     Without `review`, finished verdicts are cached while the run goes on, so a killed run keeps them. With `review`,
-    a run holds every result until it is decided. If the process dies first, everything not yet decided is lost and
-    the next run starts those gremlins again. Use a small `review_batch_size` to bound the loss.
+    a run holds every result until it is decided, and `review` is called only after the whole mutation phase ends.
+    If the process dies first, every result not yet committed is lost and the next run starts those gremlins again.
+    `review_batch_size` does not change that. It bounds the loss only once the review phase has started: each
+    committed batch is cached before the next `review` call, so a kill during review loses only the batches not yet
+    committed.
 
 ## Extra plugins
 

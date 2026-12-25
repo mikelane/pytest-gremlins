@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 
 import pytest
 
 from pytest_gremlins import api
+from pytest_gremlins._typing_compat import override
 from pytest_gremlins.instrumentation.gremlin import Gremlin
 from pytest_gremlins.recording import (
     REJECTION_PREFIX,
@@ -19,6 +21,20 @@ from pytest_gremlins.reporting.results import (
     GremlinResult,
     GremlinResultStatus,
 )
+
+
+class LyingSequence(Sequence[api.Decision]):
+    """Reports two decisions but yields one: its length and its iteration disagree."""
+
+    @override
+    def __len__(self) -> int:
+        return 2
+
+    @override
+    def __getitem__(self, index):  # noqa: ANN001, ANN204
+        if index == 0:
+            return api.Commit()
+        raise IndexError(index)
 
 
 def _gremlin(gremlin_id: str = 'calc_1a2b_g001') -> Gremlin:
@@ -164,3 +180,7 @@ class DescribeCheckedDecisions:
     def it_rejects_an_item_that_is_not_a_decision(self) -> None:
         with pytest.raises(api.ReviewError, match="'commit', which is not a Commit or a Reject"):
             checked_decisions([api.Commit(), 'commit'], 2)
+
+    def it_rejects_a_sequence_whose_length_does_not_match_what_it_yields(self) -> None:
+        with pytest.raises(api.ReviewError, match='1 decisions for 2 outcomes'):
+            checked_decisions(LyingSequence(), 2)

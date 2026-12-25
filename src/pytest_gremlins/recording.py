@@ -103,13 +103,14 @@ def checked_decisions(returned: object, expected: int) -> list[api.Commit | api.
     """Return the decisions ``review`` gave, or raise ``ReviewError`` naming what is wrong with them."""
     if isinstance(returned, str) or not isinstance(returned, Sequence):
         raise api.ReviewError(f'the review callback returned {returned!r}, which is not a sequence of decisions')
-    if len(returned) != expected:
+    returned_once = tuple(returned)
+    if len(returned_once) != expected:
         raise api.ReviewError(
-            f'the review callback returned {len(returned)} decisions for {expected} outcomes; '
+            f'the review callback returned {len(returned_once)} decisions for {expected} outcomes; '
             'it must return exactly one per outcome, in the same order'
         )
     decisions: list[api.Commit | api.Reject] = []
-    for decision in returned:
+    for decision in returned_once:
         if not isinstance(decision, (api.Commit, api.Reject)):
             raise api.ReviewError(f'the review callback returned {decision!r}, which is not a Commit or a Reject')
         decisions.append(decision)

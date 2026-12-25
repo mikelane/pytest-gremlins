@@ -222,6 +222,8 @@ def run(
             cacheable; a rejected one is reported as ``error`` and never cached. Each batch is committed and flushed
             before the next call. ``None`` keeps the default: results are cached as they arrive.
         review_batch_size: The most outcomes one ``review`` call gets. ``None`` means one call with all of them.
+            ``review`` is called only after the mutation phase ends, so the size does not limit what a killed run
+            loses before then: it bounds the loss once the review phase has started.
 
     Returns:
         The exit code, the inventory and the outcomes.
@@ -231,10 +233,15 @@ def run(
             ``GremlinPlan``, an unknown or repeated gremlin id, an unknown test, or an empty test list.
         ReviewError: ``review`` returned a different number of decisions than outcomes, or something that is not a
             ``Commit`` or ``Reject``. Nothing from that batch or a later one is cached.
+        TypeError: ``review_batch_size`` is not an ``int`` (a ``bool`` is not accepted either) and not ``None``.
         ValueError: ``review_batch_size`` is below 1.
         Exception: Whatever ``plan`` or ``review`` itself raised (``AbortRun`` aside), re-raised unchanged once the
             pytest run it cut short has ended.
     """
+    if review_batch_size is not None and (
+        not isinstance(review_batch_size, int) or isinstance(review_batch_size, bool)
+    ):
+        raise TypeError(f'review_batch_size must be an int or None, got {review_batch_size!r}')
     if review_batch_size is not None and review_batch_size < 1:
         raise ValueError(f'review_batch_size must be at least 1, got {review_batch_size}')
     # Imported here, not at the top: _api_plugin imports this module for its types, and this module stays the leaf

@@ -5,6 +5,8 @@ from __future__ import annotations
 import ast
 import re
 import sqlite3
+import sys
+from textwrap import dedent
 from typing import TYPE_CHECKING
 from unittest.mock import (
     create_autospec,
@@ -27,10 +29,14 @@ from pytest_gremlins.reporting.results import (
     GremlinResultStatus,
 )
 from tests.api._driver import (
+    ARGS,
+    CALC,
     NO_PLAN,
+    TESTS,
     Reply,
     run_api,
 )
+from tests.api.test_recording import LyingSequence
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -381,6 +387,20 @@ class DescribeReviewBatchSize:
         with pytest.raises(ValueError, match='review_batch_size must be at least 1'):
             api.run([], review=lambda outcomes: [api.Commit() for _ in outcomes], review_batch_size=review_batch_size)
 
+    @pytest.mark.parametrize('review_batch_size', [1.5, 2.0, True])
+    def it_rejects_a_size_that_is_not_an_int_before_the_mutation_run_starts(self, review_batch_size: object) -> None:
+        with (
+            patch('pytest.main') as pytest_main,
+            pytest.raises(TypeError, match='review_batch_size must be an int'),
+        ):
+            api.run(
+                [],
+                review=lambda outcomes: [api.Commit() for _ in outcomes],
+                review_batch_size=review_batch_size,  # ty: ignore[invalid-argument-type]
+            )
+
+        pytest_main.assert_not_called()
+
 
 @pytest.mark.small
 class DescribeAFailingCacheFlush:
@@ -402,3 +422,78 @@ class DescribeAFailingCacheFlush:
 
         plugin.raise_plan_failure()
         assert [result.gremlin.gremlin_id for result in session.results] == ['g001', 'g002']
+
+
+@pytest.mark.small
+class DescribeADecisionSequenceWhoseLengthLies:
+    def it_commits_nothing_from_the_batch(self) -> None:
+        gremlins = [_gremlin('g001'), _gremlin('g002')]
+        recorder = ResultRecorder()
+        for gremlin in gremlins:
+            recorder.hold(gremlin, ['test_calc.py::test_add'])
+        session = GremlinSession(
+            gremlins=gremlins,
+            results=[GremlinResult(gremlin, GremlinResultStatus.ZAPPED) for gremlin in gremlins],
+            recorder=recorder,
+        )
+        plugin = ApiPlugin(None, '', lambda _outcomes: LyingSequence())
+
+        with patch.object(_api_plugin, '_cache_gremlin_result') as write:
+            plugin._review_results(session)
+
+        write.assert_not_called()
+
+    def it_raises_review_error_for_it(self) -> None:
+        gremlins = [_gremlin('g001'), _gremlin('g002')]
+        session = GremlinSession(
+            gremlins=gremlins,
+            results=[GremlinResult(gremlin, GremlinResultStatus.ZAPPED) for gremlin in gremlins],
+            recorder=ResultRecorder(),
+        )
+        plugin = ApiPlugin(None, '', lambda _outcomes: LyingSequence())
+
+        plugin._review_results(session)
+
+        with pytest.raises(api.ReviewError):
+            plugin.raise_plan_failure()
+
+
+KILLED_AT_SECOND_REVIEW = """
+import os
+
+from pytest_gremlins import api
+
+calls = []
+
+
+def review(outcomes):
+    calls.append(outcomes)
+    if len(calls) == 2:
+        os._exit(0)
+    return [api.Commit() for _ in outcomes]
+
+
+if __name__ == '__main__':
+    api.run({args!r}, review=review, review_batch_size=1)
+"""
+
+
+def _cache_hits(reply: Reply) -> int:
+    match = re.search(r'Cache: (\d+) hits', reply.output)
+    assert match is not None, reply.output
+    return int(match.group(1))
+
+
+@pytest.mark.medium
+class DescribeWhatAKilledRunLoses:
+    def it_keeps_only_the_batches_committed_before_the_review_phase_was_cut_short(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        pytester_with_markers.makepyfile(calc=CALC, test_calc=TESTS)
+        driver = pytester_with_markers.path.parent / 'killed_driver.py'
+        driver.write_text(dedent(KILLED_AT_SECOND_REVIEW.format(args=[*ARGS, *CACHE])), encoding='utf-8')
+        pytester_with_markers.run(sys.executable, str(driver))
+
+        retry = run_api(pytester_with_markers, NO_PLAN, extra_args=CACHE, review_source=COMMIT_ALL)
+
+        assert _cache_hits(retry) == 1

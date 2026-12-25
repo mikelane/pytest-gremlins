@@ -69,7 +69,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'addopts.py': '05843979478c59fc70ab4ed4fbbe14567a8220feab7748d528d9ac2b623b1525',  # pragma: allowlist secret
     # --
-    'api.py': 'e3dbd3e6e54f627cfcdc1c8abc3551e23daa00409b3cd80216525b58eae1a7b1',  # pragma: allowlist secret
+    'api.py': 'ed56c74da2c467ca6a4f191b3465544c8b148c95c6efc64304715ef9747e292a',  # pragma: allowlist secret
     # --
     'argument_files.py': '1bd1374b822df8936a6967d37d38c95b04ba7b325d0cbceb677c4e32f6ecf2a6',  # pragma: allowlist secret
     # --
@@ -193,7 +193,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
     # --
-    'recording.py': '1de01f9f9415b00b536a209d512ad8ca668fa720d90037e6f373e2b3412d1af1',  # pragma: allowlist secret
+    'recording.py': '94f72076eaf3e55d3627567fc6390a8dd2bcbcab505dff5a6d25191f15f39c1f',  # pragma: allowlist secret
     # --
     'reporting/__init__.py': '89554da09af979ba49dee1f14ae15bfc210a64f59b7de9f99e7fd1ab31480401',  # pragma: allowlist secret  # noqa: E501
     # --
