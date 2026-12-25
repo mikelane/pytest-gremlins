@@ -13,6 +13,7 @@ from pathlib import Path
 import subprocess
 import sys
 from typing import TYPE_CHECKING
+from unittest.mock import patch
 
 import pytest
 
@@ -44,8 +45,22 @@ if TYPE_CHECKING:
     _Worker = Callable[[str, list[str], str, dict[str, str], int], object]
 
 
+_NEEDS_POSIX_PERMISSIONS = pytest.mark.skipif(
+    sys.platform == 'win32' or os.geteuid() == 0, reason='needs POSIX permissions and no root'
+)
+
+
 def _basetemp_of(command: list[str]) -> Path:
     return Path(command[-1].removeprefix('--basetemp='))
+
+
+def _leave_read_only_folder(parent: Path) -> None:
+    """Leave what ``shutil.rmtree`` cannot remove: a file in a read-only folder, itself in a read-only folder."""
+    inner = parent / 'outer' / 'inner'
+    inner.mkdir(parents=True)
+    (inner / 'left.txt').write_text('x')
+    inner.chmod(0o500)
+    inner.parent.chmod(0o500)
 
 
 @pytest.mark.medium
@@ -90,6 +105,45 @@ class DescribePrivateBasetemp:
 
         assert list(tmp_path.iterdir()) == []
 
+    @_NEEDS_POSIX_PERMISSIONS
+    def it_removes_a_run_folder_in_which_a_test_left_a_read_only_folder(self, tmp_path: Path) -> None:
+        with private_basetemp(['pytest'], {RUN_TEMP_ROOT_ENV_VAR: str(tmp_path)}) as (command, _):
+            _leave_read_only_folder(_basetemp_of(command))
+
+        assert list(tmp_path.iterdir()) == []
+
+    @_NEEDS_POSIX_PERMISSIONS
+    def it_leaves_the_permissions_of_a_folder_a_test_linked_to(self, tmp_path: Path) -> None:
+        run_root = tmp_path / 'root'
+        run_root.mkdir()
+        outside = tmp_path / 'outside'
+        outside.mkdir(mode=0o500)
+
+        with private_basetemp(['pytest'], {RUN_TEMP_ROOT_ENV_VAR: str(run_root)}) as (command, _):
+            _leave_read_only_folder(_basetemp_of(command))
+            (_basetemp_of(command) / 'link').symlink_to(outside, target_is_directory=True)
+
+        assert (list(run_root.iterdir()), outside.stat().st_mode & 0o777) == ([], 0o500)
+
+    def it_takes_the_next_number_when_a_deleted_folder_is_still_held_open(self, tmp_path: Path) -> None:
+        # Windows refuses to remake a folder another process still has open with PermissionError.
+        with (
+            patch('pathlib.Path.mkdir', autospec=True, side_effect=[PermissionError('still held open'), None]),
+            private_basetemp(['pytest'], {RUN_TEMP_ROOT_ENV_VAR: str(tmp_path)}) as (command, _),
+        ):
+            assert _basetemp_of(command).parent == tmp_path / '1'
+
+    @_NEEDS_POSIX_PERMISSIONS
+    def it_reports_a_run_root_it_may_not_write_to(self, tmp_path: Path) -> None:
+        run_root = tmp_path / 'read-only'
+        run_root.mkdir(mode=0o500)
+
+        with (
+            pytest.raises(PermissionError),
+            private_basetemp(['pytest'], {RUN_TEMP_ROOT_ENV_VAR: str(run_root)}),
+        ):
+            pass  # pragma: no cover
+
     def it_leaves_the_command_alone_without_a_run_root(self) -> None:
         with private_basetemp(['pytest', '-q'], {'KEEP': '1'}) as (command, env):
             names = sorted(env)
@@ -99,10 +153,7 @@ class DescribePrivateBasetemp:
 
 @pytest.mark.medium
 class DescribeSessionRunRoot:
-    def it_makes_the_run_root_under_the_session_basetemp_and_its_missing_parents(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.delenv(RUN_TEMP_ROOT_ENV_VAR, raising=False)
+    def it_makes_the_run_root_under_the_session_basetemp_and_its_missing_parents(self, tmp_path: Path) -> None:
         basetemp = tmp_path / 'missing' / '.tmp'
 
         with session_run_root(basetemp) as run_root:
@@ -138,8 +189,14 @@ class DescribeSessionRunRoot:
 
         assert list(tmp_path.iterdir()) == []
 
-    def it_keeps_the_session_basetemp_itself(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.delenv(RUN_TEMP_ROOT_ENV_VAR, raising=False)
+    @_NEEDS_POSIX_PERMISSIONS
+    def it_removes_the_run_root_when_a_killed_run_left_a_read_only_folder(self, tmp_path: Path) -> None:
+        with session_run_root(tmp_path) as run_root:
+            _leave_read_only_folder(run_root / '0' / 'b')
+
+        assert list(tmp_path.iterdir()) == []
+
+    def it_keeps_the_session_basetemp_itself(self, tmp_path: Path) -> None:
         (tmp_path / 'test_main0').mkdir()
 
         with session_run_root(tmp_path):
@@ -147,9 +204,7 @@ class DescribeSessionRunRoot:
 
         assert [path.name for path in tmp_path.iterdir()] == ['test_main0']
 
-    def it_names_the_run_root_shortly_for_socket_paths(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.delenv(RUN_TEMP_ROOT_ENV_VAR, raising=False)
-
+    def it_keeps_the_run_root_name_short_for_socket_paths(self, tmp_path: Path) -> None:
         with session_run_root(tmp_path) as run_root:
             assert len(run_root.name) <= len('pgXXXXXXXX')
 
@@ -172,7 +227,7 @@ class DescribeSessionRunRoot:
         monkeypatch.setenv('PYTEST_DEBUG_TEMPROOT', 'tmproot')
 
         with session_run_root(None) as run_root:
-            assert run_root.is_absolute()
+            assert run_root.parent == Path.cwd() / 'tmproot'
 
     def it_names_the_temproot_setting_and_path_when_the_temproot_is_a_file(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -195,7 +250,7 @@ class DescribeSessionRunRoot:
 
         assert ('--basetemp' in str(raised.value), str(basetemp) in str(raised.value)) == (True, True)
 
-    @pytest.mark.skipif(sys.platform == 'win32' or os.geteuid() == 0, reason='needs POSIX permissions and no root')
+    @_NEEDS_POSIX_PERMISSIONS
     def it_refuses_a_read_only_temproot_with_a_named_error(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -230,9 +285,7 @@ class DescribeLaunchersUsePrivateBasetemps:
         env = {**os.environ, RUN_TEMP_ROOT_ENV_VAR: str(tmp_path)}
 
         with pytest.raises(subprocess.TimeoutExpired):
-            run_and_score(
-                [sys.executable, '-c', 'import time; time.sleep(30)'], cwd=str(tmp_path), env=env, timeout=0.5
-            )
+            run_and_score([sys.executable, '-c', _SLEEP], cwd=str(tmp_path), env=env, timeout=0.5)
 
         assert list(tmp_path.iterdir()) == []
 

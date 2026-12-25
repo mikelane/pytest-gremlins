@@ -55,6 +55,7 @@ def wait_for_another_gremlin(tmp_path):
         if any(not path.name.startswith(f'{gremlin}-') for path in BARRIER.iterdir()):
             return
         time.sleep(0.02)
+    pytest.fail('no run for another gremlin started, so nothing overlapped')
 
 
 @pytest.mark.medium
@@ -173,7 +174,8 @@ class DescribeOverlappingGremlinRuns:
         result = _run(pytester_with_markers, *mode, *command_line)
 
         counts = verdicts(result.stdout.str())
-        assert (counts['Zapped'], counts['Error'], counts['Survived'] > 0) == (0, 0, True), result.stdout.str()
+        not_survived = (counts['Zapped'], counts['Error'], counts['Timeout'])
+        assert (not_survived, counts['Survived'] > 0) == ((0, 0, 0), True), result.stdout.str()
         assert {path.is_relative_to(basetemp) for path in _recorded_tmp_paths(barrier)} == {True}
         assert list(basetemp.glob('pg*')) == []
 
@@ -194,7 +196,8 @@ class DescribeOverlappingGremlinRuns:
         result = _run(pytester_with_markers, *mode)
 
         counts = verdicts(result.stdout.str())
-        assert (counts['Zapped'], counts['Error'], counts['Survived'] > 0) == (0, 0, True), result.stdout.str()
+        not_survived = (counts['Zapped'], counts['Error'], counts['Timeout'])
+        assert (not_survived, counts['Survived'] > 0) == ((0, 0, 0), True), result.stdout.str()
         assert {path.is_relative_to(basetemp) for path in _recorded_tmp_paths(barrier)} == {True}
         assert list(basetemp.glob('pg*')) == []
 
@@ -209,8 +212,10 @@ class DescribeOverlappingGremlinRuns:
         result = _run(pytester_with_markers, *_PARALLEL)
 
         recorded = _recorded_tmp_paths(barrier)
-        assert verdicts(result.stdout.str())['Zapped'] == 0, result.stdout.str()
-        assert len({path.parent for path in recorded}) == len(recorded) > 1
+        counts = verdicts(result.stdout.str())
+        assert (counts['Zapped'], counts['Error'], counts['Timeout']) == (0, 0, 0), result.stdout.str()
+        # A finished run's number is reused, so only the runs that overlapped must differ.
+        assert len({path.parent for path in recorded}) > 1
         assert {path.relative_to(temproot).parts[0].startswith('pytest-of-') for path in recorded} == {False}
         assert list(temproot.glob('pg*')) == []
 

@@ -188,7 +188,7 @@ class DescribeCovReloadAfterPreScan:
         with (
             patch('pytest_gremlins.plugin._get_session', return_value=gremlin_session),
             patch('pytest_gremlins.plugin._collect_coverage'),
-            patch('pytest_gremlins.plugin.session_run_root'),
+            patch('pytest_gremlins.plugin.session_run_root', autospec=True),
             patch('pytest_gremlins.plugin._run_mutation_testing', return_value=[]),
         ):
             pytest_sessionfinish(mock_session, exitstatus=0)
@@ -202,7 +202,7 @@ class DescribeCovReloadAfterPreScan:
         with (
             patch('pytest_gremlins.plugin._get_session', return_value=gremlin_session),
             patch('pytest_gremlins.plugin._collect_coverage'),
-            patch('pytest_gremlins.plugin.session_run_root'),
+            patch('pytest_gremlins.plugin.session_run_root', autospec=True),
             patch('pytest_gremlins.plugin._run_mutation_testing', return_value=[]),
         ):
             # Should complete without raising AttributeError or TypeError
@@ -222,7 +222,7 @@ class DescribeCovReloadAfterPreScan:
         with (
             patch('pytest_gremlins.plugin._get_session', return_value=gremlin_session),
             patch('pytest_gremlins.plugin._collect_coverage'),
-            patch('pytest_gremlins.plugin.session_run_root'),
+            patch('pytest_gremlins.plugin.session_run_root', autospec=True),
             patch('pytest_gremlins.plugin._run_mutation_testing', return_value=[]),
         ):
             pytest_sessionfinish(mock_session, exitstatus=0)  # no AttributeError = guard is active
@@ -237,7 +237,7 @@ class DescribeCovReloadAfterPreScan:
         with (
             patch('pytest_gremlins.plugin._get_session', return_value=gremlin_session),
             patch('pytest_gremlins.plugin._collect_coverage'),
-            patch('pytest_gremlins.plugin.session_run_root'),
+            patch('pytest_gremlins.plugin.session_run_root', autospec=True),
             patch('pytest_gremlins.plugin._run_mutation_testing', return_value=[]),
         ):
             # If the `is not None` guard were removed, None.load() would raise AttributeError.
@@ -255,7 +255,7 @@ class DescribeCovReloadAfterPreScan:
         with (
             patch('pytest_gremlins.plugin._get_session', return_value=gremlin_session),
             patch('pytest_gremlins.plugin._collect_coverage'),
-            patch('pytest_gremlins.plugin.session_run_root'),
+            patch('pytest_gremlins.plugin.session_run_root', autospec=True),
             patch('pytest_gremlins.plugin._run_mutation_testing', return_value=[]),
             pytest.raises(Exception, match='coverage data missing'),
         ):

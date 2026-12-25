@@ -20,11 +20,14 @@ root published there and share one folder again. A launcher in a gremlin session
 
 from __future__ import annotations
 
-from contextlib import contextmanager
-import itertools
+from contextlib import (
+    contextmanager,
+    suppress,
+)
 import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 from typing import TYPE_CHECKING
 
@@ -38,6 +41,7 @@ if TYPE_CHECKING:
 RUN_TEMP_ROOT_ENV_VAR = 'PYTEST_GREMLINS_RUN_TEMP_ROOT'
 _BASETEMP_NAME = 'b'
 _RUN_ROOT_PREFIX = 'pg'
+_MAX_REFUSED_NUMBER = 100
 
 
 class MissingRunRootError(RuntimeError):
@@ -114,7 +118,7 @@ def private_basetemp(command: Sequence[str], env: Mapping[str, str]) -> Generato
     try:
         yield [*command, f'--basetemp={run_folder / _BASETEMP_NAME}'], child_env
     finally:
-        shutil.rmtree(run_folder, ignore_errors=True)
+        _remove_tree(run_folder)
 
 
 @contextmanager
@@ -147,7 +151,7 @@ def session_run_root(session_basetemp: Path | None) -> Generator[Path]:
     try:
         yield run_root
     finally:
-        shutil.rmtree(run_root, ignore_errors=True)
+        _remove_tree(run_root)
 
 
 def _run_root_parent(session_basetemp: Path | None) -> tuple[Path, str]:
@@ -165,12 +169,36 @@ def _run_root_parent(session_basetemp: Path | None) -> tuple[Path, str]:
 
 
 def _claim_numbered_folder(run_root: Path) -> Path:
-    """Create and return the lowest-numbered folder in ``run_root`` that no other run holds."""
-    for number in itertools.count():  # pragma: no branch
+    """Create and return the lowest-numbered folder in ``run_root`` that no other run holds.
+
+    Windows refuses to remake a folder that was just deleted while another process still has it open, with a
+    ``PermissionError``. The next number is free then, so the error counts only once it keeps coming back.
+    """
+    number = 0
+    while True:
         candidate = run_root / str(number)
         try:
             candidate.mkdir(mode=0o700)
         except FileExistsError:
-            continue
-        return candidate
-    raise AssertionError('unreachable')  # pragma: no cover
+            pass
+        except PermissionError:
+            if number >= _MAX_REFUSED_NUMBER:
+                raise
+        else:
+            return candidate
+        number += 1
+
+
+def _remove_tree(folder: Path) -> None:
+    """Remove ``folder``, unlocking what a test left read-only; a folder that still will not go is left behind."""
+    shutil.rmtree(folder, ignore_errors=True)
+    if not folder.exists():
+        return
+    for parent, folder_names, file_names in os.walk(folder):
+        # Deleting a file needs a writable folder on POSIX, and a writable file on Windows.
+        for name in [*folder_names, *file_names] if sys.platform == 'win32' else folder_names:
+            entry = Path(parent, name)
+            if not entry.is_symlink():  # chmod would reach through it, out of the run folder
+                with suppress(OSError):
+                    entry.chmod(0o700)
+    shutil.rmtree(folder, ignore_errors=True)
