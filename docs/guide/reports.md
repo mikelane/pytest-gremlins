@@ -396,7 +396,9 @@ How the trend treats each kind of run:
   report says how many failed runs it left out ("2 failed runs are not plotted: no gremlin reached a verdict. They
   stay in the run list below."). The run stays on record with its timestamp, status, counts and completeness.
 - Any other entry with no numeric score, such as one edited by hand, is not plotted either. A separate note counts
-  them ("1 history entry has no readable score and is not plotted.").
+  them ("1 history entry has no readable score and is not plotted."). A score of `NaN`, `Infinity` or an integer too
+  large for a float counts as no readable score. Wherever such a number appears in an entry, the chart data shows it
+  as `null`, so the trend still draws from the other entries.
 - An entry in `history.json` that is not a JSON object is ignored. The report says so ("1 history entry is not a
   JSON object and is ignored.") and logs a warning. A `history.json` that is valid JSON but not a list is treated as
   empty, and the warning names the file.
