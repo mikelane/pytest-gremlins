@@ -5,8 +5,8 @@ import from outside the package is ``scripts/check_verdict_change.py``, loaded b
 ``benchmarks/score.py`` is the command-line shell around it.
 
 Gremlins are keyed by (path relative to the project, line, operator, description), plus an occurrence number when
-several share all four. The pytest-gremlins report carries no column, so two gremlins that differ only in column
-cannot be told apart by anything but report order. A follow-up issue should add the column to the report.
+several share all four. The pytest-gremlins report carries no column, so gremlins that differ only in column are
+numbered in the order of their gremlin ids. A follow-up issue should add the column to the report.
 """
 
 from __future__ import annotations
