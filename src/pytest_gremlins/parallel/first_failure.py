@@ -20,6 +20,11 @@ from typing import (
 
 import pytest
 
+from pytest_gremlins.parallel.killer_first import (
+    RUN_ONLY_ENV_VAR,
+    RunOnly,
+)
+
 FIRST_FAILURE_FILE_ENV_VAR = 'PYTEST_GREMLINS_FIRST_FAILURE_FILE'
 """Environment variable holding the file the child writes its first failure to."""
 
@@ -121,6 +126,9 @@ def pytest_configure(config: pytest.Config) -> None:
     record_file = os.environ.pop(FIRST_FAILURE_FILE_ENV_VAR, '')
     if record_file:
         config.pluginmanager.register(FirstFailureRecorder(Path(record_file)), 'gremlin-first-failure-recorder')
+    run_only = os.environ.pop(RUN_ONLY_ENV_VAR, '')
+    if run_only:
+        config.pluginmanager.register(RunOnly(run_only), 'gremlin-killer-first')
 
 
 def read_first_failure(record_file: Path) -> RecordedFailure | None:

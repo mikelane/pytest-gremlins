@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING
 
 from pytest_gremlins import process_tree
 from pytest_gremlins.parallel.first_failure import FIRST_FAILURE_FILE_ENV_VAR
+from pytest_gremlins.parallel.killer_first import RUN_ONLY_ENV_VAR
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -48,7 +49,7 @@ FORK_SERVER_ENV_VAR = 'GREMLIN_FORK_SERVER'
 
 FORK_SERVER_FLAG = '--pytest-gremlins-fork-server'
 BOOTSTRAP_NAME = 'gremlin_bootstrap.py'
-PER_GREMLIN_ENV_VARS = frozenset({'ACTIVE_GREMLIN', FIRST_FAILURE_FILE_ENV_VAR})
+PER_GREMLIN_ENV_VARS = frozenset({'ACTIVE_GREMLIN', FIRST_FAILURE_FILE_ENV_VAR, RUN_ONLY_ENV_VAR})
 """The only variables a gremlin's environment may differ in from its template's; nothing reads them at startup."""
 
 TEMPLATE_START_SECONDS = 60.0

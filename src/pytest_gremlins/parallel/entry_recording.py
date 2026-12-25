@@ -60,6 +60,9 @@ if TYPE_CHECKING:
 ENTRY_RECORD_DIR_ENV_VAR = 'PYTEST_GREMLINS_ENTRY_RECORD_DIR'
 """Environment variable naming the directory a gremlin's child writes ``<gremlin id>.json`` into."""
 
+_KILLER_FIRST_RUN_ONLY_ENV_VAR = 'PYTEST_GREMLINS_RUN_ONLY'
+"""Mirrors ``killer_first.RUN_ONLY_ENV_VAR`` (this module imports only the stdlib): such a child records nothing."""
+
 ENTRY_RECORDER_PLUGIN_MODULE = __name__
 """The module name gremlin commands pass to ``-p`` to load the recorder."""
 
@@ -375,6 +378,8 @@ def _start() -> None:
     record_dir = os.environ.pop(ENTRY_RECORD_DIR_ENV_VAR, '')
     gremlin_id = os.environ.get('ACTIVE_GREMLIN', '')
     rootdir = os.environ.get('GREMLIN_ROOTDIR', '')
+    if os.environ.get(_KILLER_FIRST_RUN_ONLY_ENV_VAR, ''):
+        return  # a killer-first child runs one test; its recording would not describe the gremlin's suite
     if not (record_dir and gremlin_id and rootdir) or sys.version_info < (3, 12) or sys.flags.warn_default_encoding:
         return
     monitoring = sys.monitoring
