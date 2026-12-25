@@ -181,7 +181,7 @@ Other Python mutation testing tools exist. Here is why we built another one:
 
 | Tool | The Problem |
 |------|-------------|
-| **mutmut** | Unix/WSL only (requires `fork()`); not a pytest plugin. Its fork model can be faster than a fresh subprocess per gremlin on projects with heavy imports |
+| **mutmut** | Unix/WSL only (requires `fork()`); not a pytest plugin. Its fork model can be faster than a process per gremlin that imports the project again, on projects with heavy imports |
 | **Cosmic Ray** | Requires Celery + RabbitMQ for parallelization - complex setup |
 | **MutPy** | Dead since 2019, only supports Python 3.4-3.7 |
 | **mutatest** | Dead since 2022, Python 3.8 only, random sampling behavior |

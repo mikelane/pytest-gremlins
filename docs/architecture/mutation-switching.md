@@ -159,9 +159,10 @@ gremlins and selections with no runnable test also skip the subprocess.
 
 ### What Still Happens for Every Gremlin That Runs
 
-- A fresh Python process and pytest session are created.
-- The bootstrap reads `sources.json`, and the import system loads the modules and dependencies
-  the selected tests need.
+- A process of its own and a new pytest session are created. In a parallel run on Linux or macOS
+  the process is forked from a per-worker template that has already read `sources.json` and
+  imported pytest; otherwise a new interpreter starts and the bootstrap reads `sources.json`.
+- The import system loads the project modules and dependencies the selected tests need.
 - Instrumented modules are compiled and executed in that process.
 - The selected tests are collected and run, including their own file and resource I/O.
 - Some verdicts need an additional unmutated run to confirm that a collection failure or timeout
@@ -323,7 +324,7 @@ pytest --gremlins --gremlin-explain=calculator_e336_g001
 |--------|------------|--------------------|
 | Source file per mutation | Rewritten, then restored | Left unchanged |
 | Mutation setup | Repeated for each source file change | All mutations for a file embedded in one instrumented AST |
-| Module loading per gremlin | A fresh process imports the rewritten file | A fresh process imports the instrumented file through the hook |
+| Module loading per gremlin | A fresh process imports the rewritten file | The gremlin's own process imports the instrumented file through the hook |
 | Process state | Reset for each mutant | Reset for each gremlin |
 | Parallelization | Requires coordination around shared source files | Workers assign gremlin ids and spawn independent processes |
 | Debugging | Easy (one mutation at a time) | Slightly harder (all embedded) |
@@ -372,7 +373,7 @@ would otherwise be rewritten and reimported.
 Mutation switching is the foundation that makes everything else possible:
 
 - **Speed:** Each file is instrumented once for the analysis, and coverage guidance narrows each
-  gremlin's test run. A gremlin that runs still pays for a fresh process, imports, and I/O.
+  gremlin's test run. A gremlin that runs still pays for its own process, the project imports, and I/O.
 - **Parallelization:** Workers assign gremlin ids and spawn independent bootstrap processes.
 - **Simplicity:** Original source files are never rewritten. The bootstrap and `sources.json`
   live in a temporary directory cleaned up during normal pytest teardown.

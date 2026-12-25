@@ -27,7 +27,7 @@ The Python mutation testing landscape is broken:
 | **mutatest**   | Dead (last update 2022), Python ≤3.8 only, random behavior                    |
 
 *Written at the project's start. The table is a snapshot of that time. For a current comparison, including where
-mutmut's fork model can be faster than pytest-gremlins' fresh subprocess per gremlin, see the
+mutmut's fork model can be faster than pytest-gremlins' process per gremlin, see the
 [comparison guide](../guide/comparison.md).*
 
 Meanwhile, the JVM (PIT) and JavaScript (Stryker) worlds have solved these problems. We're bringing those lessons to Python.
