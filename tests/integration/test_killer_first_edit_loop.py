@@ -61,7 +61,7 @@ def _report(pytester: pytest.Pytester) -> list[tuple[str, str, str | None]]:
 
 def _killer_first_lines(result: pytest.RunResult) -> list[str]:
     """The run's killer-first lines, without the control time that ends each one."""
-    return [line.rsplit(' in ', 1)[0] for line in result.outlines if 'killer first:' in line]
+    return [line.rsplit(', ', 1)[0] for line in result.outlines if 'killer first:' in line]
 
 
 @pytest.mark.medium
@@ -78,7 +78,7 @@ class DescribeKillerFirstEditLoop:
         assert (_killer_first_lines(edited), _report(pytester_with_markers)) == (
             [
                 'pytest-gremlins: killer first: 1 candidates, 0 controls failed, 1 tried, 1 zapped by the killer, '
-                '0 fell back; 1 control children'
+                '0 fell back; 1 control jobs'
             ],
             cold,
         )

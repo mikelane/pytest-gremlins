@@ -12,8 +12,7 @@ import base64
 import collections.abc
 from concurrent.futures import (
     FIRST_COMPLETED,
-    ThreadPoolExecutor,
-    as_completed,
+    Future,
     wait,
 )
 import contextlib
@@ -43,7 +42,6 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-import time
 import tokenize
 from typing import (
     TYPE_CHECKING,
@@ -153,14 +151,17 @@ from pytest_gremlins.parallel.batch_executor import (
     CommandGroup,
 )
 from pytest_gremlins.parallel.exit_codes import GREMLIN_COLLECTION_FAILED_EXIT_CODE
-from pytest_gremlins.parallel.killer_controls import run_killer_controls
-from pytest_gremlins.parallel.killer_first import RUN_ONLY_ENV_VAR
+from pytest_gremlins.parallel.killer_first import (
+    CONTROL_JOB_ENV_VAR,
+    RUN_ONLY_ENV_VAR,
+)
 from pytest_gremlins.parallel.lightweight import (
     LIGHTWEIGHT_CANNOT_VERIFY_EXIT_CODE,
 )
 from pytest_gremlins.parallel.pool import (
     WATCHDOG_TICK_SECONDS,
     WorkerPool,
+    WorkerResult,
 )
 from pytest_gremlins.parallel.run_temp import (
     RunRootUnavailableError,
@@ -237,12 +238,10 @@ if TYPE_CHECKING:
     from collections.abc import (
         Callable,
         Iterable,
-        Iterator,
         Mapping,
         Sequence,
     )
     from collections.abc import Set as AbstractSet
-    from concurrent.futures import Future
     from contextlib import AbstractContextManager
 
     import coverage
@@ -252,7 +251,6 @@ if TYPE_CHECKING:
     from pytest_gremlins.operators import GremlinOperator
     from pytest_gremlins.operators.registry import OperatorRegistry
     from pytest_gremlins.parallel.killer_first import ControlOutcome
-    from pytest_gremlins.parallel.pool import WorkerResult
 
 
 DEFAULT_TEST_FILE_PATTERNS = ('test_*.py', '*_test.py')
@@ -5825,30 +5823,63 @@ class _PooledSubmission:
     ) -> dict[str, str]:
         """Submit every gremlin; return the candidates whose control passed, which try their killer first.
 
-        Gremlins that are not candidates go first. The controls run meanwhile, and each selection's candidates are
-        submitted once its control ends.
+        The gremlins that take today's path go first, in their order, with one control job after each, so the controls
+        share the pool without holding up its start. Each selection's candidates are submitted once its control ends.
         """
+        groups = killer_first_plan.control_groups(candidates, node_ids_by_gremlin)
+        unsubmitted = collections.deque(groups.items())
+        controls: dict[Future[WorkerResult], killer_first_plan.Selection] = {}
         for gremlin in ordered:
-            if gremlin.gremlin_id not in candidates:
-                self.submit(gremlin, None)
+            if gremlin.gremlin_id in candidates:
+                continue
+            self.submit(gremlin, None)
+            if unsubmitted:
+                self._submit_control(controls, *unsubmitted.popleft(), killer_first)
+        while unsubmitted:
+            self._submit_control(controls, *unsubmitted.popleft(), killer_first)
         approved: dict[str, str] = {}
-        for selection, outcomes in killer_first.run_controls(
-            candidates, node_ids_by_gremlin, self.gremlin_session, self.rootdir
-        ):
-            in_selection = [
-                gremlin
-                for gremlin in ordered
-                if gremlin.gremlin_id in candidates and tuple(node_ids_by_gremlin[gremlin.gremlin_id]) == selection
-            ]
-            group_approved = killer_first_plan.approved_killers(
-                {gremlin.gremlin_id: candidates[gremlin.gremlin_id] for gremlin in in_selection},
-                node_ids_by_gremlin,
-                {selection: outcomes},
-            )
-            approved.update(group_approved)
-            for gremlin in in_selection:
-                self.submit(gremlin, group_approved.get(gremlin.gremlin_id))
+        waiting = set(controls)
+        while waiting:
+            _queue_hung_worker_notices(self.pool.service(), self.gremlin_session)
+            done, waiting = wait(waiting, timeout=WATCHDOG_TICK_SECONDS, return_when=FIRST_COMPLETED)
+            for future in done:
+                selection = controls[future]
+                in_selection = [
+                    gremlin
+                    for gremlin in ordered
+                    if gremlin.gremlin_id in candidates and tuple(node_ids_by_gremlin[gremlin.gremlin_id]) == selection
+                ]
+                group_approved = killer_first_plan.approved_killers(
+                    {gremlin.gremlin_id: candidates[gremlin.gremlin_id] for gremlin in in_selection},
+                    node_ids_by_gremlin,
+                    {selection: killer_first.outcomes_of(future)},
+                )
+                approved.update(group_approved)
+                for gremlin in in_selection:
+                    self.submit(gremlin, group_approved.get(gremlin.gremlin_id))
         return approved
+
+    def _submit_control(
+        self,
+        controls: dict[Future[WorkerResult], killer_first_plan.Selection],
+        selection: killer_first_plan.Selection,
+        killers: list[str],
+        killer_first: _KillerFirst,
+    ) -> None:
+        """Submit one selection's controls as a pool job; one that cannot be built leaves its candidates unapproved."""
+        try:
+            command, env = killer_first.control_job(selection, killers, self.gremlin_session, self.rootdir)
+        except OSError as write_error:
+            logger.warning('Cannot check killing tests alone: %s', write_error)
+            done: Future[WorkerResult] = Future()
+            done.set_result(WorkerResult(gremlin_id='', status=GremlinResultStatus.ERROR))
+            controls[done] = selection
+            return
+        job_id = f'killer-control-{len(controls)}'
+        future = self.pool.submit(
+            gremlin_id=job_id, test_command=command, rootdir=str(self.rootdir), instrumented_dir=None, env_vars=env
+        )
+        controls[future] = selection
 
     def submit(self, gremlin: Gremlin, killer: str | None) -> None:
         """Submit one gremlin with today's command; a ``killer`` makes its worker try that test alone first."""
@@ -5891,6 +5922,7 @@ class _KillerFirst:
     previous: Mapping[str, str]
     control_children: int = 0
     control_seconds: float = 0.0
+    _unmutated: tuple[list[str], dict[str, str]] | None = None
 
     @classmethod
     def for_session(cls, gremlins: Sequence[Gremlin], gremlin_session: GremlinSession, rootdir: Path) -> _KillerFirst:
@@ -5906,37 +5938,31 @@ class _KillerFirst:
             return {}
         return killer_first_plan.killer_first_candidates(node_ids_by_gremlin, self.identities, self.previous)
 
-    def run_controls(
+    def control_job(
         self,
-        candidates: Mapping[str, str],
-        node_ids_by_gremlin: Mapping[str, Sequence[str]],
+        selection: killer_first_plan.Selection,
+        killers: list[str],
         gremlin_session: GremlinSession,
         rootdir: Path,
-    ) -> Iterator[tuple[killer_first_plan.Selection, dict[str, ControlOutcome]]]:
-        """Yield each selection's control outcomes as its unmutated child finishes."""
-        groups = killer_first_plan.control_groups(candidates, node_ids_by_gremlin)
-        if not groups:
-            return
-        command, env = _unmutated_command_and_env(gremlin_session, rootdir)
-        started = time.monotonic()
-        with ThreadPoolExecutor(max_workers=gremlin_session.parallel_workers or os.cpu_count() or 1) as executor:
-            pending = {
-                executor.submit(
-                    run_killer_controls,
-                    command,
-                    selection,
-                    killers,
-                    rootdir,
-                    env,
-                    timeout=gremlin_session.mutant_timeout,
-                    node_ids_dir=gremlin_session.instrumented_dir,
-                ): selection
-                for selection, killers in groups.items()
-            }
-            self.control_children = len(pending)
-            for future in as_completed(pending):
-                yield pending[future], future.result()
-        self.control_seconds = time.monotonic() - started
+    ) -> tuple[list[str], dict[str, str]]:
+        """Return the command and the whole unmutated environment of one selection's control job."""
+        if self._unmutated is None:
+            self._unmutated = _unmutated_command_and_env(gremlin_session, rootdir)
+        command, env = self._unmutated
+        self.control_children += 1
+        return (
+            command_with_node_ids_file(command, selection, gremlin_session.instrumented_dir),
+            {**env, CONTROL_JOB_ENV_VAR: json.dumps(killers)},
+        )
+
+    def outcomes_of(self, future: Future[WorkerResult]) -> dict[str, ControlOutcome]:
+        """Read a control job's outcomes and count its worker time; a job that failed or timed out approves nothing."""
+        try:
+            result = future.result()
+        except Exception:
+            return {}
+        self.control_seconds += (result.execution_time_ms or 0.0) / 1000
+        return result.control_outcomes or {}
 
     def record(self, ran: Sequence[GremlinResult]) -> None:
         """Save each ran gremlin's killer when a named test zapped it; forget it otherwise."""

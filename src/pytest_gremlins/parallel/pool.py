@@ -23,6 +23,7 @@ from dataclasses import (
     replace,
 )
 from functools import partial
+import json
 import logging
 import multiprocessing
 import multiprocessing.queues
@@ -38,8 +39,11 @@ from typing import (
 from pytest_gremlins import process_tree
 from pytest_gremlins.instrumentation.spawn_hook import export_spawn_hook
 from pytest_gremlins.parallel import fork_server
+from pytest_gremlins.parallel.killer_controls import run_killer_controls
 from pytest_gremlins.parallel.killer_first import (
+    CONTROL_JOB_ENV_VAR,
     RUN_ONLY_ENV_VAR,
+    ControlOutcome,
     KillerFirstOutcome,
     is_plain_failure_of,
 )
@@ -102,6 +106,7 @@ class WorkerResult:
         execution_time_ms: Time taken to test this gremlin.
         error_output: Captured stderr or exception message when status is ERROR.
         failure_phase: The phase the killing failure happened in, or ``None`` when it is not known.
+        control_outcomes: For a killer-control job instead of a gremlin, each killing test's control outcome.
         killer_first: For a gremlin that tried its last killing test first: ``'zapped'`` when that test failed
             alone, ``'fell_back'`` when today's run then scored it; ``None`` for every other gremlin.
     """
@@ -113,6 +118,7 @@ class WorkerResult:
     error_output: str = ''
     failure_phase: FailurePhase | None = None
     killer_first: KillerFirstOutcome | None = None
+    control_outcomes: dict[str, ControlOutcome] | None = None
 
 
 def worker_result_of(gremlin_id: str, scored: ScoredRun, execution_time_ms: float) -> WorkerResult:
@@ -187,6 +193,8 @@ def _run_gremlin_test(  # pragma: no cover
     Returns:
         WorkerResult with the outcome of testing.
     """
+    if CONTROL_JOB_ENV_VAR in env_vars:
+        return _run_control_job(gremlin_id, test_command, rootdir, env_vars, timeout)
     killer = env_vars.get(RUN_ONLY_ENV_VAR, '')
     if not killer:
         return _score_one_child(gremlin_id, test_command, rootdir, env_vars, timeout)
@@ -198,6 +206,28 @@ def _run_gremlin_test(  # pragma: no cover
     report_fresh_start(gremlin_id)
     today = _score_one_child(gremlin_id, test_command, rootdir, today_env_vars, timeout)
     return replace(today, killer_first='fell_back', execution_time_ms=(time.monotonic() - start_time) * 1000)
+
+
+def _run_control_job(  # pragma: no cover - runs in a pool worker
+    job_id: str, test_command: list[str], rootdir: str, env_vars: dict[str, str], timeout: int
+) -> WorkerResult:
+    """Run the killer controls of one selection instead of a gremlin.
+
+    ``test_command`` collects the selection and ``env_vars`` is the whole unmutated environment. The controls together
+    get the gremlin timeout, so the pool's deadline never ends them first.
+    """
+    started = time.monotonic()
+    killers = json.loads(env_vars[CONTROL_JOB_ENV_VAR])
+    env = {name: value for name, value in env_vars.items() if name != CONTROL_JOB_ENV_VAR}
+    outcomes = run_killer_controls(
+        test_command, (), killers, Path(rootdir), env, timeout=timeout, overall_timeout=timeout, node_ids_dir=None
+    )
+    return WorkerResult(
+        gremlin_id=job_id,
+        status=GremlinResultStatus.SURVIVED,
+        execution_time_ms=(time.monotonic() - started) * 1000,
+        control_outcomes=outcomes,
+    )
 
 
 def _score_one_child(  # pragma: no cover

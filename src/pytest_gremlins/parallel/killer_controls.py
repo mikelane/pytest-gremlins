@@ -51,6 +51,7 @@ def run_killer_controls(
     *,
     timeout: float,
     node_ids_dir: Path | None,
+    overall_timeout: float | None = None,
 ) -> dict[str, ControlOutcome]:
     """Run each killing test alone, unmutated, after one collection of ``node_ids``; return each test's outcome.
 
@@ -60,7 +61,9 @@ def run_killer_controls(
         killers: The killing tests to check, as collected node ids.
         cwd: Directory to run in (the project root).
         env: Environment for the child, without an active gremlin.
-        timeout: Seconds each killing test may run; the whole child gets one more such period for collection.
+        timeout: Seconds each killing test may run.
+        overall_timeout: Seconds the whole child may run; by default one ``timeout`` per killing test plus one for
+            collection.
         node_ids_dir: Directory to hold the node-ids file, or ``None`` to put the ids on the command line.
 
     Returns:
@@ -81,7 +84,8 @@ def run_killer_controls(
                 run_env,
             ),
         ):
-            process_tree.run_bounded(run_command, cwd=str(cwd), env=run_env, timeout=timeout * (len(killers) + 1))
+            bound = overall_timeout if overall_timeout is not None else timeout * (len(killers) + 1)
+            process_tree.run_bounded(run_command, cwd=str(cwd), env=run_env, timeout=bound)
         reported = _read_outcomes(results_file)
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)

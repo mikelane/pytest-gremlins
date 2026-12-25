@@ -41,6 +41,9 @@ RUN_ONLY_ENV_VAR = 'PYTEST_GREMLINS_RUN_ONLY'
 CONTROLS_ENV_VAR = 'PYTEST_GREMLINS_KILLER_CONTROLS'
 """Environment variable naming the JSON request of an unmutated killer-control child."""
 
+CONTROL_JOB_ENV_VAR = 'PYTEST_GREMLINS_KILLER_CONTROL_JOB'
+"""In a pool job's environment: the JSON list of killing tests to check; the job runs controls, not a gremlin."""
+
 ControlOutcome = Literal['passed', 'failed', 'timeout', 'missing', 'unsafe']
 """What a killing test did alone on unmutated code; only ``passed`` lets its gremlins try it first."""
 

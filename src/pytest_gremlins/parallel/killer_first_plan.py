@@ -80,8 +80,8 @@ class KillerFirstCounters:
         tried: Gremlins that ran their killer first.
         zapped: Of those, gremlins the killer alone zapped.
         fell_back: Of those, gremlins today's run then scored.
-        control_children: Unmutated children started for the controls.
-        control_seconds: Wall time of the controls.
+        control_children: Control jobs run on the worker pool, one unmutated child each.
+        control_seconds: Worker time the control jobs took, summed.
     """
 
     candidates: int
@@ -97,5 +97,5 @@ class KillerFirstCounters:
         return (
             f'pytest-gremlins: killer first: {self.candidates} candidates, {self.controls_failed} controls failed, '
             f'{self.tried} tried, {self.zapped} zapped by the killer, {self.fell_back} fell back; '
-            f'{self.control_children} control children in {self.control_seconds:.1f}s'
+            f'{self.control_children} control jobs, {self.control_seconds:.1f}s of worker time'
         )

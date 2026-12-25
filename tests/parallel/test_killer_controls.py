@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import sys
 
@@ -9,6 +10,8 @@ import pytest
 
 from pytest_gremlins.parallel.first_failure import RECORDER_PLUGIN_MODULE
 from pytest_gremlins.parallel.killer_controls import run_killer_controls
+from pytest_gremlins.parallel.killer_first import CONTROL_JOB_ENV_VAR
+from pytest_gremlins.parallel.pool import _run_gremlin_test
 
 SUITE = """
 import time
@@ -129,3 +132,25 @@ class DescribeKillerControls:
         conftest.write_text(conftest.read_text(encoding='utf-8') + THREAD_CONFTEST_LINES, encoding='utf-8')
 
         assert _controls(pytester_with_markers, ['test_passes']) == {'test_passes': 'unsafe'}
+
+
+@pytest.mark.medium
+class DescribeTheControlJob:
+    def it_runs_the_controls_of_one_selection_as_a_pool_job(self, pytester_with_markers: pytest.Pytester) -> None:
+        pytester_with_markers.makepyfile(test_suite=SUITE)
+        command = [sys.executable, '-m', 'pytest', '-q', '-p', RECORDER_PLUGIN_MODULE, '-p', 'no:randomly']
+        selection = ['test_suite.py::test_sets', 'test_suite.py::test_needs_state', 'test_suite.py::test_passes']
+        killers = ['test_suite.py::test_needs_state', 'test_suite.py::test_passes']
+
+        result = _run_gremlin_test(
+            'killer-control-0',
+            [*command, *selection],
+            str(pytester_with_markers.path),
+            {CONTROL_JOB_ENV_VAR: json.dumps(killers)},
+            30,
+        )
+
+        assert result.control_outcomes == {
+            'test_suite.py::test_needs_state': 'failed',
+            'test_suite.py::test_passes': 'passed',
+        }

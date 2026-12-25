@@ -93,5 +93,5 @@ class DescribeKillerFirstCounters:
 
         assert counters.summary() == (
             'pytest-gremlins: killer first: 10 candidates, 2 controls failed, 8 tried, 6 zapped by the killer, '
-            '2 fell back; 3 control children in 1.2s'
+            '2 fell back; 3 control jobs, 1.2s of worker time'
         )
