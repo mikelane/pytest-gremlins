@@ -375,7 +375,7 @@ def record_from_recording(
     own: tuple[str, str],
     *,
     content_only: frozenset[str] = frozenset(),
-    instrumented: frozenset[str] = frozenset(),
+    instrumented: frozenset[str],
 ) -> EntryRecord | None:
     """Return the record to keep for a fresh verdict, or ``None`` when it could not be reused safely later.
 

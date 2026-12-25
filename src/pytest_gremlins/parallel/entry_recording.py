@@ -130,7 +130,7 @@ class EntryRecording:
 
     entered: dict[str, frozenset[str]]
     unseen: frozenset[str]
-    read: frozenset[str] = frozenset()
+    read: frozenset[str]
 
 
 def read_entry_recording(record_file: Path) -> EntryRecording | None:

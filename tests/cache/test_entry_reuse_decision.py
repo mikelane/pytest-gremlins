@@ -51,7 +51,7 @@ _OTHER = 'def far():\n    return 1\n'
 
 _ROW: CachedGremlinResult = {'status': 'zapped', 'killing_test': 'test_lib.py::test_used', 'execution_time_ms': 5.0}
 _TESTS = ['test_lib.py::test_used']
-_ENTERED = EntryRecording({'lib.py': frozenset({'<module>', 'used', 'helper'})}, frozenset())
+_ENTERED = EntryRecording({'lib.py': frozenset({'<module>', 'used', 'helper'})}, frozenset(), frozenset())
 
 
 def _record(
@@ -60,7 +60,8 @@ def _record(
     row: CachedGremlinResult = _ROW,
     own: tuple[str, str] = ('lib.py', 'used'),
 ) -> EntryRecord | None:
-    return record_from_recording(row, _TESTS, recording, sources or {'lib.py': _LIB, 'other.py': _OTHER}, own)
+    sources = sources or {'lib.py': _LIB, 'other.py': _OTHER}
+    return record_from_recording(row, _TESTS, recording, sources, own, instrumented=frozenset())
 
 
 def _reused(old: str, new: str, *, file: str = 'lib.py', tests: list[str] = _TESTS) -> CachedGremlinResult | None:
@@ -249,13 +250,15 @@ class DescribeRecordFromRecording:
         assert _record(row={'status': status, 'killing_test': None, 'execution_time_ms': 1.0}) is None
 
     def it_keeps_no_record_of_a_run_that_did_something_the_recording_cannot_see(self) -> None:
-        assert _record(EntryRecording(_ENTERED.entered, frozenset({CHILD_PROCESS}))) is None
+        assert _record(EntryRecording(_ENTERED.entered, frozenset({CHILD_PROCESS}), frozenset())) is None
 
     def it_keeps_no_record_when_the_run_entered_code_the_file_does_not_define(self) -> None:
-        assert _record(EntryRecording({'lib.py': frozenset({'exec_made'})}, frozenset())) is None
+        assert _record(EntryRecording({'lib.py': frozenset({'exec_made'})}, frozenset(), frozenset())) is None
 
     def it_ignores_code_entered_in_files_outside_the_covered_set(self) -> None:
-        recording = EntryRecording({**_ENTERED.entered, 'test_lib.py': frozenset({'test_used'})}, frozenset())
+        recording = EntryRecording(
+            {**_ENTERED.entered, 'test_lib.py': frozenset({'test_used'})}, frozenset(), frozenset()
+        )
 
         assert _record(recording) == _record()
 
@@ -269,7 +272,9 @@ def _reading(*paths: str, unseen: frozenset[str] = frozenset()) -> EntryRecordin
 
 def _reused_after_reading(paths: tuple[str, ...], file: str, old: str, new: str) -> CachedGremlinResult | None:
     sources = {'lib.py': _LIB, 'other.py': _OTHER}
-    record = record_from_recording(_ROW, _TESTS, _reading(*paths), sources, ('lib.py', 'used'))
+    record = record_from_recording(
+        _ROW, _TESTS, _reading(*paths), sources, ('lib.py', 'used'), instrumented=frozenset()
+    )
     assert record is not None
     assert sources[file].count(old) == 1
     return reused_row(record, _TESTS, {**sources, file: sources[file].replace(old, new)})
@@ -363,7 +368,13 @@ class DescribeAContentOnlyFile:
     def it_rejects_any_edit_to_it_even_in_a_function_no_run_entered(self) -> None:
         sources = {'lib.py': _LIB, 'other.py': _OTHER}
         record = record_from_recording(
-            _ROW, _TESTS, _ENTERED, sources, ('lib.py', 'used'), content_only=frozenset({'other.py'})
+            _ROW,
+            _TESTS,
+            _ENTERED,
+            sources,
+            ('lib.py', 'used'),
+            content_only=frozenset({'other.py'}),
+            instrumented=frozenset(),
         )
         assert record is not None
 
@@ -372,11 +383,19 @@ class DescribeAContentOnlyFile:
         assert reused_row(record, _TESTS, edited, content_only=frozenset({'other.py'})) is None
 
     def it_keeps_a_record_whose_run_entered_code_it_cannot_trace_there(self) -> None:
-        recording = EntryRecording({**_ENTERED.entered, 'other.py': frozenset({'not_a_function'})}, frozenset())
+        recording = EntryRecording(
+            {**_ENTERED.entered, 'other.py': frozenset({'not_a_function'})}, frozenset(), frozenset()
+        )
         sources = {'lib.py': _LIB, 'other.py': _OTHER}
 
         record = record_from_recording(
-            _ROW, _TESTS, recording, sources, ('lib.py', 'used'), content_only=frozenset({'other.py'})
+            _ROW,
+            _TESTS,
+            recording,
+            sources,
+            ('lib.py', 'used'),
+            content_only=frozenset({'other.py'}),
+            instrumented=frozenset(),
         )
 
         assert record is not None
@@ -468,5 +487,32 @@ class DescribeASessionsReads:
         entry_reuse = EntryReuse(tmp_path / 'cache', project, {})
         try:
             assert entry_reuse.reads_unchanged([project / 'data.py'], frozenset({'data.py'})) is False
+        finally:
+            entry_reuse.close()
+
+    def it_keeps_the_reads_of_a_recording_it_hands_on_in_the_record_it_makes(self, tmp_path: Path) -> None:
+        project = tmp_path / 'project'
+        project.mkdir()
+        (project / 'lib.py').write_text(_LIB)
+        (project / 'other.py').write_text(_OTHER)
+        entry_reuse = EntryReuse(tmp_path / 'cache', project, {})
+        try:
+            payload = {
+                'complete': True,
+                'entered': {str(project / 'lib.py'): ['<module>', 'used', 'helper']},
+                'unseen': [],
+                'read': [str(project / 'other.py')],
+            }
+            (entry_reuse.record_dir / 'g001.json').write_text(json.dumps(payload))
+            recording = entry_reuse.recording_of('g001')
+            assert recording is not None
+            covered = entry_reuse.covered_sources([project / 'lib.py', project / 'other.py'])
+
+            record = record_from_recording(
+                _ROW, _TESTS, recording, covered, ('lib.py', 'used'), instrumented=frozenset()
+            )
+
+            assert record is not None
+            assert record.reads.keys() == {'other.py'}
         finally:
             entry_reuse.close()
