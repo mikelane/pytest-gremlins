@@ -499,12 +499,13 @@ def _selected(corpus: dict[str, Project], only: Sequence[str] | None, *, include
     named_held_out = sorted(name for name, project in chosen.items() if project.holdout and only is not None)
     if named_held_out:
         raise ScorerError(f'{", ".join(named_held_out)} is a held-out project; pass --include-holdout to use it')
-    return {name: project for name, project in chosen.items() if not project.holdout}
+    scored = {name: project for name, project in chosen.items() if not project.holdout}
+    if not scored:
+        raise ScorerError('no project to work on: the manifest has none that is not held out; see --include-holdout')
+    return scored
 
 
-def reference_environments(
-    names: Sequence[str], directory: Path = REFERENCE_DIR
-) -> dict[str, ReferenceEnvironment | None]:
+def reference_environments(names: Sequence[str], directory: Path) -> dict[str, ReferenceEnvironment | None]:
     """The environment each project's reference was made in; ``None`` for a reference that records none."""
     return {name: load_reference_document(directory / f'{name}.json').environment for name in names}
 
@@ -604,11 +605,10 @@ def _compare_command(args: argparse.Namespace) -> int:
     baseline = load_score_file(args.baseline)
     candidate = load_score_file(args.candidate)
     shared = sorted(baseline.projects.keys() & candidate.projects.keys())
-    references = load_references(shared, args.reference_dir, load_corpus(args.corpus))
     comparison = compare_results(
         baseline,
         candidate,
-        references,
+        load_references(shared, args.reference_dir, load_corpus(args.corpus)),
         allow_different_environment=args.allow_different_environment,
         allow_different_args=args.allow_different_args,
     )
@@ -626,8 +626,11 @@ def _compare_command(args: argparse.Namespace) -> int:
             print(f'  {problem}')
         if row.parity_problems:
             environment = reference_environments([row.project], args.reference_dir)[row.project]
-            packages = candidate.corpus[row.project].packages
-            print('\n'.join(_drift_lines(environment, candidate.python, packages)))
+            packages = candidate.corpus[row.project].packages  # the baseline's are equal, or compare had refused
+            baseline_failed = [problem.startswith('baseline ') for problem in row.parity_problems]
+            failed_on = [baseline.python] * any(baseline_failed) + [candidate.python] * (not all(baseline_failed))
+            for python in dict.fromkeys(failed_on):
+                print('\n'.join(_drift_lines(environment, python, packages)))
     for finding in comparison.non_parity_problems:
         print(finding)
     for note in comparison.notes:
@@ -720,7 +723,9 @@ def _regenerate_project(name: str, project: Project, sha: str, generated_from: s
             name, 'edit_loop', _reference_runs(interpreter, work, project, checkout, edited=True)
         ),
     }
-    environment = ReferenceEnvironment(interpreter_version(interpreter), installed_packages(interpreter), False)
+    environment = ReferenceEnvironment(
+        interpreter_version(interpreter), installed_packages(interpreter), backfilled=False
+    )
     fresh = _reference_document(name, project, generated_from, scenarios, environment)
     if unreadable is not None:
         print(f'{name}: the old reference was unreadable, so no differences could be listed: {unreadable}')

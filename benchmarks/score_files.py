@@ -112,7 +112,7 @@ class ReferenceDocument:
     tag: str
     edit: Edit
     scenarios: dict[str, ReferenceVerdicts]
-    environment: ReferenceEnvironment | None = None
+    environment: ReferenceEnvironment | None
 
 
 def as_object(value: object, where: str) -> dict[str, object]:

@@ -225,8 +225,19 @@ class DescribeParseReferenceEnvironment:
 
         assert reference.environment == ReferenceEnvironment('3.13.18', (), backfilled=False)
 
-    def it_names_the_bad_field_of_a_malformed_environment(self) -> None:
-        environment = {'python': '3.13.18', 'packages': 'pytest'}
-
-        with pytest.raises(ScorerError, match=r'proj\.json\.environment\.packages: expected a list'):
+    @pytest.mark.parametrize(
+        ('environment', 'problem'),
+        [
+            ({'python': '3.13.18', 'packages': 'pytest'}, r'proj\.json\.environment\.packages: expected a list'),
+            ({'packages': []}, r"proj\.json\.environment: missing field 'python'"),
+            ({'python': '3.13.18'}, r"proj\.json\.environment: missing field 'packages'"),
+            (
+                {'python': '3.13.18', 'packages': [], 'backfilled': 'yes'},
+                r'proj\.json\.environment\.backfilled: expected a boolean',
+            ),
+            (None, r'proj\.json\.environment: expected'),
+        ],
+    )
+    def it_names_the_bad_field_of_a_malformed_environment(self, environment: object, problem: str) -> None:
+        with pytest.raises(ScorerError, match=problem):
             parse_reference(self._document(environment=environment), 'proj.json')
