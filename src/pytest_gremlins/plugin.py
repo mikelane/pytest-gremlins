@@ -1877,12 +1877,16 @@ def _entry_test_hasher(
 def _entry_test_reach(
     rootdir: Path, test_file_patterns: tuple[str, ...], memo: _KeyMemo
 ) -> collections.abc.Callable[[str], frozenset[Path]]:
-    """Return the files a test file's key part hashes besides the test file itself, memoized by test file."""
+    """Return the files a test file's key part hashes, the test file included, memoized by test file.
+
+    The test file stays in its test hash too; it is here so the record's raw-read scan sees its text.
+    """
     reach: dict[str, frozenset[Path]] = {}
 
     def files_of(test_file: str) -> frozenset[Path]:
         if test_file not in reach:
-            reach[test_file] = _test_key_part_files(rootdir, test_file, test_file_patterns, memo)
+            key_part = _test_key_part_files(rootdir, test_file, test_file_patterns, memo)
+            reach[test_file] = key_part | {rootdir / test_file}
         return reach[test_file]
 
     return files_of

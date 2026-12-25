@@ -234,6 +234,9 @@ _NESTED_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDe
 _SHAPES_KEPT = 1024
 """How many file shapes stay parsed: every gremlin of a run checks the same covered files, so each parses once."""
 
+_UNWATCHED_READER = 'FileIO'
+"""``io.FileIO`` opens a file without the wrapped entry points; a covered file naming it may read source unseen."""
+
 _memoized_shape_of = functools.lru_cache(maxsize=_SHAPES_KEPT)(shape_of)
 
 
@@ -356,9 +359,12 @@ def reused_row(
     """Return the recorded verdict when it still holds for today's tests and covered files, else ``None``.
 
     It holds when the selection is the same tests in the same order, the covered files are the same files with the
-    same code outside function bodies, and every function the run entered has the same body.
+    same code outside function bodies, and every function the run entered has the same body. It never holds when a
+    covered file names ``FileIO``, which reads a file without passing anything the recorder watches.
     """
     if tuple(selected_tests) != record.selected_tests or set(covered_sources) != set(record.covered):
+        return None
+    if any(_UNWATCHED_READER in source for source in covered_sources.values()):
         return None
     shapes = _shapes(covered_sources, content_only)
     for path, fingerprint in record.covered.items():

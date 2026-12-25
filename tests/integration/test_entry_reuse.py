@@ -371,3 +371,60 @@ class DescribeEntryReuseAcrossFilesOnlyTheTestsReach:
 
         cold = _cold(pytester_with_markers)
         assert (warm, hits) == (cold, 0 if rerun is None else _all_but(cold, *rerun))
+
+
+@pytest.mark.medium
+class DescribeEntryReuseNearARawFileRead:
+    @pytest.mark.parametrize(
+        'where',
+        [
+            pytest.param('tests', id='selected test file'),
+            pytest.param('conftest', id='conftest'),
+            pytest.param('sample', id='covered project file'),
+        ],
+    )
+    def it_reuses_nothing_when_a_checked_file_names_file_io(
+        self, pytester_with_markers: pytest.Pytester, where: str
+    ) -> None:
+        reader = '\n\ndef raw_reader(path):\n    import io\n\n    return io.FileIO(path).read()\n'
+        sample = _SAMPLE + reader if where == 'sample' else _SAMPLE
+        tests = _TESTS + reader if where == 'tests' else _TESTS
+        if where == 'conftest':
+            pytester_with_markers.makeconftest(reader)
+
+        warm, hits, cold = _edited_run(
+            pytester_with_markers, 'return a - b', 'return a - b  # difference', sample=sample, tests=tests
+        )
+
+        assert (warm, hits) == (cold, 0)
+
+
+_KEEPING_CONFTEST = """\
+import pathlib
+import sys
+
+_DIR = pathlib.Path(__file__).parent.parent / 'kept_outside_rootdir'
+_DIR.mkdir(exist_ok=True)
+(_DIR / 'keptmod.py').write_text((pathlib.Path(__file__).parent / 'template.txt').read_text())
+sys.path.insert(0, str(_DIR))
+"""
+
+
+@pytest.mark.medium
+class DescribeEntryReuseOfAModuleOutsideRootdir:
+    def it_reruns_every_gremlin_after_a_kept_module_s_content_changes(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        pytester_with_markers.makeconftest(_KEEPING_CONFTEST)
+        (pytester_with_markers.path / 'template.txt').write_text('OFFSET = 0\n')
+        sample = _SAMPLE.replace('import functools\n', 'import functools\n\nimport keptmod\n').replace(
+            'return a + b', 'return a + b + keptmod.OFFSET'
+        )
+        _write(pytester_with_markers, sample=sample)
+        _run(pytester_with_markers)
+        (pytester_with_markers.path / 'template.txt').write_text('OFFSET = 0  # moved\n')
+
+        warm, hits = _run(pytester_with_markers)
+
+        cold = _cold(pytester_with_markers)
+        assert (warm, hits) == (cold, 0)
