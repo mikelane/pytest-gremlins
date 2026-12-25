@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import json
 from typing import TYPE_CHECKING
 
 import pytest
@@ -14,6 +15,7 @@ from pytest_gremlins.cache.entry_reuse import (
     record_from_recording,
     reused_row,
 )
+from pytest_gremlins.cache.incremental import stamped_row
 from pytest_gremlins.instrumentation.gremlin import Gremlin
 from pytest_gremlins.parallel.entry_recording import (
     CHILD_PROCESS,
@@ -125,7 +127,7 @@ class DescribeReusedRow:
         assert reused_row(record, _TESTS, {'lib.py': 'def broken(:\n', 'other.py': _OTHER}) is None
 
     def it_survives_a_round_trip_through_json(self) -> None:
-        record = _record()
+        record = _record(row=stamped_row(_ROW, 10))
         assert record is not None
 
         assert EntryRecord.from_json(record.to_json()) == record
@@ -140,6 +142,87 @@ class DescribeReusedRow:
     )
     def it_reads_no_record_from_text_it_cannot_trust(self, text: str) -> None:
         assert EntryRecord.from_json(text) is None
+
+
+_STAMPED_ROW: dict[str, object] = {
+    'status': 'zapped',
+    'killing_test': 'test_lib.py::test_used',
+    'execution_time_ms': 5.0,
+    'error_output': '',
+    '_mutant_timeout': 10,
+}
+
+
+def _record_text(row: dict[str, object]) -> str:
+    """Return a record's JSON text holding ``row`` as its verdict, as the store would read it back."""
+    record = _record()
+    assert record is not None
+    payload = json.loads(record.to_json())
+    payload['row'] = row
+    return json.dumps(payload)
+
+
+def _row_with(**changes: object) -> dict[str, object]:
+    return {**_STAMPED_ROW, **changes}
+
+
+def _row_without(field: str) -> dict[str, object]:
+    return {key: value for key, value in _STAMPED_ROW.items() if key != field}
+
+
+@pytest.mark.small
+class DescribeARecordedVerdict:
+    """A record read back hands on its verdict only when every field has the type this version writes.
+
+    The verdict carries the ``_mutant_timeout`` stamp the timeout rule reads, so it must come back unchanged. A record
+    with a mistyped, missing or unknown field is refused: the gremlin then re-runs, the safe direction.
+    """
+
+    @pytest.mark.parametrize(
+        'row',
+        [
+            pytest.param(_STAMPED_ROW, id='as written'),
+            pytest.param(_row_with(status='survived', killing_test=None), id='a survivor with no killing test'),
+            pytest.param(_row_with(execution_time_ms=None), id='no elapsed time'),
+            pytest.param(_row_with(execution_time_ms=5), id='an integer elapsed time'),
+            pytest.param(_row_with(_mutant_timeout=None), id='no timeout'),
+            pytest.param(_row_with(failure_phase='call'), id='a failure phase'),
+            pytest.param(_row_without('error_output'), id='no error output'),
+        ],
+    )
+    def it_hands_on_a_well_formed_verdict_unchanged_with_its_timeout_stamp(self, row: dict[str, object]) -> None:
+        record = EntryRecord.from_json(_record_text(row))
+
+        assert record is not None
+        assert dict(record.row) == row
+
+    @pytest.mark.parametrize(
+        'row',
+        [
+            pytest.param(_row_with(status='timeout'), id='a status that is not reusable'),
+            pytest.param(_row_with(status=1), id='a status that is not text'),
+            pytest.param(_row_without('status'), id='no status'),
+            pytest.param(_row_with(status=['zapped']), id='a status that is a list'),
+            pytest.param(_row_with(failure_phase=['call']), id='a failure phase that is a list'),
+            pytest.param(_row_with(killing_test=3), id='a killing test that is not text'),
+            pytest.param(_row_without('killing_test'), id='no killing test'),
+            pytest.param(_row_with(execution_time_ms=True), id='a boolean elapsed time'),
+            pytest.param(_row_with(execution_time_ms='5'), id='a text elapsed time'),
+            pytest.param(_row_with(execution_time_ms=float('nan')), id='a NaN elapsed time'),
+            pytest.param(_row_with(execution_time_ms=float('inf')), id='an infinite elapsed time'),
+            pytest.param(_row_without('execution_time_ms'), id='no elapsed time field'),
+            pytest.param(_row_with(error_output=None), id='an error output that is not text'),
+            pytest.param(_row_with(failure_phase='lunch'), id='an unknown failure phase'),
+            pytest.param(_row_with(failure_phase=1), id='a failure phase that is not text'),
+            pytest.param(_row_without('_mutant_timeout'), id='no timeout stamp'),
+            pytest.param(_row_with(_mutant_timeout='10'), id='a text timeout stamp'),
+            pytest.param(_row_with(_mutant_timeout=True), id='a boolean timeout stamp'),
+            pytest.param(_row_with(_mutant_timeout=1.5), id='a fractional timeout stamp'),
+            pytest.param(_row_with(written_by_a_later_version=1), id='a field this version does not know'),
+        ],
+    )
+    def it_refuses_a_verdict_with_a_field_it_cannot_trust(self, row: dict[str, object]) -> None:
+        assert EntryRecord.from_json(_record_text(row)) is None
 
 
 @pytest.mark.small

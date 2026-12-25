@@ -22,6 +22,7 @@ from dataclasses import dataclass
 import functools
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -30,10 +31,12 @@ import sys
 import tempfile
 from typing import (
     TYPE_CHECKING,
-    cast,
+    TypeGuard,
+    get_args,
 )
 
 from pytest_gremlins._typing_compat import override
+from pytest_gremlins.cache.incremental import _STORED_TIMEOUT_FIELD
 from pytest_gremlins.parallel.entry_recording import (
     ENTRY_RECORD_DIR_ENV_VAR,
     EntryRecording,
@@ -41,6 +44,7 @@ from pytest_gremlins.parallel.entry_recording import (
     read_entry_recording,
     record_file_for,
 )
+from pytest_gremlins.parallel.first_failure import FailurePhase
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -63,6 +67,8 @@ MODULE_SCOPE = '<module>'
 """The scope of a gremlin outside every function body."""
 
 _REUSABLE_STATUSES = frozenset({'zapped', 'survived'})
+
+_FAILURE_PHASES = frozenset(get_args(FailurePhase))
 
 OUTSIDE = '<outside>'
 """What :func:`function_of_code` returns for code outside every function body: module and class-body code."""
@@ -294,14 +300,63 @@ class EntryRecord:
             return None
         if not (isinstance(functions, dict) and all(_is_text_map(names) for names in functions.values())):
             return None
-        if row.get('status') not in _REUSABLE_STATUSES or not all(isinstance(test, str) for test in tests):
+        if not _is_trusted_verdict(row) or not all(isinstance(test, str) for test in tests):
             return None
-        # cast: the status was checked above, and this module wrote the row from a CachedGremlinResult
-        return cls(cast('CachedGremlinResult', row), tuple(tests), covered, functions)
+        return cls(row, tuple(tests), covered, functions)
 
 
 def _is_text_map(value: object) -> bool:
     return isinstance(value, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in value.items())
+
+
+def _is_reusable_status(value: object) -> bool:
+    return isinstance(value, str) and value in _REUSABLE_STATUSES
+
+
+def _is_optional_text(value: object) -> bool:
+    return value is None or isinstance(value, str)
+
+
+def _is_optional_elapsed_ms(value: object) -> bool:
+    """Whether ``value`` is an elapsed time as the cache writes it: ``None`` or a finite number that is not a bool."""
+    return value is None or (isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value))
+
+
+def _is_optional_timeout(value: object) -> bool:
+    return value is None or (isinstance(value, int) and not isinstance(value, bool))
+
+
+def _is_text(value: object) -> bool:
+    return isinstance(value, str)
+
+
+def _is_failure_phase(value: object) -> bool:
+    return isinstance(value, str) and value in _FAILURE_PHASES
+
+
+_REQUIRED_VERDICT_FIELDS: dict[str, Callable[[object], bool]] = {
+    'status': _is_reusable_status,
+    'killing_test': _is_optional_text,
+    'execution_time_ms': _is_optional_elapsed_ms,
+    _STORED_TIMEOUT_FIELD: _is_optional_timeout,
+}
+_OPTIONAL_VERDICT_FIELDS: dict[str, Callable[[object], bool]] = {
+    'error_output': _is_text,
+    'failure_phase': _is_failure_phase,
+}
+_VERDICT_FIELDS = {**_REQUIRED_VERDICT_FIELDS, **_OPTIONAL_VERDICT_FIELDS}
+
+
+def _is_trusted_verdict(row: dict[str, object]) -> TypeGuard[CachedGremlinResult]:
+    """Whether ``row`` has exactly the fields this version writes for a reusable verdict, each of its written type.
+
+    The row is handed on as it is, with the ``_mutant_timeout`` stamp the timeout rule reads when the verdict is reused,
+    so that stamp is required too. A field this version does not know is refused, not dropped: it may carry a meaning
+    this version cannot honour. A refused record makes its gremlin run again.
+    """
+    if not _REQUIRED_VERDICT_FIELDS.keys() <= row.keys() <= _VERDICT_FIELDS.keys():
+        return False
+    return all(_VERDICT_FIELDS[field](value) for field, value in row.items())
 
 
 def record_from_recording(
