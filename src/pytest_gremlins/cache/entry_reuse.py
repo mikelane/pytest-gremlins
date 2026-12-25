@@ -465,6 +465,7 @@ class EntryReuse:
         self.record_dir = Path(tempfile.mkdtemp(prefix='pytest_gremlins_entries_'))
         environ[ENTRY_RECORD_DIR_ENV_VAR] = str(self.record_dir)
         self._sources: dict[Path, str] = {}
+        self._relative: dict[Path, str] = {}
         self._identities: dict[str, MutationIdentity] | None = None
         cache_dir.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(cache_dir / ENTRY_RECORDS_FILE_NAME)
@@ -481,8 +482,15 @@ class EntryReuse:
         return self._identities.get(gremlin.gremlin_id)
 
     def relative(self, path: Path) -> str:
-        """Return ``path`` relative to rootdir, with symlinks resolved, as a POSIX path."""
-        return Path(os.path.relpath(os.path.realpath(path), self._rootdir)).as_posix()
+        """Return ``path`` relative to rootdir, with symlinks resolved once per session, as a POSIX path.
+
+        Every gremlin's record names the same covered files, so a path is resolved on first use and kept, like its
+        text in :meth:`covered_sources`.
+        """
+        known = self._relative.get(path)
+        if known is None:
+            known = self._relative[path] = Path(os.path.relpath(os.path.realpath(path), self._rootdir)).as_posix()
+        return known
 
     def covered_sources(self, covered: Iterable[Path]) -> dict[str, str]:
         """Return the current text of every covered file by relative path; an unreadable file reads as a marker."""

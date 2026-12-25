@@ -9,6 +9,7 @@ import pytest
 
 from pytest_gremlins.cache.entry_reuse import (
     EntryRecord,
+    EntryReuse,
     mutation_identities,
     record_from_recording,
     reused_row,
@@ -20,6 +21,8 @@ from pytest_gremlins.parallel.entry_recording import (
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from pytest_gremlins.cache.types import CachedGremlinResult
 
 _LIB = """\
@@ -226,3 +229,23 @@ class DescribeAContentOnlyFile:
 
         assert record is not None
         assert reused_row(record, _TESTS, sources, content_only=frozenset({'other.py'})) == record.row
+
+
+@pytest.mark.medium
+class DescribeASessionsPathResolution:
+    def it_resolves_a_covered_path_once_per_session(self, tmp_path: Path) -> None:
+        project = tmp_path / 'project'
+        project.mkdir()
+        (project / 'one.py').write_text('A = 1\n')
+        (project / 'two.py').write_text('A = 2\n')
+        link = project / 'lib.py'
+        link.symlink_to(project / 'one.py')
+        entry_reuse = EntryReuse(tmp_path / 'cache', project, {})
+        try:
+            first = entry_reuse.covered_sources([link])
+            link.unlink()
+            link.symlink_to(project / 'two.py')
+
+            assert entry_reuse.content_only([link], lambda _path: True) == frozenset(first)
+        finally:
+            entry_reuse.close()
