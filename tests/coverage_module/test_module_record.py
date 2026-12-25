@@ -73,6 +73,33 @@ class DescribeAModuleWhoseAttributeLookupRaises:
 
 
 @pytest.mark.medium
+class DescribeAStandardLibraryReachedThroughASymlink:
+    """Homebrew's sysconfig names the stdlib through a symlink while its modules load from the resolved path."""
+
+    def it_leaves_out_a_module_loaded_from_the_resolved_path(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        real = tmp_path / 'Cellar' / 'lib' / 'python3'
+        (real / 'json').mkdir(parents=True)
+        link = tmp_path / 'opt'
+        link.symlink_to(tmp_path / 'Cellar')
+        monkeypatch.setattr(module_record.sysconfig, 'get_paths', lambda: {'stdlib': str(link / 'lib' / 'python3')})
+
+        assert module_record.project_file_of(_module(str(real / 'json' / '__init__.py'))) is None
+
+    def it_leaves_out_a_module_loaded_through_the_symlink(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        real = tmp_path / 'Cellar' / 'lib' / 'python3'
+        (real / 'json').mkdir(parents=True)
+        link = tmp_path / 'opt'
+        link.symlink_to(tmp_path / 'Cellar')
+        monkeypatch.setattr(module_record.sysconfig, 'get_paths', lambda: {'stdlib': str(real)})
+
+        assert module_record.project_file_of(_module(str(link / 'lib' / 'python3' / 'json' / '__init__.py'))) is None
+
+
+@pytest.mark.medium
 class DescribeWritingARecordPastAModuleWhoseAttributeLookupRaises:
     def it_records_the_other_modules(self, tmp_path: Path) -> None:
         source = tmp_path / 'limits.py'
