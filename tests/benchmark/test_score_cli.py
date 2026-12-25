@@ -680,6 +680,87 @@ class DescribeBackfillEnvironmentCommand:
         assert 'already records an environment' in capsys.readouterr().err
 
 
+def _corpus_with_a_held_out_project(tmp_path: Path) -> Path:
+    path = tmp_path / 'corpus.toml'
+    project = (
+        'url = "u"\ntag = "v1"\ncommit = "c"\ngremlin_targets = "t"\ntimeout_seconds = 1\n{extra}'
+        '[projects.{name}.edit]\nfile = "a.py"\nold = "x"\nnew = "y"\ndescription = "fixture edit"\n'
+    )
+    path.write_text(
+        'schema = 1\n'
+        + '[projects.proj]\n'
+        + project.format(name='proj', extra='')
+        + '[projects.held]\n'
+        + project.format(name='held', extra='holdout = true\n'),
+        encoding='utf-8',
+    )
+    return path
+
+
+@posix_only
+@pytest.mark.medium
+class DescribeHeldOutProjects:
+    def _prepared(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *extra: str) -> tuple[int, list[str]]:
+        prepared: list[str] = []
+        monkeypatch.setattr(score, 'resolve_ref', lambda _ref: 'f' * 40)
+        monkeypatch.setattr(score, 'ensure_environment', lambda name, *_a: prepared.append(name))
+        code = score.main(
+            ['prepare', '--ref', 'HEAD', '--corpus', str(_corpus_with_a_held_out_project(tmp_path)), *extra]
+        )
+        return code, prepared
+
+    def it_leaves_a_held_out_project_out_of_prepare_by_default(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert self._prepared(tmp_path, monkeypatch) == (0, ['proj'])
+
+    def it_includes_a_held_out_project_when_asked(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        assert self._prepared(tmp_path, monkeypatch, '--include-holdout') == (0, ['proj', 'held'])
+
+    def it_refuses_a_held_out_project_named_without_the_flag(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        code, prepared = self._prepared(tmp_path, monkeypatch, '--project', 'held')
+
+        assert (code, prepared) == (score.EXIT_CANNOT_RUN, [])
+        assert 'held is a held-out project; pass --include-holdout' in capsys.readouterr().err
+
+    def it_leaves_a_held_out_project_out_of_run_by_default(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        out = tmp_path / 'r.json'
+
+        code = score.main(
+            [
+                *('run', '--ref', 'HEAD', '--repeats', '1', '--out', str(out)),
+                *('--corpus', str(_corpus_with_a_held_out_project(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path))),
+            ]
+        )
+
+        assert code == 0
+        assert list(score.load_score_file(out).projects) == ['proj']
+
+    def it_leaves_a_held_out_project_out_of_regenerate_by_default(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, VERDICTS)
+        reference_dir = tmp_path / 'fresh'
+
+        score.main(
+            [
+                'regenerate',
+                '--corpus',
+                str(_corpus_with_a_held_out_project(tmp_path)),
+                '--reference-dir',
+                str(reference_dir),
+            ]
+        )
+
+        assert [path.name for path in reference_dir.iterdir()] == ['proj.json']
+
+
 @pytest.mark.medium
 class DescribeCannotRunExitCodes:
     @posix_only

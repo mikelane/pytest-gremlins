@@ -469,11 +469,18 @@ def score_project(
     return {scenario: tuple(runs[scenario]) for scenario in SCENARIOS}
 
 
-def _selected(corpus: dict[str, Project], only: Sequence[str] | None) -> dict[str, Project]:
+def _selected(corpus: dict[str, Project], only: Sequence[str] | None, *, include_holdout: bool) -> dict[str, Project]:
+    """The projects a command works on: those named by ``--project``, never a held-out one without its flag."""
     unknown = set(only or ()) - corpus.keys()
     if unknown:
         raise ScorerError(f'unknown project: {", ".join(sorted(unknown))}')
-    return {name: project for name, project in corpus.items() if only is None or name in only}
+    chosen = {name: project for name, project in corpus.items() if only is None or name in only}
+    if include_holdout:
+        return chosen
+    named_held_out = sorted(name for name, project in chosen.items() if project.holdout and only is not None)
+    if named_held_out:
+        raise ScorerError(f'{", ".join(named_held_out)} is a held-out project; pass --include-holdout to use it')
+    return {name: project for name, project in chosen.items() if not project.holdout}
 
 
 def reference_environments(
@@ -532,7 +539,7 @@ def _run_command(args: argparse.Namespace) -> int:
     if args.repeats < 1:
         raise ScorerError('--repeats must be at least 1')
     manifest = load_corpus(args.corpus)
-    corpus = _selected(manifest, args.project)
+    corpus = _selected(manifest, args.project, include_holdout=args.include_holdout)
     sha = resolve_ref(args.ref)
     references = load_references(list(corpus), args.reference_dir, manifest)
     gremlins_args = tuple(args.gremlins_arg or DEFAULT_GREMLINS_ARGS)
@@ -610,7 +617,9 @@ def _compare_command(args: argparse.Namespace) -> int:
 
 def _prepare_command(args: argparse.Namespace) -> int:
     sha = resolve_ref(args.ref)
-    for name, project in _selected(load_corpus(args.corpus), args.project).items():
+    for name, project in _selected(
+        load_corpus(args.corpus), args.project, include_holdout=args.include_holdout
+    ).items():
         with exclusive_use(name, project, sha, args.python):
             ensure_environment(name, project, sha, args.python)
         print(f'{name}: ready for {sha[:12]}')
@@ -719,7 +728,9 @@ def _regenerate_project(name: str, project: Project, sha: str, generated_from: s
 def _regenerate_command(args: argparse.Namespace) -> int:
     sha = resolve_ref(args.ref)
     generated_from = describe_commit(sha)
-    for name, project in _selected(load_corpus(args.corpus), args.project).items():
+    for name, project in _selected(
+        load_corpus(args.corpus), args.project, include_holdout=args.include_holdout
+    ).items():
         with exclusive_use(name, project, sha, args.python):
             code = _regenerate_project(name, project, sha, generated_from, args)
         if code != 0:
@@ -778,7 +789,9 @@ def _backfill_project(name: str, project: Project, sha: str, args: argparse.Name
 
 def _backfill_command(args: argparse.Namespace) -> int:
     sha = resolve_ref(args.ref)
-    for name, project in _selected(load_corpus(args.corpus), args.project).items():
+    for name, project in _selected(
+        load_corpus(args.corpus), args.project, include_holdout=args.include_holdout
+    ).items():
         _backfill_project(name, project, sha, args)
     return 0
 
@@ -792,6 +805,9 @@ def _parser() -> argparse.ArgumentParser:
             '--ref', default=default_ref, required=default_ref is None, help='git ref of pytest-gremlins'
         )
         command.add_argument('--project', action='append', help='only this project (repeatable)')
+        command.add_argument(
+            '--include-holdout', action='store_true', help='also work on held-out projects (left out by default)'
+        )
         command.add_argument('--python', default=DEFAULT_PYTHON, help='interpreter for the venvs (default %(default)s)')
         command.add_argument('--corpus', type=Path, default=CORPUS, help='the manifest of pinned projects')
         command.add_argument('--reference-dir', type=Path, default=REFERENCE_DIR, help='the reference verdict files')

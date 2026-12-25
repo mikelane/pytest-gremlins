@@ -81,6 +81,9 @@ Projects, pins and each project's scripted edit live in `benchmarks/corpus.toml`
 change. Reference verdicts are in `benchmarks/reference/<project>.json`. Results go to `benchmarks/results/`
 (ignored by git).
 
+- **Held-out projects**: a project with `holdout = true` in the manifest is for checking that a speed-up is not tuned
+  to the corpus. `prepare`, `run`, `regenerate` and `backfill-environment` leave it out unless given
+  `--include-holdout`, and naming it with `--project` without the flag exits 2. No project is held out yet.
 - **cold**: a fresh copy of the pinned tree, no `.gremlins_cache`, a full run.
 - **edit loop**: the cache the cold run left, then the manifest's one-line edit, then a re-run. It fails only when the
   re-run re-tested 0 gremlins, because then it timed nothing. Re-testing every gremlin is legitimate when every test
