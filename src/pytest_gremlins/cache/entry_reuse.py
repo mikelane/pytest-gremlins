@@ -380,9 +380,9 @@ def record_from_recording(
 
     Returns:
         The record, or ``None`` for a verdict other than zapped or survived, a run that did something the recording
-        cannot see, or entered code that cannot be traced to a function of its file.
+        cannot see or read a project source file, or entered code that cannot be traced to a function of its file.
     """
-    if row.get('status') not in _REUSABLE_STATUSES or recording.unseen:
+    if row.get('status') not in _REUSABLE_STATUSES or recording.unseen or recording.read:
         return None
     shapes = _shapes(covered_sources, content_only)
     entered = {path: names for path, names in recording.entered.items() if shapes.get(path) is not None}

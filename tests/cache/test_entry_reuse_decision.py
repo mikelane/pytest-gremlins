@@ -237,6 +237,9 @@ class DescribeRecordFromRecording:
     def it_keeps_no_record_of_a_run_that_did_something_the_recording_cannot_see(self) -> None:
         assert _record(EntryRecording(_ENTERED.entered, frozenset({CHILD_PROCESS}))) is None
 
+    def it_keeps_no_record_of_a_run_that_read_a_project_source_file(self) -> None:
+        assert _record(EntryRecording(_ENTERED.entered, frozenset(), frozenset({'other.py'}))) is None
+
     def it_keeps_no_record_when_the_run_entered_code_the_file_does_not_define(self) -> None:
         assert _record(EntryRecording({'lib.py': frozenset({'exec_made'})}, frozenset())) is None
 
