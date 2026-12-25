@@ -159,3 +159,34 @@ Verdicts: PASS in all 30 comparisons with 490dc64f.
 
 Reflection: a small cut per child pays back most of what recording costs. attrs still reuses nothing in the edit loop.
 Next: run fewer tests for the attrs gremlins whose lines run at import, if a sound rule exists.
+
+## Experiment 7 (4b1b4902, then 9f96a9dc): try the last killing test first after an edit. NOT KEPT as built
+
+After an edit, a gremlin that a named test zapped last time first runs that test alone, once the same test has passed
+alone on unmutated code. If it does not fail, the gremlin runs as before. Code is on `spike-entry-reuse`; base 943c4f01.
+9f96a9dc differs from 4b1b4902 in one thing: the unmutated checks run on the worker pool.
+
+Rule set before the build: keep if the attrs edit loop drops by at least 15 s, kill below 7 s, decide from the noise in
+between; and neither the other projects nor the second and third edits may get slower beyond noise.
+
+Three cumulative cachetools edits on one warm cache, medians of 5 rounds, 943c4f01 then 4b1b4902:
+
+| Edit | Seconds | Re-run |
+| --- | --- | --- |
+| 1 | 7.06, 7.32 | 57, 59 |
+| 2 | 8.33, 8.80 | 92, 92 |
+| 3 | 7.22, 8.63 | 69, 90 |
+
+On edit 3 the fastest candidate round (8.31 s) was slower than the slowest base round (7.35 s). A gremlin zapped this way
+leaves no entry record, so the next edit cannot reuse its verdict. humanize pointed the same way (edit 3: 13.35 and
+14.04 s) but was stopped after 1 and 2 rounds.
+
+attrs, medians of 3 rounds, 943c4f01 then 9f96a9dc: edit loop 139.66 and 127.17 s (12.5 s, 9% faster; the ranges do not
+overlap), cold 140.86 and 142.83 s (ranges overlap). The 5-round scoring of all projects was not run.
+
+Verdicts: PASS in the 3 attrs comparisons, and no status change in the replays. One known gap: a test that fails alone but
+that an earlier test would have hidden is scored zapped here and survived in today's order (synthetic test only).
+
+Reflection: the attrs gain is real but small, and the reuse loss costs more where reuse works. A narrower version (only
+for gremlins that can never leave a record) would keep about 187 of 209 attrs candidates and 0 on cachetools. Before
+building it: find out why 488 of 681 attrs gremlins leave no record, and settle the known gap with Mike.

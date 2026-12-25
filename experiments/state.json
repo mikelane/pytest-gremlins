@@ -47,10 +47,10 @@
     "commit": "f0edbae6",
     "improvement_pct": 69.9
   },
-  "iteration": 6,
+  "iteration": 7,
   "budget": 20,
   "phase": "bold",
-  "plateau_counter": 0,
+  "plateau_counter": 1,
   "experiments": [
     {
       "id": 1,
@@ -248,6 +248,42 @@
         "src/pytest_gremlins/cache/versions.py"
       ],
       "notes": "Lists are 490dc64f, e987ee5e, f0edbae6. attrs rounds 4 and 5 were disturbed by other load on the machine, so attrs is only good to a few percent."
+    },
+    {
+      "id": 7,
+      "hypothesis": "After an edit, trying each gremlin's last killing test alone first saves the tests ahead of it",
+      "category": "algorithm",
+      "is_fork_point": false,
+      "result": "failure",
+      "metric_before": 7.22,
+      "metric_after": 8.63,
+      "constraint_values": {
+        "parity": "PASS in 3 attrs comparisons with 943c4f01; no status change in the replays or the 5 cachetools chains",
+        "attrs_edit_loop_s": [
+          139.66,
+          127.17
+        ],
+        "attrs_cold_s": [
+          140.86,
+          142.83
+        ],
+        "cachetools_three_edits_s": [
+          [
+            7.06,
+            8.33,
+            7.22
+          ],
+          [
+            7.32,
+            8.8,
+            8.63
+          ]
+        ]
+      },
+      "improvement_pct": -19.5,
+      "commit": null,
+      "files_changed": [],
+      "notes": "Lists are 943c4f01, candidate. metric_before/after are cachetools edit 3 of 3 (4b1b4902), not the usual single-edit score. attrs is 9f96a9dc, 3 rounds. Code stays on spike-entry-reuse 72931e20..9f96a9dc, not merged here."
     }
   ],
   "fork_points": [
