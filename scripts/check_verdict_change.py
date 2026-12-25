@@ -13,7 +13,8 @@ marker to raise. It also exits 1 when neither run produced a gremlin or a marker
 A marker lowered relative to the base passes only when it is still at least the value at the newest release tag
 reachable from ``--released-ref`` and no verdict changed (an unreleased marker may go back to the released value).
 Without a release tag, any lowering fails.
-``run`` exits 2 when pytest-gremlins wrote no report or the report has no results.
+``run`` exits 2 when pytest-gremlins wrote no report, the report has no results, or an entry has no usable
+gremlin id.
 """
 
 from __future__ import annotations
@@ -185,6 +186,15 @@ def guarded_changes(changed: Iterable[str], deleted: Iterable[str], guarded: Col
     return sorted(guarded_paths | deleted_modules)
 
 
+def _id_number(entry: Mapping[str, Any]) -> int:  # any: a report entry is parsed JSON
+    """Return the number after the last ``_g`` of the entry's gremlin id, so ``g1000`` sorts after ``g999``."""
+    gremlin_id = entry['gremlin_id']
+    match = re.search(r'_g(\d+)$', gremlin_id)
+    if match is None:
+        raise ValueError(f'gremlin_id {gremlin_id!r} does not end in _g<number>')
+    return int(match.group(1))
+
+
 def verdicts_from_report(
     report: Mapping[str, Any],  # any: a pytest-gremlins report is parsed JSON with no fixed shape
     sample_root: Path,
@@ -193,11 +203,16 @@ def verdicts_from_report(
 
     A gremlin is named by its path inside the sample, line, operator and description rather than its id: the id
     numbers gremlins within a file, so one added gremlin would renumber every later one. Gremlins that share all
-    four get ``#2``, ``#3``... in report order.
+    four get ``#2``, ``#3``... in the order of their gremlin ids, not report order: the plugin lists cached results
+    before fresh ones, so report order changes between equal runs.
+
+    Raises:
+        KeyError: An entry has no ``gremlin_id``.
+        ValueError: An entry's ``gremlin_id`` does not end in ``_g<number>``.
     """
     verdicts: dict[str, str] = {}
     seen: Counter[str] = Counter()
-    for entry in report['results']:
+    for entry in sorted(report['results'], key=_id_number):
         relative_path = Path(entry['file_path']).resolve().relative_to(sample_root.resolve()).as_posix()
         name = f'{relative_path}:{entry["line_number"]} {entry["operator"]}: {entry["description"]}'
         seen[name] += 1
@@ -313,7 +328,11 @@ def _run_sample(sample: Path, workdir: Path) -> dict[str, str] | None:
     if not report_file.is_file():
         print(completed.stdout, completed.stderr, sep='\n')
         return None
-    return verdicts_from_report(json.loads(report_file.read_text(encoding='utf-8')), workdir)
+    try:
+        return verdicts_from_report(json.loads(report_file.read_text(encoding='utf-8')), workdir)
+    except (KeyError, ValueError, TypeError) as error:
+        print(f'no usable report: {error!r}', file=sys.stderr)
+        return None
 
 
 def _guarded_changes_command(args: argparse.Namespace) -> int:

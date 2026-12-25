@@ -361,6 +361,71 @@ class DescribeVerdictsFromReport:
         }
 
 
+def _twin(number: int, status: str) -> dict[str, object]:
+    return {**_entry(10, status, 'boundary shift'), 'gremlin_id': f'sample_ab12_g{number:03d}'}
+
+
+SAMPLE_ROOT = Path('/runner/work/sample')
+
+
+@pytest.mark.small
+class DescribeTwinNaming:
+    def it_numbers_twins_by_gremlin_id(self) -> None:
+        in_id_order = {'results': [_twin(1, 'survived'), _twin(2, 'zapped'), _twin(3, 'zapped')]}
+        shuffled = {'results': [_twin(2, 'zapped'), _twin(3, 'zapped'), _twin(1, 'survived')]}
+
+        assert checker.verdicts_from_report(shuffled, SAMPLE_ROOT) == checker.verdicts_from_report(
+            in_id_order, SAMPLE_ROOT
+        )
+
+    def it_gives_the_lowest_id_the_bare_name_and_the_next_ids_a_suffix(self) -> None:
+        report = {'results': [_twin(2, 'zapped'), _twin(3, 'zapped'), _twin(1, 'survived')]}
+
+        assert checker.verdicts_from_report(report, SAMPLE_ROOT) == {
+            'sample.py:10 comparison: boundary shift': 'survived',
+            'sample.py:10 comparison: boundary shift #2': 'zapped',
+            'sample.py:10 comparison: boundary shift #3': 'zapped',
+        }
+
+    def it_orders_ids_past_999_as_numbers(self) -> None:
+        report = {'results': [_twin(1000, 'zapped'), _twin(999, 'survived')]}
+
+        assert checker.verdicts_from_report(report, SAMPLE_ROOT) == {
+            'sample.py:10 comparison: boundary shift': 'survived',
+            'sample.py:10 comparison: boundary shift #2': 'zapped',
+        }
+
+    def it_reports_both_twins_when_their_verdicts_swap(self) -> None:
+        base = checker.verdicts_from_report({'results': [_twin(1, 'survived'), _twin(2, 'zapped')]}, SAMPLE_ROOT)
+        head = checker.verdicts_from_report({'results': [_twin(1, 'zapped'), _twin(2, 'survived')]}, SAMPLE_ROOT)
+
+        diff = checker.compare_verdicts(base, head)
+
+        assert diff.changed == (
+            'sample.py:10 comparison: boundary shift: survived -> zapped',
+            'sample.py:10 comparison: boundary shift #2: zapped -> survived',
+        )
+
+    @pytest.mark.parametrize('gremlin_id', ['no_number_here', 'sample_g', 'sample_gabc', ''])
+    def it_raises_for_an_id_without_a_number_after_the_last_g(self, gremlin_id: str) -> None:
+        report = {'results': [{**_entry(10, 'zapped'), 'gremlin_id': gremlin_id}]}
+
+        with pytest.raises(ValueError, match='gremlin_id'):
+            checker.verdicts_from_report(report, SAMPLE_ROOT)
+
+    def it_raises_for_an_entry_without_an_id(self) -> None:
+        entry = {key: value for key, value in _entry(10, 'zapped').items() if key != 'gremlin_id'}
+
+        with pytest.raises(KeyError):
+            checker.verdicts_from_report({'results': [entry]}, SAMPLE_ROOT)
+
+    def it_raises_for_a_lone_entry_with_a_bad_id(self) -> None:
+        report = {'results': [{**_entry(10, 'zapped'), 'gremlin_id': 'bad'}, _entry(11, 'zapped')]}
+
+        with pytest.raises(ValueError, match='gremlin_id'):
+            checker.verdicts_from_report(report, SAMPLE_ROOT)
+
+
 @pytest.mark.medium
 class DescribeSymlinkedSampleRoot:
     def it_keys_verdicts_when_the_sample_root_is_reached_through_a_symlink(self, tmp_path: Path) -> None:
@@ -544,6 +609,31 @@ class DescribeRunCommand:
         )
 
         assert (exit_code, out.exists()) == (checker.EXIT_NO_REPORT, False)
+
+    def it_exits_two_when_a_report_entry_has_no_usable_gremlin_id(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        def write_report(*_args: object, cwd: Path, **_kwargs: object) -> object:
+            report = cwd / checker.REPORT_PATH
+            report.parent.mkdir(parents=True)
+            entry = {**_entry(10, 'zapped'), 'file_path': str(cwd / 'sample.py'), 'gremlin_id': 'bad'}
+            report.write_text(json.dumps({'results': [entry]}), encoding='utf-8')
+            return subprocess.CompletedProcess(args=[], returncode=0, stdout='', stderr='')
+
+        monkeypatch.setattr(checker.subprocess, 'run', write_report)
+        sample = tmp_path / 'sample'
+        sample.mkdir()
+        out = tmp_path / 'run.json'
+
+        exit_code = checker.main(
+            ['run', '--out', str(out), '--sample', str(sample), '--workdir', str(tmp_path / 'work')]
+        )
+
+        assert (exit_code, out.exists(), 'no usable report' in capsys.readouterr().err) == (
+            checker.EXIT_NO_REPORT,
+            False,
+            True,
+        )
 
 
 @pytest.fixture(scope='module')

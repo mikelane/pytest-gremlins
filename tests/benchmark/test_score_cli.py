@@ -1298,7 +1298,10 @@ def _write_report(work: Path) -> None:
     gremlin = {'file_path': f'{work.as_posix()}/a.py', 'operator': 'comparison', 'description': '<', 'status': 'zapped'}
     report = work / score.REPORT_PATH
     report.parent.mkdir(parents=True, exist_ok=True)
-    results = [{**gremlin, 'line_number': 1}, {**gremlin, 'line_number': 2}]
+    results = [
+        {**gremlin, 'line_number': 1, 'gremlin_id': 'a_g001'},
+        {**gremlin, 'line_number': 2, 'gremlin_id': 'a_g002'},
+    ]
     report.write_text(json.dumps({'results': results}), encoding='utf-8')
 
 
