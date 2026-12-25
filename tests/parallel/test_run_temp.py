@@ -27,6 +27,7 @@ from pytest_gremlins.parallel.run_scoring import run_and_score
 from pytest_gremlins.parallel.run_temp import (
     RUN_TEMP_ROOT_ENV_VAR,
     MissingRunRootError,
+    RunRootUnavailableError,
     private_basetemp,
     required_run_root,
     session_run_root,
@@ -151,6 +152,62 @@ class DescribeSessionRunRoot:
 
         with session_run_root(tmp_path) as run_root:
             assert len(run_root.name) <= len('pgXXXXXXXX')
+
+    def it_makes_the_run_root_when_the_temproot_folder_does_not_exist_yet(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A suite with no tmp_path test runs fine with a missing PYTEST_DEBUG_TEMPROOT; the run root must not crash it.
+        monkeypatch.setenv('PYTEST_DEBUG_TEMPROOT', str(tmp_path / 'not' / 'made'))
+
+        with session_run_root(None) as run_root:
+            assert run_root.is_dir()
+
+    def it_makes_an_absolute_run_root_for_a_relative_temproot(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Gremlin runs start in the rootdir, so a relative root would name another folder (mkdtemp keeps it relative
+        # before Python 3.12).
+        (tmp_path / 'tmproot').mkdir()
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv('PYTEST_DEBUG_TEMPROOT', 'tmproot')
+
+        with session_run_root(None) as run_root:
+            assert run_root.is_absolute()
+
+    def it_names_the_temproot_setting_and_path_when_the_temproot_is_a_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        temproot = tmp_path / 'a-file'
+        temproot.write_text('')
+        monkeypatch.setenv('PYTEST_DEBUG_TEMPROOT', str(temproot))
+
+        with pytest.raises(RunRootUnavailableError) as raised, session_run_root(None):
+            pass  # pragma: no cover
+
+        assert ('PYTEST_DEBUG_TEMPROOT' in str(raised.value), str(temproot) in str(raised.value)) == (True, True)
+
+    def it_names_the_basetemp_setting_and_path_when_a_parent_of_the_basetemp_is_a_file(self, tmp_path: Path) -> None:
+        (tmp_path / 'a-file').write_text('')
+        basetemp = tmp_path / 'a-file' / '.tmp'
+
+        with pytest.raises(RunRootUnavailableError) as raised, session_run_root(basetemp):
+            pass  # pragma: no cover
+
+        assert ('--basetemp' in str(raised.value), str(basetemp) in str(raised.value)) == (True, True)
+
+    @pytest.mark.skipif(sys.platform == 'win32' or os.geteuid() == 0, reason='needs POSIX permissions and no root')
+    def it_refuses_a_read_only_temproot_with_a_named_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        temproot = tmp_path / 'read-only'
+        temproot.mkdir(mode=0o500)
+        monkeypatch.setenv('PYTEST_DEBUG_TEMPROOT', str(temproot))
+
+        try:
+            with pytest.raises(RunRootUnavailableError, match='PYTEST_DEBUG_TEMPROOT'), session_run_root(None):
+                pass  # pragma: no cover
+        finally:
+            temproot.chmod(0o700)
 
 
 _SLEEP = 'import time; time.sleep(30)'
@@ -278,4 +335,14 @@ class DescribeRequiredRunRoot:
     def it_hands_the_session_run_root_to_the_control_run_environment(self) -> None:
         _command, env = _unmutated_command_and_env(GremlinSession(enabled=True, run_root=Path('/runs/pg1')), Path('/p'))
 
-        assert env.get(RUN_TEMP_ROOT_ENV_VAR) == '/runs/pg1'
+        assert env.get(RUN_TEMP_ROOT_ENV_VAR) == str(Path('/runs/pg1'))
+
+    def it_gives_the_control_run_the_session_root_rather_than_an_outer_one(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv(RUN_TEMP_ROOT_ENV_VAR, str(Path('/outer/pg0')))
+        session = GremlinSession(enabled=True, run_root=Path('/runs/pg1'))
+
+        _command, env = _unmutated_command_and_env(session, Path('/p'))
+
+        assert env.get(RUN_TEMP_ROOT_ENV_VAR) == str(Path('/runs/pg1'))

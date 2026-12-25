@@ -145,6 +145,7 @@ from pytest_gremlins.parallel.pool import (
     WorkerPool,
 )
 from pytest_gremlins.parallel.run_temp import (
+    RunRootUnavailableError,
     required_run_root,
     run_root_env,
     session_run_root,
@@ -3817,7 +3818,7 @@ def _collect_coverage_then_run_gremlins(
 
     _warn_about_slow_baseline_tests(gremlin_session)
     # Overlapping runs that share a temporary folder delete each other's files (#1317).
-    with session_run_root(gremlin_session.basetemp) as run_root:
+    with _session_run_root_or_exit(gremlin_session.basetemp) as run_root:
         gremlin_session.run_root = run_root
         try:
             _verify_suite_loads_unmutated(session, gremlin_session)
@@ -3825,6 +3826,17 @@ def _collect_coverage_then_run_gremlins(
         finally:
             gremlin_session.run_root = None
     return True
+
+
+@contextlib.contextmanager
+def _session_run_root_or_exit(session_basetemp: Path | None) -> collections.abc.Generator[Path]:
+    """Open the session's run root, or end the run with a usage error that names the folder and its setting."""
+    with contextlib.ExitStack() as stack:
+        try:
+            run_root = stack.enter_context(session_run_root(session_basetemp))
+        except RunRootUnavailableError as unavailable:
+            pytest.exit(str(unavailable), returncode=_USAGE_ERROR_EXIT_CODE)
+        yield run_root
 
 
 def _reload_pytest_cov_data(config: pytest.Config) -> None:

@@ -705,6 +705,10 @@ choice of folder is still respected as the parent:
   it. A relative path is relative to the folder pytest was started from.
 - Otherwise they are made in `PYTEST_DEBUG_TEMPROOT` when it is set, and in the system temporary folder when not.
 
+Missing folders in that path are created, and a relative `PYTEST_DEBUG_TEMPROOT` is relative to the folder pytest
+was started from. If the folder cannot be made there (it is read-only, or the path names a file), the run stops
+before any gremlin runs with exit code 4 and a message naming the setting and the path.
+
 The run folders have short names, so a test's `tmp_path` is no longer than in the normal run unless you set
 `--basetemp`, and an `AF_UNIX` socket bound there stays within the path limit. pytest-gremlins removes them when
 the run ends, including after timed-out gremlins; a session stopped with Ctrl-C may leave them behind.

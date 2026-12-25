@@ -44,6 +44,10 @@ class MissingRunRootError(RuntimeError):
     """A gremlin session launched a run before it made its run root."""
 
 
+class RunRootUnavailableError(OSError):
+    """The session's run root cannot be made where the user's settings put it."""
+
+
 def required_run_root(run_root: Path | None) -> Path:
     """Return the session's run root, refusing to launch a gremlin run without one.
 
@@ -127,15 +131,37 @@ def session_run_root(session_basetemp: Path | None) -> Generator[Path]:
 
     Yields:
         The run root.
+
+    Raises:
+        RunRootUnavailableError: When the root cannot be made (a read-only folder, a path that is a file), naming
+            the setting that chose the folder and its path, so the run ends with a message rather than a traceback.
     """
-    if session_basetemp is not None:
-        session_basetemp.mkdir(parents=True, exist_ok=True)
-    parent = session_basetemp if session_basetemp is not None else os.environ.get('PYTEST_DEBUG_TEMPROOT') or None
-    run_root = Path(tempfile.mkdtemp(prefix=_RUN_ROOT_PREFIX, dir=parent))
+    parent, setting = _run_root_parent(session_basetemp)
+    try:
+        parent.mkdir(parents=True, exist_ok=True)
+        run_root = Path(tempfile.mkdtemp(prefix=_RUN_ROOT_PREFIX, dir=parent))
+    except OSError as error:
+        reason = error.strerror or str(error)
+        message = f'pytest-gremlins cannot make its run folder in {parent} (from {setting}): {reason}'
+        raise RunRootUnavailableError(message) from error
     try:
         yield run_root
     finally:
         shutil.rmtree(run_root, ignore_errors=True)
+
+
+def _run_root_parent(session_basetemp: Path | None) -> tuple[Path, str]:
+    """The absolute folder the run root goes in, and the setting that chose it.
+
+    A relative ``PYTEST_DEBUG_TEMPROOT`` is made absolute against the current folder, the one pytest was started
+    from: gremlin runs start in the rootdir, where a relative path names another folder.
+    """
+    if session_basetemp is not None:
+        return session_basetemp, '--basetemp'
+    temproot = os.environ.get('PYTEST_DEBUG_TEMPROOT', '')
+    if temproot != '':
+        return Path(os.path.abspath(temproot)), 'PYTEST_DEBUG_TEMPROOT'  # noqa: PTH100
+    return Path(tempfile.gettempdir()), 'the system temporary folder'
 
 
 def _claim_numbered_folder(run_root: Path) -> Path:

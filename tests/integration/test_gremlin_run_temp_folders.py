@@ -112,6 +112,14 @@ multiprocessing.set_start_method('forkserver', force=True)
 multiprocessing.forkserver.ensure_running()
 """
 
+_PLAIN_TESTS = """
+import calc
+
+
+def test_bigger() -> None:
+    assert calc.bigger(3, 2) == 4
+"""
+
 _ARGS = ('--gremlins', '--gremlin-targets=calc.py', '--gremlin-operators=arithmetic', '-p', 'no:cacheprovider')
 _PARALLEL = ('--gremlin-parallel', '--gremlin-workers=4')
 _BATCH = ('--gremlin-batch', '--gremlin-batch-size=1', '--gremlin-workers=4')
@@ -259,3 +267,25 @@ class DescribeOverlappingGremlinRuns:
 
         assert verdicts(result.stdout.str())['Timeout'] > 0, result.stdout.str()
         assert list(temproot.glob('pg*')) == []
+
+
+@pytest.mark.medium
+class DescribeAnUnusableRunRootFolder:
+    def it_ends_the_run_with_a_message_naming_the_setting_and_the_path(
+        self, pytester_with_markers: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv('COVERAGE_PROCESS_START', raising=False)
+        pytester_with_markers.makepyfile(calc=_SOURCE, test_calc=_PLAIN_TESTS)
+        temproot = pytester_with_markers.path / 'a-file'
+        temproot.write_text('')
+        monkeypatch.setenv('PYTEST_DEBUG_TEMPROOT', str(temproot))
+
+        result = _run(pytester_with_markers)
+
+        output = result.stdout.str() + result.stderr.str()
+        assert result.ret == pytest.ExitCode.USAGE_ERROR, output
+        assert ('PYTEST_DEBUG_TEMPROOT' in output, str(temproot) in output, 'Traceback' in output) == (
+            True,
+            True,
+            False,
+        )
