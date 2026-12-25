@@ -163,13 +163,22 @@ class DescribeEntryRecording:
             pytest.param('io.open_code(sample.__file__).close()', id='io.open_code'),
             pytest.param('pathlib.Path(sample.__file__).read_text()', id='Path.read_text'),
             pytest.param('tokenize.open(sample.__file__).close()', id='tokenize.open'),
+            pytest.param('_io.open(sample.__file__).close()', id='_io.open'),
+            pytest.param('_io.open_code(sample.__file__).close()', id='_io.open_code'),
+            pytest.param('os.close(posix.open(sample.__file__, os.O_RDONLY))', id='posix.open'),
+            pytest.param('early_open(sample.__file__).close()', id='from io import open'),
+            pytest.param(
+                'fd = os.open(sample.__file__, os.O_RDONLY)\n    mmap.mmap(fd, 0, access=mmap.ACCESS_READ).close()',
+                id='mmap',
+            ),
         ],
     )
     def it_notes_a_read_through_any_opening_entry_point(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, read: str
     ) -> None:
         tests = (
-            f'import io\nimport os\nimport pathlib\nimport tokenize\nimport sample\n\ndef test_read():\n    {read}\n'
+            'import _io\nimport io\nimport mmap\nimport os\nimport pathlib\nimport posix\nimport tokenize\n'
+            f'from io import open as early_open\nimport sample\n\ndef test_read():\n    {read}\n'
         )
 
         recording = _record(pytester, monkeypatch, tests)
@@ -325,6 +334,13 @@ def test_a_binary_line_buffering_warning_points_at_the_caller():
         open(__file__, 'rb', buffering=1).close()
         open(__file__, 'rb', 1).close()
     assert [(w.category, w.filename) for w in caught] == [(RuntimeWarning, __file__)] * 2
+
+
+def test_a_module_scoped_error_filter_still_catches_that_warning():
+    with warnings.catch_warnings():
+        warnings.filterwarnings('error', category=RuntimeWarning, module='test_transparency')
+        with pytest.raises(RuntimeWarning):
+            open(__file__, 'rb', buffering=1)
 """
 
 
@@ -343,7 +359,7 @@ class DescribeTheRecorderSeenFromTheRun:
 
         result = pytester.runpytest_subprocess('-p', ENTRY_RECORDER_PLUGIN_MODULE, '-p', 'no:cacheprovider')
 
-        result.assert_outcomes(passed=6)
+        result.assert_outcomes(passed=7)
 
     def it_keeps_its_frames_out_of_a_failing_conftest_s_traceback(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
