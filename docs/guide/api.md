@@ -180,6 +180,11 @@ reason is not a `str`. Nothing from that
 batch or a later one is cached. Any other exception your `review` raises propagates out of `run` unchanged, once the
 pytest run has ended, as one from `plan` does.
 
+When `review` raises anything but `AbortRun`, the run writes no reports (HTML, JSON, Stryker or SonarQube) and decides
+no score or exit gates, as when `plan` raises. The console shows one line:
+`pytest-gremlins: the review callback raised <ExceptionType> on batch N; no reports written, M outcomes committed to the
+cache.` N counts batches from 1, and M is how many outcomes earlier batches committed.
+
 Raise `AbortRun`, also an `ApiError`, from `review` to stop cleanly. `run` then returns a `RunResult` with exit code
 2. Its `outcomes` and the reports cover only the cache hits, the pardoned gremlins and the batches decided before the
 abort. Results held but not yet decided are neither cached nor reported.
