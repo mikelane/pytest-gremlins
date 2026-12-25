@@ -182,6 +182,9 @@ pytest run has ended, as one from `plan` does.
 Raise `AbortRun`, also an `ApiError`, from `review` to stop cleanly. `run` then returns a `RunResult` with exit code
 2. Its `outcomes` and the reports cover only the cache hits, the pardoned gremlins and the batches decided before the
 abort. Results held but not yet decided are neither cached nor reported.
+The console says how far the review got and why it stopped, in one line:
+`pytest-gremlins: the review callback aborted the run after N of M outcomes were decided: <reason>`, where the
+reason is the message you gave `AbortRun` and is left out when it has none.
 
 !!! warning "A held run loses undecided results if it is killed"
     Without `review`, finished verdicts are cached while the run goes on, so a killed run keeps them. With `review`,

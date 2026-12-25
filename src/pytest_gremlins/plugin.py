@@ -2970,6 +2970,7 @@ def _describe_exception(exc: BaseException) -> str:
     return f'{type(exc).__name__}: {message}' if message else type(exc).__name__
 
 
+# Also used by pytest_gremlins._api_plugin.
 def _queue_terminal_notice(gremlin_session: GremlinSession, message: str) -> None:
     """Queue a line for the terminal summary, once per distinct message."""
     if message not in gremlin_session.terminal_notices:

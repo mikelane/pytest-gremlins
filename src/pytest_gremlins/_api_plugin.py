@@ -28,6 +28,7 @@ from pytest_gremlins.plugin import (
     GremlinSession,
     _cache_flusher_for,
     _cache_gremlin_result,
+    _queue_terminal_notice,
     _session_for,
 )
 from pytest_gremlins.recording import (
@@ -178,6 +179,16 @@ def checked_decisions(returned: object, expected_count: int) -> list[api.Decisio
     return decisions
 
 
+def _abort_notice(abort: api.AbortRun, decided_count: int, reviewed_count: int) -> str:
+    """Return the terminal line that says how far the review got when the callback aborted the run."""
+    notice = (
+        f'pytest-gremlins: the review callback aborted the run after {decided_count} of {reviewed_count} '
+        'outcomes were decided'
+    )
+    reason = str(abort)
+    return f'{notice}: {reason}' if reason else notice
+
+
 def _batches_of(results: Sequence[_Item], batch_size: int | None) -> list[Sequence[_Item]]:
     """Split ``results`` into review batches of at most ``batch_size``; ``None`` makes one batch with all of them."""
     if not results:
@@ -282,8 +293,9 @@ class ApiPlugin:
         try:
             for batch in _batches_of(reviewable, self._review_batch_size):
                 decided.extend(_decide_batch(review, recorder, batch, gremlin_session))
-        except api.AbortRun:
+        except api.AbortRun as abort:
             self._aborted = True
+            _queue_terminal_notice(gremlin_session, _abort_notice(abort, len(decided), len(reviewable)))
         except Exception as failure:
             self._callback_failure = failure
         gremlin_session.results = _in_run_order([*unreviewable, *decided], gremlin_session.gremlins)

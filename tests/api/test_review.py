@@ -258,6 +258,10 @@ class DescribeAReviewThatRaises:
 
         assert aborted.error == ''
         assert aborted.exit_code == 2
+        assert (
+            f'pytest-gremlins: the review callback aborted the run after 1 of {len(aborted.gremlin_ids)} outcomes '
+            'were decided: stop here'
+        ) in aborted.output
         assert len(aborted.outcomes) == 1
         assert _cache_hits(retry) == 1
 
@@ -436,6 +440,47 @@ class DescribeAFailingCacheFlush:
         cache.flush.assert_called()
         assert any('could not write finished results to the cache' in notice for notice in session.terminal_notices)
         assert [result.gremlin.gremlin_id for result in session.results] == ['g001', 'g002']
+
+
+@pytest.mark.small
+class DescribeAnAbortedReview:
+    def _session_with_two_results(self) -> GremlinSession:
+        gremlins = [_gremlin('g001'), _gremlin('g002')]
+        return GremlinSession(
+            gremlins=gremlins,
+            results=[GremlinResult(gremlin, GremlinResultStatus.ZAPPED) for gremlin in gremlins],
+            recorder=_recorder_holding(gremlins),
+        )
+
+    def it_tells_the_terminal_how_far_the_review_got_and_why_it_stopped(self) -> None:
+        decisions = iter([[api.Commit()]])
+
+        def review(_outcomes: Sequence[api.GremlinOutcome]) -> list[api.Commit]:
+            try:
+                return next(decisions)
+            except StopIteration:
+                raise api.AbortRun('stop here') from None
+
+        session = self._session_with_two_results()
+
+        with patch.object(_api_plugin, '_cache_gremlin_result'):
+            ApiPlugin(None, '', review, review_batch_size=1)._review_results(session)
+
+        assert session.terminal_notices == [
+            'pytest-gremlins: the review callback aborted the run after 1 of 2 outcomes were decided: stop here'
+        ]
+
+    def it_leaves_the_reason_out_when_the_abort_gave_none(self) -> None:
+        def review(_outcomes: Sequence[api.GremlinOutcome]) -> list[api.Commit]:
+            raise api.AbortRun
+
+        session = self._session_with_two_results()
+
+        ApiPlugin(None, '', review)._review_results(session)
+
+        assert session.terminal_notices == [
+            'pytest-gremlins: the review callback aborted the run after 0 of 2 outcomes were decided'
+        ]
 
 
 @pytest.mark.small
