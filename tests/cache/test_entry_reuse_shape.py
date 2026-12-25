@@ -132,6 +132,25 @@ class DescribeShapeOf:
         assert (_outside_changed(old, new), _changed_functions(old, new)) == (True, set())
 
     @pytest.mark.parametrize(
+        ('old', 'new'),
+        [
+            pytest.param('return a + b', 'yield a + b', id='a function becomes a generator'),
+            pytest.param('return self.size * scale', 'yield self.size * scale', id='a method becomes a generator'),
+            pytest.param('# a comment', '"""Add two numbers."""', id='a docstring is added'),
+        ],
+    )
+    def it_counts_what_a_function_shows_without_being_entered_as_outside(self, old: str, new: str) -> None:
+        assert _outside_changed(old, new)
+
+    def it_counts_a_docstring_edit_as_outside(self) -> None:
+        documented = _SOURCE.replace('# a comment', '"""Add two numbers."""')
+        before, after = shape_of(documented), shape_of(documented.replace('two numbers', 'a and b'))
+        assert before is not None
+        assert after is not None
+
+        assert before.outside != after.outside
+
+    @pytest.mark.parametrize(
         'definitions',
         [
             pytest.param(_PROPERTY, id='property getter and setter'),

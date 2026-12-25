@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import ast
 from typing import TYPE_CHECKING
 
 import pytest
 
 from pytest_gremlins.cache.entry_reuse import (
     EntryRecord,
+    mutation_identities,
     record_from_recording,
     reused_row,
 )
+from pytest_gremlins.instrumentation.gremlin import Gremlin
 from pytest_gremlins.parallel.entry_recording import (
     CHILD_PROCESS,
     EntryRecording,
@@ -158,3 +161,43 @@ class DescribeRecordFromRecording:
 
     def it_keeps_a_record_of_a_survivor(self) -> None:
         assert _record(row={'status': 'survived', 'killing_test': None, 'execution_time_ms': 1.0}) is not None
+
+
+_TWICE = """\
+def total(a, b, c):
+    return a + b + c
+"""
+
+
+def _plus(gremlin_id: str, column: int) -> Gremlin:
+    node = ast.parse('a + b', mode='eval').body
+    node.col_offset = column
+    return Gremlin(gremlin_id, '/p/lib.py', 2, node, node, 'arithmetic', '+ to -')
+
+
+@pytest.mark.small
+class DescribeMutationIdentities:
+    def it_keeps_a_gremlin_s_identity_when_an_identical_mutation_before_it_drops_out(self) -> None:
+        first, second = _plus('lib_g001', 11), _plus('lib_g002', 15)
+        both = mutation_identities([first, second], {'/p/lib.py': _TWICE}, {'/p/lib.py': 'lib.py'})
+        alone = mutation_identities([second], {'/p/lib.py': _TWICE}, {'/p/lib.py': 'lib.py'})
+
+        assert (alone['lib_g002'], alone['lib_g002'] == both['lib_g001']) == (both['lib_g002'], False)
+
+
+@pytest.mark.small
+class DescribeShapeReuse:
+    def it_parses_each_covered_file_once_however_many_gremlins_use_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        sources = {'lib.py': _LIB + '# parsed once\n', 'other.py': _OTHER + '# parsed once\n'}
+        parses: list[str] = []
+        parse = ast.parse
+        monkeypatch.setattr(
+            ast, 'parse', lambda source, *rest, **options: parses.append(source) or parse(source, *rest, **options)
+        )
+
+        for _ in range(3):
+            record = _record(sources=sources)
+            assert record is not None
+            reused_row(record, _TESTS, sources)
+
+        assert len(parses) == len(sources)

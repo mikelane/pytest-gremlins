@@ -9,7 +9,8 @@ monitoring id, nothing is recorded.
 
 The recording also notes what it cannot see, so the parent falls back to the whole-file rule for that gremlin:
 
-- a child process (``subprocess``, ``os.fork``, ``os.exec*``, ``os.posix_spawn``, ``os.system``, ``os.spawn*``);
+- a child process (``subprocess``, ``multiprocessing``, ``os.fork``, ``os.exec*``, ``os.posix_spawn``, ``os.system``,
+  ``os.spawn*``) or a subinterpreter, whose code runs where the recording cannot see it;
 - project or test code reading a project ``.py`` file as data: an ``open`` of one, or a ``linecache`` lookup of one
   (``inspect.getsource``, ``traceback`` formatting), with a project frame on the stack and no import machinery between
   them. pytest formatting its own report and the import system loading modules are not counted;
@@ -24,6 +25,7 @@ from __future__ import annotations
 
 import contextlib
 from dataclasses import dataclass
+import importlib
 import json
 import linecache
 import os
@@ -33,6 +35,7 @@ import sysconfig
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from types import (
         CodeType,
         FrameType,
@@ -65,8 +68,23 @@ _CHILD_PROCESS_EVENTS = frozenset(
         'os.fork',
         'os.forkpty',
         'os.exec',
+        '_posixsubprocess.fork_exec',
+        '_winapi.CreateProcess',
     }
 )
+
+_UNAUDITED_LAUNCHERS = (
+    ('_posixsubprocess', 'fork_exec'),
+    ('_interpreters', 'create'),
+    ('_xxsubinterpreters', 'create'),
+)
+"""C functions that start a process or interpreter without an audit event on some Python versions.
+
+``multiprocessing`` calls ``_posixsubprocess.fork_exec`` directly for its spawn and forkserver children (an audit
+event only from 3.14), and creating a subinterpreter raises no event a Python hook sees. The recorder wraps them,
+so a caller that looks them up on the module at call time is seen; one that copied the function out of the module
+before the recorder started is not.
+"""
 
 
 def record_file_for(record_dir: Path, gremlin_id: str) -> Path:
@@ -165,6 +183,19 @@ class _Recorder:
             self._entered.setdefault(filename, set()).add(code.co_qualname)
         return sys.monitoring.DISABLE if sys.version_info >= (3, 12) else None
 
+    def watch_unaudited_launchers(self) -> None:
+        for module_name, function_name in _UNAUDITED_LAUNCHERS:
+            with contextlib.suppress(ImportError, AttributeError):
+                module = importlib.import_module(module_name)
+                setattr(module, function_name, self._noting_a_child(getattr(module, function_name)))
+
+    def _noting_a_child(self, launcher: Callable[..., object]) -> Callable[..., object]:
+        def launch(*args: object, **kwargs: object) -> object:
+            self._unseen.add(CHILD_PROCESS)
+            return launcher(*args, **kwargs)
+
+        return launch
+
     def on_audit(self, event: str, args: tuple[object, ...]) -> None:
         if event in _CHILD_PROCESS_EVENTS:
             self._unseen.add(CHILD_PROCESS)
@@ -218,6 +249,7 @@ def _start() -> None:
         return
     recorder = _Recorder(record_file_for(Path(record_dir), gremlin_id), rootdir)
     recorder.note_preimported()
+    recorder.watch_unaudited_launchers()
     monitoring.use_tool_id(TOOL_ID, 'pytest-gremlins entry recording')
     monitoring.register_callback(TOOL_ID, monitoring.events.PY_START, recorder.on_start)
     monitoring.set_events(TOOL_ID, monitoring.events.PY_START)

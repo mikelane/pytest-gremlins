@@ -110,6 +110,34 @@ class DescribeEntryRecording:
 
         assert recording.unseen == {CHILD_PROCESS}
 
+    @pytest.mark.parametrize('method', ['spawn', 'forkserver'])
+    def it_notes_a_multiprocessing_child(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, method: str
+    ) -> None:
+        tests = (
+            'import multiprocessing\nimport sample\n\n'
+            'def test_child():\n'
+            f'    child = multiprocessing.get_context({method!r}).Process(target=sample.unused, args=(1,))\n'
+            '    child.start()\n'
+            '    child.join()\n'
+        )
+
+        recording = _record(pytester, monkeypatch, tests)
+
+        assert recording.unseen == {CHILD_PROCESS}
+
+    def it_notes_a_subinterpreter(self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> None:
+        tests = (
+            'try:\n    import _interpreters as interpreters\n'
+            'except ImportError:\n    import _xxsubinterpreters as interpreters\n\n'
+            'def test_interpreter():\n'
+            '    interpreters.destroy(interpreters.create())\n'
+        )
+
+        recording = _record(pytester, monkeypatch, tests)
+
+        assert recording.unseen == {CHILD_PROCESS}
+
     @pytest.mark.parametrize(
         'read',
         [

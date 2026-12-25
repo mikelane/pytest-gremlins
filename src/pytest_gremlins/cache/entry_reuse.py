@@ -19,6 +19,7 @@ import ast
 from collections import Counter
 import contextlib
 from dataclasses import dataclass
+import functools
 import hashlib
 import json
 import os
@@ -189,19 +190,49 @@ def _scopes_by_qualname(node: ast.AST, prefix: str) -> list[tuple[str, _Scope]]:
 
 
 class _BodyBlanker(ast.NodeTransformer):
-    """Replace every function body with ``pass``; the function's own positions, and so its length, stay."""
+    """Replace every function body with what the function shows without being entered.
+
+    That is its docstring, which ``__doc__`` and doctests read, and whether it is a generator, which a call that is
+    never iterated shows without starting the body. The function's own positions, and so its length, stay.
+    """
 
     @override
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
-        self.generic_visit(node)
-        node.body = [ast.Pass()]
+        node.body = _visible_without_entering(node)
         return node
 
     @override
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AsyncFunctionDef:
-        self.generic_visit(node)
-        node.body = [ast.Pass()]
+        node.body = _visible_without_entering(node)
         return node
+
+
+def _visible_without_entering(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.stmt]:
+    docstring = ast.get_docstring(function, clean=False)
+    visible: list[ast.stmt] = [] if docstring is None else [ast.Expr(ast.Constant(docstring))]
+    visible.append(ast.Expr(ast.Yield()) if _is_generator(function) else ast.Pass())
+    return visible
+
+
+def _is_generator(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Return whether ``yield`` in the function's own scope, not a nested one, makes it a generator."""
+    pending: list[ast.AST] = list(function.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.Yield, ast.YieldFrom)):
+            return True
+        if not isinstance(node, _NESTED_SCOPES):
+            pending.extend(ast.iter_child_nodes(node))
+    return False
+
+
+_NESTED_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
+
+
+_SHAPES_KEPT = 1024
+"""How many file shapes stay parsed: every gremlin of a run checks the same covered files, so each parses once."""
+
+_memoized_shape_of = functools.lru_cache(maxsize=_SHAPES_KEPT)(shape_of)
 
 
 def _without_end_positions(tree: ast.AST) -> ast.AST:
@@ -290,7 +321,7 @@ def record_from_recording(
     """
     if row.get('status') not in _REUSABLE_STATUSES or recording.unseen:
         return None
-    shapes = {path: shape_of(source) for path, source in covered_sources.items()}
+    shapes = {path: _memoized_shape_of(source) for path, source in covered_sources.items()}
     entered = {path: names for path, names in recording.entered.items() if path in shapes}
     own_file, own_scope = own
     if own_scope != MODULE_SCOPE:
@@ -320,7 +351,7 @@ def reused_row(
     """
     if tuple(selected_tests) != record.selected_tests or set(covered_sources) != set(record.covered):
         return None
-    shapes = {path: shape_of(source) for path, source in covered_sources.items()}
+    shapes = {path: _memoized_shape_of(source) for path, source in covered_sources.items()}
     for path, fingerprint in record.covered.items():
         if _outside_fingerprint(shapes[path], covered_sources[path]) != fingerprint:
             return None
@@ -342,8 +373,9 @@ class MutationIdentity:
     """A gremlin's identity across edits: its ids renumber, this does not while its own function is unchanged.
 
     Attributes:
-        key: The file, the function holding the mutation, the operator, the description and the mutation's ordinal
-            among the file's mutations that share all four.
+        key: The file, the function holding the mutation, the operator, the description, the mutation's line and
+            column, and its ordinal among the file's mutations that share all of those. The position keeps a
+            gremlin's identity when an identical mutation elsewhere drops out; reuse already needs it unchanged.
         own: The gremlin's file and the function holding it, or :data:`MODULE_SCOPE`.
     """
 
@@ -367,13 +399,14 @@ def mutation_identities(
     for gremlin in gremlins:
         if gremlin.file_path not in shapes:
             source = sources.get(gremlin.file_path)
-            shapes[gremlin.file_path] = shape_of(source) if source is not None else None
+            shapes[gremlin.file_path] = _memoized_shape_of(source) if source is not None else None
         shape = shapes[gremlin.file_path]
         file = relative.get(gremlin.file_path)
         if shape is None or file is None:
             continue
         scope = shape.scope_of_line(gremlin.line_number) or MODULE_SCOPE
-        base = json.dumps([file, scope, gremlin.operator_name, gremlin.description])
+        position = [gremlin.line_number, getattr(gremlin.original_node, 'col_offset', None)]
+        base = json.dumps([file, scope, gremlin.operator_name, gremlin.description, *position])
         identities[gremlin.gremlin_id] = MutationIdentity(f'{base}#{seen[base]}', (file, scope))
         seen[base] += 1
     return identities
