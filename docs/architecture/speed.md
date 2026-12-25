@@ -133,8 +133,9 @@ else:
     return result
 ```
 
-The real key also carries the optimize level, rerun settings, the active operators, a cache version and a runner
-fidelity marker. [Incremental Analysis](incremental-analysis.md#what-the-key-contains) lists them.
+The real key also carries the optimize level, rerun settings, the active operators, a cache version, the Python
+interpreter and platform, and a runner fidelity marker.
+[Incremental Analysis](incremental-analysis.md#what-the-key-contains) lists them.
 
 **Cache invalidation rules:**
 
@@ -145,6 +146,7 @@ fidelity marker. [Incremental Analysis](incremental-analysis.md#what-the-key-con
 | New test added | Mutations the new test covers |
 | Test deleted | Mutations that test was zapping |
 | Operator package (one providing a `pytest_gremlins.operators` entry point, or owning a registered operator's module) installed, removed or changed version, or a pytest-gremlins release that raised the cache version | Every mutation |
+| Run under another Python interpreter or platform (implementation or its version, Python version, free-threaded build, pointer width, `sys.platform`, machine architecture) | Every mutation; the other interpreter's entries are kept and hit again when it returns |
 | Nothing changed | Cached verdicts are read; no gremlin subprocess starts |
 
 An operator keeps cache hits only when it comes from an installed distribution. That means the operator class is

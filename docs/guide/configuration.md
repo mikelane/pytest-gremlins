@@ -606,6 +606,12 @@ The cache is stored in `.gremlins_cache/` in your project root. Cache keys inclu
 - Content hash of the covering test files, their `conftest.py` files and helpers, and of the project files they reach
   (see [Imported source files](../api/cache.md#imported-source-files))
 - Gremlin ID
+- The Python interpreter and platform: implementation name (`sys.implementation.name`) and version, the full Python
+  version including the patch level and release level, free-threaded build or not, pointer width (32 or 64 bit),
+  `sys.platform` and the machine architecture. Verdicts cached under one interpreter are never reused under another,
+  so a matrix of Python versions or operating systems re-tests each cell once. Entries from several interpreters live
+  side by side in one cache, so going back to the first one hits again. Two virtual environments over the same
+  interpreter share their entries. The versions of your project's own dependencies are not part of the key.
 - Effective mutant timeout, the optimize level and the pytest-rerunfailures budget (`reruns` and `reruns_delay`)
 - The other pytest-rerunfailures settings that can change a verdict: `reruns_delay_backoff_factor`, `only_rerun`,
   `rerun_except`, `--reruns-mode`, `--rerun-exclude-path` and `--max-suite-reruns`. They are keyed by their resolved
