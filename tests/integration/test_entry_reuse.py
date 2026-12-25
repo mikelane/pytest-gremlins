@@ -373,6 +373,77 @@ class DescribeEntryReuseAcrossFilesOnlyTheTestsReach:
         assert (warm, hits) == (cold, 0 if rerun is None else _all_but(cold, *rerun))
 
 
+_READING_TESTS = _UTIL_TESTS.replace('def test_second():\n', 'def test_second():\n    open(util.__file__).close()\n')
+
+
+def _edited_reading_run(pytester: pytest.Pytester, file: str, old: str, new: str) -> tuple[_Report, int, _Report]:
+    """Warm the cache with a test that reads ``util.py`` as data, edit ``file``, and return warm, hits and cold."""
+    sources = {'sample': _SAMPLE, 'util': _UTIL}
+    pytester.makepyfile(util=_UTIL)
+    _write(pytester, tests=_READING_TESTS)
+    _run(pytester)
+    assert sources[file].count(old) == 1
+    pytester.makepyfile(**{file: sources[file].replace(old, new)})
+    warm, hits = _run(pytester)
+    return warm, hits, _cold(pytester)
+
+
+@pytest.mark.medium
+class DescribeEntryReuseOfARunThatReadASourceFile:
+    def it_reuses_the_reading_gremlins_after_an_edit_to_a_file_they_did_not_read(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        warm, hits, cold = _edited_reading_run(pytester_with_markers, 'sample', 'return a + b', 'return b + a')
+
+        assert (warm, hits) == (cold, _all_but(cold, _FIRST))
+
+    def it_reruns_the_reading_gremlins_after_a_comment_only_edit_to_the_file_they_read(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        warm, hits, cold = _edited_reading_run(
+            pytester_with_markers, 'util', 'return value * 2', 'return value * 2  # doubled'
+        )
+
+        assert (warm, hits) == (cold, _all_but(cold, _SECOND))
+
+    def it_reruns_the_gremlins_whose_run_read_a_file_that_holds_gremlins(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        tests = _UTIL_TESTS.replace('def test_second():\n', 'def test_second():\n    open(sample.__file__).close()\n')
+        pytester_with_markers.makepyfile(util=_UTIL)
+        _write(pytester_with_markers, tests=tests)
+        _run(pytester_with_markers)
+        pytester_with_markers.makepyfile(util=_UTIL.replace('return value * 2', 'return 2 * value'))
+
+        warm, hits = _run(pytester_with_markers)
+
+        assert (warm, hits) == (_cold(pytester_with_markers), _all_but(warm, _SECOND))
+
+    def it_keeps_no_record_for_a_run_whose_read_file_changed_before_the_run_ended(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        """Only a gremlin's own run touches the file, and the file is put back before the next session.
+
+        The record's hash would be of the text the session first read, which matches again after the file is put
+        back, though the run itself may have read the touched text.
+        """
+        touch = (
+            '    text = open(util.__file__).read()\n'
+            "    if os.environ.get('ACTIVE_GREMLIN'):\n"
+            "        open(util.__file__, 'w').write(text + '# touched\\n')\n"
+        )
+        tests = 'import os\n' + _UTIL_TESTS.replace('def test_second():\n', 'def test_second():\n' + touch)
+        pytester_with_markers.makepyfile(util=_UTIL)
+        _write(pytester_with_markers, tests=tests)
+        _run(pytester_with_markers)
+        pytester_with_markers.makepyfile(util=_UTIL)
+        _write(pytester_with_markers, _SAMPLE.replace('return a + b', 'return b + a'), tests)
+
+        warm, hits = _run(pytester_with_markers)
+
+        assert hits == _all_but(warm, _FIRST, _SECOND)
+
+
 @pytest.mark.medium
 class DescribeEntryReuseNearARawFileRead:
     @pytest.mark.parametrize(

@@ -6440,11 +6440,12 @@ def _reuse_entry_record(
     entry_key = _entry_key(gremlin, selected_tests, gremlin_session)
     if entry_reuse is None or cache is None or entry_key is None:
         return None
+    covered_files = _entry_covered(gremlin, selected_tests, gremlin_session) or frozenset()
+    # Read before the gremlin runs, so a file its run reads can later be checked against what it could have read.
+    covered = entry_reuse.covered_sources(covered_files)
     record = entry_reuse.get(entry_key)
     if record is None:
         return None
-    covered_files = _entry_covered(gremlin, selected_tests, gremlin_session) or frozenset()
-    covered = entry_reuse.covered_sources(covered_files)
     content_only = entry_reuse.content_only(covered_files, gremlin_session.entry_test_side)
     row = reused_row(record, selected_tests, covered, content_only=content_only)
     if row is None:
@@ -6475,6 +6476,8 @@ def _remember_entry_record(
     if recording is None or identity is None:
         return
     covered_files = _entry_covered(gremlin, selected_tests, gremlin_session) or frozenset()
+    if not entry_reuse.reads_unchanged(covered_files, recording.read):
+        return
     covered = entry_reuse.covered_sources(covered_files)
     content_only = entry_reuse.content_only(covered_files, gremlin_session.entry_test_side)
     record = record_from_recording(
@@ -6484,6 +6487,7 @@ def _remember_entry_record(
         covered,
         identity.own,
         content_only=content_only,
+        instrumented=frozenset(entry_reuse.relative(Path(path)) for path in gremlin_session.source_files),
     )
     if record is not None:
         entry_reuse.put(entry_key, record)
