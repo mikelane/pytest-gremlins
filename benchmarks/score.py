@@ -51,6 +51,7 @@ import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from benchmarks.score_core import (
+    ComparisonRow,
     EditError,
     ReferenceRejectedError,
     apply_edit,
@@ -240,7 +241,9 @@ def keep_generated_files(work: Path, checkout: Path) -> None:
         target = checkout / relative
         if path.is_file() and not path.is_symlink() and '__pycache__' not in relative.parts and not target.exists():
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, target)
+            partial = target.with_name(f'{target.name}.partial')
+            shutil.copy2(path, partial)
+            partial.replace(target)
 
 
 def materialize(checkout: Path, work: Path) -> None:
@@ -495,6 +498,8 @@ def _selected(corpus: dict[str, Project], only: Sequence[str] | None, *, include
         raise ScorerError(f'unknown project: {", ".join(sorted(unknown))}')
     chosen = {name: project for name, project in corpus.items() if only is None or name in only}
     if include_holdout:
+        if not chosen:
+            raise ScorerError('no project to work on: the manifest has none')
         return chosen
     named_held_out = sorted(name for name, project in chosen.items() if project.holdout and only is not None)
     if named_held_out:
@@ -512,7 +517,10 @@ def reference_environments(names: Sequence[str], directory: Path) -> dict[str, R
 
 def _drift_lines(environment: ReferenceEnvironment | None, python: str, packages: Sequence[str]) -> list[str]:
     drift = environment_drift(environment, python, packages)
-    return [f'  environment: {line}' for line in drift] or ['  environment: same as the reference']
+    lines = [f'  environment: {line}' for line in drift] or ['  environment: same as the reference']
+    if environment is not None and environment.backfilled:
+        lines.append('  environment: the reference environment was read from the venv after the reference was made')
+    return lines
 
 
 def _print_scores(
@@ -601,6 +609,17 @@ def _run_command(args: argparse.Namespace) -> int:
     return 0 if ok else EXIT_FAILED
 
 
+def _pythons_of_failed_runs(rows: Sequence[ComparisonRow], project: str, baseline: str, candidate: str) -> list[str]:
+    """The Pythons of the runs of ``project`` that failed parity, each once, baseline first."""
+    problems = [problem for row in rows if row.project == project for problem in row.parity_problems]
+    pythons: list[str] = []
+    if any(problem.startswith('baseline ') for problem in problems):
+        pythons.append(baseline)
+    if any(not problem.startswith('baseline ') for problem in problems) and candidate not in pythons:
+        pythons.append(candidate)
+    return pythons
+
+
 def _compare_command(args: argparse.Namespace) -> int:
     baseline = load_score_file(args.baseline)
     candidate = load_score_file(args.candidate)
@@ -615,6 +634,7 @@ def _compare_command(args: argparse.Namespace) -> int:
     if comparison.refusal is not None:
         print(comparison.refusal, file=sys.stderr)
         return EXIT_CANNOT_RUN
+    drift_printed: set[str] = set()
     for row in comparison.rows:
         speedup = f'{row.speedup:.2f}x' if row.speedup is not None else 'no speedup reported'
         print(
@@ -624,12 +644,11 @@ def _compare_command(args: argparse.Namespace) -> int:
         )
         for problem in row.parity_problems:
             print(f'  {problem}')
-        if row.parity_problems:
+        if row.parity_problems and row.project not in drift_printed:
+            drift_printed.add(row.project)
             environment = reference_environments([row.project], args.reference_dir)[row.project]
             packages = candidate.corpus[row.project].packages  # the baseline's are equal, or compare had refused
-            baseline_failed = [problem.startswith('baseline ') for problem in row.parity_problems]
-            failed_on = [baseline.python] * any(baseline_failed) + [candidate.python] * (not all(baseline_failed))
-            for python in dict.fromkeys(failed_on):
+            for python in _pythons_of_failed_runs(comparison.rows, row.project, baseline.python, candidate.python):
                 print('\n'.join(_drift_lines(environment, python, packages)))
     for finding in comparison.non_parity_problems:
         print(finding)
@@ -742,6 +761,8 @@ def _regenerate_project(name: str, project: Project, sha: str, generated_from: s
         print(f'{name}: {len(differences)} per-gremlin differences from the checked-in reference')
         for line in differences:
             print(f'  {line}')
+        if differences:
+            print('\n'.join(_drift_lines(old.environment, environment.python, environment.packages)))
         if not args.force:
             print(f'refusing to overwrite {target} without --force', file=sys.stderr)
             return EXIT_FAILED

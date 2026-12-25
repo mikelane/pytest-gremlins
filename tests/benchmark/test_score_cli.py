@@ -588,6 +588,49 @@ class DescribeReferenceEnvironment:
 
         assert capsys.readouterr().out.count('python: 3.12.0 in the reference, 3.13.0 now') == 1
 
+    def it_says_when_the_reference_environment_was_backfilled(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, {'a.py:1 comparison: < to <=': 'zapped'})
+        backfilled = {**OLD_ENVIRONMENT, 'backfilled': True}
+
+        score.main(
+            [
+                *('run', '--ref', 'HEAD', '--repeats', '1', '--out', str(tmp_path / 'r.json')),
+                *('--corpus', str(_corpus(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path, environment=backfilled))),
+            ]
+        )
+
+        assert 'read from the venv after the reference was made' in capsys.readouterr().out
+
+    def it_prints_the_drift_once_per_project_in_a_comparison_that_fails_two_scenarios(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        baseline = _result(tmp_path / 'a.json')
+        candidate = _result(tmp_path / 'b.json', verdicts={'a.py:1 comparison: < to <=': 'zapped'})
+
+        score.main(
+            [
+                *('compare', str(baseline), str(candidate), '--corpus', str(_corpus(tmp_path))),
+                *('--reference-dir', str(_reference_dir(tmp_path, environment=OLD_ENVIRONMENT))),
+            ]
+        )
+
+        assert capsys.readouterr().out.count('pytest: ==7.0.0 in the reference') == 1
+
+    def it_lists_the_environment_differences_when_regenerate_lists_the_verdict_differences(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _FakeRuns(monkeypatch, tmp_path, {**VERDICTS, 'a.py:1 comparison: < to <=': 'survived'})
+        reference_dir = _reference_dir(tmp_path, environment=OLD_ENVIRONMENT)
+
+        score.main(['regenerate', '--corpus', str(_corpus(tmp_path)), '--reference-dir', str(reference_dir)])
+
+        output = capsys.readouterr().out
+        assert 'python: 3.12.0 in the reference, 3.13.0 now' in output
+        assert 'pytest: ==7.0.0 in the reference, ==8.0.0 now' in output
+
     def it_is_not_listed_when_parity_holds(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -735,6 +778,18 @@ class DescribeHeldOutProjects:
         corpus.write_text(text.replace('[projects.proj]\n', '[projects.proj]\nholdout = true\n'), encoding='utf-8')
 
         code = score.main(['prepare', '--ref', 'HEAD', '--corpus', str(corpus)])
+
+        assert code == score.EXIT_CANNOT_RUN
+        assert 'no project to work on' in capsys.readouterr().err
+
+    def it_exits_two_when_the_manifest_has_no_project_even_with_the_flag(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.setattr(score, 'resolve_ref', lambda _ref: 'f' * 40)
+        corpus = tmp_path / 'empty.toml'
+        corpus.write_text('schema = 1\n[projects]\n', encoding='utf-8')
+
+        code = score.main(['prepare', '--ref', 'HEAD', '--include-holdout', '--corpus', str(corpus)])
 
         assert code == score.EXIT_CANNOT_RUN
         assert 'no project to work on' in capsys.readouterr().err
@@ -1116,6 +1171,24 @@ class DescribeBuildFromAPinnedTree:
         score.keep_generated_files(work, checkout)
 
         assert not (checkout / 'link.txt').exists()
+
+    def it_leaves_no_truncated_file_when_the_copy_is_killed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        checkout, work = tmp_path / 'checkout', tmp_path / 'work'
+        checkout.mkdir()
+        work.mkdir()
+        (work / '_version.py').write_text("version = '1'", encoding='utf-8')
+
+        def killed_halfway(_source: Path, destination: Path) -> None:
+            Path(destination).write_text('vers', encoding='utf-8')
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(shutil, 'copy2', killed_halfway)
+        with pytest.raises(KeyboardInterrupt):
+            score.keep_generated_files(work, checkout)
+
+        assert not (checkout / '_version.py').exists()
 
     def it_leaves_files_the_checkout_already_has_as_pinned(self, tmp_path: Path) -> None:
         checkout, work = tmp_path / 'checkout', tmp_path / 'work'

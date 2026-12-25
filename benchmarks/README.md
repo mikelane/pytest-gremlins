@@ -201,6 +201,9 @@ builds. `regenerate` is much slower, because it runs sequentially: humanize abou
   zapped in 19 runs and error in one edit-loop run). The reference runs (sequential, three per scenario) did not see
   it, so the reference does not list it as unstable; a parity failure on that gremlin is this flake, not a regression.
   The cause is not known.
+- humanize's `tests/test_i18n.py::test_update_translations` runs only where bash and the gettext command-line tools
+  (the extract, merge and compile programs) are on `PATH`, and is skipped elsewhere. The reference was made on a
+  machine that has them. The recorded environment lists Python packages only, so it does not cover them.
 - A project that takes its version from git (attrs and humanize use hatch-vcs) cannot be built from the work tree,
   which has no `.git`. The scorer pins `SETUPTOOLS_SCM_PRETEND_VERSION` to the manifest tag for the install and keeps
   the files the build generates (humanize's `_version.py`) in the checkout, so each fresh work tree has them.
