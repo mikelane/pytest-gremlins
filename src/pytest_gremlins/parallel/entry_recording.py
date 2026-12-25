@@ -9,12 +9,24 @@ monitoring id, nothing is recorded.
 
 The recording also notes what it cannot see, so the parent falls back to the whole-file rule for that gremlin:
 
-- a child process (``subprocess``, ``multiprocessing``, ``os.fork``, ``os.exec*``, ``os.posix_spawn``, ``os.system``,
-  ``os.spawn*``) or a subinterpreter, whose code runs where the recording cannot see it;
-- project or test code reading a project ``.py`` file as data: an ``open`` of one, or a ``linecache`` lookup of one
-  (``inspect.getsource``, ``traceback`` formatting), with a project frame on the stack and no import machinery between
-  them. pytest formatting its own report and the import system loading modules are not counted;
+- a child process (``subprocess``, ``multiprocessing``, ``os.fork``, ``os.posix_spawn``, ``os.system``, ``os.spawn*``)
+  or a subinterpreter, whose code runs where the recording cannot see it. A successful ``os.exec*`` never reaches the
+  end of the session, so it leaves no recording;
+- project or test code reading a project ``.py`` file as data: an ``open``, ``io.open_code`` or ``os.open`` of one, or
+  a ``linecache`` lookup of one (``inspect.getsource``, ``traceback`` formatting), with a project frame on the stack
+  and no import machinery between them. pytest formatting its own report and the import system loading modules are
+  not counted;
 - project code already imported before recording started, whose import the recording missed.
+
+It sees them without an audit hook, which Python calls for every audited event in the process. The C entry points are
+replaced by thin wrappers, in their own module and in every module global that holds them (``tokenize`` keeps its own
+``open``), forks are seen by an ``os.register_at_fork`` hook, and ``subprocess`` by watching
+``Popen._execute_child`` start. A wrapper keeps the original's name, module, signature, exceptions and pickling, and
+hides its frame from pytest's tracebacks. ``open`` warns about binary line buffering itself, so the warning still
+points at the caller. When ``-X warn_default_encoding`` is on nothing is recorded, because ``open``'s
+``EncodingWarning`` would point at the wrapper. Not seen: ``io.FileIO`` built directly (a class cannot be replaced
+without changing ``isinstance``), and an entry point a module copied into an attribute, default or closure before
+recording started.
 
 The file is written once, at the end of the pytest session, so a killed run leaves none; no file means no recording.
 Nothing here can change a verdict: every failure is swallowed and only leaves the gremlin unrecorded. The module
@@ -25,14 +37,17 @@ from __future__ import annotations
 
 import contextlib
 from dataclasses import dataclass
+import functools
 import importlib
 import json
 import linecache
 import os
 from pathlib import Path
+import subprocess
 import sys
 import sysconfig
 from typing import TYPE_CHECKING
+import warnings
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -59,32 +74,30 @@ SOURCE_READ = 'source-read'
 PREIMPORTED = 'preimported'
 """Project code was imported before the recording started."""
 
-_CHILD_PROCESS_EVENTS = frozenset(
-    {
-        'subprocess.Popen',
-        'os.system',
-        'os.posix_spawn',
-        'os.spawn',
-        'os.fork',
-        'os.forkpty',
-        'os.exec',
-        '_posixsubprocess.fork_exec',
-        '_winapi.CreateProcess',
-    }
+_READERS = (
+    ('_io', 'open', 'file'),
+    ('_io', 'open_code', 'path'),
+    (os.name, 'open', 'path'),
 )
+"""The C functions that open a file by name: module, function and the name of the path argument."""
 
-_UNAUDITED_LAUNCHERS = (
+_LAUNCHERS = (
     ('_posixsubprocess', 'fork_exec'),
     ('_interpreters', 'create'),
     ('_xxsubinterpreters', 'create'),
+    (os.name, 'system'),
+    (os.name, 'posix_spawn'),
+    (os.name, 'posix_spawnp'),
+    (os.name, 'spawnv'),
+    (os.name, 'spawnve'),
+    ('_winapi', 'CreateProcess'),
 )
-"""C functions that start a process or interpreter without an audit event on some Python versions.
+"""The C functions that start a process or an interpreter; forks are seen by ``os.register_at_fork``."""
 
-``multiprocessing`` calls ``_posixsubprocess.fork_exec`` directly for its spawn and forkserver children (an audit
-event only from 3.14), and creating a subinterpreter raises no event a Python hook sees. The recorder wraps them,
-so a caller that looks them up on the module at call time is seen; one that copied the function out of the module
-before the recorder started is not.
-"""
+_LINE_BUFFERING_WARNING = (
+    "line buffering (buffering=1) isn't supported in binary mode, the default buffer size will be used"
+)
+"""The ``RuntimeWarning`` ``open`` issues for ``buffering=1`` in binary mode."""
 
 
 def record_file_for(record_dir: Path, gremlin_id: str) -> Path:
@@ -183,7 +196,12 @@ class _Recorder:
         self._project_files: dict[str, bool] = {}
         self._entered: dict[str, set[str]] = {}
         self._unseen: set[str] = set()
-        self._line_lookups = frozenset({linecache.getlines.__code__, linecache.updatecache.__code__})
+        self._watched: dict[CodeType, Callable[[], None]] = dict.fromkeys(
+            (linecache.getlines.__code__, linecache.updatecache.__code__), self._note_line_lookup
+        )
+        self._replacements: dict[int, tuple[object, object]] = {}
+        self.finished = False
+        self._disable = sys.monitoring.DISABLE if sys.version_info >= (3, 12) else None
 
     def is_project_file(self, filename: str) -> bool:
         known = self._project_files.get(filename)
@@ -199,32 +217,93 @@ class _Recorder:
                 return
 
     def on_start(self, code: CodeType, _offset: int) -> object:
-        if code in self._line_lookups:
-            self._note_line_lookup()
+        try:
+            watcher = self._watched.get(code)
+            if watcher is not None:
+                watcher()
+                return None
+            filename = code.co_filename
+            if self.is_project_file(filename):
+                self._entered.setdefault(filename, set()).add(code.co_qualname)
+        except Exception:  # at interpreter exit the module's globals may be gone
             return None
-        filename = code.co_filename
-        if self.is_project_file(filename):
-            self._entered.setdefault(filename, set()).add(code.co_qualname)
-        return sys.monitoring.DISABLE if sys.version_info >= (3, 12) else None
+        return self._disable
 
-    def watch_unaudited_launchers(self) -> None:
-        for module_name, function_name in _UNAUDITED_LAUNCHERS:
-            with contextlib.suppress(ImportError, AttributeError):
-                module = importlib.import_module(module_name)
-                setattr(module, function_name, self._noting_a_child(getattr(module, function_name)))
+    def finish(self) -> None:
+        """Stop recording once the session is over; the wrappers stay in place and note nothing more."""
+        self.finished = True
+        if sys.version_info >= (3, 12):
+            sys.monitoring.set_events(TOOL_ID, 0)
+            sys.monitoring.register_callback(TOOL_ID, sys.monitoring.events.PY_START, None)
+            sys.monitoring.free_tool_id(TOOL_ID)
+
+    def watch_entry_points(self) -> None:
+        """Wrap the C entry points that open a file or start a child, and rebind every module global holding one."""
+        for module_name, function_name, path_argument in _READERS:
+            self._replace(module_name, function_name, functools.partial(self._reading, path_argument=path_argument))
+        for module_name, function_name in _LAUNCHERS:
+            self._replace(module_name, function_name, self._noting_a_child)
+        replacements = self._replacements
+        for module in list(sys.modules.values()):
+            namespace = getattr(module, '__dict__', None)
+            if not isinstance(namespace, dict):
+                continue
+            for name, value in list(namespace.items()):
+                replacement = replacements.get(id(value))
+                if replacement is not None and replacement[0] is value:
+                    namespace[name] = replacement[1]
+        os.register_at_fork(before=self._note_child)
+        launch_child = getattr(subprocess.Popen, '_execute_child', None)
+        if launch_child is not None:
+            self._watched[launch_child.__code__] = self._note_child
+
+    def _replace(
+        self,
+        module_name: str,
+        function_name: str,
+        wrap: Callable[[Callable[..., object]], Callable[..., object]],
+    ) -> None:
+        with contextlib.suppress(ImportError, AttributeError):
+            original = getattr(importlib.import_module(module_name), function_name)
+            wrapper = functools.wraps(original)(wrap(original))
+            self._replacements[id(original)] = (original, wrapper)
+
+    def _reading(self, opener: Callable[..., object], *, path_argument: str) -> Callable[..., object]:
+        # Everything the wrapper calls is bound here: it outlives the session, when module globals may be gone.
+        is_open, line_buffered, default_buffered = path_argument == 'file', _binary_line_buffered, _default_buffered
+        warn, message, note_open = warnings.warn, _LINE_BUFFERING_WARNING, self._note_open
+        unseen = self._unseen
+
+        def read(*args: object, **kwargs: object) -> object:
+            __tracebackhide__ = True
+            try:
+                note_open(args[0] if args else kwargs.get(path_argument))
+            except Exception:
+                unseen.add(SOURCE_READ)
+            if is_open and line_buffered(args, kwargs):
+                warn(message, RuntimeWarning, stacklevel=2)
+                args, kwargs = default_buffered(args, kwargs)
+            return opener(*args, **kwargs)
+
+        return read
 
     def _noting_a_child(self, launcher: Callable[..., object]) -> Callable[..., object]:
+        note_child = self._note_child
+
         def launch(*args: object, **kwargs: object) -> object:
-            self._unseen.add(CHILD_PROCESS)
+            __tracebackhide__ = True
+            note_child()
             return launcher(*args, **kwargs)
 
         return launch
 
-    def on_audit(self, event: str, args: tuple[object, ...]) -> None:
-        if event in _CHILD_PROCESS_EVENTS:
+    def _note_child(self) -> None:
+        if not self.finished:
             self._unseen.add(CHILD_PROCESS)
-        elif event == 'open' and args and self._is_project_source(args[0]):
-            self._note_read(sys._getframe(1))
+
+    def _note_open(self, path: object) -> None:
+        if not self.finished and self._is_project_source(path):
+            self._note_read(sys._getframe(2))
 
     def _note_line_lookup(self) -> None:
         lookup = sys._getframe(2)
@@ -232,6 +311,8 @@ class _Recorder:
             self._note_read(lookup.f_back)
 
     def _is_project_source(self, path: object) -> bool:
+        if isinstance(path, os.PathLike):
+            path = os.fspath(path)
         if isinstance(path, bytes):
             path = os.fsdecode(path)
         return isinstance(path, str) and path.endswith('.py') and self.is_project_file(path)
@@ -258,6 +339,24 @@ class _Recorder:
         partial.replace(self._record_file)
 
 
+def _binary_line_buffered(args: tuple[object, ...], kwargs: dict[str, object]) -> bool:
+    """Whether ``open`` would warn about line buffering: a valid binary mode with ``buffering=1``."""
+    mode = args[1] if len(args) > 1 else kwargs.get('mode', 'r')
+    buffering = args[2] if len(args) > 2 else kwargs.get('buffering', -1)  # noqa: PLR2004 - open's third argument
+    if not isinstance(mode, str) or isinstance(buffering, bool) or buffering != 1:
+        return False
+    modes = set(mode)
+    return len(modes) == len(mode) and modes <= set('rwxab+') and 'b' in modes and len(modes & set('rwxa')) == 1
+
+
+def _default_buffered(
+    args: tuple[object, ...], kwargs: dict[str, object]
+) -> tuple[tuple[object, ...], dict[str, object]]:
+    if len(args) > 2:  # noqa: PLR2004 - open's third argument
+        return (*args[:2], -1, *args[3:]), kwargs
+    return args, {**kwargs, 'buffering': -1}
+
+
 _recorder: _Recorder | None = None
 
 
@@ -266,18 +365,17 @@ def _start() -> None:
     record_dir = os.environ.pop(ENTRY_RECORD_DIR_ENV_VAR, '')
     gremlin_id = os.environ.get('ACTIVE_GREMLIN', '')
     rootdir = os.environ.get('GREMLIN_ROOTDIR', '')
-    if not (record_dir and gremlin_id and rootdir) or sys.version_info < (3, 12):
+    if not (record_dir and gremlin_id and rootdir) or sys.version_info < (3, 12) or sys.flags.warn_default_encoding:
         return
     monitoring = sys.monitoring
     if monitoring.get_tool(TOOL_ID) is not None:
         return
     recorder = _Recorder(record_file_for(Path(record_dir), gremlin_id), rootdir)
     recorder.note_preimported()
-    recorder.watch_unaudited_launchers()
+    recorder.watch_entry_points()
     monitoring.use_tool_id(TOOL_ID, 'pytest-gremlins entry recording')
     monitoring.register_callback(TOOL_ID, monitoring.events.PY_START, recorder.on_start)
     monitoring.set_events(TOOL_ID, monitoring.events.PY_START)
-    sys.addaudithook(recorder.on_audit)
     _recorder = recorder
 
 
@@ -287,6 +385,8 @@ def pytest_unconfigure() -> None:
         return
     with contextlib.suppress(Exception):
         _recorder.write()
+    with contextlib.suppress(Exception):
+        _recorder.finish()
 
 
 with contextlib.suppress(Exception):

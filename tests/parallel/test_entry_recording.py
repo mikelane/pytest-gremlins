@@ -156,6 +156,67 @@ class DescribeEntryRecording:
 
         assert recording.unseen == {SOURCE_READ}
 
+    @pytest.mark.parametrize(
+        'read',
+        [
+            pytest.param('os.close(os.open(sample.__file__, os.O_RDONLY))', id='os.open'),
+            pytest.param('io.open_code(sample.__file__).close()', id='io.open_code'),
+            pytest.param('pathlib.Path(sample.__file__).read_text()', id='Path.read_text'),
+            pytest.param('tokenize.open(sample.__file__).close()', id='tokenize.open'),
+        ],
+    )
+    def it_notes_a_read_through_any_opening_entry_point(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, read: str
+    ) -> None:
+        tests = (
+            f'import io\nimport os\nimport pathlib\nimport tokenize\nimport sample\n\ndef test_read():\n    {read}\n'
+        )
+
+        recording = _record(pytester, monkeypatch, tests)
+
+        assert recording.unseen == {SOURCE_READ}
+
+    @pytest.mark.parametrize(
+        'launch',
+        [
+            pytest.param('os.system("true")', id='os.system'),
+            pytest.param('os.waitpid(os.posix_spawnp("true", ["true"], dict(os.environ)), 0)', id='os.posix_spawnp'),
+            pytest.param('os.popen("true").read()', id='os.popen'),
+            pytest.param('pid = os.fork()\n    pid or os._exit(0)\n    os.waitpid(pid, 0)', id='os.fork'),
+            pytest.param('pid, _fd = pty.fork()\n    pid or os._exit(0)\n    os.waitpid(pid, 0)', id='pty.fork'),
+        ],
+    )
+    def it_notes_a_child_started_through_any_launcher(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, launch: str
+    ) -> None:
+        tests = f'import os\nimport pty\n\ndef test_launch():\n    {launch}\n'
+
+        recording = _record(pytester, monkeypatch, tests)
+
+        assert recording.unseen == {CHILD_PROCESS}
+
+    def it_does_not_hook_audit_events(self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> None:
+        tests = 'import sys\nimport sample\n\ndef test_audit():\n    sys.audit("open", sample.__file__, "r", 0)\n'
+
+        recording = _record(pytester, monkeypatch, tests)
+
+        assert recording.unseen == frozenset()
+
+    def it_records_nothing_when_open_would_warn_about_a_default_encoding(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pytester.makepyfile(sample=_SAMPLE, test_sample='import sample\n\ndef test_used():\n    sample.used(1)\n')
+        record_dir = pytester.path / 'records'
+        record_dir.mkdir()
+        monkeypatch.setenv(ENTRY_RECORD_DIR_ENV_VAR, str(record_dir))
+        monkeypatch.setenv('ACTIVE_GREMLIN', 'sample_g001')
+        monkeypatch.setenv('GREMLIN_ROOTDIR', str(pytester.path))
+        monkeypatch.setenv('PYTHONWARNDEFAULTENCODING', '1')
+
+        pytester.runpytest_subprocess('-p', ENTRY_RECORDER_PLUGIN_MODULE, '-p', 'no:cacheprovider')
+
+        assert list(record_dir.iterdir()) == []
+
     def it_writes_nothing_for_a_run_with_no_active_gremlin(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -219,3 +280,82 @@ class DescribeRecordable:
         filename = name if name.startswith('<') else str(tmp_path / name)
 
         assert not Recordable(str(tmp_path / 'root'))(filename)
+
+
+_TRANSPARENCY_TESTS = """\
+import _io
+import builtins
+import inspect
+import io
+import os
+import pickle
+import posix
+import warnings
+
+import pytest
+
+
+def test_open_is_one_object():
+    assert builtins.open is io.open is _io.open
+
+
+def test_openers_pickle_to_themselves():
+    for opener in (open, io.open_code, os.open, os.system):
+        assert pickle.loads(pickle.dumps(opener)) is opener
+
+
+def test_open_keeps_its_signature():
+    assert str(inspect.signature(open)).startswith("(file, mode='r', buffering=-1")
+
+
+def test_open_raises_what_it_raised():
+    with pytest.raises(FileNotFoundError) as error:
+        open('missing.txt')
+    assert error.value.filename == 'missing.txt'
+
+
+def test_open_reports_bad_arguments_itself():
+    with pytest.raises(TypeError, match='open'):
+        open()
+
+
+def test_a_binary_line_buffering_warning_points_at_the_caller():
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        open(__file__, 'rb', buffering=1).close()
+        open(__file__, 'rb', 1).close()
+    assert [(w.category, w.filename) for w in caught] == [(RuntimeWarning, __file__)] * 2
+"""
+
+
+@pytest.mark.medium
+@needs_monitoring
+class DescribeTheRecorderSeenFromTheRun:
+    def it_leaves_the_entry_points_behaving_as_they_did(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pytester.makepyfile(sample=_SAMPLE, test_transparency=_TRANSPARENCY_TESTS)
+        record_dir = pytester.path / 'records'
+        record_dir.mkdir()
+        monkeypatch.setenv(ENTRY_RECORD_DIR_ENV_VAR, str(record_dir))
+        monkeypatch.setenv('ACTIVE_GREMLIN', 'sample_g001')
+        monkeypatch.setenv('GREMLIN_ROOTDIR', str(pytester.path))
+
+        result = pytester.runpytest_subprocess('-p', ENTRY_RECORDER_PLUGIN_MODULE, '-p', 'no:cacheprovider')
+
+        result.assert_outcomes(passed=6)
+
+    def it_keeps_its_frames_out_of_a_failing_conftest_s_traceback(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pytester.makeconftest("open('missing.txt')\n")
+        pytester.makepyfile(test_nothing='def test_nothing():\n    pass\n')
+        record_dir = pytester.path / 'records'
+        record_dir.mkdir()
+        monkeypatch.setenv(ENTRY_RECORD_DIR_ENV_VAR, str(record_dir))
+        monkeypatch.setenv('ACTIVE_GREMLIN', 'sample_g001')
+        monkeypatch.setenv('GREMLIN_ROOTDIR', str(pytester.path))
+
+        result = pytester.runpytest_subprocess('-p', ENTRY_RECORDER_PLUGIN_MODULE, '-p', 'no:cacheprovider')
+
+        assert 'entry_recording' not in result.stdout.str() + result.stderr.str()
