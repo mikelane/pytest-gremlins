@@ -190,3 +190,49 @@ that an earlier test would have hidden is scored zapped here and survived in tod
 Reflection: the attrs gain is real but small, and the reuse loss costs more where reuse works. A narrower version (only
 for gremlins that can never leave a record) would keep about 187 of 209 attrs candidates and 0 on cachetools. Before
 building it: find out why 488 of 681 attrs gremlins leave no record, and settle the known gap with Mike.
+
+**Decision (Mike, 2026-12-25): shelved for good.** An edit run must always give the same verdict as a full run, so no
+version that judges a killing test alone will be tried again.
+
+## Experiment 8 (70eefa38): let a run that read a project .py file leave a record. KEPT
+
+Before this, any read of a project `.py` file made the recorder refuse the record. Now the record names the file, and
+the verdict is reused only while that file's whole content is unchanged. Still refused: a read the recorder cannot name,
+a file that holds gremlins, a file outside the gremlin's covered set, an unreadable file, and a file that changed
+between the session's first read and the end of the run. Base 943c4f01 (the experiment 6 build plus fixes).
+
+Rule set before timing: keep if the summed attrs time of edits a1, a3, a4 and a5 drops by at least 15%, no other edit
+(second and third cumulative ones included) gets slower beyond noise, cold stays in the 2% allowance, no status changes.
+
+attrs edits, medians of 3 alternating rounds:
+
+| Edit | Seconds | Verdicts reused |
+| --- | --- | --- |
+| a1 | 181.9, 119.3 | 177, 476 |
+| a3 | 181.4, 161.9 | 191, 413 |
+| a4 | 180.3, 159.9 | 191, 408 |
+| a5 | 181.2, 166.5 | 176, 361 |
+| Sum | 724.8, 607.6 (-16.2%) | |
+
+The cumulative second and third attrs edits fell 10.6% and 11.9%. The 20 cachetools and humanize cases (5 rounds) moved
+by at most 0.2 s either way, inside the spread of single runs.
+
+Scorer medians for 490dc64f, 943c4f01 and 70eefa38 (5 rounds; attrs 3):
+
+| Project | Cold (s) | Edit loop (s) |
+| --- | --- | --- |
+| cachetools | 19.96, 19.20, 19.34 | 14.65, 6.64, 6.61 |
+| humanize | 20.45, 19.89, 19.97 | 20.49, 7.21, 7.19 |
+| attrs | 140.53, 141.13, 141.49 | 138.67, 139.34, 140.47 |
+
+Cold is inside the allowance (attrs 0.7% slower than 490dc64f). The scorer's own attrs edit reuses nothing, as expected:
+it changes a function every class enters.
+
+Verdicts: PASS in all 13 comparisons with 490dc64f, no status change in 236 timed edit runs or in the 126 replays.
+
+Full suite on 70eefa38: 9422 passed, 2 failed, neither caused by this experiment. The cache-version digests are never
+re-recorded on the spike. The crashed-worker test also fails at 490dc64f: it kills its parent process, which has been the
+warm template instead of the pool worker since forking came in. #1326 has the updated test, and that version passes here.
+
+Reflection: the gain is real but passed the bar narrowly, and most of it is a1. Runs that end before configure still
+leave no record (at most 99 attrs gremlins); that is the next small candidate for attrs.

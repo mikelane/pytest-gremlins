@@ -35,22 +35,21 @@
     "commit": "5cfcfad6"
   },
   "best": {
-    "metric_value": 6.66,
-    "spread": 0.45,
+    "metric_value": 6.61,
+    "spread": 0.2,
     "constraint_values": {
       "parity": "PASS",
-      "cold_median_s": 19.51,
-      "cold_spread_s": 1.02,
-      "humanize_cold_s": 20.49,
-      "attrs_cold_s": 144.01
+      "cold_median_s": 19.34,
+      "humanize_cold_s": 19.97,
+      "attrs_cold_s": 141.49
     },
-    "commit": "f0edbae6",
-    "improvement_pct": 69.9
+    "commit": "70eefa38",
+    "improvement_pct": 70.1
   },
-  "iteration": 7,
+  "iteration": 8,
   "budget": 20,
   "phase": "bold",
-  "plateau_counter": 1,
+  "plateau_counter": 0,
   "experiments": [
     {
       "id": 1,
@@ -284,6 +283,56 @@
       "commit": null,
       "files_changed": [],
       "notes": "Lists are 943c4f01, candidate. metric_before/after are cachetools edit 3 of 3 (4b1b4902), not the usual single-edit score. attrs is 9f96a9dc, 3 rounds. Code stays on spike-entry-reuse 72931e20..9f96a9dc, not merged here."
+    },
+    {
+      "id": 8,
+      "hypothesis": "Recording reads of project .py files, instead of refusing the record, lets attrs edits reuse verdicts",
+      "category": "caching",
+      "is_fork_point": false,
+      "result": "success",
+      "metric_before": 724.8,
+      "metric_after": 607.6,
+      "constraint_values": {
+        "parity": "PASS in 13 comparisons with 490dc64f; no status change in 236 timed edit runs and 126 replays",
+        "cachetools_edit_loop_s": [
+          14.65,
+          6.64,
+          6.61
+        ],
+        "humanize_edit_loop_s": [
+          20.49,
+          7.21,
+          7.19
+        ],
+        "attrs_edit_loop_s": [
+          138.67,
+          139.34,
+          140.47
+        ],
+        "cachetools_cold_s": [
+          19.96,
+          19.2,
+          19.34
+        ],
+        "humanize_cold_s": [
+          20.45,
+          19.89,
+          19.97
+        ],
+        "attrs_cold_s": [
+          140.53,
+          141.13,
+          141.49
+        ]
+      },
+      "improvement_pct": 16.2,
+      "commit": "70eefa38",
+      "files_changed": [
+        "src/pytest_gremlins/cache/entry_reuse.py",
+        "src/pytest_gremlins/parallel/entry_recording.py",
+        "src/pytest_gremlins/plugin.py"
+      ],
+      "notes": "metric_before/after are the summed medians of four attrs edits, not the usual cachetools score, which did not change. Lists are 490dc64f, 943c4f01, 70eefa38."
     }
   ],
   "fork_points": [
