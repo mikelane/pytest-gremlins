@@ -7,6 +7,7 @@ from concurrent.futures import (
     Future,
     wait,
 )
+import contextlib
 import json
 import logging
 import os
@@ -351,6 +352,39 @@ class DescribeFallingBackToAFreshProcess:
 
         assert fork_server._template is not None
         assert (fork_server._template.usable, fork_server._disabled) == (True, False)
+
+    def it_stops_forking_when_a_timed_out_gremlins_exit_status_never_arrived(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The template is stopped while its gremlin times out, so the gremlin's exit status is still unread when the
+        # timeout is scored. Once the template continues it sends that status, which the next fork would read as
+        # its pid.
+        monkeypatch.setattr(process_tree, 'PIPE_DRAIN_SECONDS', 0.5)
+        bootstrap, env = _bootstrap(tmp_path)
+        sleep_marker = tmp_path / 'sleep'
+        project = _project(
+            tmp_path,
+            f'import os, time\n\ndef test_passes():\n    if os.path.exists({str(sleep_marker)!r}):\n'
+            '        time.sleep(30)\n',
+        )
+        command = _command(bootstrap, project)
+        fork_server.run_bounded(command, cwd=str(project), env=env, timeout=60)
+        template = fork_server._template
+        assert template is not None
+        sleep_marker.write_text('')
+        stopper = threading.Timer(1.0, os.kill, (template.process.pid, signal.SIGSTOP))
+        stopper.start()
+        with pytest.raises(subprocess.TimeoutExpired):
+            fork_server.run_bounded(command, cwd=str(project), env=env, timeout=2)
+        stopper.join()
+        with contextlib.suppress(ProcessLookupError):  # gone once the template is discarded
+            os.kill(template.process.pid, signal.SIGCONT)
+        sleep_marker.unlink()
+
+        with pytest.raises(fork_server.ForkUnavailableError):
+            fork_server.run_bounded(command, cwd=str(project), env=env, timeout=60)
+
+        assert fork_server._disabled
 
     def it_gives_no_verdict_when_the_template_dies_mid_run(self, tmp_path: Path) -> None:
         bootstrap, env = _bootstrap(tmp_path)

@@ -455,6 +455,11 @@ def run_bounded(
             if process.template_lost:
                 _give_up_on(template)
                 raise ForkUnavailableError(attempted=True) from None
+            if process.returncode is None:
+                # The killed gremlin's exit status is still to come on the socket, where the next fork would read it
+                # as its pid. The timeout stands; the template does not. Its process group was killed.
+                _give_up_on(template)
+                process.returncode = -_SIGKILL_WAIT_STATUS
             raise
         except BaseException:
             template.discard()
