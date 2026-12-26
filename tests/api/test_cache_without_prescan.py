@@ -93,6 +93,19 @@ def test_limit_is_adult():
     assert is_adult(AGE)
 """
 
+TEST_LOADING_A_MODULE_BY_A_COMPUTED_NAME_WHEN_MUTATED = """
+import importlib
+
+from calc import is_adult
+
+NAME = '.'.join(['limitspkg', 'values'])
+
+
+def test_limit_is_adult():
+    if not is_adult(20):
+        assert importlib.import_module(NAME).OK
+"""
+
 pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
 
@@ -155,6 +168,30 @@ class DescribeAnAllExplicitPlan:
         limits.write_text('AGE = 300\n', encoding='utf-8')
         cold = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
         limits.write_text('AGE = 18\n', encoding='utf-8')
+
+        warm = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
+        uncached = run_api(pytester_with_markers, LIMITS_TEST_PLAN)
+
+        assert cold.verdicts() != uncached.verdicts()
+        assert warm.verdicts() == uncached.verdicts()
+
+    @pytest.mark.parametrize(
+        ('before', 'after'),
+        [
+            pytest.param('OK = False\n', 'OK = True\n', id='False to True'),
+            pytest.param('OK = True\n', 'OK = False\n', id='True to False'),
+        ],
+    )
+    def it_reports_the_verdicts_of_a_run_without_the_cache_when_a_module_a_computed_name_loads_changes(
+        self, pytester_with_markers: pytest.Pytester, before: str, after: str
+    ) -> None:
+        pytester_with_markers.makepyfile(test_limits=TEST_LOADING_A_MODULE_BY_A_COMPUTED_NAME_WHEN_MUTATED)
+        values = pytester_with_markers.path / 'limitspkg' / 'values.py'
+        values.parent.mkdir()
+        (values.parent / '__init__.py').write_text('', encoding='utf-8')
+        values.write_text(before, encoding='utf-8')
+        cold = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
+        values.write_text(after, encoding='utf-8')
 
         warm = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
         uncached = run_api(pytester_with_markers, LIMITS_TEST_PLAN)
