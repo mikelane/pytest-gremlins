@@ -19,6 +19,7 @@ from concurrent.futures import (
 )
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
+import enum
 from functools import partial
 import logging
 import multiprocessing
@@ -34,6 +35,7 @@ from typing import (
 
 from pytest_gremlins import process_tree
 from pytest_gremlins.instrumentation.spawn_hook import export_spawn_hook
+from pytest_gremlins.parallel import fork_server
 from pytest_gremlins.parallel.lightweight import (
     build_lightweight_command,
     describe_timeout_output,
@@ -71,8 +73,25 @@ the kill and the pipe drain after that, so a healthy timeout is never overtaken 
 WATCHDOG_TICK_SECONDS = 1.0
 """How often the loop that collects results checks the pool's per-gremlin deadlines (#976, #986)."""
 
-_StartReports = multiprocessing.queues.SimpleQueue[tuple[str, int, float]]
-"""Queue of ``(gremlin_id, worker_pid, monotonic start time)`` reports, from the workers to the parent."""
+
+class StartReport(enum.Enum):
+    """Why a worker reports that a gremlin's time starts now."""
+
+    DISPATCHED = 'dispatched'
+    """The worker took the gremlin."""
+    TEMPLATE_STARTING = 'template-starting'
+    """The worker's fork template starts now; until it settles the gremlin has ``TEMPLATE_START_SECONDS``, not its
+    timeout."""
+    TEMPLATE_SETTLED = 'template-settled'
+    """The worker's fork template finished starting (or failed to); that start is not the gremlin's time."""
+    RERUN = 'rerun'
+    """A forked attempt decided nothing, and the gremlin runs again in a fresh process with a full time limit."""
+
+
+_StartReports = multiprocessing.queues.SimpleQueue[tuple[str, int, float, StartReport]]
+"""Queue of ``(gremlin_id, worker_pid, monotonic start time, reason)`` reports, from the workers to the parent."""
+
+_RESTART_REASONS = frozenset({StartReport.TEMPLATE_STARTING, StartReport.TEMPLATE_SETTLED, StartReport.RERUN})
 
 _start_reports: _StartReports | None = None
 """In a worker: the queue on which it tells the parent which gremlin it started and its own pid."""
@@ -131,13 +150,19 @@ def _init_worker(report_queue: _StartReports) -> None:  # pragma: no cover
     _start_reports = report_queue
 
 
+def _report_start(gremlin_id: str, reason: StartReport) -> None:  # pragma: no cover
+    """Tell the parent this worker (re)started ``gremlin_id`` now; nothing to tell outside a pool worker."""
+    if _start_reports is not None:
+        _start_reports.put((gremlin_id, os.getpid(), time.monotonic(), reason))
+
+
 def _report_start_then_run(  # pragma: no cover
     target: Callable[[str, list[str], str, dict[str, str], int], WorkerResult],
     arguments: tuple[str, list[str], str, dict[str, str], int],
 ) -> WorkerResult:
     """Tell the parent this gremlin started here, then run it; the parent times it from that report."""
     assert _start_reports is not None  # noqa: S101  # set by _init_worker in every pool worker
-    _start_reports.put((arguments[0], os.getpid(), time.monotonic()))
+    _report_start(arguments[0], StartReport.DISPATCHED)
     return target(*arguments)
 
 
@@ -175,7 +200,19 @@ def _run_gremlin_test(  # pragma: no cover
     effective_command = lightweight_cmd if lightweight_cmd is not None else test_command
 
     try:
-        scored = run_and_score(effective_command, cwd=rootdir, env=env, timeout=timeout)
+        try:
+            forked_runner = partial(
+                fork_server.run_bounded,
+                on_template_starting=partial(_report_start, gremlin_id, StartReport.TEMPLATE_STARTING),
+                on_template_settled=partial(_report_start, gremlin_id, StartReport.TEMPLATE_SETTLED),
+            )
+            scored = run_and_score(effective_command, cwd=rootdir, env=env, timeout=timeout, runner=forked_runner)
+        except fork_server.ForkUnavailableError as unavailable:
+            # A fresh run_and_score: a fresh first-failure file, so nothing a forked attempt recorded is read. Its
+            # time limit starts now, so after a forked attempt the parent's deadline for this gremlin restarts too.
+            if unavailable.attempted:
+                _report_start(gremlin_id, StartReport.RERUN)
+            scored = run_and_score(effective_command, cwd=rootdir, env=env, timeout=timeout)
         return worker_result_of(gremlin_id, scored, (time.monotonic() - start_time) * 1000)
     except subprocess.TimeoutExpired as expired:
         execution_time_ms = (time.monotonic() - start_time) * 1000
@@ -268,6 +305,7 @@ class _Job:
     caller_future: Future[WorkerResult]
     pid: int | None = None
     started_at: float | None = None
+    restarts: frozenset[StartReport] = frozenset()
 
     def settle(self, outcome: WorkerResult | BaseException) -> bool:
         """Resolve the future the caller holds, once; return whether this call did it (a later attempt is ignored)."""
@@ -432,8 +470,10 @@ class WorkerPool:
     def service(self) -> list[str]:
         """Enforce the per-gremlin deadline; call it regularly from the thread that collects results.
 
-        A gremlin is overdue ``timeout + grace_seconds`` after its worker reported starting it. Overdue
-        gremlins get a TIMEOUT verdict, and the executor is replaced as described in the class docstring.
+        A gremlin is overdue ``timeout + grace_seconds`` after its worker reported starting it. While the worker
+        starts its fork template, the limit is the template's start limit plus the grace instead, and the gremlin's
+        time starts once the template settles. Overdue gremlins get a TIMEOUT verdict, and the executor is replaced
+        as described in the class docstring.
 
         Returns:
             The ids of the gremlins scored TIMEOUT by this call.
@@ -483,6 +523,7 @@ class WorkerPool:
         assert self._executor is not None  # noqa: S101
         job.pid = None
         job.started_at = None
+        job.restarts = frozenset()
         executor_future = self._executor.submit(_report_start_then_run, self._worker_target, job.arguments)
         executor_future.add_done_callback(partial(self._relay_to_caller_future, job, self._generation))
 
@@ -501,10 +542,16 @@ class WorkerPool:
     def _read_start_reports(self) -> None:
         assert self._reports is not None  # noqa: S101  # created with the executor, which service() checked
         while not self._reports.empty():
-            gremlin_id, pid, started_at = self._reports.get()
+            gremlin_id, pid, started_at, reason = self._reports.get()
             job = self._jobs.get(gremlin_id)
-            if job is not None and job.pid is None:
+            if job is None:
+                continue
+            if job.pid is None:
                 job.pid, job.started_at = pid, started_at
+            elif job.pid == pid and reason in _RESTART_REASONS and reason not in job.restarts:
+                # The template start, and the fresh rerun after a discarded forked attempt, are not the gremlin's
+                # time. Each restarts the deadline once per dispatch, so a gremlin cannot keep extending it.
+                job.started_at, job.restarts = started_at, job.restarts | {reason}
 
     def _forget_settled_jobs(self) -> None:
         """Drop jobs whose future is settled, so each call scans only the gremlins still in flight."""
@@ -515,7 +562,20 @@ class WorkerPool:
         return [job for job in self._jobs.values() if not job.caller_future.done()]
 
     def _is_overdue(self, job: _Job, now: float) -> bool:
-        return job.started_at is not None and now - job.started_at > self._timeout + self._grace_seconds
+        return job.started_at is not None and self._elapsed(job, now) > self._time_allowed(job) + self._grace_seconds
+
+    def _is_past_its_timeout(self, job: _Job, now: float) -> bool:
+        return job.started_at is not None and self._elapsed(job, now) >= self._time_allowed(job)
+
+    def _time_allowed(self, job: _Job) -> float:
+        """A worker starting its fork template has the template's start limit; the gremlin's time starts after."""
+        if StartReport.TEMPLATE_STARTING in job.restarts and StartReport.TEMPLATE_SETTLED not in job.restarts:
+            return fork_server.TEMPLATE_START_SECONDS
+        return self._timeout
+
+    @staticmethod
+    def _elapsed(job: _Job, now: float) -> float:
+        return max(0.0, now - (job.started_at or now))
 
     def _replace_executor_after_hang(self, overdue: list[_Job], now: float) -> list[_Job]:
         """Score the hung gremlins TIMEOUT, rebuild the executor, and return every gremlin scored.
@@ -530,9 +590,7 @@ class WorkerPool:
         assert old_executor is not None  # noqa: S101
         worker_pids = self._worker_pids(old_executor)
         past_their_timeout = [
-            job
-            for job in self._unfinished_jobs()
-            if job not in overdue and job.started_at is not None and now - job.started_at >= self._timeout
+            job for job in self._unfinished_jobs() if job not in overdue and self._is_past_its_timeout(job, now)
         ]
         scored = [job for job in [*overdue, *past_their_timeout] if job.settle(self._timeout_result(job, now))]
         self._warn_about_hung_gremlins(
@@ -561,7 +619,7 @@ class WorkerPool:
                 '(pid %s) is treated as hung and killed. The pooled result is TIMEOUT; the gremlin is re-run '
                 'alone to settle its verdict.',
                 job.gremlin_id,
-                now - (job.started_at or now),
+                self._elapsed(job, now),
                 self._timeout,
                 self._grace_seconds,
                 job.pid,
@@ -572,7 +630,7 @@ class WorkerPool:
                 'after another gremlin hung. The pooled result is TIMEOUT instead of a restart; the gremlin is '
                 're-run alone to settle its verdict.',
                 job.gremlin_id,
-                now - (job.started_at or now),
+                self._elapsed(job, now),
                 self._timeout,
             )
 
@@ -581,7 +639,7 @@ class WorkerPool:
         return WorkerResult(
             gremlin_id=job.gremlin_id,
             status=GremlinResultStatus.TIMEOUT,
-            execution_time_ms=(now - (job.started_at or now)) * 1000,
+            execution_time_ms=WorkerPool._elapsed(job, now) * 1000,
         )
 
     def _worker_pids(self, executor: ProcessPoolExecutor) -> set[int]:

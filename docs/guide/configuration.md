@@ -720,6 +720,34 @@ The run folders have short names, so a test's `tmp_path` is no longer than in th
 the run ends, including after timed-out gremlins; a session stopped with Ctrl-C may leave them behind.
 `tmp_path_retention_count` and `tmp_path_retention_policy` do not apply to gremlin runs, whose files no one needs.
 
+#### Parallel gremlin runs start from a warm template
+
+On Linux and macOS, each worker of a parallel run (`--gremlin-parallel`, `--gremlin-workers` or `-n`) starts one
+template process: Python with the gremlin bootstrap, which has read the instrumented sources and imported pytest,
+and then waits. Each gremlin's test run is forked from that template instead of starting a new interpreter, which
+saves the interpreter start and the pytest import for every gremlin. The forked run still imports your project, its
+`conftest.py` files and pytest's plugins itself, collects and runs the selected tests in a pytest session of its
+own, and is killed with its whole process group at the per-gremlin timeout, as before. Sequential runs and
+`--gremlin-batch` runs start every gremlin in a new process, as before.
+
+A forked run differs from a new process in three ways:
+
+- Its parent process is the template, not the pool worker.
+- When `PYTHONHASHSEED` is unset, the runs forked from one template share its hash seed, so `set` and `dict`
+  ordering of strings is the same across them (it still differs between workers and between runs).
+- Interpreter start-up hooks (`.pth` files and `sitecustomize`) run once, in the template, without
+  `ACTIVE_GREMLIN` set.
+
+A gremlin runs in a new process instead when its environment or working directory differs from the template's (other
+than `ACTIVE_GREMLIN`), when the template imported an instrumented module or started a thread while it started up, or
+when the template did not start within 60 seconds. The time a template takes to start does not count against the
+timeout of the gremlin that waited for it. A forked run that ends by a signal it was not sent at the timeout (a crash),
+or whose template died while it ran, decides nothing: the gremlin runs again in a new process, with a full timeout of
+its own, and that verdict counts. A worker whose template died starts every later gremlin in a new process.
+Templates end with their worker, including on Ctrl-C and when a worker is killed.
+
+Set `GREMLIN_FORK_SERVER=0` in the environment to start every gremlin in a new process. Windows always does.
+
 ### Flaky Tests and pytest-rerunfailures
 
 A gremlin is zapped when a test that covers it fails. A flaky test that fails for reasons unrelated to the

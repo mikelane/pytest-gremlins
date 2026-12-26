@@ -8,7 +8,8 @@ timeout or an interrupt, and bounds the wait for the pipes to drain.
 
 Because the command leaves the caller's process group, signals sent to that group no longer reach it. The module
 keeps a registry of live commands and ends them (:func:`kill_live_commands`, which SIGKILLs at once) from these
-places:
+places. A long-lived helper the caller starts in its own session can join the registry with :func:`register_helper`
+and is ended the same way:
 
 * An ``atexit`` hook, registered when this module is imported, covers interpreter exit and a ``KeyboardInterrupt``
   that unwinds the main thread while a command runs in another thread.
@@ -197,6 +198,20 @@ def _wait_for(
     finally:
         _unregister(process)
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def register_helper(process: subprocess.Popen[bytes]) -> None:  # pragma: posix cover
+    """Have a long-lived helper process ended like a live test command: on SIGTERM, at exit, or by the watchdog.
+
+    The helper must lead its own process group (``start_new_session=True``), since its group is what gets killed.
+    Call :func:`unregister_helper` once the helper is reaped, so a later process that reuses its pid is left alone.
+    """
+    _register(process)
+
+
+def unregister_helper(process: subprocess.Popen[bytes]) -> None:  # pragma: posix cover
+    """Stop ending ``process`` with the live test commands; harmless for a process that was never registered."""
+    _unregister(process)
 
 
 def _register(process: subprocess.Popen[bytes]) -> None:

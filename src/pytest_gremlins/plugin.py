@@ -131,6 +131,7 @@ from pytest_gremlins.operators.entry_points import (
     load_entry_point_operators,
 )
 from pytest_gremlins.operators.registry import GremlinOperatorWarning
+from pytest_gremlins.parallel import fork_server
 from pytest_gremlins.parallel.aggregator import ResultAggregator
 from pytest_gremlins.parallel.batch_executor import (
     BatchExecutor,
@@ -3405,7 +3406,7 @@ __ORIGIN_FINDER_SOURCE__
 __NODE_ID_ARGS_SOURCE__
 
 
-def main():
+def prepare():
     sources_file = os.environ.get('PYTEST_GREMLINS_SOURCES_FILE')
     if not sources_file:
         print('Error: PYTEST_GREMLINS_SOURCES_FILE not set', file=sys.stderr)
@@ -3417,9 +3418,16 @@ def main():
     # Serve each instrumented file under whatever name the import system resolves it to.
     finder = install(instrumented_sources)
 
-    # Now run pytest with remaining arguments. pytest is imported only now: its own imports (pluggy,
-    # iniconfig, pygments) must be served by the finder installed above, or a project mutating one of
-    # them would run unmutated.
+    # pytest is imported only now: its own imports (pluggy, iniconfig, pygments) must be served by the finder
+    # installed above, or a project mutating one of them would run unmutated.
+    import pytest
+    from _pytest.config import ConftestImportFailure
+
+    return finder, sources_file
+
+
+def run(prepared):
+    finder, sources_file = prepared
     import pytest
     from _pytest.config import ConftestImportFailure
 
@@ -3489,6 +3497,13 @@ def main():
     sys.exit(exit_code)
 
 
+def main():
+    run(prepare())
+
+
+__FORK_SERVER_SOURCE__
+
+
 if __name__ == '__main__':
     # An exception that escapes main (a plugin that cannot register, a corrupt sources file, a hook that raises
     # after the tests ran) would end the interpreter with exit 1, the code for a failing test, and score the
@@ -3496,8 +3511,15 @@ if __name__ == '__main__':
     # KeyboardInterrupt pass through.
     # pytest.fail and pytest.skip raise BaseException subclasses, so the guard catches BaseException. The
     # parent keeps only the first 2000 characters of stderr, so a one-line cause comes before the traceback.
+    if sys.argv[1:2] == [FORK_SERVER_FLAG]:
+        # A fork template: serve_forks returns only in a forked gremlin process, whose state is now that of a fresh
+        # bootstrap that has run prepare().
+        _forked_prepared = serve_forks(int(sys.argv[2]))
+        _entry = lambda: run(_forked_prepared)
+    else:
+        _entry = main
     try:
-        main()
+        _entry()
     except (SystemExit, KeyboardInterrupt):
         raise
     except BaseException as error:
@@ -3516,6 +3538,7 @@ if __name__ == '__main__':
         .replace('__UNATTRIBUTABLE_MARKER__', UNATTRIBUTABLE_MARKER)
         .replace('__ORIGIN_FINDER_SOURCE__', inspect.getsource(origin_finder))
         .replace('__NODE_ID_ARGS_SOURCE__', inspect.getsource(node_id_args))
+        .replace('__FORK_SERVER_SOURCE__', fork_server.TEMPLATE_SERVER_SOURCE)
     )
 
 
