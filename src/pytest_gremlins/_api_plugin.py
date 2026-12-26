@@ -211,6 +211,20 @@ def _cache_writer_for(gremlin_session: GremlinSession) -> Callable[[Gremlin, Seq
     return write
 
 
+def _review_failure_notice(failure: Exception, batch_number: int, committed_count: int) -> str:
+    """Return the terminal line that says a raising review callback left the run without reports."""
+    outcomes = f'{committed_count} outcome' if committed_count == 1 else f'{committed_count} outcomes'
+    return (
+        f'pytest-gremlins: the review callback raised {type(failure).__name__} on batch {batch_number}; '
+        f'no reports written, {outcomes} committed to the cache.'
+    )
+
+
+def _plan_failure_notice(failure: Exception) -> str:
+    """Return the terminal line that says a raising plan callback left the run without reports."""
+    return f'pytest-gremlins: the plan callback raised {type(failure).__name__}; no reports written.'
+
+
 def _decide_batch(
     review: Callable[[Sequence[api.GremlinOutcome]], Sequence[api.Decision]],
     recorder: ResultRecorder,
@@ -277,6 +291,8 @@ class ApiPlugin:
         except Exception as failure:
             self._callback_failure = failure
             gremlin_session.gremlins = []
+            gremlin_session.reports_withheld = True
+            _queue_terminal_notice(gremlin_session, _plan_failure_notice(failure))
             return
         gremlins_by_id = {gremlin.gremlin_id: gremlin for gremlin in gremlin_session.gremlins}
         gremlin_session.gremlins = [gremlins_by_id[entry.gremlin_id] for entry in entries]
@@ -295,14 +311,18 @@ class ApiPlugin:
         ordered = _in_run_order(gremlin_session.results, gremlin_session.gremlins)
         reviewable, unreviewable = _split_by_reviewability(ordered, gremlin_session.cache_hit_ids)
         decided: list[GremlinResult] = []
+        batch_number = 0
         try:
             for batch in _batches_of(reviewable, self._review_batch_size):
+                batch_number += 1
                 decided.extend(_decide_batch(review, recorder, batch, gremlin_session))
         except api.AbortRun as abort:
             self._aborted = True
             _queue_terminal_notice(gremlin_session, _abort_notice(abort, len(decided), len(reviewable)))
         except Exception as failure:
             self._callback_failure = failure
+            gremlin_session.reports_withheld = True
+            _queue_terminal_notice(gremlin_session, _review_failure_notice(failure, batch_number, len(decided)))
         gremlin_session.results = _in_run_order([*unreviewable, *decided], gremlin_session.gremlins)
 
     @pytest.hookimpl(hookwrapper=True)
