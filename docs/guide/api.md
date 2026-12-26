@@ -113,6 +113,11 @@ gremlin's own batch, not against every test the plan names.
 exception your plan callback raises itself is not wrapped: it propagates out of `run` unchanged, once the pytest run it
 cut short has ended, so `except ApiError` does not catch it.
 
+When `plan` raises, for any reason, the run writes no reports (HTML, JSON, Stryker or SonarQube) and decides no score
+or exit gates, and it does not print the empty-run report. The console shows one line:
+`pytest-gremlins: the plan callback raised <ExceptionType>; no reports written.` With `-p no:terminal` the line goes
+to stderr.
+
 ## Cache namespaces
 
 With `--gremlin-cache`, a gremlin whose plan entry names its tests is cached under a key that includes those tests in
@@ -179,6 +184,11 @@ different number of decisions than outcomes, an item that is neither a `Commit` 
 reason is not a `str`. Nothing from that
 batch or a later one is cached. Any other exception your `review` raises propagates out of `run` unchanged, once the
 pytest run has ended, as one from `plan` does.
+
+When `review` raises anything but `AbortRun`, the run writes no reports (HTML, JSON, Stryker or SonarQube) and decides
+no score or exit gates, as when `plan` raises. The console shows one line:
+`pytest-gremlins: the review callback raised <ExceptionType> on batch N; no reports written, M outcomes committed to the
+cache.` N counts batches from 1, and M is how many outcomes earlier batches committed.
 
 Raise `AbortRun`, also an `ApiError`, from `review` to stop cleanly. `run` then returns a `RunResult` with exit code
 2. Its `outcomes` and the reports cover only the cache hits, the pardoned gremlins and the batches decided before the

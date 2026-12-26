@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from tests.api._driver import run_api
+from tests.api._driver import (
+    ALL_REPORT_FORMATS,
+    run_api,
+)
 
 UNKNOWN_GREMLIN = """
 def plan(inventory):
@@ -36,6 +39,13 @@ EMPTY_PLAN = """
 def plan(inventory):
     return []
 """
+
+RAISING_PLAN = """
+def plan(inventory):
+    raise ValueError('the planner crashed')
+"""
+
+PLAN_NOTICE = 'pytest-gremlins: the plan callback raised ValueError; no reports written.'
 
 
 pytestmark = pytest.mark.usefixtures('utf8_child_output')
@@ -73,3 +83,26 @@ class DescribePlanError:
         assert reply.exit_code == 0
         assert len(reply.gremlin_ids) == 3
         assert reply.outcomes == ()
+
+
+@pytest.mark.medium
+class DescribeAPlanThatRaises:
+    def it_leaves_no_report_file_on_disk(self, pytester_with_markers: pytest.Pytester) -> None:
+        run_api(pytester_with_markers, RAISING_PLAN, extra_args=(ALL_REPORT_FORMATS,))
+
+        assert list((pytester_with_markers.path / 'coverage' / 'gremlins').glob('*')) == []
+
+    def it_prints_one_notice_and_no_empty_run_report(self, pytester_with_markers: pytest.Pytester) -> None:
+        reply = run_api(pytester_with_markers, RAISING_PLAN, extra_args=(ALL_REPORT_FORMATS,))
+
+        assert reply.error == 'ValueError'
+        assert reply.output.count(PLAN_NOTICE) == 1
+        assert 'No gremlins found' not in reply.output
+        assert 'report written to' not in reply.output
+
+    def it_prints_the_notice_to_stderr_when_no_terminal_reporter_is_loaded(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        reply = run_api(pytester_with_markers, RAISING_PLAN, extra_args=('-p', 'no:terminal', ALL_REPORT_FORMATS))
+
+        assert PLAN_NOTICE in reply.error_output

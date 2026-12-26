@@ -23,6 +23,8 @@ def unvalidated_reason(value: object) -> str:
     return cast('str', value)
 
 
+ALL_REPORT_FORMATS = '--gremlin-report=html,json,stryker,sonarqube'
+
 CALC = """
 def add(a, b):
     return a + b
@@ -123,6 +125,7 @@ class Reply:
     error: str = ''
     message: str = ''
     output: str = ''
+    error_output: str = ''
     review_calls: tuple[tuple[str, ...], ...] = ()
 
     @property
@@ -168,6 +171,7 @@ def run_api(
     reply = [line for line in completed.outlines if line.startswith(RESULT_PREFIX)]
     assert len(reply) == 1, '\n'.join([*completed.outlines, *completed.errlines])
     output = '\n'.join(completed.outlines)
+    error_output = '\n'.join(completed.errlines)
     review_calls = tuple(
         tuple(line.removeprefix(REVIEW_CALL_PREFIX).split(','))
         for line in completed.outlines
@@ -175,11 +179,18 @@ def run_api(
     )
     parsed = json.loads(reply[0].removeprefix(RESULT_PREFIX))
     if 'error' in parsed:
-        return Reply(error=parsed['error'], message=parsed['message'], output=output, review_calls=review_calls)
+        return Reply(
+            error=parsed['error'],
+            message=parsed['message'],
+            output=output,
+            error_output=error_output,
+            review_calls=review_calls,
+        )
     inventory = parsed['inventory']
     return Reply(
         exit_code=parsed['exit_code'],
         output=output,
+        error_output=error_output,
         review_calls=review_calls,
         gremlin_ids=tuple(inventory['gremlin_ids']) if inventory else (),
         skipped_files=tuple((path, reason) for path, reason in inventory['skipped_files']) if inventory else (),
