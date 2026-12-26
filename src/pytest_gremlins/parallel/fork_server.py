@@ -221,7 +221,7 @@ class _Pending(enum.Enum):
     NOT_YET = enum.auto()
 
 
-class ForkedProcess(subprocess.Popen[bytes]):
+class ForkedProcess(subprocess.Popen[bytes]):  # pragma: posix cover
     """A ``Popen`` for a process the template forked: the exit status comes from the template, not ``waitpid``.
 
     ``Popen.__init__`` is not called (it would start a process). The attributes it sets that ``communicate``, ``wait``,
@@ -277,7 +277,7 @@ class ForkedProcess(subprocess.Popen[bytes]):
         return returncode if isinstance(returncode, int) else None
 
 
-class Template:
+class Template:  # pragma: posix cover
     """One warm template process, owned by the pool worker that started it."""
 
     def __init__(self, key: tuple[object, ...], prefix: Sequence[str], cwd: str, env: Mapping[str, str]) -> None:
@@ -375,11 +375,13 @@ def _fork_is_possible() -> bool:
     return os.environ.get(FORK_SERVER_ENV_VAR) != '0' and hasattr(os, 'fork') and hasattr(socket, 'send_fds')
 
 
-def _is_bootstrap_command(command: Sequence[str]) -> bool:
+def _is_bootstrap_command(command: Sequence[str]) -> bool:  # pragma: posix cover
     return len(command) >= _MIN_BOOTSTRAP_COMMAND_LENGTH and Path(command[1]).name == BOOTSTRAP_NAME
 
 
-def _template_key(command: Sequence[str], cwd: str, env: Mapping[str, str]) -> tuple[object, ...]:
+def _template_key(
+    command: Sequence[str], cwd: str, env: Mapping[str, str]
+) -> tuple[object, ...]:  # pragma: posix cover
     shared_env = frozenset((name, value) for name, value in env.items() if name not in PER_GREMLIN_ENV_VARS)
     return (command[0], command[1], cwd, shared_env)
 
@@ -395,8 +397,8 @@ def _template_for(
     global _template  # noqa: PLW0603 - one template per pool worker
     if _disabled or not _fork_is_possible() or not _is_bootstrap_command(command):
         return None
-    key = _template_key(command, cwd, env)
-    if _template is None:
+    key = _template_key(command, cwd, env)  # pragma: posix cover
+    if _template is None:  # pragma: posix cover
         template_env = {name: value for name, value in env.items() if name not in PER_GREMLIN_ENV_VARS}
         if on_template_starting is not None:
             on_template_starting()
@@ -413,12 +415,12 @@ def _template_for(
             _stop_forking(template.refusal)
             return None
         _template = template
-    if _template.key != key or not _template.usable:
+    if _template.key != key or not _template.usable:  # pragma: posix cover
         return None
-    return _template
+    return _template  # pragma: posix cover
 
 
-def _stop_forking(reason: str) -> None:
+def _stop_forking(reason: str) -> None:  # pragma: posix cover
     global _disabled  # noqa: PLW0603 - one template per pool worker
     _disabled = True
     logger.debug('This pool worker runs every gremlin in a fresh process: its fork template is unusable, %s', reason)
@@ -430,7 +432,7 @@ def _forget_template_in_forked_child() -> None:  # pragma: no cover - runs in a 
 
 
 if hasattr(os, 'register_at_fork'):
-    os.register_at_fork(after_in_child=_forget_template_in_forked_child)
+    os.register_at_fork(after_in_child=_forget_template_in_forked_child)  # pragma: posix cover
 
 
 def run_bounded(
@@ -454,7 +456,7 @@ def run_bounded(
     template = _template_for(command, cwd, env, on_template_starting, on_template_settled)
     if template is None:
         raise ForkUnavailableError
-    with process_tree._interrupts_deferred() as deferral:
+    with process_tree._interrupts_deferred() as deferral:  # pragma: posix cover
         process = template.start(command, cwd, env)
         try:
             completed = process_tree._wait_for(process, command, timeout, deferral)
@@ -471,19 +473,19 @@ def run_bounded(
         except BaseException:
             template.discard()
             raise
-    if process.template_lost:
+    if process.template_lost:  # pragma: posix cover
         _give_up_on(template, _TEMPLATE_DIED)
         raise ForkUnavailableError(attempted=True)
-    if completed.returncode < 0:
+    if completed.returncode < 0:  # pragma: posix cover
         # A crash the fork may have caused (macOS refuses some system frameworks after a fork): a fresh process decides.
         raise ForkUnavailableError(attempted=True)
-    return completed
+    return completed  # pragma: posix cover
 
 
 _TEMPLATE_DIED = 'it died while a gremlin ran'
 
 
-def _give_up_on(template: Template, reason: str) -> None:
+def _give_up_on(template: Template, reason: str) -> None:  # pragma: posix cover
     """A template given up on is not restarted: this worker runs fresh processes from now on."""
     _stop_forking(reason)
     template.discard()

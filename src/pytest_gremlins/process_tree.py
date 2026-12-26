@@ -200,7 +200,7 @@ def _wait_for(
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 
-def register_helper(process: subprocess.Popen[bytes]) -> None:
+def register_helper(process: subprocess.Popen[bytes]) -> None:  # pragma: posix cover
     """Have a long-lived helper process ended like a live test command: on SIGTERM, at exit, or by the watchdog.
 
     The helper must lead its own process group (``start_new_session=True``), since its group is what gets killed.
@@ -209,7 +209,7 @@ def register_helper(process: subprocess.Popen[bytes]) -> None:
     _register(process)
 
 
-def unregister_helper(process: subprocess.Popen[bytes]) -> None:
+def unregister_helper(process: subprocess.Popen[bytes]) -> None:  # pragma: posix cover
     """Stop ending ``process`` with the live test commands; harmless for a process that was never registered."""
     _unregister(process)
 

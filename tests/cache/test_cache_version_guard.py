@@ -173,7 +173,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/first_failure.py': '7e55914f6a10b38580e20f39fed90e6e7e9b2194698b9ffcdea7bb3ae16cd40b',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/fork_server.py': '608a872c30f07c25d7c6298580ca828f674da5a25b3942f62611fde966f4360d',  # pragma: allowlist secret  # noqa: E501
+    'parallel/fork_server.py': '3c30ed3ed444d2bec0f7fc840cfa7eccc6a4fe8c9ca8cf92c2cf003e6960d194',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/lightweight.py': 'd4c76204ffa9f76219507c268b2adbefb069249327bd3307e53587d31ed1815a',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -193,7 +193,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'plugin.py': '5a0cc1be5b19bd2299c31e7d9aa0ba0df1b83c5cf85fab8eda21919ee00116c8',  # pragma: allowlist secret
     # --
-    'process_tree.py': '3c8f86a3b841d58ba8af0ab5cd12c8b2cdfaf23b6e0f45a0a4f3c8ea8b72ee27',  # pragma: allowlist secret
+    'process_tree.py': '258287335b93d416d0e09db178ad2ead3898da132ac4d5394943ba268c994086',  # pragma: allowlist secret
     # --
     'recording.py': 'f5a4bdcdc774d6225c8f400bc670fa856140e30ff8fc276fc413ad27e0b758b2',  # pragma: allowlist secret
     # --
