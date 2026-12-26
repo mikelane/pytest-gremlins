@@ -70,7 +70,8 @@ test) and `__pycache__` are skipped.
 
 The trade-off is coarse on purpose: **editing any helper under the test root re-runs gremlins for every test file
 under that root.** The cost is extra misses after a helper edit. Python files outside the test root count only
-when something reaches them through imports (see [Imported source files](#imported-source-files)).
+when something reaches them through imports, or when a reached file holds an import the walk cannot name (see
+[Imported source files](#imported-source-files)).
 
 **Imported test files.** Other test files that a test, or a `conftest.py` on its path, imports are hashed into its key
 too, so editing `make()` in `tests/test_b.py` re-runs the gremlins of a `tests/test_a.py` that imports it. pytest-gremlins
@@ -172,8 +173,15 @@ without `__all__` loads none. Two cases widen the key instead:
 - **An import the walk cannot name.** When a reached file calls one of those functions with a computed or relative
   name, calls `__import__` with a fromlist or a level, passes one of the functions around or looks it up with
   `getattr`, star-imports a package whose `__all__` is not one literal list of strings (built, added to, extended or imported),
-  or cannot be read or parsed, the key of every gremlin that reaches it covers every target and every project file
-  the run reaches statically.
+  or cannot be read or parsed, the key of every gremlin that reaches it covers every target, every project file the
+  run reaches statically, and every `.py` file a sweep of the rootdir sees (#1329). A computed name can load a module
+  that nothing else imports and that the pre-scan never loaded, because only a mutated branch runs the import, so any
+  of those files may be the one it loads. Editing, adding, deleting or renaming any of them retires the verdicts of
+  those gremlins; a gremlin whose reach holds no such import keeps the narrower key above. The sweeps read the files
+  in the rootdir itself and under each of its directories, skipping hidden directories, virtual environments,
+  `site-packages`, `dist-packages`, `node_modules` and `__pycache__`; a rootdir at the filesystem root has only its
+  own files read. So a `.py` file that appears under the rootdir between runs (generated code, a build directory,
+  pytest's base temporary directory when it sits inside the rootdir) also retires those verdicts.
 
 Coverage data is deliberately not used: a branch that only the gremlin takes can import a module the unmutated run
 never loads. For the same reason the pre-scan's record only adds files to a key; the static walk still decides the
@@ -184,7 +192,7 @@ no record; the keys come from the static walk alone. A gremlin is then not cache
 when the files its tests or its target reach include one that may change where imports resolve: one that touches
 `sys.path` (also through an alias of `sys` or `from sys import path`), `site.addsitedir` or
 `monkeypatch.syspath_prepend`, or that imports a name an editable install's finder raised on. A reach that holds an
-import the walk cannot name counts every file the run reaches statically. Plugin modules named by `-p` or
+import the walk cannot name counts every file it widens the key to (see above). Plugin modules named by `-p` or
 `PYTEST_PLUGINS`, and project entry-point plugins, are in every key in every run, with or without a pre-scan.
 
 **Deferred writes under `review`.** When `api.run` is given a `review` callback, a finished result is held in memory
@@ -221,7 +229,10 @@ to the cache in this run. Verdicts are not affected; every gremlin is run again.
 - a module outside the rootdir that only a gremlin imports, through a `sys.path` entry a test adds, since neither the
   record nor the rootdir holds it,
 - a module in a directory under the rootdir that a sweep skips, such as a hidden one (`.ci/limits.py`), that only a
-  gremlin imports through a `sys.path` entry a test adds, since neither the record nor the sweeps see it.
+  gremlin imports through a `sys.path` entry a test adds, since neither the record nor the sweeps see it,
+- a module that only a gremlin loads through an import the walk cannot name, when the module is outside the rootdir,
+  in a directory a sweep skips, not a `.py` file, or below a rootdir at the filesystem root,
+- code run with `exec` or `eval` from a string or a file that is not a module, which no import names.
 
 Each key covers whole files, not the functions a gremlin reaches, so editing any function of a reached module re-runs
 every gremlin that reaches it. Finer keys are not implemented.
@@ -435,7 +446,7 @@ keyword arguments `loaded_conftests` and `config_file_forwarded`.
 | Helper module under the test root edited, added or removed: a `pytest_plugins` fixture module, or a module a test or `conftest.py` imports | Miss for every gremlin covered by any test file under that test root. The key folds in every `.py` file there whose name matches no `python_files` pattern, other than a `conftest.py` or a file under `__pycache__` |
 | Helper code inside a test file edited, imported (statically) by another test file or its `conftest.py` | Miss for every gremlin covered by the importing test file. See [Helper modules under the test root](#helper-modules-under-the-test-root) |
 | Project source file edited, added, deleted or renamed that the mutated file, a covering test, a `conftest.py` on its path or a swept helper reaches through imports | Miss for every gremlin whose key reaches it. A target no test reaches, a reached file with a computed-name import, a plugin the plugin manager loads, a file the pre-scan recorded that no walk reaches, and a reached file that changes the import path widen the keys as [Imported source files](#imported-source-files) describes |
-| Python file under the rootdir edited that nothing reaches through imports, and not a target | No effect on the key, unless the pre-scan recorded it as loaded, or a reached file changes the import path and an imported name could load it: then it is in every key (see [Imported source files](#imported-source-files)) |
+| Python file under the rootdir edited, added, deleted or renamed that nothing reaches through imports, and not a target | Miss for every gremlin whose key reaches an import the walk cannot name, when a sweep sees the file. Otherwise no effect on the key, unless the pre-scan recorded it as loaded, or a reached file changes the import path and an imported name could load it: then it is in every key (see [Imported source files](#imported-source-files)) |
 | Data file, third-party package or standard-library module changed | No effect on the key |
 | Nothing changed | Hit (return cached result) |
 

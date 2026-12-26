@@ -236,6 +236,38 @@ class DescribeImportsTheWalkCannotName:
 
         assert session.test_hashes['tests/test_dynamic.py'] != before['tests/test_dynamic.py']
 
+    def it_widens_the_key_of_a_lone_target_to_a_project_file_nothing_reaches(self, tmp_path: Path) -> None:
+        _write(tmp_path, {**_LONE_COMPUTED_IMPORT, 'lib/limits.py': 'ALLOW = False\n'})
+        before = _key_of_the_lone_target(tmp_path)
+        _write(tmp_path, {'lib/limits.py': 'ALLOW = True\n'})
+
+        assert _key_of_the_lone_target(tmp_path) != before
+
+    def it_widens_the_key_of_a_lone_test_file_to_a_project_file_nothing_reaches(self, tmp_path: Path) -> None:
+        test_source = 'import importlib\nNAME = "lib.limits"\nimportlib.import_module(NAME)\n'
+        _write(tmp_path, {'test_x.py': test_source, 'lib/limits.py': 'ALLOW = False\n'})
+        before = _hash_of_the_lone_test_file(tmp_path)
+        _write(tmp_path, {'lib/limits.py': 'ALLOW = True\n'})
+
+        assert _hash_of_the_lone_test_file(tmp_path) != before
+
+
+def _hash_of_the_lone_test_file(root: Path) -> str:
+    session = plugin.GremlinSession(enabled=True, cache_enabled=True)
+    session.test_node_ids = {'test_x.py::t': ''}
+    plugin._hash_sources_and_tests_for_cache(session, {}, root)
+    return session.test_hashes['test_x.py']
+
+
+_LONE_COMPUTED_IMPORT = {'calc.py': 'import importlib\nNAME = "lib.limits"\nimportlib.import_module(NAME)\n'}
+
+
+def _key_of_the_lone_target(root: Path) -> str:
+    target = root / 'calc.py'
+    session = plugin.GremlinSession(enabled=True, cache_enabled=True)
+    plugin._hash_sources_and_tests_for_cache(session, {str(target): target.read_text(encoding='utf-8')}, root)
+    return session.source_hashes[str(target)]
+
 
 def _test_hash(root: Path) -> str:
     session = plugin.GremlinSession(enabled=True, cache_enabled=True)

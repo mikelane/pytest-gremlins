@@ -1834,7 +1834,7 @@ def _hash_sources_and_tests_for_cache(
         rootdir, [*(Path(file_path) for file_path in source_files), *memo.plugin_files], memo
     ).union(*memo.reach_by_test_file.values())
     for test_file in hashed_test_files:
-        if _needs_the_record(_test_file_reach(rootdir, test_file, test_file_patterns, memo), memo):
+        if _needs_the_record(_test_file_reach(rootdir, test_file, test_file_patterns, memo), rootdir, memo):
             continue
         gremlin_session.test_hashes[test_file] = _hash_test_file_with_conftests(
             hasher, rootdir, test_file, test_file_patterns, memo
@@ -1871,7 +1871,8 @@ def _hash_sources_with_their_reach(
 
     A target that no test file, conftest or helper reaches through static imports is loaded some way the walk
     cannot see, so it and its own reach go into every key, as does a plugin module the plugin manager imports. A
-    reach that holds a computed-name import also holds every target and every file the run reaches statically.
+    reach that holds a computed-name import also holds every target, every file the run reaches statically and every
+    file the sweeps of rootdir see (#1329).
     """
     reached_by_tests = frozenset[Path]().union(*memo.reach_by_test_file.values())
     unreached_targets = [Path(file_path) for file_path in source_files if Path(file_path) not in reached_by_tests]
@@ -1882,30 +1883,41 @@ def _hash_sources_with_their_reach(
         target = Path(file_path)
         # A whole import cycle shares one reach, so its targets share one digest; the target's own part is harmless.
         reached = _project_reach(rootdir, [target], memo) | in_every_key
-        if _needs_the_record(reached, memo):
+        if _needs_the_record(reached, rootdir, memo):
             continue
         content_hash = hasher.hash_string(source)
         gremlin_session.source_hashes[file_path] = (
             hasher.hash_string(f'{content_hash}|{_widened_reach_digest(hasher, rootdir, reached, reached, memo)}')
-            if reached - {target} or (_holds_an_unresolved_import(reached, memo) and not memo.run_reach <= {target})
+            if reached - {target} or _widens_past(target, reached, rootdir, memo)
             else content_hash
         )
 
 
-def _needs_the_record(reached: frozenset[Path], memo: _KeyMemo) -> bool:
+def _needs_the_record(reached: frozenset[Path], rootdir: Path, memo: _KeyMemo) -> bool:
     """Whether a key over ``reached`` would be unsound without the pre-scan's record, so it must not be computed.
 
     A file that changes the import path can make an import load a file no static walk names. A reach that holds a
-    computed import is widened to the whole static reach, so a change anywhere in it counts.
+    computed import is widened to every file such an import can load, so a change anywhere in them counts.
     """
     if not memo.has_no_prescan_record or not memo.files_changing_the_import_path:
         return False
-    widened = reached | memo.run_reach if _holds_an_unresolved_import(reached, memo) else reached
+    widened = (
+        reached | _files_a_computed_import_can_load(rootdir, memo)
+        if _holds_an_unresolved_import(reached, memo)
+        else reached
+    )
     return not widened.isdisjoint(memo.files_changing_the_import_path)
 
 
 def _holds_an_unresolved_import(reached: frozenset[Path], memo: _KeyMemo) -> bool:
     return not reached.isdisjoint(memo.files_with_unresolved_imports)
+
+
+def _widens_past(entry_point: Path, reached: frozenset[Path], rootdir: Path, memo: _KeyMemo) -> bool:
+    """Whether a computed import in ``reached`` widens the key of ``entry_point`` to a file other than itself."""
+    return _holds_an_unresolved_import(reached, memo) and not _files_a_computed_import_can_load(rootdir, memo) <= {
+        entry_point
+    }
 
 
 def _plugin_manager_modules(config: pytest.Config) -> tuple[str, ...]:
@@ -1959,17 +1971,31 @@ def _plugin_module_files(rootdir: Path, plugin_modules: tuple[str, ...], memo: _
 def _widened_reach_digest(
     hasher: ContentHasher, rootdir: Path, reached: frozenset[Path], walked: frozenset[Path], memo: _KeyMemo
 ) -> str:
-    """Digest ``reached``, or with the whole static reach when a ``walked`` file imports what the walk cannot name.
+    """Digest ``reached``, or with every file a computed import can load when a ``walked`` file holds one (#1329).
 
-    The whole static reach is digested once per run and shared, so widening many keys costs one pass over it.
+    That whole set is digested once per run and shared, so widening many keys costs one pass over it.
     """
     if not _holds_an_unresolved_import(walked, memo):
         return _reach_digest(hasher, rootdir, reached, memo)
-    beyond_run_reach = reached - memo.run_reach
-    whole = _reach_digest(hasher, rootdir, memo.run_reach, memo)
-    if not beyond_run_reach:
+    loadable = _files_a_computed_import_can_load(rootdir, memo)
+    beyond_loadable = reached - loadable
+    whole = _reach_digest(hasher, rootdir, loadable, memo)
+    if not beyond_loadable:
         return whole
-    return hasher.hash_string(f'{whole}|{_reach_digest(hasher, rootdir, beyond_run_reach, memo)}')
+    return hasher.hash_string(f'{whole}|{_reach_digest(hasher, rootdir, beyond_loadable, memo)}')
+
+
+def _files_a_computed_import_can_load(rootdir: Path, memo: _KeyMemo) -> frozenset[Path]:
+    """Return the run's static reach and every ``.py`` file the sweeps of rootdir see (#1329).
+
+    A computed name can load a project module that nothing else reaches and the pre-scan never loaded, because only a
+    mutated branch runs the import. The swept files are hashed, not walked: walking them would add to what the walk
+    notes for keys that hold no computed import.
+    """
+    if memo.files_a_computed_import_can_load is None:
+        swept = (path for sweep in _sweeps_of_rootdir(rootdir) for path in _swept_files(sweep, memo))
+        memo.files_a_computed_import_can_load = memo.run_reach.union(swept)
+    return memo.files_a_computed_import_can_load
 
 
 def _reach_digest(hasher: ContentHasher, rootdir: Path, reached: frozenset[Path], memo: _KeyMemo) -> str:
@@ -2060,8 +2086,9 @@ class _KeyMemo:
 
     Some fields are complete only after the walk in ``_hash_sources_and_tests_for_cache`` has visited every test
     file, plugin file and target: ``files_with_unresolved_imports``, ``files_changing_the_import_path``,
-    ``files_every_importer_resolved``, ``names_a_finder_failed_on``, ``reach_by_test_file``, ``plugin_files`` and
-    ``run_reach``. ``alternative_import_files`` is complete only after the import-path pass that follows the walk.
+    ``files_every_importer_resolved``, ``names_a_finder_failed_on``, ``reach_by_test_file``, ``plugin_files``,
+    ``run_reach`` and ``files_a_computed_import_can_load``. ``alternative_import_files`` is complete only after the
+    import-path pass that follows the walk.
     Reading any of them earlier sees part of the run.
     """
 
@@ -2100,6 +2127,7 @@ class _KeyMemo:
     files_every_importer_resolved: dict[tuple[str, ...], frozenset[Path]] = field(default_factory=dict)
     alternative_import_files: set[Path] = field(default_factory=set)
     project_files_by_module_name: dict[str, tuple[Path, ...]] | None = None
+    files_a_computed_import_can_load: frozenset[Path] | None = None
 
 
 _UNREADABLE_FILE_HASH = 'unreadable'
@@ -2192,8 +2220,7 @@ def _hash_test_file_with_conftests(
     parts.extend(sorted(_hash_part(hasher, rootdir, path, memo) for path in imported - {test_path}))
     reached = _test_file_reach(rootdir, test_file, test_file_patterns, memo)
     imports = reached - {test_path}
-    widens_past_itself = _holds_an_unresolved_import(reached, memo) and not memo.run_reach <= {test_path}
-    if imports or widens_past_itself:
+    if imports or _widens_past(test_path, reached, rootdir, memo):
         parts.append(_widened_reach_digest(hasher, rootdir, imports, reached, memo))
     return hasher.hash_string('|'.join(parts)) if len(parts) > 1 else parts[0]
 
