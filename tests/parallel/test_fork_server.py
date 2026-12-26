@@ -487,8 +487,10 @@ class DescribeAPooledGremlinRun:
         assert json.loads(probe_file.read_text())['ppid'] == fork_server._template.process.pid
 
 
-LATE_CRASH_TIMEOUT_SECONDS = 6
-LATE_CRASH_SLEEP_SECONDS = 4
+LATE_CRASH_TIMEOUT_SECONDS = 14
+LATE_CRASH_SLEEP_SECONDS = 8
+"""Each attempt sleeps this long, so the two together (16 s) outlast the timeout plus the 1 s grace (15 s), while the
+fresh rerun still has 6 s of its own limit to start pytest on a loaded runner."""
 
 
 def _serviced_result(pool: WorkerPool, future: Future[WorkerResult]) -> WorkerResult:
