@@ -11,6 +11,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -335,6 +336,21 @@ class DescribeFallingBackToAFreshProcess:
             fork_server.run_bounded(_command(bootstrap, project), cwd=str(project), env=env, timeout=60)
 
         assert (fork_server._disabled, fork_server._template) == (True, None)
+
+    def it_gives_no_verdict_when_the_forked_process_fails_before_the_gremlin_runs(self, tmp_path: Path) -> None:
+        # The forked child cannot enter the gremlin's working directory, so it never runs a test. An exit status from
+        # that child would be scored like a test failure (a false kill).
+        bootstrap, env = _bootstrap(tmp_path)
+        project = _project(tmp_path, 'def test_passes():\n    pass\n')
+        command = _command(bootstrap, project)
+        fork_server.run_bounded(command, cwd=str(project), env=env, timeout=60)
+        shutil.rmtree(project)
+
+        with pytest.raises(fork_server.ForkUnavailableError):
+            fork_server.run_bounded(command, cwd=str(project), env=env, timeout=60)
+
+        assert fork_server._template is not None
+        assert (fork_server._template.usable, fork_server._disabled) == (True, False)
 
     def it_gives_no_verdict_when_the_template_dies_mid_run(self, tmp_path: Path) -> None:
         bootstrap, env = _bootstrap(tmp_path)

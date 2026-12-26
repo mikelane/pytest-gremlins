@@ -102,11 +102,11 @@ def _served_instrumented_modules():
     return names
 
 
-def _close_descriptors_above_stderr():
+def _close_descriptors_above_stderr(keep):
     listing = '/proc/self/fd' if os.path.isdir('/proc/self/fd') else '/dev/fd'
     for name in os.listdir(listing):
         fd = int(name)
-        if fd > 2:
+        if fd > 2 and fd != keep:
             try:
                 os.close(fd)
             except OSError:
@@ -120,11 +120,10 @@ def _become_gremlin_process(sock, fds, ready_r, ready_w, request):
 
     os.setsid()
     os.close(ready_r)
-    os.close(ready_w)
     sock.close()
     for target, fd in enumerate(fds):
         os.dup2(fd, target)
-    _close_descriptors_above_stderr()
+    _close_descriptors_above_stderr(keep=ready_w)
     os.chdir(request['cwd'])
     os.environ.clear()
     os.environ.update(request['env'])
@@ -166,13 +165,24 @@ def serve_forks(control_fd):
         ready_r, ready_w = os.pipe()
         pid = os.fork()
         if pid == 0:
-            _become_gremlin_process(sock, fds, ready_r, ready_w, request)
+            try:
+                _become_gremlin_process(sock, fds, ready_r, ready_w, request)
+            except BaseException:
+                os._exit(1)  # nothing ran, and the template reports no pid for it
+            os.write(ready_w, b'1')
+            os.close(ready_w)
             return prepared
         os.close(ready_w)
         for fd in fds:
             os.close(fd)
-        os.read(ready_r, 1)  # end-of-file once the child leads its own session, so the worker can kill its group
+        # One byte once the child leads its own session and is set up, so the worker can kill its group; end-of-file
+        # alone when the setup failed, so no gremlin ran.
+        set_up = os.read(ready_r, 1)
         os.close(ready_r)
+        if not set_up:
+            os.waitpid(pid, 0)
+            sock.sendall(packer.pack(__REFUSED__))
+            continue
         try:
             sock.sendall(packer.pack(pid))
             _pid, status = os.waitpid(pid, 0)
