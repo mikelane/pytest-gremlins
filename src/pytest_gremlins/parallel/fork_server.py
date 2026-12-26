@@ -49,6 +49,7 @@ from pytest_gremlins.parallel.first_failure import FIRST_FAILURE_FILE_ENV_VAR
 
 if TYPE_CHECKING:
     from collections.abc import (
+        Callable,
         Mapping,
         Sequence,
     )
@@ -383,7 +384,9 @@ def _template_key(command: Sequence[str], cwd: str, env: Mapping[str, str]) -> t
     return (command[0], command[1], cwd, shared_env)
 
 
-def _template_for(command: Sequence[str], cwd: str, env: Mapping[str, str]) -> Template | None:
+def _template_for(
+    command: Sequence[str], cwd: str, env: Mapping[str, str], on_template_settled: Callable[[], object] | None
+) -> Template | None:
     """Return this worker's template if it can serve ``command``, starting it on first use."""
     global _template  # noqa: PLW0603 - one template per pool worker
     if _disabled or not _fork_is_possible() or not _is_bootstrap_command(command):
@@ -396,6 +399,9 @@ def _template_for(command: Sequence[str], cwd: str, env: Mapping[str, str]) -> T
         except OSError as error:
             _stop_forking(f'it could not be started ({error})')
             return None
+        finally:
+            if on_template_settled is not None:
+                on_template_settled()
         if not template.usable:
             template.discard()
             _stop_forking(template.refusal)
@@ -422,15 +428,23 @@ if hasattr(os, 'register_at_fork'):
 
 
 def run_bounded(
-    command: Sequence[str], *, cwd: str, env: Mapping[str, str], timeout: float
+    command: Sequence[str],
+    *,
+    cwd: str,
+    env: Mapping[str, str],
+    timeout: float,
+    on_template_settled: Callable[[], object] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     """Like :func:`process_tree.run_bounded`, with the process forked from this worker's template.
+
+    ``on_template_settled`` is called when this call started the template and it is ready or has failed, so the
+    caller can time the gremlin from then: the template start is not the gremlin's time.
 
     Raises:
         ForkUnavailableError: When the gremlin must run in a fresh process; nothing the forked attempt did counts.
         subprocess.TimeoutExpired: As :func:`process_tree.run_bounded`.
     """
-    template = _template_for(command, cwd, env)
+    template = _template_for(command, cwd, env, on_template_settled)
     if template is None:
         raise ForkUnavailableError
     with process_tree._interrupts_deferred() as deferral:

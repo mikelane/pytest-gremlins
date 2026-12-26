@@ -19,6 +19,7 @@ import pytest
 
 from pytest_gremlins._typing_compat import override
 from pytest_gremlins.parallel.pool import (
+    StartReport,
     WorkerPool,
     _Job,
 )
@@ -59,9 +60,9 @@ class DescribeARepeatedStartReport:
         pool = _pool_with_one_job()
         assert pool._reports is not None
         first_start = time.monotonic()
-        pool._reports.put(('g1', WORKER_PID, first_start))
+        pool._reports.put(('g1', WORKER_PID, first_start, StartReport.DISPATCHED))
         pool.service()
-        pool._reports.put(('g1', WORKER_PID, first_start + 1))
+        pool._reports.put(('g1', WORKER_PID, first_start + 1, StartReport.RERUN))
 
         pool.service()
 
@@ -71,9 +72,9 @@ class DescribeARepeatedStartReport:
         pool = _pool_with_one_job()
         assert pool._reports is not None
         first_start = time.monotonic()
-        pool._reports.put(('g1', WORKER_PID, first_start))
+        pool._reports.put(('g1', WORKER_PID, first_start, StartReport.DISPATCHED))
         pool.service()
-        pool._reports.put(('g1', WORKER_PID + 1, first_start + 1))
+        pool._reports.put(('g1', WORKER_PID + 1, first_start + 1, StartReport.RERUN))
 
         pool.service()
 
@@ -83,10 +84,10 @@ class DescribeARepeatedStartReport:
         pool = _pool_with_one_job()
         assert pool._reports is not None
         first_start = time.monotonic()
-        pool._reports.put(('g1', WORKER_PID, first_start))
-        pool._reports.put(('g1', WORKER_PID, first_start + 1))
+        pool._reports.put(('g1', WORKER_PID, first_start, StartReport.DISPATCHED))
+        pool._reports.put(('g1', WORKER_PID, first_start + 1, StartReport.RERUN))
         pool.service()
-        pool._reports.put(('g1', WORKER_PID, first_start + 2))
+        pool._reports.put(('g1', WORKER_PID, first_start + 2, StartReport.RERUN))
 
         pool.service()
 
@@ -96,14 +97,28 @@ class DescribeARepeatedStartReport:
         pool = _pool_with_one_job()
         assert pool._reports is not None
         first_start = time.monotonic()
-        pool._reports.put(('g1', WORKER_PID, first_start))
-        pool._reports.put(('g1', WORKER_PID, first_start + 1))
+        pool._reports.put(('g1', WORKER_PID, first_start, StartReport.DISPATCHED))
+        pool._reports.put(('g1', WORKER_PID, first_start + 1, StartReport.RERUN))
         pool.service()
         pool._executor = _ExecutorThatRunsNothing()
         WorkerPool._dispatch(pool, pool._jobs['g1'])
-        pool._reports.put(('g1', WORKER_PID, first_start + 2))
-        pool._reports.put(('g1', WORKER_PID, first_start + 3))
+        pool._reports.put(('g1', WORKER_PID, first_start + 2, StartReport.DISPATCHED))
+        pool._reports.put(('g1', WORKER_PID, first_start + 3, StartReport.RERUN))
 
         pool.service()
 
         assert pool._jobs['g1'].started_at == first_start + 3
+
+    def it_restarts_the_deadline_once_for_the_template_start_and_once_for_the_rerun(self) -> None:
+        pool = _pool_with_one_job()
+        assert pool._reports is not None
+        first_start = time.monotonic()
+        pool._reports.put(('g1', WORKER_PID, first_start, StartReport.DISPATCHED))
+        pool._reports.put(('g1', WORKER_PID, first_start + 1, StartReport.TEMPLATE_SETTLED))
+        pool._reports.put(('g1', WORKER_PID, first_start + 2, StartReport.RERUN))
+        pool._reports.put(('g1', WORKER_PID, first_start + 3, StartReport.TEMPLATE_SETTLED))
+        pool._reports.put(('g1', WORKER_PID, first_start + 4, StartReport.DISPATCHED))
+
+        pool.service()
+
+        assert pool._jobs['g1'].started_at == first_start + 2

@@ -173,13 +173,13 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/first_failure.py': '7e55914f6a10b38580e20f39fed90e6e7e9b2194698b9ffcdea7bb3ae16cd40b',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/fork_server.py': 'f0ccdc9b7da0c56350b6bfbe095b74fae81c36353f6365232174fb5070acb7d4',  # pragma: allowlist secret  # noqa: E501
+    'parallel/fork_server.py': '610117594af7d4156094fded1543c9d6e33ba4564d819b589e3b77e9ce1edc9a',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/lightweight.py': 'd4c76204ffa9f76219507c268b2adbefb069249327bd3307e53587d31ed1815a',  # pragma: allowlist secret  # noqa: E501
     # --
     'parallel/persistent_pool.py': '594190f387f779ea58190762843d34f652dec24448b1b2fdb82e1805a5c909c6',  # pragma: allowlist secret  # noqa: E501
     # --
-    'parallel/pool.py': '83b92eabd33880b0dd48db9cf0e78541030ca73c6e0ec62c2924f94fe0a45d8f',  # pragma: allowlist secret
+    'parallel/pool.py': '047b7e8d852b56589b271dd789895dae75e084fdc6e8a773bd497430779bf1be',  # pragma: allowlist secret
     # --
     'parallel/pool_config.py': '92d388fc68203d1e6a15ef69ab96ade058d9c3c9f3fb8a86f444f57c8e0fd74a',  # pragma: allowlist secret  # noqa: E501
     # --

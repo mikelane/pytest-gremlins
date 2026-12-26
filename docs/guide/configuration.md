@@ -740,9 +740,10 @@ A forked run differs from a new process in three ways:
 
 A gremlin runs in a new process instead when its environment or working directory differs from the template's (other
 than `ACTIVE_GREMLIN`), when the template imported an instrumented module or started a thread while it started up, or
-when the template did not start within 60 seconds. A forked run that ends by a signal it was not sent at the timeout
-(a crash), or whose template died while it ran, decides nothing: the gremlin runs again in a new process, with a full
-timeout of its own, and that verdict counts. A worker whose template died starts every later gremlin in a new process.
+when the template did not start within 60 seconds. The time a template takes to start does not count against the
+timeout of the gremlin that waited for it. A forked run that ends by a signal it was not sent at the timeout (a crash),
+or whose template died while it ran, decides nothing: the gremlin runs again in a new process, with a full timeout of
+its own, and that verdict counts. A worker whose template died starts every later gremlin in a new process.
 Templates end with their worker, including on Ctrl-C and when a worker is killed.
 
 Set `GREMLIN_FORK_SERVER=0` in the environment to start every gremlin in a new process. Windows always does.

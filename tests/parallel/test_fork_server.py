@@ -480,3 +480,48 @@ class DescribeAPooledGremlinThatCrashesLate:
             'check_it.py::test_fails',
             True,
         )
+
+
+SLOW_TEMPLATE_START_SECONDS = 4
+SLOW_START_TIMEOUT_SECONDS = 4
+SLOW_START_TEST_SECONDS = 2
+
+
+def _run_with_slow_template(tmp_path: Path, template_start: str) -> WorkerResult:
+    """Run one failing gremlin in a pool whose fork template runs ``template_start`` while it starts."""
+    bootstrap, env = _bootstrap(tmp_path)
+    startup_dir = tmp_path / 'startup'
+    startup_dir.mkdir()
+    (startup_dir / 'sitecustomize.py').write_text(
+        f'import os, sys, time\nif {fork_server.FORK_SERVER_FLAG!r} in sys.argv:\n    {template_start}\n'
+    )
+    project = _project(
+        tmp_path, f'import time\n\ndef test_fails():\n    time.sleep({SLOW_START_TEST_SECONDS})\n    assert False\n'
+    )
+    pool = WorkerPool(max_workers=1, timeout=SLOW_START_TIMEOUT_SECONDS, grace_seconds=1)
+    with pool:
+        future = pool.submit(
+            gremlin_id='g1',
+            test_command=_command(bootstrap, project),
+            rootdir=str(project),
+            instrumented_dir=None,
+            env_vars={
+                'PYTEST_GREMLINS_SOURCES_FILE': env['PYTEST_GREMLINS_SOURCES_FILE'],
+                'PYTHONPATH': str(startup_dir),
+            },
+        )
+        return _serviced_result(pool, future)
+
+
+class DescribeAPooledGremlinWhoseTemplateStartsSlowly:
+    def it_starts_the_fresh_runs_time_once_the_template_failed_to_start(self, tmp_path: Path) -> None:
+        result = _run_with_slow_template(tmp_path, f'time.sleep({SLOW_TEMPLATE_START_SECONDS}); os._exit(1)')
+
+        assert (result.status.value, result.killing_test) == ('zapped', 'check_it.py::test_fails')
+
+    def it_starts_the_gremlins_time_once_the_template_is_ready(self, tmp_path: Path) -> None:
+        # Only the template sleeps while it starts; the gremlin fits its own limit. Timed from before the template
+        # started, the pair overruns timeout + grace and the pool would score a TIMEOUT.
+        result = _run_with_slow_template(tmp_path, f'time.sleep({SLOW_TEMPLATE_START_SECONDS})')
+
+        assert (result.status.value, result.killing_test) == ('zapped', 'check_it.py::test_fails')
