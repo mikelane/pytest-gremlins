@@ -354,12 +354,13 @@ class DescribeFallingBackToAFreshProcess:
         assert (fork_server._template.usable, fork_server._disabled) == (True, False)
 
     def it_stops_forking_when_a_timed_out_gremlins_exit_status_never_arrived(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         # The template is stopped while its gremlin times out, so the gremlin's exit status is still unread when the
         # timeout is scored. Once the template continues it sends that status, which the next fork would read as
         # its pid.
         monkeypatch.setattr(process_tree, 'PIPE_DRAIN_SECONDS', 0.5)
+        caplog.set_level(logging.DEBUG, logger=fork_server.__name__)
         bootstrap, env = _bootstrap(tmp_path)
         sleep_marker = tmp_path / 'sleep'
         project = _project(
@@ -384,7 +385,7 @@ class DescribeFallingBackToAFreshProcess:
         with pytest.raises(fork_server.ForkUnavailableError):
             fork_server.run_bounded(command, cwd=str(project), env=env, timeout=60)
 
-        assert fork_server._disabled
+        assert (fork_server._disabled, 'exit status never arrived' in caplog.text) == (True, True)
 
     def it_gives_no_verdict_when_the_template_dies_mid_run(self, tmp_path: Path) -> None:
         bootstrap, env = _bootstrap(tmp_path)

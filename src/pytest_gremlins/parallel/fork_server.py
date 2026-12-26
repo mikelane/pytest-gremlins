@@ -460,19 +460,19 @@ def run_bounded(
             completed = process_tree._wait_for(process, command, timeout, deferral)
         except subprocess.TimeoutExpired:
             if process.template_lost:
-                _give_up_on(template)
+                _give_up_on(template, _TEMPLATE_DIED)
                 raise ForkUnavailableError(attempted=True) from None
             if process.returncode is None:
                 # The killed gremlin's exit status is still to come on the socket, where the next fork would read it
                 # as its pid. The timeout stands; the template does not. Its process group was killed.
-                _give_up_on(template)
+                _give_up_on(template, "a timed-out gremlin's exit status never arrived")
                 process.returncode = -_SIGKILL_WAIT_STATUS
             raise
         except BaseException:
             template.discard()
             raise
     if process.template_lost:
-        _give_up_on(template)
+        _give_up_on(template, _TEMPLATE_DIED)
         raise ForkUnavailableError(attempted=True)
     if completed.returncode < 0:
         # A crash the fork may have caused (macOS refuses some system frameworks after a fork): a fresh process decides.
@@ -480,7 +480,10 @@ def run_bounded(
     return completed
 
 
-def _give_up_on(template: Template) -> None:
-    """A template that died while a gremlin ran is not restarted: this worker runs fresh processes from now on."""
-    _stop_forking('it died while a gremlin ran')
+_TEMPLATE_DIED = 'it died while a gremlin ran'
+
+
+def _give_up_on(template: Template, reason: str) -> None:
+    """A template given up on is not restarted: this worker runs fresh processes from now on."""
+    _stop_forking(reason)
     template.discard()
