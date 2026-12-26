@@ -519,6 +519,8 @@ class DescribeAPooledGremlinThatCrashesLate:
 SLOW_TEMPLATE_START_SECONDS = 4
 SLOW_START_TIMEOUT_SECONDS = 4
 SLOW_START_TEST_SECONDS = 2
+START_PAST_THE_DEADLINE_SECONDS = 7
+"""Longer than SLOW_START_TIMEOUT_SECONDS plus the pool's 1 s grace, so the start alone outlasts the deadline."""
 
 
 def _run_with_slow_template(tmp_path: Path, template_start: str) -> WorkerResult:
@@ -557,5 +559,15 @@ class DescribeAPooledGremlinWhoseTemplateStartsSlowly:
         # Only the template sleeps while it starts; the gremlin fits its own limit. Timed from before the template
         # started, the pair overruns timeout + grace and the pool would score a TIMEOUT.
         result = _run_with_slow_template(tmp_path, f'time.sleep({SLOW_TEMPLATE_START_SECONDS})')
+
+        assert (result.status.value, result.killing_test) == ('zapped', 'check_it.py::test_fails')
+
+    def it_lets_a_template_start_longer_than_the_deadline_finish(self, tmp_path: Path) -> None:
+        result = _run_with_slow_template(tmp_path, f'time.sleep({START_PAST_THE_DEADLINE_SECONDS})')
+
+        assert (result.status.value, result.killing_test) == ('zapped', 'check_it.py::test_fails')
+
+    def it_runs_the_gremlin_fresh_after_a_template_start_longer_than_the_deadline_fails(self, tmp_path: Path) -> None:
+        result = _run_with_slow_template(tmp_path, f'time.sleep({START_PAST_THE_DEADLINE_SECONDS}); os._exit(1)')
 
         assert (result.status.value, result.killing_test) == ('zapped', 'check_it.py::test_fails')

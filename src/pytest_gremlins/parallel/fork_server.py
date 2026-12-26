@@ -385,7 +385,11 @@ def _template_key(command: Sequence[str], cwd: str, env: Mapping[str, str]) -> t
 
 
 def _template_for(
-    command: Sequence[str], cwd: str, env: Mapping[str, str], on_template_settled: Callable[[], object] | None
+    command: Sequence[str],
+    cwd: str,
+    env: Mapping[str, str],
+    on_template_starting: Callable[[], object] | None,
+    on_template_settled: Callable[[], object] | None,
 ) -> Template | None:
     """Return this worker's template if it can serve ``command``, starting it on first use."""
     global _template  # noqa: PLW0603 - one template per pool worker
@@ -394,6 +398,8 @@ def _template_for(
     key = _template_key(command, cwd, env)
     if _template is None:
         template_env = {name: value for name, value in env.items() if name not in PER_GREMLIN_ENV_VARS}
+        if on_template_starting is not None:
+            on_template_starting()
         try:
             template = Template(key, command[:2], cwd, template_env)
         except OSError as error:
@@ -433,18 +439,19 @@ def run_bounded(
     cwd: str,
     env: Mapping[str, str],
     timeout: float,
+    on_template_starting: Callable[[], object] | None = None,
     on_template_settled: Callable[[], object] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     """Like :func:`process_tree.run_bounded`, with the process forked from this worker's template.
 
-    ``on_template_settled`` is called when this call started the template and it is ready or has failed, so the
-    caller can time the gremlin from then: the template start is not the gremlin's time.
+    When this call starts the template, ``on_template_starting`` is called just before, and ``on_template_settled``
+    once it is ready or has failed, so the caller can time the start apart from the gremlin, whose time starts then.
 
     Raises:
         ForkUnavailableError: When the gremlin must run in a fresh process; nothing the forked attempt did counts.
         subprocess.TimeoutExpired: As :func:`process_tree.run_bounded`.
     """
-    template = _template_for(command, cwd, env, on_template_settled)
+    template = _template_for(command, cwd, env, on_template_starting, on_template_settled)
     if template is None:
         raise ForkUnavailableError
     with process_tree._interrupts_deferred() as deferral:

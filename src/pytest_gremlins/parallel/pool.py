@@ -79,6 +79,9 @@ class StartReport(enum.Enum):
 
     DISPATCHED = 'dispatched'
     """The worker took the gremlin."""
+    TEMPLATE_STARTING = 'template-starting'
+    """The worker's fork template starts now; until it settles the gremlin has ``TEMPLATE_START_SECONDS``, not its
+    timeout."""
     TEMPLATE_SETTLED = 'template-settled'
     """The worker's fork template finished starting (or failed to); that start is not the gremlin's time."""
     RERUN = 'rerun'
@@ -88,7 +91,7 @@ class StartReport(enum.Enum):
 _StartReports = multiprocessing.queues.SimpleQueue[tuple[str, int, float, StartReport]]
 """Queue of ``(gremlin_id, worker_pid, monotonic start time, reason)`` reports, from the workers to the parent."""
 
-_RESTART_REASONS = frozenset({StartReport.TEMPLATE_SETTLED, StartReport.RERUN})
+_RESTART_REASONS = frozenset({StartReport.TEMPLATE_STARTING, StartReport.TEMPLATE_SETTLED, StartReport.RERUN})
 
 _start_reports: _StartReports | None = None
 """In a worker: the queue on which it tells the parent which gremlin it started and its own pid."""
@@ -200,6 +203,7 @@ def _run_gremlin_test(  # pragma: no cover
         try:
             forked_runner = partial(
                 fork_server.run_bounded,
+                on_template_starting=partial(_report_start, gremlin_id, StartReport.TEMPLATE_STARTING),
                 on_template_settled=partial(_report_start, gremlin_id, StartReport.TEMPLATE_SETTLED),
             )
             scored = run_and_score(effective_command, cwd=rootdir, env=env, timeout=timeout, runner=forked_runner)
@@ -466,8 +470,10 @@ class WorkerPool:
     def service(self) -> list[str]:
         """Enforce the per-gremlin deadline; call it regularly from the thread that collects results.
 
-        A gremlin is overdue ``timeout + grace_seconds`` after its worker reported starting it. Overdue
-        gremlins get a TIMEOUT verdict, and the executor is replaced as described in the class docstring.
+        A gremlin is overdue ``timeout + grace_seconds`` after its worker reported starting it. While the worker
+        starts its fork template, the limit is the template's start limit plus the grace instead, and the gremlin's
+        time starts once the template settles. Overdue gremlins get a TIMEOUT verdict, and the executor is replaced
+        as described in the class docstring.
 
         Returns:
             The ids of the gremlins scored TIMEOUT by this call.
@@ -556,7 +562,20 @@ class WorkerPool:
         return [job for job in self._jobs.values() if not job.caller_future.done()]
 
     def _is_overdue(self, job: _Job, now: float) -> bool:
-        return job.started_at is not None and now - job.started_at > self._timeout + self._grace_seconds
+        return job.started_at is not None and self._elapsed(job, now) > self._time_allowed(job) + self._grace_seconds
+
+    def _is_past_its_timeout(self, job: _Job, now: float) -> bool:
+        return job.started_at is not None and self._elapsed(job, now) >= self._time_allowed(job)
+
+    def _time_allowed(self, job: _Job) -> float:
+        """A worker starting its fork template has the template's start limit; the gremlin's time starts after."""
+        if StartReport.TEMPLATE_STARTING in job.restarts and StartReport.TEMPLATE_SETTLED not in job.restarts:
+            return fork_server.TEMPLATE_START_SECONDS
+        return self._timeout
+
+    @staticmethod
+    def _elapsed(job: _Job, now: float) -> float:
+        return max(0.0, now - (job.started_at or now))
 
     def _replace_executor_after_hang(self, overdue: list[_Job], now: float) -> list[_Job]:
         """Score the hung gremlins TIMEOUT, rebuild the executor, and return every gremlin scored.
@@ -571,9 +590,7 @@ class WorkerPool:
         assert old_executor is not None  # noqa: S101
         worker_pids = self._worker_pids(old_executor)
         past_their_timeout = [
-            job
-            for job in self._unfinished_jobs()
-            if job not in overdue and job.started_at is not None and now - job.started_at >= self._timeout
+            job for job in self._unfinished_jobs() if job not in overdue and self._is_past_its_timeout(job, now)
         ]
         scored = [job for job in [*overdue, *past_their_timeout] if job.settle(self._timeout_result(job, now))]
         self._warn_about_hung_gremlins(
@@ -602,7 +619,7 @@ class WorkerPool:
                 '(pid %s) is treated as hung and killed. The pooled result is TIMEOUT; the gremlin is re-run '
                 'alone to settle its verdict.',
                 job.gremlin_id,
-                now - (job.started_at or now),
+                self._elapsed(job, now),
                 self._timeout,
                 self._grace_seconds,
                 job.pid,
@@ -613,7 +630,7 @@ class WorkerPool:
                 'after another gremlin hung. The pooled result is TIMEOUT instead of a restart; the gremlin is '
                 're-run alone to settle its verdict.',
                 job.gremlin_id,
-                now - (job.started_at or now),
+                self._elapsed(job, now),
                 self._timeout,
             )
 
@@ -622,7 +639,7 @@ class WorkerPool:
         return WorkerResult(
             gremlin_id=job.gremlin_id,
             status=GremlinResultStatus.TIMEOUT,
-            execution_time_ms=(now - (job.started_at or now)) * 1000,
+            execution_time_ms=WorkerPool._elapsed(job, now) * 1000,
         )
 
     def _worker_pids(self, executor: ProcessPoolExecutor) -> set[int]:
