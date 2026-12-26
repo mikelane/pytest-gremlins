@@ -4,6 +4,8 @@
 session installs a fresh assertion-rewrite hook at the front of ``sys.meta_path`` with no ``FinderFronter`` of
 its own, so a target the hook claims (a ``python_files`` match here) could be served by the hook and never
 instrumented.
+
+Calling ``pytest.main`` directly installs the same hook even when neither session loads pytester (#894).
 """
 
 from __future__ import annotations
@@ -143,3 +145,40 @@ class DescribeInProcessPytesterRewriteHook:
     ) -> None:
         """Documented limitation (docs/guide/troubleshooting.md): the finder cannot be re-fronted."""
         assert self._outcome(pytester_with_markers, outer_tests) == (0, 2)
+
+
+@pytest.mark.medium
+@pytest.mark.usefixtures('utf8_child_output')
+def it_zaps_a_fresh_target_matching_python_files_in_direct_pytest_main(pytester: pytest.Pytester) -> None:
+    """The inner rewrite hook can claim the target even when neither session loads pytester (#894)."""
+    pytester.makeini('[pytest]\npythonpath = src\nmarkers = medium: medium test\n')
+    package = pytester.path / 'src' / 'mypkg'
+    package.mkdir(parents=True)
+    package.joinpath('__init__.py').write_text('')
+    package.joinpath('core_impl.py').write_text(_POSITIVE)
+    pytester.makeconftest("""
+        def pytest_configure(config):
+            # Both the outer run and the nested pytest.main() load this conftest.
+            assert not config.pluginmanager.hasplugin('pytester')
+            assert not config.pluginmanager.hasplugin('_pytest.pytester')
+    """)
+    pytester.makepyfile(
+        inner_check=_INNER_TEST,
+        test_outer="""
+        import sys
+
+        import pytest
+
+        @pytest.mark.medium
+        def test_direct_main():
+            assert 'mypkg.core_impl' not in sys.modules
+            args = ['inner_check.py', '-p', 'no:cacheprovider', '-o', 'python_files=test_*.py *_impl.py']
+            assert pytest.main(args) == pytest.ExitCode.OK
+        """,
+    )
+
+    result = pytester.runpytest_subprocess(*_COMMON_ARGS, '--gremlin-targets=src/mypkg', 'test_outer.py')
+
+    result.assert_outcomes(passed=1)
+    assert _count(result.stdout.str(), 'Zapped') == 2
+    assert _count(result.stdout.str(), 'Survived') == 0
