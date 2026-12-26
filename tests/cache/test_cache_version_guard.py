@@ -63,7 +63,7 @@ RECORDED_RUNNER_FIDELITY_VERSION = 'rf23'
 # One entry per guarded file, sorted, one per line, with a separator comment between entries: every entry sits
 # between unchanged lines, so git merges re-records of different files, even neighbours, without a conflict.
 RECORDED_DIGESTS: dict[str, str] = {
-    '_api_plugin.py': '2c5d8c2ff48dbe5dd167b12d8a6ec17a50cc89fe86ad8cccb4cbdd0e627f1a17',  # pragma: allowlist secret
+    '_api_plugin.py': '42aff89427d03f87954ec8ccaf1da412438e433e42038aa4a8a0dbcef35b7445',  # pragma: allowlist secret
     # --
     '_typing_compat.py': '53d1485b95fb0307e8b4acaddab760c006afa9ce37a451a896308903a5e27618',  # pragma: allowlist secret
     # --
@@ -79,11 +79,11 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'cache/hasher.py': '2e78ceccabcabf182c208f0ec6ba04b8db55518053083618ede01434c671e12c',  # pragma: allowlist secret
     # --
-    'cache/incremental.py': 'babb21d50dcfa2d4aa3929acb75e5bf1bee6937f5d4480535caff5c34f299e8b',  # pragma: allowlist secret  # noqa: E501
+    'cache/incremental.py': '26399899e30c1218f8c03c3fc8383d87bb4ffd42f6fa67e611535349e91d9e72',  # pragma: allowlist secret  # noqa: E501
     # --
     'cache/periodic_flush.py': '20f5edde8b7f32596c6940faa3ada471eaf5333de2aacb91b14aa9345bd98417',  # pragma: allowlist secret  # noqa: E501
     # --
-    'cache/store.py': '48b7432718da1aed8374e54ce155ca4ac19d3233dec8cab7261cbbc3319821b2',  # pragma: allowlist secret
+    'cache/store.py': '5905bfaae548a90f0d405b98dbce690bb2a0bbe2312336b6daafaf19ec5e41be',  # pragma: allowlist secret
     # --
     'cache/types.py': '70fa5cfd500937873352ec4bf580974d22dce85a7e471ddf21fbfbb751913ce1',  # pragma: allowlist secret
     # --
