@@ -57,7 +57,23 @@ _PROBE_TEST = """
 import json
 import os
 import signal
+import stat
 import sys
+
+
+def _describe(fd):
+    # The numbers a process's own descriptors get vary from run to run, fresh runs included, so each descriptor is
+    # described by what it is. A descriptor the template leaked still shows as an extra entry.
+    try:
+        info = os.fstat(fd)
+    except OSError:
+        return None  # the directory listing's own descriptor, closed once the listing ends
+    if stat.S_ISCHR(info.st_mode):
+        return f'char device {info.st_rdev}'
+    for kind, test in (('pipe', stat.S_ISFIFO), ('socket', stat.S_ISSOCK), ('directory', stat.S_ISDIR)):
+        if test(info.st_mode):
+            return kind
+    return 'file'
 
 
 def test_probe():
@@ -73,7 +89,7 @@ def test_probe():
         'path': sys.path,
         'env': {k: v for k, v in os.environ.items() if k != 'PYTEST_CURRENT_TEST'},
         'stdin': [stdin.st_dev, stdin.st_ino],
-        'fds': sorted(int(fd) for fd in os.listdir(fd_dir)),
+        'fds': sorted(filter(None, (_describe(int(fd)) for fd in os.listdir(fd_dir)))),
         'session_leader': os.getsid(0) == os.getpid(),
         'sigint': repr(signal.getsignal(signal.SIGINT)),
         'sigpipe': repr(signal.getsignal(signal.SIGPIPE)),
