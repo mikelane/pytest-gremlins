@@ -63,13 +63,13 @@ RECORDED_RUNNER_FIDELITY_VERSION = 'rf23'
 # One entry per guarded file, sorted, one per line, with a separator comment between entries: every entry sits
 # between unchanged lines, so git merges re-records of different files, even neighbours, without a conflict.
 RECORDED_DIGESTS: dict[str, str] = {
-    '_api_plugin.py': '42aff89427d03f87954ec8ccaf1da412438e433e42038aa4a8a0dbcef35b7445',  # pragma: allowlist secret
+    '_api_plugin.py': 'c2e53fb07851c8470189d9bcd6246ccee44b25b693090bf62c6e997d4c055bdc',  # pragma: allowlist secret
     # --
     '_typing_compat.py': '53d1485b95fb0307e8b4acaddab760c006afa9ce37a451a896308903a5e27618',  # pragma: allowlist secret
     # --
     'addopts.py': '05843979478c59fc70ab4ed4fbbe14567a8220feab7748d528d9ac2b623b1525',  # pragma: allowlist secret
     # --
-    'api.py': '68cec39661bcb73eb03bb820e3a36b13a66c0bdecbf4bce8c3a46e98ee7e3b89',  # pragma: allowlist secret
+    'api.py': 'f2ebbe3d60f66fe58a0a2c0a8c654d7dbdec8bbd8b25e3b1971a1b40c86c8efd',  # pragma: allowlist secret
     # --
     'argument_files.py': '1bd1374b822df8936a6967d37d38c95b04ba7b325d0cbceb677c4e32f6ecf2a6',  # pragma: allowlist secret
     # --
@@ -79,11 +79,11 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'cache/hasher.py': '2e78ceccabcabf182c208f0ec6ba04b8db55518053083618ede01434c671e12c',  # pragma: allowlist secret
     # --
-    'cache/incremental.py': '26399899e30c1218f8c03c3fc8383d87bb4ffd42f6fa67e611535349e91d9e72',  # pragma: allowlist secret  # noqa: E501
+    'cache/incremental.py': '77d530163cbed512dcde3a1ee4d61c3801a3dd305d56892d1b2119b91bb83bb8',  # pragma: allowlist secret  # noqa: E501
     # --
     'cache/periodic_flush.py': '20f5edde8b7f32596c6940faa3ada471eaf5333de2aacb91b14aa9345bd98417',  # pragma: allowlist secret  # noqa: E501
     # --
-    'cache/store.py': '5905bfaae548a90f0d405b98dbce690bb2a0bbe2312336b6daafaf19ec5e41be',  # pragma: allowlist secret
+    'cache/store.py': 'e92e5e948f45b6642e29e835e50fa54ccb5837c36b5b86364944e0350a1d4a6d',  # pragma: allowlist secret
     # --
     'cache/types.py': '70fa5cfd500937873352ec4bf580974d22dce85a7e471ddf21fbfbb751913ce1',  # pragma: allowlist secret
     # --
@@ -189,7 +189,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': '2b2cd914a19b87efcd51d0529b6e5aed95185dc8e1d441b2887f059827081dc4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': 'fa7f10179e4bcab186fd2b7e5c70c88d97f87351c4d92d3bf30776e3160e0e0b',  # pragma: allowlist secret
+    'plugin.py': 'f792e5ee03c3b0c85c7dc8406140d7a75f88c6397b78e0eb883b70e45377e696',  # pragma: allowlist secret
     # --
     'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
     # --

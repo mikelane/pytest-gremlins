@@ -255,7 +255,12 @@ def run(
     from pytest_gremlins import _api_plugin  # noqa: PLC0415
 
     api_plugin = _api_plugin.ApiPlugin(plan, cache_namespace, review, review_batch_size)
-    exit_code = pytest.main([*pytest_args, '--gremlins'], plugins=[api_plugin, *plugins])
+    try:
+        exit_code = pytest.main([*pytest_args, '--gremlins'], plugins=[api_plugin, *plugins])
+    except Exception:
+        # An error while the run shuts down (the cache failing to close) must not hide what the callback raised.
+        api_plugin.raise_callback_failure()
+        raise
     api_plugin.raise_callback_failure()
     return RunResult(
         exit_code=int(exit_code),

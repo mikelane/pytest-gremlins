@@ -149,6 +149,11 @@ class ResultStore:
         result_json = json.dumps(result)
         self._pending_writes.append((cache_key, result_json))
 
+    @property
+    def pending_count(self) -> int:
+        """Return how many deferred writes wait for a flush."""
+        return len(self._pending_writes)
+
     def flush(self) -> None:
         """Commit all pending deferred writes.
 

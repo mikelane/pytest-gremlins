@@ -228,17 +228,28 @@ def _review_failure_notice(failure: Exception, batch_number: int, stored_count: 
     return f'{notice}, {outcomes} committed to the cache.'
 
 
-def _verdicts_stored_since(gremlin_session: GremlinSession, flushed_before: int) -> int | None:
-    """Return how many verdicts reached the cache database since ``flushed_before``, or ``None`` without a cache.
+def _queue_review_failure_notice(
+    gremlin_session: GremlinSession, failure: Exception, batch_number: int, flushed_before: int
+) -> None:
+    """Queue the review failure line with the number of verdicts of this review that are in the cache database.
 
-    Tries one more flush first, so verdicts an earlier flush could not store are counted when this one can.
+    Tries one more flush first. Verdicts still waiting after it may be stored when the cache closes, so the line is held
+    back until then and counts what the database holds at that point.
     """
     cache = gremlin_session.cache
     if not gremlin_session.cache_enabled or cache is None:
-        return None
+        _queue_terminal_notice(gremlin_session, _review_failure_notice(failure, batch_number, None))
+        return
     with contextlib.suppress(sqlite3.Error, OSError):
         cache.flush()
-    return cache.flushed_count - flushed_before
+
+    def notice() -> str:
+        return _review_failure_notice(failure, batch_number, cache.flushed_count - flushed_before)
+
+    if cache.pending_count:
+        gremlin_session.late_notices.append(notice)
+    else:
+        _queue_terminal_notice(gremlin_session, notice())
 
 
 def _plan_failure_notice(failure: Exception) -> str:
@@ -344,10 +355,7 @@ class ApiPlugin:
         except Exception as failure:
             self._callback_failure = failure
             gremlin_session.reports_withheld = True
-            _queue_terminal_notice(
-                gremlin_session,
-                _review_failure_notice(failure, batch_number, _verdicts_stored_since(gremlin_session, flushed_before)),
-            )
+            _queue_review_failure_notice(gremlin_session, failure, batch_number, flushed_before)
         gremlin_session.results = _in_run_order([*unreviewable, *decided], gremlin_session.gremlins)
 
     @pytest.hookimpl(hookwrapper=True)

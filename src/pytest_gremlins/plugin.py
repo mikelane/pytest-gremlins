@@ -496,6 +496,7 @@ class GremlinSession:
     test_name_to_node_ids: dict[str, list[str]] = field(default_factory=dict)
     unmapped_selections: dict[str, list[str]] = field(default_factory=dict)
     terminal_notices: list[str] = field(default_factory=list)
+    late_notices: list[Callable[[], str]] = field(default_factory=list)
     skipped_files: dict[str, str] = field(default_factory=dict)
     unrunnable_gremlin_ids: set[str] = field(default_factory=set)
     explain_gremlin_id: str | None = None
@@ -708,6 +709,13 @@ def _is_accepting_notices(config: pytest.Config) -> bool:
     return session is not None and session.enabled and session is _get_session()
 
 
+def _print_late_notices(gremlin_session: GremlinSession) -> None:
+    """Print, once, the notices whose text depends on the cache having closed (see ``late_notices``)."""
+    notices, gremlin_session.late_notices = gremlin_session.late_notices, []
+    for notice in notices:
+        print(_encodable_for_stream(notice(), sys.stderr), file=sys.stderr)
+
+
 def _release_session(config: pytest.Config) -> None:
     """Clean up the session ``config`` owns and hand its place to the session it displaced.
 
@@ -726,7 +734,10 @@ def _release_session(config: pytest.Config) -> None:
     try:
         _cleanup_instrumented_dir(owned.instrumented_dir)
         if owned.cache is not None:
-            owned.cache.close()
+            try:
+                owned.cache.close()
+            finally:
+                _print_late_notices(owned)
     finally:
         if _get_session() is owned:
             _set_session(displaced)

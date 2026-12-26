@@ -193,6 +193,10 @@ ends. A `Reject` is never stored, and neither is a committed result the cache do
 cacheable) or one whose write failed; a result that a later flush does store is counted. Without `--gremlin-cache` the
 line ends at `no reports written.` and says nothing about the cache.
 
+If a flush fails and verdicts are still waiting, the line is held back and printed on stderr once the cache has closed,
+with the number the database then holds. If the cache cannot close either, the line shows what is stored (possibly 0)
+and `run` still raises what your `review` raised, with the cache error attached as its context.
+
 Raise `AbortRun`, also an `ApiError`, from `review` to stop cleanly. `run` then returns a `RunResult` with exit code
 2. Its `outcomes` and the reports cover only the cache hits, the pardoned gremlins and the batches decided before the
 abort. Results held but not yet decided are neither cached nor reported.

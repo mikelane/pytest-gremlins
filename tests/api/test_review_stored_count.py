@@ -267,8 +267,24 @@ class DescribeTheCountWhenTheCacheDoesNotStoreWhatWasCommitted:
 
         ApiPlugin(None, '', review, review_batch_size=1)._review_results(session)
 
-        assert _notice_for(0, 2) in session.terminal_notices
+        assert [notice() for notice in session.late_notices] == [_notice_for(0, 2)]
         assert _rows_in(tmp_path / 'results.db') == 0
+
+    def it_counts_what_the_cache_stores_when_it_closes(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        session = _session_with_a_real_cache(tmp_path, [_zapped('g001'), _zapped('g002')])
+        real_flush = _store_of(session).flush
+
+        def locked() -> None:
+            raise sqlite3.OperationalError('database is locked')
+
+        monkeypatch.setattr(_store_of(session), 'flush', locked)
+        ApiPlugin(None, '', _review_script([api.Commit()], FAILURE), review_batch_size=1)._review_results(session)
+        monkeypatch.setattr(_store_of(session), 'flush', real_flush)
+        assert session.cache is not None
+        session.cache.flush()
+
+        assert [notice() for notice in session.late_notices] == [_notice_for(1, 2)]
+        assert _notice_for(1, 2) not in session.terminal_notices
 
     def it_counts_verdicts_that_a_later_flush_stores(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         session = _session_with_a_real_cache(tmp_path, [_zapped('g001'), _zapped('g002'), _zapped('g003')])
@@ -307,3 +323,66 @@ class DescribeTheCountWhenTheCacheDoesNotStoreWhatWasCommitted:
 
         assert _notice_for(1, 2) in session.terminal_notices
         assert _rows_in(tmp_path / 'results.db') == 1
+
+
+LOCK_THEN_RAISE = """
+import sqlite3
+
+import pytest_gremlins.plugin as plugin
+
+calls = []
+lock = []
+
+
+def review(outcomes):
+    calls.append(outcomes)
+    if len(calls) == 1:
+        connection = sqlite3.connect('.gremlins_cache/results.db', isolation_level=None)
+        connection.execute('BEGIN IMMEDIATE')
+        lock.append(connection)
+        return [api.Commit() for _ in outcomes]
+    raise ValueError('batch two')
+"""
+
+RELEASE_BEFORE_CLOSE = """
+
+_close_session = plugin._release_session
+
+
+def _release_then_close(config):
+    lock[0].execute('ROLLBACK')
+    lock[0].close()
+    _close_session(config)
+
+
+plugin._release_session = _release_then_close
+"""
+
+
+def _lines_with(reply: Reply, text: str) -> list[str]:
+    return [line for line in [*reply.output.splitlines(), *reply.error_output.splitlines()] if text in line]
+
+
+@pytest.mark.medium
+class DescribeAFlushThatAnotherConnectionBlocks:
+    def it_counts_the_verdicts_the_cache_stores_when_it_closes_and_prints_the_line_once(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        failed = _run(pytester_with_markers, LOCK_THEN_RAISE + RELEASE_BEFORE_CLOSE, batch_size=1)
+
+        rows = _rows_in(pytester_with_markers.path / '.gremlins_cache' / 'results.db')
+        lines = _lines_with(failed, 'the review callback raised')
+        assert failed.error == 'ValueError'
+        assert rows == 1
+        assert lines == [_notice_for(rows, 2)]
+
+    def it_says_zero_when_the_lock_is_never_released_and_still_raises_the_callback_error(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        failed = _run(pytester_with_markers, LOCK_THEN_RAISE, batch_size=1)
+
+        rows = _rows_in(pytester_with_markers.path / '.gremlins_cache' / 'results.db')
+        lines = _lines_with(failed, 'the review callback raised')
+        assert failed.error == 'ValueError'
+        assert rows == 0
+        assert lines == [_notice_for(0, 2)]

@@ -569,6 +569,11 @@ class IncrementalCache:
         """Return how many deferred writes this cache has committed to the database so far."""
         return self._store.flushed_count
 
+    @property
+    def pending_count(self) -> int:
+        """Return how many deferred writes wait for a flush."""
+        return self._store.pending_count
+
     def flush(self) -> None:
         """Commit all pending deferred cache writes."""
         self._store.flush()
