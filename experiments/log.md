@@ -194,7 +194,9 @@ building it: find out why 488 of 681 attrs gremlins leave no record, and settle 
 **Decision (Mike, 2026-12-25): shelved for good.** An edit run must always give the same verdict as a full run, so no
 version that judges a killing test alone will be tried again.
 
-## Experiment 8 (70eefa38): let a run that read a project .py file leave a record. KEPT
+## Experiment 8 (70eefa38): let a run that read a project .py file leave a record. PROVISIONAL
+
+**Correction, 2026-12-26: this entry first said KEPT. That was wrong. See "Correction and repeat" below.**
 
 Before this, any read of a project `.py` file made the recorder refuse the record. Now the record names the file, and
 the verdict is reused only while that file's whole content is unchanged. Still refused: a read the recorder cannot name,
@@ -236,3 +238,25 @@ warm template instead of the pool worker since forking came in. #1326 has the up
 
 Reflection: the gain is real but passed the bar narrowly, and most of it is a1. Runs that end before configure still
 leave no record (at most 99 attrs gremlins); that is the next small candidate for attrs.
+
+### Correction and repeat (2026-12-26)
+
+An outside review (Codex) found that this entry broke its own rule. The rule says no other edit may get slower beyond
+noise. The scorer's own attrs edit went from 139.343551 to 140.474739 s: +1.131 s against a noise band of 1.096 s, which
+`classify()` calls significantly slower. The text above gave both numbers and never said the check had failed.
+
+Repeat, with its rule fixed before the first run: 5 alternating rounds, new data only, all five pooled per build before
+`summarize()` and `classify()`. Verdicts matched in every round. Seconds in round order, parent 943c4f01 then 70eefa38:
+
+| Set | Edit loop, parent | Edit loop, experiment 8 | Median change | Noise | `classify()` |
+| --- | --- | --- | --- | --- | --- |
+| Original | 139.858, 139.344, 138.967 | 140.475, 141.090, 139.994 | +1.131 | 1.096 | significantly slower |
+| Repeat | 146.669, 146.329, 146.814, 147.022, 146.811 | 147.701, 146.940, 147.808, 147.633, 147.887 | +0.890 | 0.947 | no significant change |
+
+- Round 1 of the repeat overlapped the setup of two worktrees and their dependency installs. It still counts.
+- By the rule set in advance, the repeat did not reproduce the slowdown. It missed the threshold by 0.057 s.
+- Not part of that rule, noticed afterwards: experiment 8 was slower in all 8 pairs, 3 original and 5 new. A real cost of
+  about 0.6% to 0.8% on edits that reuse nothing is the likely reading.
+- The four attrs edits that do reuse verdicts were not timed again. Their 16.2% gain is still the original measurement.
+
+Status: not promoted. Mike decides after the review. Until then the best build is the parent, 943c4f01.

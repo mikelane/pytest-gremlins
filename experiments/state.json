@@ -1,5 +1,5 @@
 {
-  "status": "running",
+  "status": "paused",
   "objective": {
     "metric_name": "cachetools edit_loop median seconds",
     "direction": "minimize",
@@ -35,16 +35,16 @@
     "commit": "5cfcfad6"
   },
   "best": {
-    "metric_value": 6.61,
-    "spread": 0.2,
+    "metric_value": 6.64,
     "constraint_values": {
       "parity": "PASS",
-      "cold_median_s": 19.34,
-      "humanize_cold_s": 19.97,
-      "attrs_cold_s": 141.49
+      "cold_median_s": 19.2,
+      "humanize_cold_s": 19.89,
+      "attrs_cold_s": 141.13
     },
-    "commit": "70eefa38",
-    "improvement_pct": 70.1
+    "commit": "943c4f01",
+    "improvement_pct": 70.0,
+    "notes": "Experiment 8 (70eefa38) was listed here by mistake; it is provisional."
   },
   "iteration": 8,
   "budget": 20,
@@ -289,7 +289,7 @@
       "hypothesis": "Recording reads of project .py files, instead of refusing the record, lets attrs edits reuse verdicts",
       "category": "caching",
       "is_fork_point": false,
-      "result": "success",
+      "result": "provisional",
       "metric_before": 724.8,
       "metric_after": 607.6,
       "constraint_values": {
@@ -332,7 +332,26 @@
         "src/pytest_gremlins/parallel/entry_recording.py",
         "src/pytest_gremlins/plugin.py"
       ],
-      "notes": "metric_before/after are the summed medians of four attrs edits, not the usual cachetools score, which did not change. Lists are 490dc64f, 943c4f01, 70eefa38."
+      "notes": "metric_before/after are the summed medians of four attrs edits, not the usual cachetools score, which did not change. Lists are 490dc64f, 943c4f01, 70eefa38. First logged as success although attrs edit_loop was significantly slower (+1.131 s, noise 1.096), which broke the rule. The repeat did not reach significance, but all 8 pairs were slower. Waiting for Mike.",
+      "repeat_2026_12_26": {
+        "attrs_edit_loop_943c4f01_s": [
+          146.669,
+          146.329,
+          146.814,
+          147.022,
+          146.811
+        ],
+        "attrs_edit_loop_70eefa38_s": [
+          147.701,
+          146.94,
+          147.808,
+          147.633,
+          147.887
+        ],
+        "median_change_s": 0.889631,
+        "noise_s": 0.94698,
+        "classify": "no significant change"
+      }
     }
   ],
   "fork_points": [
