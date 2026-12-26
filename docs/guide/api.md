@@ -188,7 +188,10 @@ pytest run has ended, as one from `plan` does.
 When `review` raises anything but `AbortRun`, the run writes no reports (HTML, JSON, Stryker or SonarQube) and decides
 no score or exit gates, as when `plan` raises. The console shows one line:
 `pytest-gremlins: the review callback raised <ExceptionType> on batch N; no reports written, M outcomes committed to the
-cache.` N counts batches from 1, and M is how many outcomes earlier batches committed.
+cache.` N counts batches from 1, and M is how many verdicts from this review are in the cache database when the run
+ends. A `Reject` is never stored, and neither is a committed result the cache does not keep (one whose verdict is not
+cacheable) or one whose write failed; a result that a later flush does store is counted. Without `--gremlin-cache` the
+line ends at `no reports written.` and says nothing about the cache.
 
 Raise `AbortRun`, also an `ApiError`, from `review` to stop cleanly. `run` then returns a `RunResult` with exit code
 2. Its `outcomes` and the reports cover only the cache hits, the pardoned gremlins and the batches decided before the

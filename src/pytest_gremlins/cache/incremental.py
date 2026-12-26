@@ -564,6 +564,11 @@ class IncrementalCache:
         )
         self._store.put_deferred(cache_key, _with_timeout(result, mutant_timeout))
 
+    @property
+    def flushed_count(self) -> int:
+        """Return how many deferred writes this cache has committed to the database so far."""
+        return self._store.flushed_count
+
     def flush(self) -> None:
         """Commit all pending deferred cache writes."""
         self._store.flush()

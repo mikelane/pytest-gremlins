@@ -59,6 +59,7 @@ class ResultStore:
         self._db_path = db_path
         self._conn = self._open_or_recreate_db()
         self._pending_writes: list[tuple[str, str]] = []
+        self.flushed_count = 0
 
     def _open_or_recreate_db(self) -> sqlite3.Connection:
         """Open the database, recreating it if corrupted.
@@ -162,6 +163,7 @@ class ResultStore:
             self._pending_writes,
         )
         self._conn.commit()
+        self.flushed_count += len(self._pending_writes)
         self._pending_writes.clear()
 
     def delete(self, cache_key: str) -> None:

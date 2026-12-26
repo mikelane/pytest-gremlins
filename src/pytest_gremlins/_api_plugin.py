@@ -11,7 +11,9 @@ from collections.abc import (
     Iterable,
     Sequence,
 )
+import contextlib
 import reprlib
+import sqlite3
 from typing import (
     TYPE_CHECKING,
     TypeVar,
@@ -211,13 +213,32 @@ def _cache_writer_for(gremlin_session: GremlinSession) -> Callable[[Gremlin, Seq
     return write
 
 
-def _review_failure_notice(failure: Exception, batch_number: int, committed_count: int) -> str:
-    """Return the terminal line that says a raising review callback left the run without reports."""
-    outcomes = f'{committed_count} outcome' if committed_count == 1 else f'{committed_count} outcomes'
-    return (
+def _review_failure_notice(failure: Exception, batch_number: int, stored_count: int | None) -> str:
+    """Return the terminal line that says a raising review callback left the run without reports.
+
+    ``stored_count`` is how many verdicts of this review are in the cache database; ``None`` means the run has no cache.
+    """
+    notice = (
         f'pytest-gremlins: the review callback raised {type(failure).__name__} on batch {batch_number}; '
-        f'no reports written, {outcomes} committed to the cache.'
+        'no reports written'
     )
+    if stored_count is None:
+        return f'{notice}.'
+    outcomes = f'{stored_count} outcome' if stored_count == 1 else f'{stored_count} outcomes'
+    return f'{notice}, {outcomes} committed to the cache.'
+
+
+def _verdicts_stored_since(gremlin_session: GremlinSession, flushed_before: int) -> int | None:
+    """Return how many verdicts reached the cache database since ``flushed_before``, or ``None`` without a cache.
+
+    Tries one more flush first, so verdicts an earlier flush could not store are counted when this one can.
+    """
+    cache = gremlin_session.cache
+    if not gremlin_session.cache_enabled or cache is None:
+        return None
+    with contextlib.suppress(sqlite3.Error, OSError):
+        cache.flush()
+    return cache.flushed_count - flushed_before
 
 
 def _plan_failure_notice(failure: Exception) -> str:
@@ -312,6 +333,7 @@ class ApiPlugin:
         reviewable, unreviewable = _split_by_reviewability(ordered, gremlin_session.cache_hit_ids)
         decided: list[GremlinResult] = []
         batch_number = 0
+        flushed_before = 0 if gremlin_session.cache is None else gremlin_session.cache.flushed_count
         try:
             for batch in _batches_of(reviewable, self._review_batch_size):
                 batch_number += 1
@@ -322,7 +344,10 @@ class ApiPlugin:
         except Exception as failure:
             self._callback_failure = failure
             gremlin_session.reports_withheld = True
-            _queue_terminal_notice(gremlin_session, _review_failure_notice(failure, batch_number, len(decided)))
+            _queue_terminal_notice(
+                gremlin_session,
+                _review_failure_notice(failure, batch_number, _verdicts_stored_since(gremlin_session, flushed_before)),
+            )
         gremlin_session.results = _in_run_order([*unreviewable, *decided], gremlin_session.gremlins)
 
     @pytest.hookimpl(hookwrapper=True)
