@@ -12,12 +12,15 @@ The recording also notes what it cannot see, so the parent falls back to the who
 - a child process (``subprocess``, ``multiprocessing``, ``os.fork``, ``os.posix_spawn``, ``os.system``, ``os.spawn*``)
   or a subinterpreter, whose code runs where the recording cannot see it. A successful ``os.exec*`` never reaches the
   end of the session, so it leaves no recording;
-- project or test code reading a project ``.py`` file as data: an ``open``, ``io.open_code`` or ``os.open`` of one, or
-  a ``linecache`` lookup of one (``inspect.getsource``, ``traceback`` formatting), with a project frame on the stack
-  and no import between them (a loader's ``get_data`` or ``get_source`` called from project code counts as a read).
-  An ``os.open`` given a ``dir_fd`` always counts, because its path is not resolved against cwd. pytest formatting
-  its own report and the import system loading modules are not counted;
+- a read of a file it cannot name: an ``os.open`` given a ``dir_fd`` always counts, because its path is not resolved
+  against cwd, and so does an opener whose path argument the wrapper cannot make sense of;
 - project code already imported before recording started, whose import the recording missed.
+
+Project or test code reading a project ``.py`` file as data does not make the run unseen: the recording names the
+file, as an absolute path, and the parent checks it by its whole content. A read is an ``open``, ``io.open_code`` or
+``os.open`` of the file, or a ``linecache`` lookup of it (``inspect.getsource``, ``traceback`` formatting), with a
+project frame on the stack and no import between them (a loader's ``get_data`` or ``get_source`` called from project
+code counts as a read). pytest formatting its own report and the import system loading modules are not counted.
 
 It sees them without an audit hook, which Python calls for every audited event in the process. The C entry points are
 replaced by thin wrappers, in their own module and in every module global that holds them (``tokenize`` keeps its own
@@ -70,7 +73,7 @@ CHILD_PROCESS = 'child-process'
 """The run started a child process, whose code the recording cannot see."""
 
 SOURCE_READ = 'source-read'
-"""Project or test code read a project source file as data."""
+"""The run opened a file the recording cannot name, so it cannot say whether that was a project source file."""
 
 PREIMPORTED = 'preimported'
 """Project code was imported before the recording started."""
@@ -122,14 +125,19 @@ class EntryRecording:
         entered: The qualified names of the code that started, by file path, for files under the project root.
         unseen: Why the recording cannot vouch for the run (:data:`CHILD_PROCESS`, :data:`SOURCE_READ`,
             :data:`PREIMPORTED`); empty when it can.
+        read: The project ``.py`` files project or test code read as data, by absolute path.
     """
 
     entered: dict[str, frozenset[str]]
     unseen: frozenset[str]
+    read: frozenset[str]
 
 
 def read_entry_recording(record_file: Path) -> EntryRecording | None:
     """Return the recording a gremlin's child wrote, or ``None`` when there is none to trust.
+
+    A recording from a version that did not name its reads has no ``read`` list and is not trusted: it would otherwise
+    read as a run that read nothing.
 
     Examples:
         >>> read_entry_recording(Path('/nonexistent/g001.json')) is None
@@ -143,13 +151,15 @@ def read_entry_recording(record_file: Path) -> EntryRecording | None:
         return None
     entered = payload.get('entered')
     unseen = payload.get('unseen')
-    if not isinstance(entered, dict) or not isinstance(unseen, list):
+    read = payload.get('read')
+    if not isinstance(entered, dict) or not _is_list_of_strings(unseen) or not _is_list_of_strings(read):
         return None
-    if not all(_is_list_of_strings(names) for names in entered.values()) or not _is_list_of_strings(unseen):
+    if not all(_is_list_of_strings(names) for names in entered.values()):
         return None
     return EntryRecording(
         entered={str(path): frozenset(names) for path, names in entered.items()},
         unseen=frozenset(unseen),
+        read=frozenset(read),
     )
 
 
@@ -200,6 +210,7 @@ class _Recorder:
         self._project_files: dict[str, bool] = {}
         self._entered: dict[str, set[str]] = {}
         self._unseen: set[str] = set()
+        self._read: set[str] = set()
         self._watched: dict[CodeType, Callable[[], None]] = dict.fromkeys(
             (linecache.getlines.__code__, linecache.updatecache.__code__), self._note_line_lookup
         )
@@ -308,22 +319,27 @@ class _Recorder:
             self._unseen.add(CHILD_PROCESS)
 
     def _note_open(self, path: object) -> None:
-        if not self.finished and self._is_project_source(path):
-            self._note_read(sys._getframe(2))
+        source = None if self.finished else self._project_source(path)
+        if source is not None:
+            self._note_read(source, sys._getframe(2))
 
     def _note_line_lookup(self) -> None:
         lookup = sys._getframe(2)
-        if self._is_project_source(lookup.f_locals.get('filename')):
-            self._note_read(lookup.f_back)
+        source = self._project_source(lookup.f_locals.get('filename'))
+        if source is not None:
+            self._note_read(source, lookup.f_back)
 
-    def _is_project_source(self, path: object) -> bool:
+    def _project_source(self, path: object) -> str | None:
+        """Return the absolute path of the project ``.py`` file ``path`` names, or ``None`` when it names none."""
         if isinstance(path, os.PathLike):
             path = os.fspath(path)
         if isinstance(path, bytes):
             path = os.fsdecode(path)
-        return isinstance(path, str) and path.endswith('.py') and self.is_project_file(path)
+        if isinstance(path, str) and path.endswith('.py') and self.is_project_file(path):
+            return os.path.abspath(path)  # noqa: PTH100 - a string path, as the recording stores it
+        return None
 
-    def _note_read(self, frame: FrameType | None) -> None:
+    def _note_read(self, source: str, frame: FrameType | None) -> None:
         """Count a read when a project frame asked for it, unless an import stands between them.
 
         Only ``importlib._bootstrap`` counts as an import: a loader's ``get_data`` or ``get_source`` called from
@@ -334,7 +350,7 @@ class _Recorder:
             if filename.endswith(_IMPORT_SYSTEM_FILES):
                 return
             if self.is_project_file(filename):
-                self._unseen.add(SOURCE_READ)
+                self._read.add(source)
                 return
             frame = frame.f_back
 
@@ -343,6 +359,7 @@ class _Recorder:
             'complete': True,
             'entered': {path: sorted(names) for path, names in self._entered.items()},
             'unseen': sorted(self._unseen),
+            'read': sorted(self._read),
         }
         partial = self._record_file.with_suffix('.partial')
         partial.write_text(json.dumps(payload), encoding='utf-8')

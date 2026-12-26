@@ -22,6 +22,8 @@ from pytest_gremlins.parallel.entry_recording import (
 if TYPE_CHECKING:
     from pathlib import Path
 
+pytestmark = pytest.mark.usefixtures('utf8_child_output')
+
 needs_monitoring = pytest.mark.skipif(sys.version_info < (3, 12), reason='sys.monitoring arrived in Python 3.12')
 
 _SAMPLE = """
@@ -147,10 +149,58 @@ class DescribeEntryRecording:
             pytest.param('linecache.getline(sample.__file__, 2)', id='linecache'),
         ],
     )
-    def it_notes_test_code_reading_a_project_source_file(
+    def it_names_the_project_source_file_test_code_reads(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, read: str
     ) -> None:
         tests = f'import inspect\nimport linecache\nimport sample\n\ndef test_read():\n    {read}\n'
+
+        recording = _record(pytester, monkeypatch, tests)
+
+        assert (recording.unseen, recording.read) == (frozenset(), {str(pytester.path / 'sample.py')})
+
+    def it_names_every_project_source_file_a_run_reads(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pytester.makepyfile(other='VALUE = 1\n')
+        tests = (
+            'import other\nimport sample\n\ndef test_read():\n'
+            '    open(sample.__file__).close()\n    open(other.__file__).close()\n'
+        )
+
+        recording = _record(pytester, monkeypatch, tests)
+
+        assert recording.read == {str(pytester.path / 'sample.py'), str(pytester.path / 'other.py')}
+
+    def it_notes_a_child_process_beside_a_named_read(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        tests = (
+            'import subprocess\nimport sys\nimport sample\n\ndef test_read():\n'
+            '    open(sample.__file__).close()\n    subprocess.run([sys.executable, "-c", "1"])\n'
+        )
+
+        recording = _record(pytester, monkeypatch, tests)
+
+        assert (recording.unseen, recording.read) == ({CHILD_PROCESS}, {str(pytester.path / 'sample.py')})
+
+    def it_names_no_file_for_a_read_of_a_file_that_is_not_python_source(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pytester.makefile('.txt', data='x')
+        tests = 'import sample\n\ndef test_read():\n    open("data.txt").close()\n'
+
+        recording = _record(pytester, monkeypatch, tests)
+
+        assert (recording.unseen, recording.read) == (frozenset(), frozenset())
+
+    def it_notes_an_unplaceable_read_when_a_path_is_opened_relative_to_a_directory_descriptor(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        tests = (
+            'import os\nimport pathlib\n\ndef test_read():\n'
+            "    pathlib.Path('data.txt').write_text('x')\n    root = os.open('.', os.O_RDONLY)\n"
+            "    os.close(os.open('data.txt', os.O_RDONLY, dir_fd=root))\n"
+        )
 
         recording = _record(pytester, monkeypatch, tests)
 
@@ -166,11 +216,6 @@ class DescribeEntryRecording:
             pytest.param("pkgutil.get_data('sample', 'sample.py')", id='pkgutil.get_data'),
             pytest.param('sample.__loader__.get_data(sample.__file__)', id='loader.get_data'),
             pytest.param("sample.__loader__.get_source('sample')", id='loader.get_source'),
-            pytest.param(
-                "pathlib.Path('data.txt').write_text('x')\n    root = os.open('.', os.O_RDONLY)\n"
-                "    os.close(os.open('data.txt', os.O_RDONLY, dir_fd=root))",
-                id='os.open with dir_fd',
-            ),
             pytest.param('_io.open(sample.__file__).close()', id='_io.open'),
             pytest.param('_io.open_code(sample.__file__).close()', id='_io.open_code'),
             pytest.param('os.close(posix.open(sample.__file__, os.O_RDONLY))', id='posix.open'),
@@ -181,7 +226,7 @@ class DescribeEntryRecording:
             ),
         ],
     )
-    def it_notes_a_read_through_any_opening_entry_point(
+    def it_names_a_file_read_through_any_opening_entry_point(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, read: str
     ) -> None:
         tests = (
@@ -192,7 +237,7 @@ class DescribeEntryRecording:
 
         recording = _record(pytester, monkeypatch, tests)
 
-        assert recording.unseen == {SOURCE_READ}
+        assert (recording.unseen, recording.read) == (frozenset(), {str(pytester.path / 'sample.py')})
 
     @pytest.mark.parametrize(
         'launch',
@@ -258,7 +303,10 @@ class DescribeReadEntryRecording:
             pytest.param({'entered': {}, 'unseen': []}, id='not marked complete'),
             pytest.param({'complete': True, 'entered': [], 'unseen': []}, id='entered is not a mapping'),
             pytest.param({'complete': True, 'entered': {'a.py': 'f'}, 'unseen': []}, id='names are not a list'),
-            pytest.param({'complete': True, 'entered': {}, 'unseen': [1]}, id='a reason is not a string'),
+            pytest.param({'complete': True, 'entered': {}, 'unseen': [1], 'read': []}, id='a reason is not a string'),
+            pytest.param({'complete': True, 'entered': {}, 'unseen': []}, id='an older recording that names no reads'),
+            pytest.param({'complete': True, 'entered': {}, 'unseen': [], 'read': 'a.py'}, id='reads are not a list'),
+            pytest.param({'complete': True, 'entered': {}, 'unseen': [], 'read': [1]}, id='a read is not a string'),
             pytest.param([], id='not an object'),
         ],
     )
@@ -270,9 +318,13 @@ class DescribeReadEntryRecording:
 
     def it_reads_a_complete_recording(self, tmp_path: Path) -> None:
         record_file = tmp_path / 'g001.json'
-        record_file.write_text(json.dumps({'complete': True, 'entered': {'/p/a.py': ['f', 'g']}, 'unseen': []}))
+        record_file.write_text(
+            json.dumps({'complete': True, 'entered': {'/p/a.py': ['f', 'g']}, 'unseen': [], 'read': ['/p/b.py']})
+        )
 
-        assert read_entry_recording(record_file) == EntryRecording({'/p/a.py': frozenset({'f', 'g'})}, frozenset())
+        assert read_entry_recording(record_file) == EntryRecording(
+            {'/p/a.py': frozenset({'f', 'g'})}, frozenset(), frozenset({'/p/b.py'})
+        )
 
 
 @pytest.mark.medium
