@@ -434,6 +434,8 @@ class GremlinSession:
         skip_coverage_prescan: Whether the coverage pre-scan is skipped because every selection is explicit.
         cache_key_namespace: The API caller's cache namespace, added to every cache key; ``''`` for a command-line
             run and for an API run that gave none.
+        reports_withheld: Whether the run writes no reports and decides no gates, because a callback of the API run
+            raised. The terminal shows only the notices.
         reviewed_run: Whether an API ``review`` callback is active. Such a run with no ``cache_key_namespace`` is
             keyed under :data:`REVIEWED_NAMESPACE_PART`, so it never reads a verdict nobody reviewed.
         review_hook: Called with the session once the mutation phase has produced its results, before they feed the
@@ -524,6 +526,7 @@ class GremlinSession:
     skip_coverage_prescan: bool = False
     cache_key_namespace: str = ''
     reviewed_run: bool = False
+    reports_withheld: bool = False
     review_hook: collections.abc.Callable[[GremlinSession], None] | None = None
     recorder: ResultRecorder | None = None
     cache_hit_ids: set[str] = field(default_factory=set)
@@ -6660,6 +6663,9 @@ def pytest_terminal_summary(  # noqa: C901, PLR0912, PLR0915
     for notice in gremlin_session.terminal_notices:
         terminalreporter.write_line(notice)
 
+    if gremlin_session.reports_withheld:
+        return
+
     score = gremlin_session.gate_score
     if score is None:
         score = MutationScore.from_results(
@@ -6782,6 +6788,10 @@ def _write_session_reports(session: pytest.Session) -> None:
     config = session.config
     gremlin_session = _session_for(config)
     if gremlin_session is None or not gremlin_session.enabled or _is_xdist_worker(config):
+        return
+    if gremlin_session.reports_withheld:
+        if config.pluginmanager.get_plugin('terminalreporter') is None:
+            _print_report_lines_to_stderr(gremlin_session, 0)
         return
     score = MutationScore.from_results(
         gremlin_session.results,

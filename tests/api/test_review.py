@@ -32,6 +32,7 @@ from pytest_gremlins.reporting.results import (
     GremlinResultStatus,
 )
 from tests.api._driver import (
+    ALL_REPORT_FORMATS,
     ARGS,
     CALC,
     NO_PLAN,
@@ -59,6 +60,11 @@ BATCH = pytest.param(('--gremlin-batch', '--gremlin-workers=2'), True, id='batch
 ALL_MODES = [SERIAL, PARALLEL, BATCH]
 
 CACHE = ('--gremlin-cache',)
+
+REVIEW_NOTICE = (
+    'pytest-gremlins: the review callback raised ValueError on batch 2; '
+    'no reports written, 1 outcome committed to the cache.'
+)
 
 COMMIT_ALL = """
 def review(outcomes):
@@ -227,6 +233,24 @@ class DescribeReject:
         assert _cache_hits(second) == 0
 
 
+def _run_with_reports(
+    pytester: pytest.Pytester,
+    review_source: str,
+    modes: tuple[str, ...],
+    *,
+    guarded: bool,
+    extra: tuple[str, ...] = (),
+) -> Reply:
+    return run_api(
+        pytester,
+        NO_PLAN,
+        extra_args=(*CACHE, *modes, *extra, ALL_REPORT_FORMATS),
+        main_guard=guarded,
+        review_source=review_source,
+        review_batch_size=1,
+    )
+
+
 @pytest.mark.medium
 @pytest.mark.parametrize(('modes', 'guarded'), ALL_MODES)
 class DescribeAReviewThatRaises:
@@ -240,6 +264,32 @@ class DescribeAReviewThatRaises:
         assert failed.error == 'ValueError'
         assert failed.message == 'the reviewer crashed'
         assert _cache_hits(retry) == 1
+
+    def it_writes_no_reports_and_prints_one_line_when_the_review_raises(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
+    ) -> None:
+        failed = _run_with_reports(pytester_with_markers, RAISE_ON_SECOND_CALL, modes, guarded=guarded)
+
+        assert failed.error == 'ValueError'
+        assert 'report written to' not in failed.output
+        assert 'pytest-gremlins mutation report' not in failed.output
+        assert REVIEW_NOTICE in failed.output
+
+    def it_leaves_no_report_file_on_disk_when_the_review_raises(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
+    ) -> None:
+        _run_with_reports(pytester_with_markers, RAISE_ON_SECOND_CALL, modes, guarded=guarded)
+
+        assert list((pytester_with_markers.path / 'coverage' / 'gremlins').glob('*')) == []
+
+    def it_prints_the_notice_to_stderr_when_no_terminal_reporter_is_loaded(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...], guarded: bool
+    ) -> None:
+        failed = _run_with_reports(
+            pytester_with_markers, RAISE_ON_SECOND_CALL, modes, guarded=guarded, extra=('-p', 'no:terminal')
+        )
+
+        assert REVIEW_NOTICE in failed.error_output
 
     @pytest.mark.parametrize(
         'review_source',
