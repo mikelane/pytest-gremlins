@@ -369,6 +369,132 @@ class DescribeReleaseSessionWhenCacheCloseRaises:
         assert _get_session() is outer
 
 
+class _RecordingCache:
+    def __init__(self) -> None:
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def _configured_with_a_late_notice(
+    tmp_path: Path, make_pytest_config: Callable[..., StandInConfig], cache: _RecordingCache | _RaisingCache
+) -> StandInConfig:
+    config = make_pytest_config(tmp_path, gremlins=False)
+    # cast: pytest.Config is final, so StandInConfig cannot subclass it; it has what the plugin hooks read
+    pytest_configure(cast('pytest.Config', config))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
+    owned = config.stash[_own_session_key]
+    # cast: the fake has only close(), the one IncrementalCache method the session release calls
+    owned.cache = cast('IncrementalCache', cache)
+    owned.late_notices.append(lambda: 'late-notice')
+    return config
+
+
+def _raise_permission_error(_instrumented_dir: object) -> None:
+    # Path.exists re-raises PermissionError on Python 3.11, so removing the instrumented dir can raise.
+    msg = 'instrumented dir is not readable'
+    raise PermissionError(msg)
+
+
+def _raise_broken_pipe(_config: object) -> None:
+    msg = 'stderr is closed'
+    raise BrokenPipeError(msg)
+
+
+STEPS_THAT_RAISE = [
+    pytest.param(
+        ('_cleanup_instrumented_dir', _raise_permission_error, PermissionError), id='removing-instrumented-dir'
+    ),
+    pytest.param(
+        ('_print_exit_messages_deferred_past_the_summary', _raise_broken_pipe, BrokenPipeError),
+        id='printing-exit-lines',
+    ),
+]
+
+
+@pytest.fixture(params=STEPS_THAT_RAISE)
+def raising_step(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> type[Exception]:
+    """Make one unconfigure step raise and return the error type it raises."""
+    step, raising, error = request.param
+    monkeypatch.setattr(f'pytest_gremlins.plugin.{step}', raising)
+    assert issubclass(error, Exception)
+    return error
+
+
+@pytest.mark.medium
+class DescribeUnconfigureWhenAnEarlierStepRaises:
+    """Every cleanup step runs even when an earlier one raises, and the error still reaches the caller."""
+
+    def it_still_closes_the_cache(
+        self,
+        tmp_path: Path,
+        make_pytest_config: Callable[..., StandInConfig],
+        raising_step: type[Exception],
+    ) -> None:
+        cache = _RecordingCache()
+        config = _configured_with_a_late_notice(tmp_path, make_pytest_config, cache)
+
+        with pytest.raises(raising_step):
+            _unconfigure(config)
+
+        assert cache.closed
+
+    def it_still_prints_the_late_notice(
+        self,
+        tmp_path: Path,
+        make_pytest_config: Callable[..., StandInConfig],
+        capsys: pytest.CaptureFixture[str],
+        raising_step: type[Exception],
+    ) -> None:
+        config = _configured_with_a_late_notice(tmp_path, make_pytest_config, _RecordingCache())
+
+        with pytest.raises(raising_step):
+            _unconfigure(config)
+
+        assert capsys.readouterr().err.splitlines() == ['late-notice']
+
+    def it_still_restores_the_displaced_session(
+        self,
+        tmp_path: Path,
+        make_pytest_config: Callable[..., StandInConfig],
+        raising_step: type[Exception],
+    ) -> None:
+        outer = GremlinSession(enabled=True)
+        _set_session(outer)
+        config = _configured_with_a_late_notice(tmp_path, make_pytest_config, _RecordingCache())
+
+        with pytest.raises(raising_step):
+            _unconfigure(config)
+
+        assert _get_session() is outer
+
+    def it_keeps_the_earlier_error_beneath_a_cache_close_error(
+        self,
+        tmp_path: Path,
+        make_pytest_config: Callable[..., StandInConfig],
+        raising_step: type[Exception],
+    ) -> None:
+        config = _configured_with_a_late_notice(tmp_path, make_pytest_config, _RaisingCache())
+
+        with pytest.raises(RuntimeError, match='close failed') as raised:
+            _unconfigure(config)
+
+        assert type(raised.value.__context__) is raising_step
+
+
+@pytest.mark.medium
+class DescribeUnconfigureWhenTheCacheCloseRaises:
+    def it_still_prints_the_late_notice(
+        self, tmp_path: Path, make_pytest_config: Callable[..., StandInConfig], capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        config = _configured_with_a_late_notice(tmp_path, make_pytest_config, _RaisingCache())
+
+        with pytest.raises(RuntimeError, match='close failed'):
+            _unconfigure(config)
+
+        assert capsys.readouterr().err.splitlines() == ['late-notice']
+
+
 @pytest.mark.medium
 class DescribeHooksReadTheSessionTheirConfigOwns:
     """Hooks read the session their own Config owns, even when the global was swapped."""

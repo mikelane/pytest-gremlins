@@ -731,16 +731,25 @@ def _release_session(config: pytest.Config) -> None:
     notice_handler = config.stash.get(_notice_handler_key, None)
     if notice_handler is not None:
         logging.getLogger(PACKAGE_LOGGER_NAME).removeHandler(notice_handler)
+    # Each step runs even when an earlier one raised; Python chains the earlier error under a later one.
+    # Not contextlib.ExitStack: it resets a callback error's __context__ and so drops an error raised outside it.
     try:
-        _cleanup_instrumented_dir(owned.instrumented_dir)
-        if owned.cache is not None:
-            try:
-                owned.cache.close()
-            finally:
-                _print_late_notices(owned)
+        try:
+            _cleanup_instrumented_dir(owned.instrumented_dir)
+        finally:
+            _close_cache_then_print_late_notices(owned)
     finally:
         if _get_session() is owned:
             _set_session(displaced)
+
+
+def _close_cache_then_print_late_notices(owned: GremlinSession) -> None:
+    """Close the session's cache, then print its late notices, even when closing raises."""
+    try:
+        if owned.cache is not None:
+            owned.cache.close()
+    finally:
+        _print_late_notices(owned)
 
 
 class _BaselineRecorder:
@@ -6969,5 +6978,7 @@ def pytest_unconfigure(config: pytest.Config) -> collections.abc.Generator[None,
     """Clean up the session this Config owns and restore the one it displaced."""
     yield
     if any(configured is config for configured in _configured_configs):
-        _print_exit_messages_deferred_past_the_summary(config)
-        _release_session(config)
+        try:
+            _print_exit_messages_deferred_past_the_summary(config)
+        finally:
+            _release_session(config)
