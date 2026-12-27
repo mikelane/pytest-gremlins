@@ -14,6 +14,8 @@ from unittest.mock import (
 from _pytest.terminal import TerminalReporter
 import pytest
 
+from pytest_gremlins._typing_compat import override
+from pytest_gremlins.cache.incremental import IncrementalCache
 from pytest_gremlins.plugin import (
     GremlinSession,
     _BaselineRecorder,
@@ -33,7 +35,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from pytest_gremlins.cache.incremental import IncrementalCache
     from tests.conftest import StandInConfig
 
 pytestmark = pytest.mark.usefixtures('utf8_child_output')
@@ -45,6 +46,11 @@ def _unconfigure(config: StandInConfig) -> None:
     next(unconfigure)
     with pytest.raises(StopIteration):
         next(unconfigure)
+
+
+def _configure(config: StandInConfig) -> None:
+    # cast: pytest.Config is final, so StandInConfig cannot subclass it; it has what the plugin hooks read
+    pytest_configure(cast('pytest.Config', config))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
 
 
 @pytest.mark.medium
@@ -358,8 +364,7 @@ class DescribeReleaseSessionWhenCacheCloseRaises:
         _set_session(outer)
         config = make_pytest_config(tmp_path, gremlins=False)
 
-        # cast: pytest.Config is final, so StandInConfig cannot subclass it; it has what the plugin hooks read
-        pytest_configure(cast('pytest.Config', config))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
+        _configure(config)
         # cast: _RaisingCache has only close(), the one IncrementalCache method the session release calls
         config.stash[_own_session_key].cache = cast('IncrementalCache', _RaisingCache())
 
@@ -369,23 +374,31 @@ class DescribeReleaseSessionWhenCacheCloseRaises:
         assert _get_session() is outer
 
 
-class _RecordingCache:
+class _RecordingCache(IncrementalCache):
+    """An IncrementalCache that opens no database and only records that it was closed."""
+
     def __init__(self) -> None:
         self.closed = False
 
+    @override
     def close(self) -> None:
         self.closed = True
 
 
+class _CacheWhoseCloseRaises(_RecordingCache):
+    @override
+    def close(self) -> None:
+        msg = 'close failed'
+        raise RuntimeError(msg)
+
+
 def _configured_with_a_late_notice(
-    tmp_path: Path, make_pytest_config: Callable[..., StandInConfig], cache: _RecordingCache | _RaisingCache
+    tmp_path: Path, make_pytest_config: Callable[..., StandInConfig], cache: _RecordingCache
 ) -> StandInConfig:
     config = make_pytest_config(tmp_path, gremlins=False)
-    # cast: pytest.Config is final, so StandInConfig cannot subclass it; it has what the plugin hooks read
-    pytest_configure(cast('pytest.Config', config))  # ty: ignore[disjoint-cast]  # ty rejects any cast to a final class; the fake has what the code under test reads
+    _configure(config)
     owned = config.stash[_own_session_key]
-    # cast: the fake has only close(), the one IncrementalCache method the session release calls
-    owned.cache = cast('IncrementalCache', cache)
+    owned.cache = cache
     owned.late_notices.append(lambda: 'late-notice')
     return config
 
@@ -474,7 +487,7 @@ class DescribeUnconfigureWhenAnEarlierStepRaises:
         make_pytest_config: Callable[..., StandInConfig],
         raising_step: type[Exception],
     ) -> None:
-        config = _configured_with_a_late_notice(tmp_path, make_pytest_config, _RaisingCache())
+        config = _configured_with_a_late_notice(tmp_path, make_pytest_config, _CacheWhoseCloseRaises())
 
         with pytest.raises(RuntimeError, match='close failed') as raised:
             _unconfigure(config)
@@ -487,7 +500,7 @@ class DescribeUnconfigureWhenTheCacheCloseRaises:
     def it_still_prints_the_late_notice(
         self, tmp_path: Path, make_pytest_config: Callable[..., StandInConfig], capsys: pytest.CaptureFixture[str]
     ) -> None:
-        config = _configured_with_a_late_notice(tmp_path, make_pytest_config, _RaisingCache())
+        config = _configured_with_a_late_notice(tmp_path, make_pytest_config, _CacheWhoseCloseRaises())
 
         with pytest.raises(RuntimeError, match='close failed'):
             _unconfigure(config)
