@@ -386,3 +386,65 @@ class DescribeAFlushThatAnotherConnectionBlocks:
         assert failed.error == 'ValueError'
         assert rows == 0
         assert lines == [_notice_for(0, 2)]
+
+
+READER_BLOCKS_THE_SECOND_COMMIT = """
+import sqlite3
+
+calls = []
+readers = []
+
+
+def review(outcomes):
+    calls.append(outcomes)
+    if len(calls) == 1:
+        return [api.Commit() for _ in outcomes]
+    if len(calls) == 2:
+        reader = sqlite3.connect('.gremlins_cache/results.db', isolation_level=None)
+        reader.execute('BEGIN')
+        reader.execute('SELECT COUNT(*) FROM results').fetchone()
+        readers.append(reader)
+        return [api.Commit() for _ in outcomes]
+    raise ValueError('batch three')
+
+
+_run_api = api.run
+
+
+def _run_and_show_the_error_beneath(*args, **kwargs):
+    try:
+        return _run_api(*args, **kwargs)
+    except Exception as error:
+        print('API-CONTEXT:' + type(error.__context__).__name__ + ':' + str(error.__context__))
+        raise
+
+
+api.run = _run_and_show_the_error_beneath
+"""
+
+WORKER_MODES = [
+    pytest.param(('--gremlin-parallel', '--gremlin-workers=2'), id='parallel'),
+    pytest.param(('--gremlin-batch', '--gremlin-workers=2'), id='batch'),
+]
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize('modes', WORKER_MODES)
+class DescribeAReaderThatBlocksACommitInARunWithWorkers:
+    def it_counts_the_rows_in_the_database_and_raises_the_callback_error_over_the_lock_error(
+        self, pytester_with_markers: pytest.Pytester, modes: tuple[str, ...]
+    ) -> None:
+        failed = run_api(
+            pytester_with_markers,
+            NO_PLAN,
+            extra_args=('--gremlin-cache', ALL_REPORT_FORMATS, *modes),
+            main_guard=True,
+            review_source=READER_BLOCKS_THE_SECOND_COMMIT,
+            review_batch_size=1,
+        )
+
+        rows = _rows_in(pytester_with_markers.path / '.gremlins_cache' / 'results.db')
+        assert failed.error == 'ValueError'
+        assert rows == 1
+        assert _lines_with(failed, 'the review callback raised') == [_notice_for(rows, 3)]
+        assert _lines_with(failed, 'API-CONTEXT:') == ['API-CONTEXT:OperationalError:database is locked']
