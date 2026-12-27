@@ -31,6 +31,18 @@ SQLITE_CORRUPT_INDEX = 779
 SQLITE_FULL = 13
 
 
+class _CorruptIndexError(sqlite3.DatabaseError):
+    """An error carrying SQLite's extended corrupt-index code, which a real file cannot be made to raise."""
+
+    sqlite_errorcode = SQLITE_CORRUPT_INDEX
+
+
+class _DiskFullError(sqlite3.OperationalError):
+    """An error carrying SQLite's disk-full code."""
+
+    sqlite_errorcode = SQLITE_FULL
+
+
 def _write_database(db_path: Path) -> None:
     """Create a healthy cache database holding one sentinel row."""
     with ResultStore(db_path) as store:
@@ -179,8 +191,7 @@ class DescribeOpeningACorruptDatabase:
         self, db_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         real_init = ResultStore._init_schema_on_conn
-        failures = [sqlite3.DatabaseError('index is corrupt')]
-        failures[0].sqlite_errorcode = SQLITE_CORRUPT_INDEX  # type: ignore[attr-defined]
+        failures = [_CorruptIndexError('index is corrupt')]
 
         def fail_once(self: ResultStore, conn: sqlite3.Connection) -> None:
             if failures:
@@ -204,9 +215,7 @@ class DescribeAnErrorThatIsNotCorruption:
 
     @staticmethod
     def _disk_full() -> sqlite3.Error:
-        error = sqlite3.OperationalError('database or disk is full')
-        error.sqlite_errorcode = SQLITE_FULL  # type: ignore[attr-defined]
-        return error
+        return _DiskFullError('database or disk is full')
 
     @pytest.mark.parametrize('make_error', [_without_a_code, _disk_full])
     def it_leaves_the_file_alone_and_raises(
