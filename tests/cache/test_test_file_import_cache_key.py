@@ -162,6 +162,19 @@ class DescribeImportedTestFilesFoldedIntoTestHash:
         # v1.19.0 wrote for it (#1329).
         assert _test_hash(tmp_path) != ContentHasher().hash_file(tmp_path / TEST_FILE)
 
+    def it_computes_the_same_key_twice_for_a_test_file_with_a_syntax_error(self, tmp_path: Path) -> None:
+        _write(tmp_path, {'tests/test_a.py': 'def broken(:\n'})
+
+        assert _test_hash(tmp_path) == _test_hash(tmp_path)
+
+    def it_changes_the_key_of_a_test_file_with_a_syntax_error_when_a_python_file_is_added(self, tmp_path: Path) -> None:
+        _write(tmp_path, {'tests/test_a.py': 'def broken(:\n'})
+        before = _test_hash(tmp_path)
+
+        _write(tmp_path, {'lib/added.py': 'X = 1\n'})
+
+        assert _test_hash(tmp_path) != before
+
     def it_keeps_the_key_when_an_unimported_test_file_changes(self, tmp_path: Path) -> None:
         _write(tmp_path, {'tests/test_a.py': 'X = 1\n', 'tests/test_b.py': 'Y = 1\n'})
         before = _test_hash(tmp_path)

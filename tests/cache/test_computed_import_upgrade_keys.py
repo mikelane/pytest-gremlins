@@ -4,11 +4,17 @@ v1.19.0 widened such a key to the run's static reach only. A module that only a 
 deleted before the first run of this version, left the widened set equal to the old one and the digest identical, so
 a verdict recorded while the module existed would have been replayed. The widened digest now carries a policy tag.
 
-The recorded prefixes are the first 8 hex digits of the keys v1.19.0's own ``_hash_sources_and_tests_for_cache``
-computed. They were recorded by ``scratchpad/round2/record_v1190_keys.py``, run with
-``PYTHONPATH=<git archive v1.19.0 src, extracted>/src python -B record_v1190_keys.py <empty dir>``, on projects written
-exactly as ``_PROJECTS`` writes them. The digests hash relative paths and contents only; the script gave the same
-output under two different directories.
+The recorded prefixes are the first 8 hex digits of the keys v1.19.0's own code computed for the projects below, with
+``_keys`` below. To reproduce them, from the repository root::
+
+    git archive v1.19.0 src | tar -x -C /tmp/v1190
+    PYTHONPATH=/tmp/v1190/src:. python -B -c "import pathlib, tempfile
+    from tests.cache import test_computed_import_upgrade_keys as t
+    for n, f in vars(t).items():
+        if n[1:].isupper() and isinstance(f, dict):
+            r = pathlib.Path(tempfile.mkdtemp()); t._write_project(r, f); print(n, t._keys(r))"
+
+The digests hash relative paths and contents only, so the output does not depend on the directory.
 """
 
 from __future__ import annotations
