@@ -357,7 +357,11 @@ class IncrementalCache:
         self._cache_dir = cache_dir
         self._hasher = ContentHasher()
         self._store = ResultStore(cache_dir / 'results.db')
-        self._store.delete_keys_not_ending_with(f':{RUNNER_FIDELITY_VERSION}')
+        try:
+            self._store.delete_keys_not_ending_with(f':{RUNNER_FIDELITY_VERSION}')
+        except BaseException:
+            self._store.close()
+            raise
         active_operators = tuple(operators)
         # Sequential gremlin IDs depend on operator order, even when supplier versions match.
         operator_identities = tuple(

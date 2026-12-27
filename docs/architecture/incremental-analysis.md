@@ -281,8 +281,13 @@ The cache makes this workflow practical:
 ### Corruption Detection
 
 pytest-gremlins does not checksum individual entries. It protects the cache at the database level: if SQLite reports
-that `results.db` is corrupted when the cache opens, `ResultStore` logs a warning, deletes the file and creates a new
-empty database (`cache/store.py`). The run then re-tests every gremlin.
+that `results.db` is corrupted or is not a database (its "corrupt" or "not a database" error codes, extended codes
+included) when the cache opens, `ResultStore` logs a warning, deletes the file and creates a new empty database
+(`cache/store.py`). The run then re-tests every gremlin.
+
+Nothing else deletes the file. A locked database (another process holds it) or any other error that is not corruption
+leaves it untouched. The run goes on without the cache, prints a notice, and re-tests every gremlin; the rows are
+there for the next run.
 
 ### Version Compatibility
 

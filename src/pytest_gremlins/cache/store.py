@@ -28,6 +28,23 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+BUSY_TIMEOUT_SECONDS = 5.0
+"""How long a connection waits for another process's lock before SQLite reports "database is locked"."""
+
+
+_CORRUPTION_CODES = frozenset({sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB})
+_PRIMARY_CODE_MASK = 0xFF
+
+
+def _is_corruption(error: sqlite3.Error) -> bool:
+    """Return whether SQLite itself reported the database file as corrupt or not a database.
+
+    The extended code carries the primary code in its low byte, so ``SQLITE_CORRUPT_INDEX`` counts. An error with
+    no code (it did not come from SQLite) is never corruption.
+    """
+    code = getattr(error, 'sqlite_errorcode', None)
+    return code is not None and code & _PRIMARY_CODE_MASK in _CORRUPTION_CODES
+
 
 class ResultStore:
     """SQLite-backed cache for gremlin test results.
@@ -61,29 +78,35 @@ class ResultStore:
         self._pending_writes: list[tuple[str, str]] = []
 
     def _open_or_recreate_db(self) -> sqlite3.Connection:
-        """Open the database, recreating it if corrupted.
+        """Open the database, recreating it only when SQLite confirms it is corrupt.
 
-        Attempts to connect to the database and initialize the schema.
-        If a DatabaseError occurs (indicating corruption), the file is
-        deleted and a fresh database is created.
+        A locked or otherwise unusable database is not a corrupt one: its connection is closed, the file is left
+        alone and the error is raised, so another process's rows are never thrown away.
 
         Returns:
             An open SQLite connection with initialized schema.
+
+        Raises:
+            sqlite3.Error: The database could not be opened for a reason other than corruption.
         """
-        conn: sqlite3.Connection | None = None
+        conn = sqlite3.connect(str(self._db_path), timeout=BUSY_TIMEOUT_SECONDS)
         try:
-            conn = sqlite3.connect(str(self._db_path))
             self._init_schema_on_conn(conn)
-        except sqlite3.DatabaseError:
+        except sqlite3.Error as error:
+            conn.close()
+            if not _is_corruption(error):
+                raise
             logger.warning(
                 'Cache database corrupted at %s, recreating',
                 self._db_path,
             )
-            if conn is not None:  # pragma: no branch
-                conn.close()
             self._db_path.unlink(missing_ok=True)
-            conn = sqlite3.connect(str(self._db_path))
-            self._init_schema_on_conn(conn)
+            conn = sqlite3.connect(str(self._db_path), timeout=BUSY_TIMEOUT_SECONDS)
+            try:
+                self._init_schema_on_conn(conn)
+            except sqlite3.Error:
+                conn.close()
+                raise
         return conn
 
     def _init_schema_on_conn(self, conn: sqlite3.Connection) -> None:
@@ -276,10 +299,13 @@ class ResultStore:
     def close(self) -> None:
         """Close the database connection.
 
-        Flushes any pending deferred writes before closing.
+        Flushes any pending deferred writes first, which also retries an earlier failed flush. The connection is
+        closed even when that flush raises, so a failed commit cannot keep the database locked for others.
         """
-        self.flush()
-        self._conn.close()
+        try:
+            self.flush()
+        finally:
+            self._conn.close()
 
     def __enter__(self) -> ResultStore:
         """Context manager entry."""

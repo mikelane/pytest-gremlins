@@ -1053,7 +1053,7 @@ def _init_cache(
     loaded_conftests: Sequence[Path] = (),
     xdist_loader_loaded: Callable[[], bool] = lambda: False,
     config_file_forwarded: bool = False,
-) -> IncrementalCache | None:
+) -> tuple[IncrementalCache | None, str | None]:
     """Initialise the incremental cache when enabled, optionally clearing it first.
 
     Args:
@@ -1071,24 +1071,42 @@ def _init_cache(
             their own key part.
 
     Returns:
-        An open IncrementalCache, or None when caching is disabled.
+        The open IncrementalCache, or None when caching is disabled or the database cannot be used, and a
+        terminal notice saying why when it cannot (for example, another process holds it locked). The database
+        is left as it is: only corruption SQLite confirms makes the cache recreate it.
     """
     if not cache_enabled:
-        return None
+        return None, None
     cache_dir = rootdir / '.gremlins_cache'
-    cache = IncrementalCache(
-        cache_dir,
-        operators,
-        project_root=rootdir,
-        pytester_loaded=pytester_loaded,
-        loaded_conftests=loaded_conftests,
-        xdist_loader_loaded=xdist_loader_loaded,
-        config_file_forwarded=config_file_forwarded,
+    cache: IncrementalCache | None = None
+    try:
+        cache = IncrementalCache(
+            cache_dir,
+            operators,
+            project_root=rootdir,
+            pytester_loaded=pytester_loaded,
+            loaded_conftests=loaded_conftests,
+            xdist_loader_loaded=xdist_loader_loaded,
+            config_file_forwarded=config_file_forwarded,
+        )
+        if clear_cache:
+            cache.clear()
+            _print_to_stdout('pytest-gremlins: cache cleared')
+    except sqlite3.Error as unusable:
+        if cache is not None:
+            cache.close()
+        return None, _unusable_cache_notice(cache_dir / 'results.db', unusable, clear_cache)
+    return cache, None
+
+
+def _unusable_cache_notice(db_path: Path, cause: sqlite3.Error, clear_requested: bool) -> str:
+    """Say that the run goes on without the cache because its database could not be used, and why."""
+    not_cleared = ' The cache was not cleared.' if clear_requested else ''
+    return (
+        f'{NOTICE_PREFIX}the cache database {db_path} cannot be used ({type(cause).__name__}: {cause}), so no gremlin '
+        f'result is read from or written to the cache in this run. The database is left as it is. Verdicts are not '
+        f'affected; every gremlin is run again.{not_cleared}'
     )
-    if clear_cache:
-        cache.clear()
-        _print_to_stdout('pytest-gremlins: cache cleared')
-    return cache
 
 
 def _extract_toml_fields(
@@ -1391,12 +1409,12 @@ def pytest_configure(config: pytest.Config) -> None:
     ) = _extract_toml_fields(merged_config)
 
     # Cache: merge_configs already resolved CLI-beats-TOML; default False
-    cache_enabled: bool = bool(toml_cache)
+    cache_requested: bool = bool(toml_cache)
     rerun_options = _rerun_options_for(config)
     xdist_loader_options, xdist_loaded = _xdist_options_for(config, rerun_options)
-    cache: IncrementalCache | None = _init_cache(
+    cache, cache_unusable_notice = _init_cache(
         rootdir,
-        cache_enabled,
+        cache_requested,
         config.option.gremlin_clear_cache,
         operators,
         pytester_loaded=lambda: _pytester_loaded(config),
@@ -1424,12 +1442,15 @@ def pytest_configure(config: pytest.Config) -> None:
         config,
         GremlinSession(
             enabled=True,
-            terminal_notices=[f'{NOTICE_PREFIX}{warning}' for warning in config_warnings],
+            terminal_notices=[
+                *(f'{NOTICE_PREFIX}{warning}' for warning in config_warnings),
+                *([] if cache_unusable_notice is None else [cache_unusable_notice]),
+            ],
             operators=operators,
             report_formats=report_formats,
             target_paths=target_paths,
             exclude_patterns=(merged_config.exclude or []),
-            cache_enabled=cache_enabled,
+            cache_enabled=cache is not None,
             cache=cache,
             parallel_enabled=parallel_enabled,
             parallel_workers=parallel_workers,

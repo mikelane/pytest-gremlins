@@ -483,7 +483,9 @@ WARNING: Cache database corrupted at .gremlins_cache/results.db, recreating
 
 - Process termination during a write
 - File system issues
-- Concurrent access from multiple processes
+
+Concurrent access is not a cause: a database that another process holds locked is kept as it is, and
+[the run goes on without the cache](#warning-the-cache-database-cannot-be-used).
 
 **Solution:**
 
@@ -503,6 +505,29 @@ rm -rf .gremlins_cache/
 ```
 
 **Prevention:** Avoid forcefully killing pytest-gremlins during execution.
+
+---
+
+### Warning: The cache database cannot be used
+
+**Symptom:**
+
+```text
+pytest-gremlins: warning: the cache database .gremlins_cache/results.db cannot be used (OperationalError: database is locked), so no ...
+```
+
+**Cause:** SQLite could not open `.gremlins_cache/results.db` for a reason other than corruption. The usual cause is
+another process holding the file locked, such as a second pytest-gremlins run on the same project, or a backup or sync
+tool. After waiting five seconds for the lock, pytest-gremlins gives up on the cache for this run.
+
+**Solution:** The run is complete and its verdicts are correct, but every gremlin ran again and nothing was cached. The
+database file and its rows are untouched, so the next run that can open it hits the cache again. Wait for the other
+process to finish, then rerun. If the cause says `database disk image is malformed`, a page of the file is damaged
+beyond what opening it can detect, so pytest-gremlins does not delete it for you and `--gremlin-clear-cache` cannot repair
+it: delete the `.gremlins_cache/` directory yourself. With `--gremlin-clear-cache`, the notice ends
+`The cache was not cleared.`, and the cache is cleared by no run until the lock is gone.
+
+The rest of the notice reads: `The database is left as it is. Verdicts are not affected; every gremlin is run again.`
 
 ---
 
