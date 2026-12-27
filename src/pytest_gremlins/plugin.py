@@ -1888,7 +1888,7 @@ def _hash_sources_with_their_reach(
         content_hash = hasher.hash_string(source)
         gremlin_session.source_hashes[file_path] = (
             hasher.hash_string(f'{content_hash}|{_widened_reach_digest(hasher, rootdir, reached, reached, memo)}')
-            if reached - {target} or _widens_past(target, reached, rootdir, memo)
+            if reached - {target} or _holds_an_unresolved_import(reached, memo)
             else content_hash
         )
 
@@ -1911,13 +1911,6 @@ def _needs_the_record(reached: frozenset[Path], rootdir: Path, memo: _KeyMemo) -
 
 def _holds_an_unresolved_import(reached: frozenset[Path], memo: _KeyMemo) -> bool:
     return not reached.isdisjoint(memo.files_with_unresolved_imports)
-
-
-def _widens_past(entry_point: Path, reached: frozenset[Path], rootdir: Path, memo: _KeyMemo) -> bool:
-    """Whether a computed import in ``reached`` widens the key of ``entry_point`` to a file other than itself."""
-    return _holds_an_unresolved_import(reached, memo) and not _files_a_computed_import_can_load(rootdir, memo) <= {
-        entry_point
-    }
 
 
 def _plugin_manager_modules(config: pytest.Config) -> tuple[str, ...]:
@@ -1968,6 +1961,12 @@ def _plugin_module_files(rootdir: Path, plugin_modules: tuple[str, ...], memo: _
     return tuple(dict.fromkeys(path for path in resolved if _is_project_file(rootdir, path, memo)))
 
 
+# Part of every digest over a reach that holds a computed import. v1.19.0 widened such a digest to the run's static
+# reach only, so a digest without this tag can equal one it wrote; with it no row v1.19.0 wrote for such a reach is
+# ever read, whatever the project holds (#1329).
+_COMPUTED_IMPORT_KEY_POLICY = 'computed-import-reach-1329'
+
+
 def _widened_reach_digest(
     hasher: ContentHasher, rootdir: Path, reached: frozenset[Path], walked: frozenset[Path], memo: _KeyMemo
 ) -> str:
@@ -1980,9 +1979,8 @@ def _widened_reach_digest(
     loadable = _files_a_computed_import_can_load(rootdir, memo)
     beyond_loadable = reached - loadable
     whole = _reach_digest(hasher, rootdir, loadable, memo)
-    if not beyond_loadable:
-        return whole
-    return hasher.hash_string(f'{whole}|{_reach_digest(hasher, rootdir, beyond_loadable, memo)}')
+    beyond = f'|{_reach_digest(hasher, rootdir, beyond_loadable, memo)}' if beyond_loadable else ''
+    return hasher.hash_string(f'{_COMPUTED_IMPORT_KEY_POLICY}|{whole}{beyond}')
 
 
 def _files_a_computed_import_can_load(rootdir: Path, memo: _KeyMemo) -> frozenset[Path]:
@@ -2220,7 +2218,7 @@ def _hash_test_file_with_conftests(
     parts.extend(sorted(_hash_part(hasher, rootdir, path, memo) for path in imported - {test_path}))
     reached = _test_file_reach(rootdir, test_file, test_file_patterns, memo)
     imports = reached - {test_path}
-    if imports or _widens_past(test_path, reached, rootdir, memo):
+    if imports or _holds_an_unresolved_import(reached, memo):
         parts.append(_widened_reach_digest(hasher, rootdir, imports, reached, memo))
     return hasher.hash_string('|'.join(parts)) if len(parts) > 1 else parts[0]
 

@@ -183,6 +183,14 @@ without `__all__` loads none. Two cases widen the key instead:
   own files read. So a `.py` file that appears under the rootdir between runs (generated code, a build directory,
   pytest's base temporary directory when it sits inside the rootdir) also retires those verdicts.
 
+  **What this costs.** Only a project with a computed or otherwise unresolved import in the reach of some gremlin pays,
+  and only for those gremlins. Any edit to a swept `.py` file, even one unrelated to the import, is a miss for each of
+  them. Two measurements: a synthetic worst case of 432 gremlins went from 432 to 19 cache hits and from 25.0 to 90.8 s
+  (median of five runs); a natural project went from 302 to 0 hits of 362 gremlins and from 1156 to 1281 s (one run
+  each). Computing the keys took about the same time in both. The cost is lost reuse, never a wrong verdict. The rows
+  an earlier version wrote for these gremlins are not reused either, because their keys are tagged differently, so
+  each reruns once after upgrading; the rows of gremlins with no unresolved import in reach are kept.
+
 Coverage data is deliberately not used: a branch that only the gremlin takes can import a module the unmutated run
 never loads. For the same reason the pre-scan's record only adds files to a key; the static walk still decides the
 rest.

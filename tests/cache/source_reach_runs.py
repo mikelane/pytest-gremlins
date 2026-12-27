@@ -26,13 +26,14 @@ class Run:
         return sorted(gremlin for gremlin, status in self.verdicts.items() if status == 'survived')
 
 
-def run(project: pytest.Pytester, *args: str, cache: bool = True) -> Run:
+def run(project: pytest.Pytester, *args: str, cache: bool = True, in_process: bool = False) -> Run:
     cache_args = ('--gremlin-cache',) if cache else ()
     with pytest.MonkeyPatch.context() as patch:
         # CI sets a relative COVERAGE_PROCESS_START; the child would start coverage on its own and leave the
         # pre-scan no data.
         patch.delenv('COVERAGE_PROCESS_START', raising=False)
-        result = project.runpytest_subprocess(*GREMLIN_ARGS, *cache_args, *args)
+        runner = project.runpytest_inprocess if in_process else project.runpytest_subprocess
+        result = runner(*GREMLIN_ARGS, *cache_args, *args)
     output = result.stdout.str()
     # Without pre-scan data every gremlin runs every test, so a stale cache key would go unnoticed.
     assert NO_COVERAGE_DATA not in output + result.stderr.str(), output
