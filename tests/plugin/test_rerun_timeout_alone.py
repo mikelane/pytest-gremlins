@@ -67,7 +67,7 @@ def _pooled(status: GremlinResultStatus, killing_test: str | None = None) -> Gre
 
 @pytest.fixture
 def session(tmp_path: Path) -> GremlinSession:
-    return GremlinSession(enabled=True, instrumented_dir=tmp_path, mutant_timeout=TIMEOUT_SECONDS)
+    return GremlinSession(enabled=True, instrumented_dir=tmp_path, run_root=tmp_path, mutant_timeout=TIMEOUT_SECONDS)
 
 
 @pytest.fixture

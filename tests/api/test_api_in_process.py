@@ -109,10 +109,10 @@ class DescribeApplyPlan:
 
         assert gremlin_session.gremlins == []
         with pytest.raises(ValueError, match='plan blew up'):
-            plugin_under_test.raise_plan_failure()
+            plugin_under_test.raise_callback_failure()
 
     def it_raises_nothing_when_the_plan_did_not_fail(self) -> None:
-        _api_plugin.ApiPlugin(None, 'ns').raise_plan_failure()
+        _api_plugin.ApiPlugin(None, 'ns').raise_callback_failure()
 
 
 @pytest.mark.medium
@@ -197,7 +197,7 @@ class DescribeRun:
         failure = RuntimeError('plan blew up')
 
         with (
-            patch.object(_api_plugin.ApiPlugin, 'raise_plan_failure', side_effect=failure),
+            patch.object(_api_plugin.ApiPlugin, 'raise_callback_failure', side_effect=failure),
             pytest.raises(RuntimeError, match='plan blew up'),
         ):
             api.run(['--version', '-p', 'no:cacheprovider'])

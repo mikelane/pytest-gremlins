@@ -35,7 +35,8 @@ Each surface below is tracked on its own. A release can change one without touch
 
 `pytest_gremlins.api` is the supported Python API. It is the only public module: `run`, the frozen dataclasses it
 takes and returns (`GremlinInfo`, `SkippedFile`, `Inventory`, `GremlinPlan`, `Failure`, `GremlinOutcome`,
-`RunResult`), the `Verdict` and `FailurePhase` types and the errors (`ApiError`, `PlanError`). See
+`RunResult`, `Commit`, `Reject`), the `Verdict`, `FailurePhase` and `Decision` types and the errors (`ApiError`,
+`PlanError`, `ReviewError`, `AbortRun`). See
 [Python API](api.md) for what each one does.
 
 This records decision A on [#1211](https://github.com/mikelane/pytest-gremlins/issues/1211): a small supported API,

@@ -21,6 +21,7 @@ from pytest_gremlins.operators.comparison import ComparisonOperator
 from pytest_gremlins.operators.registry import OperatorRegistry
 
 from .cached_entries import partial_entry
+from .interpreter_pin import PINNED_INTERPRETER_PART
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -237,12 +238,18 @@ class DescribeInstalledVersionsFingerprint:
         _install_operator_dist(operator_site, 'zeta_ops', '1.0')
         _install_operator_dist(operator_site, 'alpha_ops', '1.0')
 
-        assert installed_versions_fingerprint() == f'cache-version={CACHE_VERSION}|alpha_ops==1.0|zeta_ops==1.0'
+        assert (
+            installed_versions_fingerprint()
+            == f'cache-version={CACHE_VERSION}|{PINNED_INTERPRETER_PART}|alpha_ops==1.0|zeta_ops==1.0'
+        )
 
     def it_names_a_distribution_once_when_it_declares_two_entry_points(self, operator_site: Path) -> None:
         _install_operator_dist(operator_site, 'alpha_ops', '1.0', entry_point_names=('first', 'second'))
 
-        assert installed_versions_fingerprint() == f'cache-version={CACHE_VERSION}|alpha_ops==1.0'
+        assert (
+            installed_versions_fingerprint()
+            == f'cache-version={CACHE_VERSION}|{PINNED_INTERPRETER_PART}|alpha_ops==1.0'
+        )
 
     def it_fingerprints_an_operator_dist_whose_metadata_lacks_name_and_version(self, operator_site: Path) -> None:
         dist_info = operator_site / 'broken_ops-1.0.dist-info'

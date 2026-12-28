@@ -5,6 +5,67 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.19.0 (2026-12-25)
+
+**This release fixes three ways a run could report a wrong verdict: two in `--gremlin-cache`, and one when `--basetemp`
+is set. It also adds the first public Python API, `pytest_gremlins.api`.**
+
+### Upgrade notes
+
+- **The first run after upgrading rebuilds the cache once.** With `--gremlin-cache`, results cached by an earlier
+  release are not reused, because some of them can be wrong (see Fix). (#1306)
+  [docs](guide/compatibility.md#cache-markers)
+- **Your score may drop if you set `--basetemp`.** Overlapping gremlin runs used to share that folder and could delete
+  each other's files, which counted as kills. Those kills were never real, and they are gone. (#1319)
+  [docs](guide/configuration.md#each-gremlin-run-has-its-own-temporary-folder)
+- **An edit can re-test more gremlins than before.** With `--gremlin-cache`, editing a file now re-tests every gremlin
+  that reaches it through imports, not only the gremlins in that file. Working out what each gremlin reaches also takes
+  longer on large projects. (#1306)
+  [docs](api/cache.md#imported-source-files)
+- **`killing_test` in the JSON report is now a test's node id.** It used to be `unknown` for almost every killed
+  gremlin. The Stryker report's `killedBy` changes the same way. A script that compares the value with `unknown` needs
+  an update. (#1300)
+  [docs](guide/reports.md#field-reference)
+- **A temporary folder that cannot be made now stops the run.** When `--basetemp` or `PYTEST_DEBUG_TEMPROOT` names a
+  read-only folder or a file, the run ends with exit code 4 before any gremlin runs. (#1319)
+  [docs](guide/configuration.md#each-gremlin-run-has-its-own-temporary-folder)
+
+### Feature
+
+- **A public Python API.** `pytest_gremlins.api.run()` runs a mutation pass from Python and returns each gremlin's
+  verdict, the test that killed it and the phase it failed in. A plan function can choose which gremlins run, in what
+  order and against which tests. With `--gremlin-batch`, plan entries with different tests share one worker pool. A
+  script must call `run` under `if __name__ == '__main__':`. (#1297, #1298, #1300)
+  [docs](guide/api.md#run-a-pass)
+  [docs](guide/compatibility.md#programmatic-api)
+- **Reports name the test that killed each gremlin.** The HTML, JSON and Stryker reports now give the node id of the
+  first test that failed, in serial, `--gremlin-parallel` and `--gremlin-batch` runs. (#1300)
+  [docs](guide/reports.md#field-reference)
+
+### Fix
+
+- **Stale verdicts after editing an imported file.** With `--gremlin-cache`, editing a module that the mutated file or
+  its tests import did not retire the cached verdict, so a run could report a result that was no longer true. (#1306)
+  [docs](api/cache.md#imported-source-files)
+- **Cached verdicts reused under another Python version.** The same tests can kill a gremlin on one Python version and
+  miss it on another. The cache now keeps each interpreter's and platform's verdicts apart. If a CI matrix shares one
+  cache, add the Python version to its key, or all but one job starts cold. (#1318)
+  [docs](cookbook/ci-integration.md#matrix-builds-put-the-python-version-in-the-outer-key)
+- **False kills and errors from shared temporary folders.** Gremlin runs that overlapped could delete each other's
+  `tmp_path` files when `--basetemp` was set, and could crash while cleaning up pytest's default folder. Each run now
+  has its own folder. (#1319)
+  [docs](guide/configuration.md#each-gremlin-run-has-its-own-temporary-folder)
+- **`selected_tests` was missing for cached verdicts.** The JSON report now lists the tests behind a verdict read from
+  the cache, as it does for a fresh one. (#1297)
+  [docs](guide/reports.md#field-reference)
+
+### Internal
+
+- Added a speed scorer that also checks that verdicts match a cold run, with cachetools, attrs and humanize as sample
+  projects. (#1307, #1311, #1314)
+- Added a fixture project that tells a real kill from an order-dependent failure. (#1294)
+- Fixed two flaky tests. (#1310)
+
 ## v1.18.0 (2026-12-22)
 
 **`--gremlin-report` can now write a Stryker mutation-testing report and a SonarQube generic issue file directly, so

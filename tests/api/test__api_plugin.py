@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import pytest
 
-from tests.api._driver import run_api
+from pytest_gremlins import api
+from pytest_gremlins._api_plugin import checked_decisions
+from pytest_gremlins._typing_compat import override
+from tests.api._driver import (
+    run_api,
+    unvalidated_reason,
+)
 
 PARALLEL_ARGS = ('--gremlin-parallel', '--gremlin-workers=2')
 BATCH_ARGS = ('--gremlin-batch', '--gremlin-workers=2')
@@ -131,3 +139,92 @@ class DescribeExplainWithAnAllExplicitPlan:
 
         assert 'no drift' not in reply.output
         assert 'Covering set: unknown' in reply.output
+
+
+class LyingSequence(Sequence[api.Decision]):
+    """Reports two decisions but yields one: its length and its iteration disagree."""
+
+    @override
+    def __len__(self) -> int:
+        return 2
+
+    @override
+    def __getitem__(self, index):  # noqa: ANN001, ANN204
+        if index == 0:
+            return api.Commit()
+        raise IndexError(index)
+
+
+class HugeLazySequence(Sequence[api.Decision]):
+    """Claims a billion decisions and counts how many items were read from it."""
+
+    def __init__(self) -> None:
+        self.reads = 0
+
+    @override
+    def __len__(self) -> int:
+        return 10**9
+
+    @override
+    def __getitem__(self, index):  # noqa: ANN001, ANN204
+        self.reads += 1
+        if self.reads > 100:
+            raise AssertionError('checked_decisions read a sequence whose length already mismatched')
+        return api.Commit()
+
+
+@pytest.mark.small
+class DescribeCheckedDecisions:
+    def it_returns_the_decisions_when_there_is_one_per_outcome(self) -> None:
+        decisions = [api.Commit(), api.Reject('no')]
+
+        assert checked_decisions(decisions, 2) == decisions
+
+    def it_accepts_a_tuple(self) -> None:
+        assert checked_decisions((api.Commit(),), 1) == [api.Commit()]
+
+    @pytest.mark.parametrize('returned', [None, 7, 'cc', {api.Commit()}])
+    def it_rejects_a_value_that_is_not_a_sequence(self, returned: object) -> None:
+        with pytest.raises(api.ReviewError, match='not a sequence of decisions'):
+            checked_decisions(returned, 2)
+
+    def it_rejects_too_few_decisions(self) -> None:
+        with pytest.raises(api.ReviewError, match='1 decisions for 2 outcomes'):
+            checked_decisions([api.Commit()], 2)
+
+    def it_rejects_too_many_decisions(self) -> None:
+        with pytest.raises(api.ReviewError, match='3 decisions for 2 outcomes'):
+            checked_decisions([api.Commit()] * 3, 2)
+
+    def it_rejects_an_item_that_is_not_a_decision(self) -> None:
+        with pytest.raises(api.ReviewError, match="'commit', which is not a Commit or a Reject"):
+            checked_decisions([api.Commit(), 'commit'], 2)
+
+    def it_rejects_a_sequence_whose_length_does_not_match_what_it_yields(self) -> None:
+        with pytest.raises(api.ReviewError, match='1 decisions for 2 outcomes'):
+            checked_decisions(LyingSequence(), 2)
+
+    def it_rejects_a_sequence_of_the_wrong_length_without_reading_its_items(self) -> None:
+        returned = HugeLazySequence()
+
+        with pytest.raises(api.ReviewError, match='1000000000 decisions for 2 outcomes'):
+            checked_decisions(returned, 2)
+
+        assert returned.reads == 0
+
+    @pytest.mark.parametrize('reason', [None, 42, ValueError('boom')])
+    def it_rejects_a_reject_whose_reason_is_not_a_string(self, reason: object) -> None:
+        with pytest.raises(api.ReviewError, match=r'decision 1 whose reason .* is not a string'):
+            checked_decisions([api.Commit(), api.Reject(unvalidated_reason(reason))], 2)
+
+    def it_shortens_a_huge_value_it_names_in_the_message(self) -> None:
+        with pytest.raises(api.ReviewError) as raised:
+            checked_decisions(set(range(5000)), 2)
+
+        assert len(str(raised.value)) < 200
+
+    def it_shortens_a_huge_item_it_names_in_the_message(self) -> None:
+        with pytest.raises(api.ReviewError) as raised:
+            checked_decisions(['x' * 5000], 1)
+
+        assert len(str(raised.value)) < 200

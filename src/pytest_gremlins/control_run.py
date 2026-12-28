@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from pytest_gremlins import process_tree
 from pytest_gremlins.node_id_file import command_with_node_ids_file
 from pytest_gremlins.notices import TERMINAL_NOTICE
+from pytest_gremlins.parallel.run_temp import private_basetemp
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -122,9 +123,11 @@ def run_unmutated(
     """
     started = time.monotonic()
     try:
-        process_tree.run_bounded(
-            command_with_node_ids_file(command, node_ids, node_ids_dir), cwd=str(cwd), env=env, timeout=timeout
-        )
+        with private_basetemp(command_with_node_ids_file(command, node_ids, node_ids_dir), env) as (
+            run_command,
+            run_env,
+        ):
+            process_tree.run_bounded(run_command, cwd=str(cwd), env=run_env, timeout=timeout)
     except subprocess.TimeoutExpired:
         return UnmutatedRunOutcome(timed_out=True, seconds=time.monotonic() - started)
     except OSError as launch_error:
@@ -169,12 +172,10 @@ def run_control(
     """
     started = time.monotonic()
     try:
-        completed = process_tree.run_bounded(
-            command_with_node_ids_file([*command, '--collect-only', '--tb=short'], node_ids, node_ids_dir),
-            cwd=str(cwd),
-            env=env,
-            timeout=timeout,
-        )
+        with private_basetemp(
+            command_with_node_ids_file([*command, '--collect-only', '--tb=short'], node_ids, node_ids_dir), env
+        ) as (run_command, run_env):
+            completed = process_tree.run_bounded(run_command, cwd=str(cwd), env=run_env, timeout=timeout)
     except subprocess.TimeoutExpired:
         return ControlRunOutcome(False, f'control run timed out after {timeout}s', time.monotonic() - started)
     except OSError as launch_error:

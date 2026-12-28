@@ -158,6 +158,7 @@ def _sequential_session(gremlin_ids: list[str]) -> GremlinSession:
         gremlins=[_gremlin(gremlin_id) for gremlin_id in gremlin_ids],
         prioritized_selector=selector,
         test_node_ids={MAPPED: MAPPED},
+        run_root=Path('/runs/pg1'),
     )
 
 

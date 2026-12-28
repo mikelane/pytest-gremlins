@@ -60,7 +60,7 @@ def _collection_kill(gremlin_id: str = 'g001') -> GremlinResult:
 
 @pytest.fixture
 def session(tmp_path: Path) -> GremlinSession:
-    return GremlinSession(enabled=True, instrumented_dir=tmp_path)
+    return GremlinSession(enabled=True, instrumented_dir=tmp_path, run_root=tmp_path)
 
 
 @pytest.fixture
@@ -147,6 +147,7 @@ class DescribeCachingOfUnattributableVerdicts:
             cache=cache,
             source_hashes={'/path/to/source.py': 'hash'},
             instrumented_dir=tmp_path,
+            run_root=tmp_path,
         )
         return session, cache
 

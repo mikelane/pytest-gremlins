@@ -209,7 +209,7 @@ class DescribeGremlinSubprocessEnvVars:
             return result
 
         with patch('pytest_gremlins.process_tree.run_bounded', autospec=True, side_effect=capture_env):
-            _test_gremlin(gremlin, ['pytest'], tmp_path, instrumented_dir=tmp_path, timeout=30)
+            _test_gremlin(gremlin, ['pytest'], tmp_path, instrumented_dir=tmp_path, timeout=30, run_root=None)
 
         assert captured_sources == [str(tmp_path / 'sources.json')]
 
@@ -228,6 +228,6 @@ class DescribeGremlinSubprocessEnvVars:
             return result
 
         with patch('pytest_gremlins.process_tree.run_bounded', autospec=True, side_effect=capture_env):
-            _test_gremlin(gremlin, ['pytest'], tmp_path, instrumented_dir=None, timeout=30)
+            _test_gremlin(gremlin, ['pytest'], tmp_path, instrumented_dir=None, timeout=30, run_root=None)
 
         assert captured_sources == [None]

@@ -31,16 +31,17 @@ pytest-gremlins uses two cache layers that work together:
 **Layer 1: CI platform cache (outer)**
 
 The CI platform stores the entire `.gremlins_cache/` directory between job runs. The cache key
-is a hash of your source files, not the commit SHA. When one file changes, the key changes and
+is a hash of your source files, not the commit SHA, and it names the Python version when you test several (see
+[Matrix builds](#matrix-builds-put-the-python-version-in-the-outer-key)). When one file changes, the key changes and
 the outer cache misses — but `restore-keys` finds the previous warm cache as a fallback.
 
 **Layer 2: IncrementalCache (inner)**
 
 Inside `.gremlins_cache/`, results are keyed per-gremlin by `gremlin_id:source_hash:test_hash`.
 When the outer cache is restored, the inner cache hits on unchanged files and misses only on
-gremlins in the file you changed.
+gremlins whose file or tests reach the file you changed through imports.
 
-**Net result:** change one file, re-run only that file's gremlins. Everything else returns from
+**Net result:** change one file, re-run only the gremlins that reach it. Everything else returns from
 the inner cache instantly.
 
 ### Why `if: always()` on cache save
@@ -173,6 +174,41 @@ The reports are written before the gate sets the exit code, so the upload step s
 
 The cache key includes `pyproject.toml` because operator configuration lives there — changing which
 operators run changes mutation results, so the old cache is invalid.
+
+### Matrix builds: put the Python version in the outer key
+
+The inner cache keys every verdict on the interpreter and platform that produced it, so a job never reads another
+interpreter's verdicts. The outer key should say the same. If a matrix over Python versions shares one outer key, only
+one job's `.gremlins_cache/` is kept under it, and the other jobs start cold (correct, but slow). Add the version to
+the key and to the `restore-keys` prefix:
+
+```yaml
+# GitHub Actions: strategy.matrix.python-version is set on the job
+key: ${{ runner.os }}-py${{ matrix.python-version }}-gremlins-${{ hashFiles('src/**/*.py', 'tests/**/*.py', 'pyproject.toml') }}
+restore-keys: |
+  ${{ runner.os }}-py${{ matrix.python-version }}-gremlins-
+```
+
+```yaml
+# GitLab CI: PYTHON_VERSION comes from the job's parallel:matrix or variables
+cache:
+  key:
+    prefix: "py${PYTHON_VERSION}"
+    files:
+      - "**/*.py"
+      - pyproject.toml
+```
+
+```yaml
+# CircleCI: PYTHON_VERSION is an environment variable of the job
+- restore_cache:
+    keys:
+      - gremlin-v1-py{{ .Environment.PYTHON_VERSION }}-{{ checksum "/tmp/gremlins-sources.txt" }}
+      - gremlin-v1-py{{ .Environment.PYTHON_VERSION }}-
+```
+
+`runner.os` already separates operating systems on GitHub Actions. If you mix x86-64 and ARM runners, add
+`runner.arch` too: the inner cache treats them as different platforms.
 
 Add to `pyproject.toml`:
 
