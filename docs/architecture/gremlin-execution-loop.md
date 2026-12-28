@@ -41,7 +41,7 @@ sequenceDiagram
                 Plugin->>Cache: Look up by gremlin, source and selected tests' hashes
                 Cache-->>Plugin: Stored verdict, no subprocess
             else Gremlin has to run
-                Plugin->>Boot: Spawn with ACTIVE_GREMLIN=gXXX and the node ids
+                Plugin->>Boot: Spawn with ACTIVE_GREMLIN=calculator_93c8_g001 and the node ids
                 Boot->>Boot: Install import hook that serves the instrumented code
                 Boot->>Pytest: Run the selected tests
                 Pytest-->>Plugin: Exit code, or timeout

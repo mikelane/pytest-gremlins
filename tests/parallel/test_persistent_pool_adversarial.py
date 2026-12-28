@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import (
     Future,
     wait,
@@ -55,6 +56,10 @@ class DescribeABatchSubmittedWithoutServicing:
 
 TIMEOUT_SECONDS = 2
 GRACE_SECONDS = 0.5
+SHORT_GRACE_SECONDS = 0.1
+SLOW_HEAD_START_SECONDS = 1.5
+FIRST_SLOW = 'slow-0'
+CHILD_POLL_SECONDS = 0.05
 
 
 def run_child_and_hang_when_named_hung(
@@ -76,13 +81,48 @@ def run_child_and_hang_when_named_hung(
     return WorkerResult(gremlin_id=gremlin_id, status=GremlinResultStatus.SURVIVED)
 
 
-def _watched_pool() -> PersistentWorkerPool:
+def run_child_holding_first_slow_attempt(
+    gremlin_id: str,
+    test_command: list[str],  # noqa: ARG001
+    rootdir: str,
+    env_vars: dict[str, str],  # noqa: ARG001
+    timeout: int,  # noqa: ARG001
+) -> WorkerResult:
+    """Start a long-lived child (a stand-in test command); hold it until the pool kills it, or return at once.
+
+    ``hung*`` always holds. ``slow-0`` holds on its first attempt, which only a rebuild can end, so the rebuild
+    always finds a live command to kill. Every other gremlin, and every later attempt, returns at once.
+    Every start writes ``<rootdir>/<gremlin_id>.<child pid>.child``.
+    """
+    attempt = len(list(Path(rootdir).glob(f'{gremlin_id}.*.child'))) + 1
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(3600)'])
+    Path(rootdir, f'{gremlin_id}.{child.pid}.child').write_text(str(child.pid))
+    if gremlin_id.startswith('hung') or (gremlin_id == FIRST_SLOW and attempt == 1):
+        time.sleep(3600.0)
+    child.kill()
+    child.wait()
+    return WorkerResult(gremlin_id=gremlin_id, status=GremlinResultStatus.SURVIVED)
+
+
+WorkerTarget = Callable[[str, list[str], str, dict[str, str], int], WorkerResult]
+
+
+def _watched_pool(
+    worker_target: WorkerTarget = run_child_and_hang_when_named_hung, grace_seconds: float = GRACE_SECONDS
+) -> PersistentWorkerPool:
     return PersistentWorkerPool(
-        max_workers=2,
-        timeout=TIMEOUT_SECONDS,
-        grace_seconds=GRACE_SECONDS,
-        worker_target=run_child_and_hang_when_named_hung,
+        max_workers=2, timeout=TIMEOUT_SECONDS, grace_seconds=grace_seconds, worker_target=worker_target
     )
+
+
+def _wait_until_a_child_of(gremlin_id: str, rootdir: Path) -> None:
+    """Block until ``gremlin_id`` has recorded a live test command, so a rebuild cannot come before it."""
+    deadline = time.monotonic() + HARD_DEADLINE_SECONDS
+    while not any(rootdir.glob(f'{gremlin_id}.*.child')):
+        if time.monotonic() >= deadline:
+            msg = f'{gremlin_id} never started a test command within {HARD_DEADLINE_SECONDS}s'
+            raise TimeoutError(msg)
+        time.sleep(CHILD_POLL_SECONDS)
 
 
 def _submit(
@@ -107,17 +147,24 @@ def _all_gone(pids: list[int]) -> bool:
 @pytest.mark.medium
 class DescribeAHealthyWorkerCaughtInARebuild:
     def it_leaves_no_test_command_of_any_attempt_running(self, tmp_path: Path) -> None:
-        with _watched_pool() as pool:
-            futures = [
-                _submit(pool, ['hung'], '0', tmp_path),
-                _submit(pool, [f'slow-{n}' for n in range(12)], '0.4', tmp_path),
-            ]
-            _drive(pool, futures)
-            slow_results = futures[1].result()
+        # A rebuild scores TIMEOUT every gremlin that has already run for the whole timeout, so slow-0 must not run
+        # that long before the rebuild. The head start makes slow-0 start well after the hung gremlin, so it is still
+        # inside its timeout when the hung one goes overdue. Nothing calls service(), the only thing that rebuilds,
+        # until slow-0 has a live command, so a late start cannot miss the rebuild.
+        with _watched_pool(run_child_holding_first_slow_attempt, SHORT_GRACE_SECONDS) as pool:
+            hung = _submit(pool, ['hung'], '0', tmp_path)
+            _wait_until_a_child_of('hung', tmp_path)
+            time.sleep(SLOW_HEAD_START_SECONDS)
+            slow = _submit(pool, [f'slow-{n}' for n in range(12)], '0', tmp_path)
+            _wait_until_a_child_of(FIRST_SLOW, tmp_path)
+            _drive(pool, [hung, slow])
+            slow_results = slow.result()
 
         assert [result.gremlin_id for result in slow_results] == [f'slow-{n}' for n in range(12)]
         assert {result.status for result in slow_results} == {GremlinResultStatus.SURVIVED}
-        assert len(_child_pids(tmp_path)) > 1 + 12, 'no slow gremlin was restarted: the rebuild was not exercised'
+        assert len(list(tmp_path.glob(f'{FIRST_SLOW}.*.child'))) > 1, (
+            f'{FIRST_SLOW} was not restarted: the rebuild was not exercised'
+        )
         assert _all_gone(_child_pids(tmp_path)), _describe_survivors(tmp_path)
 
 

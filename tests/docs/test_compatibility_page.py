@@ -89,3 +89,6 @@ class DescribeCompatibilityPage:
 
         assert 'check_verdict_parity.py' in invoked
         assert unnamed == set()
+
+    def it_does_not_say_the_programmatic_api_has_nothing_public(self) -> None:
+        assert 'Nothing is public yet' not in PAGE.read_text(encoding='utf-8')

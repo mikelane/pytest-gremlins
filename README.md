@@ -153,7 +153,7 @@ paths = ["src"]
 # Patterns to exclude
 exclude = ["**/migrations/*"]
 
-# Report formats: "console", "html", "json" (default: console)
+# Report formats: "console", "html", "json", "stryker", "sonarqube" (default: console)
 report = ["console", "html"]
 
 # Enable incremental caching (default: false)

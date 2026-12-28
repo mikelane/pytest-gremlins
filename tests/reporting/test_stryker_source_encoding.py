@@ -55,7 +55,7 @@ def _export_file(path: Path, gremlins: list[Gremlin]) -> StrykerFileResult:
     results = [GremlinResult(gremlin=g, status=GremlinResultStatus.SURVIVED) for g in gremlins]
     report_text = StrykerExporter().to_json(MutationScore.from_results(results))
     exported = cast('StrykerReport', json.loads(report_text))  # cast: to_json serializes a StrykerReport
-    return exported['files'][str(path)]
+    return exported['files'][path.as_posix()]
 
 
 def _exported_text(file_report: StrykerFileResult, mutant: StrykerMutant) -> str:

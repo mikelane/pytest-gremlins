@@ -1,0 +1,58 @@
+# The scorer's corpus (#1109). Add a project by adding a table here; no code change is needed.
+# Each project is pinned to an exact commit and fetched once into a local cache keyed by that commit.
+#
+# edit: the scripted one-line change of the edit-loop scenario. `old` must occur exactly once in `file`. It must
+# change the body of a function the tests cover and that has gremlins; a comment-only edit does not qualify.
+
+schema = 1
+
+[projects.cachetools]
+url = "https://github.com/tkem/cachetools.git"
+tag = "v8.0.5"
+commit = "b8a9bd911937cfaa590fd9d5c768bcff72ccd4ae"  # pragma: allowlist secret
+holdout = false
+requirements = ["pytest"]
+gremlin_targets = "src/cachetools"
+pytest_args = []
+timeout_seconds = 1500
+
+[projects.cachetools.edit]
+file = "src/cachetools/__init__.py"
+old = "            self.__currsize -= 1\n        else:\n            itemsize = size.pop(key)"
+new = "            self.__currsize = self.__currsize - 1\n        else:\n            itemsize = size.pop(key)"
+description = "Cache.__delitem__: rewrite `-= 1` as `= x - 1` (same behavior, changed function body)"
+
+[projects.attrs]
+url = "https://github.com/python-attrs/attrs.git"
+tag = "25.3.0"
+commit = "3dca08ce5bbe673d7df25f44f3dda92505d1043d"  # pragma: allowlist secret
+holdout = false
+requirements = ["pytest", "hypothesis", "cloudpickle", "pympler"]
+gremlin_targets = "src/attr"
+pytest_args = ["--ignore=tests/test_pyright.py"]
+timeout_seconds = 3600
+
+[projects.attrs.env]
+PYTEST_ADDOPTS = "--hypothesis-seed=0"
+
+[projects.attrs.edit]
+file = "src/attr/_make.py"
+old = "    return attrib_name in cls.__dict__\n"
+new = "    return attrib_name in vars(cls)\n"
+description = "_has_own_attribute: read the class namespace with `vars(cls)` instead of `cls.__dict__` (same behavior, changed function body)"
+
+[projects.humanize]
+url = "https://github.com/python-humanize/humanize.git"
+tag = "4.17.0"
+commit = "a95004512dde4e8f0269946bb4af754382347441"  # pragma: allowlist secret
+holdout = false
+requirements = ["pytest>=9", "freezegun"]
+gremlin_targets = "src/humanize"
+pytest_args = ["--ignore=tests/test_benchmarks.py"]
+timeout_seconds = 1500
+
+[projects.humanize.edit]
+file = "src/humanize/filesize.py"
+old = "    base = 1024 if (gnu or binary) else 1000\n"
+new = "    base = 1024 if (binary or gnu) else 1000\n"
+description = "naturalsize: swap the operands of `gnu or binary` (same behavior, changed function body)"

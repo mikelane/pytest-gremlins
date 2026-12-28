@@ -54,16 +54,24 @@ The key is one string built from these parts, in this order (`IncrementalCache` 
 | Part | What it covers |
 |------|----------------|
 | Gremlin id | Which mutation (for example `auth_1a2b_g034`) |
-| Source hash | Content hash of the file being mutated |
-| Test hash | Hash of the covering tests' names and contents, plus the `conftest.py` files above them |
+| Source hash | Content hash of the file being mutated, plus the project files it reaches through imports |
+| Test hash | Hash of the covering tests' names and contents, plus the `conftest.py` files above them, the helpers in their test root and the project files all of these reach through imports |
 | `opt=` | The interpreter's optimize level (`PYTHONOPTIMIZE`) |
 | `reruns=` and `rr=` | The rerun budget and the other resolved rerun settings |
 | Operators | The active operator sequence; absent for the five built-in operators in their default order |
-| `v=` | Cache version and the versions of packages that supply operators |
+| `v=` | Cache version, the interpreter and platform (implementation name and version, full Python version (so a patch release or a release candidate counts), free-threaded build, pointer width (32 or 64 bit), `sys.platform` and machine architecture) and the versions of packages that supply operators |
 | Markers | Parts that appear only when the session loads pytester, loads xdist, or forwards a config file |
-| Runner marker | `rf22`, raised when a release changes how gremlins run |
+| Runner marker | `rf23`, raised when a release changes how gremlins run |
 
 If any part changes, the gremlin misses the cache.
+
+The imports are read statically with `ast` and followed transitively through every project file: a `.py` file under
+the rootdir outside virtual environments, `site-packages` and `__pycache__`, target or not. The coverage pre-scan
+records the modules each of its processes loaded, and the keys follow those files too. Some files widen the keys
+instead, so that an edit does not replay a stale verdict: a target that no test reaches through imports, a reached
+file that imports a computed module name, a plugin the plugin manager loads, and the files an import could load when a
+reached file changes the import path. The rules and the limits (data files, third-party packages, child processes, whole-file
+granularity) are in [Imported source files](../api/cache.md#imported-source-files).
 
 ## Cache Invalidation Rules
 
@@ -72,12 +80,13 @@ The cache is smart about what needs re-analysis. An operator package is any dist
 
 | What Changed | What Gets Invalidated |
 |--------------|----------------------|
-| Source file modified | All mutations in that file |
+| Source file modified | All mutations in that file, and those whose file or tests reach it through imports |
 | Test file modified | Mutations covered by those tests |
 | New test added | Mutations the new test covers |
 | Test deleted | Mutations that test was covering |
 | pytest-gremlins upgraded | Nothing, unless the release raised the cache version (then everything) |
 | Operator package installed, removed or changed version | Everything (old entries stop matching) |
+| Run under another interpreter or platform (implementation or its version, Python version, free-threaded build, pointer width, `sys.platform`, machine architecture) | Everything for that run; the other interpreter's entries are kept, and hit again when it returns |
 | Active operator identities, order or multiplicity changed | Entries for a different operator sequence stop matching |
 | Nothing changed | Nothing (every gremlin is a cache hit and starts no subprocess) |
 
@@ -105,8 +114,8 @@ When `src/auth.py` changes:
 # Old content hash: abc123
 # New content hash: xyz789
 
-# All mutations in auth.py are invalidated
-invalidated = [m for m in mutations if m.file == "src/auth.py"]
+# The mutations in auth.py are invalidated, and so are those whose file or tests reach it through imports
+invalidated = [m for m in mutations if "src/auth.py" in m.reached_files]
 ```
 
 ### Test File Changed
@@ -249,10 +258,10 @@ source, runs the baseline and does the coverage pre-scan, so the time is a fract
 
 ### Partial Change
 
-Changing one source file invalidates only its mutations:
+Changing one source file invalidates its own mutations and those of the gremlins that reach it through imports:
 
 ```text
-Changed src/auth.py (100 mutations out of 1,000)
+Changed src/auth.py (100 mutations out of 1,000; no other file or test imports it)
 Re-analyzed: 100 mutations (10% of total)
 ```
 
@@ -262,7 +271,7 @@ The cache makes this workflow practical:
 
 1. **Full run:** the slow one (first time or nightly CI)
 2. **Work on auth.py:** Make changes
-3. **Incremental run:** only auth.py mutations
+3. **Incremental run:** only auth.py mutations, and those of gremlins that reach it through imports
 4. **Fix test_auth.py:** Add better tests
 5. **Incremental run:** only mutations covered by changed tests
 6. **No changes:** much faster, since every gremlin is cached (the baseline and coverage pre-scan still run)
@@ -283,6 +292,13 @@ version, so the first run after that upgrade is cold: old entries stop matching.
 
 The same holds when a package providing a `pytest_gremlins.operators` entry point is installed, removed or
 changes version.
+
+The key also names the interpreter that ran the tests: implementation name and version, full Python version (so a
+patch release or a release candidate counts), free-threaded build, pointer width (32 or 64 bit), `sys.platform` and
+machine architecture. A verdict reached under Python 3.13 is never read under 3.14, because the same tests can kill a
+gremlin on one and miss it on the other. Entries of several interpreters sit side by side in `results.db`, so
+returning to the first interpreter hits its entries again. The key does not name the versions of your project's own
+dependencies.
 
 Neither change deletes anything: every cached verdict misses, and the old rows stay in `results.db` until their
 source file changes and the run prunes them (see
@@ -309,8 +325,8 @@ The cache directory (`.gremlins_cache/`) can also be deleted manually.
 If cache invalidation has bugs, results could be stale. Mitigations:
 
 - Conservative invalidation (when in doubt, re-analyze)
-- Version-keyed entries: the cache version and operator package versions are part of every key, so a change misses
-  every cached verdict
+- Version-keyed entries: the cache version, the interpreter and platform, and operator package versions are part of
+  every key, so a change misses every cached verdict
 - `--gremlin-clear-cache` flag for verification
 
 ### Disk Space
@@ -334,7 +350,7 @@ analysis nightly and using the warmed cache for PR checks:
 # Nightly: full analysis, populates cache
 pytest --gremlins --gremlin-cache
 
-# PR checks: reuses warmed cache, only re-tests changed files
+# PR checks: reuses warmed cache, only re-tests gremlins whose key changed
 pytest --gremlins --gremlin-cache
 ```
 

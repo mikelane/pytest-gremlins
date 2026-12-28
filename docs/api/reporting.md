@@ -43,10 +43,11 @@ Represents the outcome of testing a single gremlin (mutation).
 |-----------|------|-------------|
 | `gremlin` | `Gremlin` | The tested gremlin |
 | `status` | `GremlinResultStatus` | Test outcome |
-| `killing_test` | `str \| None` | Test that caught the mutation |
+| `killing_test` | `str \| None` | Node id of the first test that failed, `'unknown'` when none was recorded |
 | `execution_time_ms` | `float \| None` | Execution time |
 | `error_output` | `str` | Captured stderr or exception message when the status is `ERROR` (default `''`) |
 | `selected_tests` | `list[str]` | Test ids the run selected for this gremlin (default empty) |
+| `failure_phase` | `str \| None` | Phase of the killing failure: `setup`, `call`, `teardown` or `collection`; `None` when not recorded. Not written to the JSON report |
 
 ### GremlinResult Properties
 
@@ -384,7 +385,7 @@ project path shortened to `/home/you/proj`:
     },
     "results": [
         {
-            "gremlin_id": "pricing_685a_g001",
+            "gremlin_id": "pricing_1a63_g001",
             "file_path": "/home/you/proj/src/shop/pricing.py",
             "line_number": 2,
             "status": "survived",
@@ -397,13 +398,13 @@ project path shortened to `/home/you/proj`:
             ]
         },
         {
-            "gremlin_id": "pricing_685a_g002",
+            "gremlin_id": "pricing_1a63_g002",
             "file_path": "/home/you/proj/src/shop/pricing.py",
             "line_number": 2,
             "status": "zapped",
             "operator": "comparison",
             "description": ">= to <",
-            "killing_test": "unknown",
+            "killing_test": "tests/test_pricing.py::test_member_discount",
             "execution_time_ms": 634.5092079136521,
             "selected_tests": [
                 "tests/test_pricing.py::test_member_discount",
@@ -425,10 +426,10 @@ Top-level keys:
 | `timeout_warning` | Optional. Present only when a timeout was downgraded to an error: `downgraded` (count), `mutant_timeout` (seconds, may be `null`) and `message` |
 | `skipped_files` | Optional. Present only when a file could not be instrumented: a map of file path to the reason it was skipped |
 
-Each entry in `results` has `gremlin_id` (`<file stem>_<4 hex chars>_g<NNN>`), an absolute `file_path`,
-`line_number`, `status`, `operator` and `description`. It adds `killing_test` for a zapped gremlin (`"unknown"` when
-the plugin cannot name the test), `execution_time_ms` when the run measured it, and `selected_tests`, the tests the
-run chose for that gremlin. A `JsonReporter` you build from your own results has no `selected_tests` or
+Each entry in `results` has `gremlin_id` (`<file stem>_<4 hex chars>_g<NNN>`), an absolute `file_path`, `line_number`,
+`status`, `operator` and `description`. It adds `killing_test` for a zapped gremlin (the node id of the first test that
+failed, or `"unknown"` when the run recorded none), `execution_time_ms` when the run measured it, and `selected_tests`,
+the tests the run chose for that gremlin. A `JsonReporter` you build from your own results has no `selected_tests` or
 `execution_time_ms` unless the results carry them.
 
 When errors leave gremlins without a verdict, `completeness` drops below 100 and `evaluation_status` becomes
@@ -523,8 +524,14 @@ pytest --gremlins --gremlin-report=html
 # JSON report
 pytest --gremlins --gremlin-report=json
 
+# Stryker Dashboard report
+pytest --gremlins --gremlin-report=stryker
+
+# SonarQube external issues report
+pytest --gremlins --gremlin-report=sonarqube
+
 # All formats
-pytest --gremlins --gremlin-report=console,html,json
+pytest --gremlins --gremlin-report=console,html,json,stryker,sonarqube
 ```
 
 ### Output Locations
@@ -534,6 +541,8 @@ pytest --gremlins --gremlin-report=console,html,json
 | Console | stdout |
 | HTML | `coverage/gremlins/index.html` (customizable via `--gremlins-html-dir`) |
 | JSON | `coverage/gremlins/gremlins.json` |
+| Stryker | `coverage/gremlins/stryker-mutation-report.json` |
+| SonarQube | `coverage/gremlins/sonarqube-issues.json` |
 
 ---
 

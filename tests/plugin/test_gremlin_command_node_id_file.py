@@ -53,7 +53,7 @@ def _node_ids_in_file(command: list[str]) -> list[str]:
 
 @pytest.fixture
 def session(tmp_path: Path) -> GremlinSession:
-    gremlin_session = GremlinSession(enabled=True, instrumented_dir=tmp_path, mutant_timeout=7)
+    gremlin_session = GremlinSession(enabled=True, instrumented_dir=tmp_path, run_root=tmp_path, mutant_timeout=7)
     gremlin_session.test_node_ids = dict(zip(TEST_NAMES, REPORTED_NODE_IDS, strict=True))
     return gremlin_session
 

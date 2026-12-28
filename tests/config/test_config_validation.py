@@ -247,3 +247,23 @@ class DescribeEmptyOperatorsList:
         load_config(tmp_path, on_warning=warned.append)
 
         assert warned == []
+
+
+@pytest.mark.medium
+class DescribeUnknownOperatorMessage:
+    def it_names_every_place_a_custom_operator_can_be_registered(self, tmp_path: Path) -> None:
+        _write(tmp_path, "operators = ['nope']")
+
+        with pytest.raises(ValueError, match=r"unknown operator 'nope'") as raised:
+            load_config(tmp_path)
+
+        message = str(raised.value)
+        assert 'root conftest.py' in message
+        assert 'directory named on the command line or in testpaths' in message
+        assert 'entry point' in message
+
+    def it_still_lists_the_valid_operators_before_the_hint(self, tmp_path: Path) -> None:
+        _write(tmp_path, "operators = ['nope']")
+
+        with pytest.raises(ValueError, match=r'Valid operators: .*comparison.*\. A custom operator'):
+            load_config(tmp_path)

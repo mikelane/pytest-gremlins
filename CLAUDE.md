@@ -54,14 +54,16 @@ pytest-gremlins/
 │   ├── __init__.py           # Package init with version
 │   ├── config.py             # Configuration loading from pyproject.toml
 │   ├── plugin.py             # pytest plugin hooks and the run orchestration
+│   ├── api.py                # The one public module: api.run, its plan callback and result types
 │   ├── gremlins_options.py   # --gremlin-* option parsing helpers
+│   ├── recording.py          # Holds cache writes until api.run's review callback decides
 │   ├── control_run.py        # Unmutated control run that vouches for the suite
 │   ├── verdicts.py           # Verdict rules for killed, survived and errored gremlins
 │   ├── rerun_options.py      # pytest-rerunfailures settings for subprocesses
 │   ├── xdist_options.py      # Strips pytest-xdist options from subprocesses
 │   ├── process_tree.py       # Ends the whole process tree on a timeout
 │   ├── notices.py            # Warnings that must reach the terminal
-│   ├── (other small helpers) # addopts, argument and node-id files, AST copy, rootdir checks
+│   ├── (other small helpers) # addopts, argument and node-id files, AST copy, rootdir checks, _api_plugin
 │   ├── py.typed              # PEP 561 marker
 │   ├── cache/                # Incremental analysis cache
 │   ├── coverage/             # Coverage pre-scan and test selection
@@ -617,7 +619,8 @@ PyPI steps skipped:
   from the first upload; the rebuilt files are not re-uploaded there.
 - The dispatched run re-runs the release-only gates (large tier, benchmarks, attrs compatibility) on the
   tagged commit and re-checks that main CI passed for it. It does not rerun the OS x Python matrix, so it
-  takes about as long as the large tier and the benchmarks.
+  takes about as long as the large tier and the benchmarks. The large tier leaves out the framework recipe
+  tests (the `framework_recipe` marker); `large-tier.yml` runs those nightly instead.
 - With `skip_test_pypi=true`, `publish-test-pypi` and `verify-test-pypi` are skipped. The
   `verify-wheel` job runs in every release and replaces the install check by installing the
   built wheel into a fresh venv and comparing its `__version__` to the tag.

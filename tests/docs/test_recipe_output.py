@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from .recipes import first_missing_line
+from .recipe_output import first_missing_line
 
 PROJECT = '/home/runner/project'
 

@@ -27,7 +27,10 @@ The architecture prioritizes:
 ### The Operator Protocol
 
 This is a sketch of the interface. The real `GremlinOperator` in `operators/protocol.py` is a
-`@runtime_checkable` Protocol with no abstract methods and no default `description`.
+`@runtime_checkable` Protocol with no abstract methods and no default `description`. An operator may also define
+an optional `get_description(original, mutated)`. For a custom operator, the report text for each gremlin is that
+method's result, else the operator's `description`, else `<name> mutation`
+(see [Extensibility](../guide/extensibility.md)).
 
 ```python
 from abc import abstractmethod

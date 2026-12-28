@@ -63,20 +63,20 @@ class DescribeTestFileHashingCost:
             (tests / f'test_m{index}.py').write_text(f'{following}X = {index}\n')
         node_ids = [f'tests/test_m{index}.py::test_x' for index in range(FILE_COUNT)]
         parses: collections.Counter[bytes] = collections.Counter()
-        hashes: collections.Counter[Path] = collections.Counter()
+        hashes: collections.Counter[bytes] = collections.Counter()
         real_parse = ast.parse
-        real_hash_file = ContentHasher.hash_file
+        real_hash_bytes = ContentHasher.hash_bytes
 
         def counting_parse(source: bytes, filename: str = '<unknown>', mode: Literal['exec'] = 'exec') -> ast.Module:
             parses[source] += 1
             return real_parse(source, filename, mode)
 
-        def counting_hash_file(self: ContentHasher, path: Path) -> str:
-            hashes[path] += 1
-            return real_hash_file(self, path)
+        def counting_hash_bytes(self: ContentHasher, content: bytes) -> str:
+            hashes[content] += 1
+            return real_hash_bytes(self, content)
 
         monkeypatch.setattr(ast, 'parse', counting_parse)
-        monkeypatch.setattr(ContentHasher, 'hash_file', counting_hash_file)
+        monkeypatch.setattr(ContentHasher, 'hash_bytes', counting_hash_bytes)
 
         _hash_session(tmp_path, node_ids)
 

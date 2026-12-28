@@ -1,6 +1,10 @@
 # API Reference
 
-This section documents the complete public API of pytest-gremlins, a fast-first mutation testing plugin for pytest.
+This section describes how pytest-gremlins is built, module by module. Only `pytest_gremlins.api` is a supported
+public API; see [Python API](../guide/api.md) and the [Compatibility Policy](../guide/compatibility.md). Every other
+module here is internal and can change in any release.
+
+pytest-gremlins is a fast-first mutation testing plugin for pytest.
 
 ## Architecture Overview
 
@@ -22,6 +26,9 @@ pytest_gremlins/
 ├── __init__.py           # Package info, version
 ├── config.py             # Configuration loading
 ├── plugin.py             # pytest plugin hooks
+├── api.py                # The supported Python API (see the Python API guide)
+├── _api_plugin.py        # Private plumbing behind api.run
+├── recording.py          # Holds cache writes until api.run's review callback decides
 ├── addopts.py            # Splits PYTEST_ADDOPTS and addopts strings
 ├── argument_files.py     # Expands @file command-line arguments
 ├── ast_copy.py           # Iterative AST copy of any depth
@@ -83,7 +90,6 @@ pytest_gremlins/
 │   ├── pool_config.py    # Pool configuration
 │   ├── persistent_pool.py # Persistent workers
 │   ├── batch_executor.py # Batch execution
-│   ├── distribution.py   # Work distribution
 │   ├── exit_codes.py     # Bootstrap subprocess exit codes
 │   ├── worker_kill.py    # Kills a hung worker and its children
 │   ├── lightweight.py    # Lightweight runner command builder
@@ -141,7 +147,7 @@ pytest_gremlins/
 
 ### Parallel Execution
 
-- [Parallel Module](parallel.md) - Worker pools and distribution
+- [Parallel Module](parallel.md) - Worker pools and batch execution
   - [WorkerPool](parallel.md#workerpool)
   - [PersistentWorkerPool](parallel.md#persistentworkerpool)
   - [BatchExecutor](parallel.md#batchexecutor)

@@ -47,6 +47,7 @@ SCANNED_DIRECTORIES = (
     'scripts',
     'src',
     'tests/*.py',
+    'tests/api',
     'tests/benchmark',
     'tests/cache',
     'tests/config',

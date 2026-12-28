@@ -61,10 +61,10 @@ class GremlinOperator(Protocol):
 | Method         | Purpose                                                                         |
 | -------------- | ------------------------------------------------------------------------------- |
 | `name`         | Unique string identifier used in configuration and reports                      |
-| `description`  | Informational only. No report or `--help` output reads it; `get_description()` sets the report text |
+| `description`  | Report text for each gremlin when `get_description()` gives none (see the `get_description` row). Not read by `--help` |
 | `can_mutate()` | Fast check - called for every node of an offered type (see below), return `True` only for nodes you handle |
 | `mutate()`     | Generate mutation variants - called only when `can_mutate()` returns `True`     |
-| `get_description(original, mutated)` | Optional - returns the text shown for each gremlin in reports. Without it, or if it raises, or if reading it raises, or returns `None` or an empty or whitespace-only string, a custom gremlin reads `<name> mutation` |
+| `get_description(original, mutated)` | Optional - returns the text shown for each gremlin in reports. Without it, or if it raises, or if reading it raises, or returns `None` or an empty or whitespace-only string, a custom gremlin reads the operator's `description` instead. If `description` is also missing, not a string, empty or whitespace-only, or reading it raises, the gremlin reads `<name> mutation` |
 
 ### Which Nodes an Operator Is Offered
 
@@ -756,7 +756,11 @@ the run's registry doesn't have your operator:
 1. Register on `get_default_registry()` from `pytest_gremlins.instrumentation.transformer`. An
    operator registered on a registry you made with `OperatorRegistry()` never reaches a run.
 2. Register at import time in the `conftest.py` at your project root, not inside a function that
-   might run after pytest-gremlins has read the registry.
+   might run after pytest-gremlins has read the registry. pytest-gremlins checks operator names in
+   `pytest_configure`, before collection. A custom operator is known to that check when it is registered in the root
+   `conftest.py`, in a `conftest.py` in a directory named on the command line or in `testpaths`, or through an
+   [entry point](#registration). An operator registered in a conftest that pytest loads only during collection, such
+   as one in a subdirectory of the directory you pass, is not registered yet, so naming it exits with code 4.
 3. Add `print(get_default_registry().available())` after the `register()` call to confirm your
    operator's name is listed.
 

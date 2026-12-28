@@ -40,7 +40,8 @@ class Gremlin:
     """A mutation (gremlin) injected into source code.
 
     Attributes:
-        gremlin_id: Unique identifier for this gremlin (e.g., 'g001').
+        gremlin_id: Unique identifier for this gremlin (e.g., 'example_3b5e_g001').
+            The format is '<file stem>_<4 hex digits of the path hash>_g<NNN>'.
         file_path: Path to the source file containing this mutation.
         line_number: Line number where the mutation occurs.
         original_node: The original AST node before mutation.

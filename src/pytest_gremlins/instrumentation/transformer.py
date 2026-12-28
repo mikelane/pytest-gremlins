@@ -262,16 +262,48 @@ def _get_custom_operator_description(
     mutated: ast.expr | ast.stmt,
     operator: GremlinOperator,
 ) -> str:
-    """Describe a mutation with the operator's optional ``get_description()``, else by operator name."""
-    fallback = f'{operator.name} mutation'
+    """Describe a mutation by ``get_description()``, else the operator's ``description``, else its name."""
+    return (
+        _get_description_text(original, mutated, operator)
+        or _read_operator_description(operator)
+        or f'{operator.name} mutation'
+    )
+
+
+def _get_description_text(
+    original: ast.expr | ast.stmt,
+    mutated: ast.expr | ast.stmt,
+    operator: GremlinOperator,
+) -> str | None:
+    """Return the text from the operator's optional ``get_description()``, or None when it yields none."""
     try:
         describe = getattr(operator, 'get_description', None)
         if not callable(describe):
-            return fallback
-        description = describe(original, mutated)
-        return str(description) if description and str(description).strip() else fallback
+            return None
+        return _non_blank_text_or_none(describe(original, mutated))
     except Exception:
-        return fallback
+        return None
+
+
+def _read_operator_description(operator: GremlinOperator) -> str | None:
+    """Return the operator's ``description`` when reading it works and it is non-blank text."""
+    try:
+        return _non_blank_str_or_none(operator.description)
+    except Exception:
+        return None
+
+
+def _non_blank_str_or_none(candidate: object) -> str | None:
+    """Return ``candidate`` when it is a string with visible text, else None."""
+    return _non_blank_text_or_none(candidate) if isinstance(candidate, str) else None
+
+
+def _non_blank_text_or_none(candidate: object) -> str | None:
+    """Return ``candidate`` as text, or None when it is falsy or only whitespace."""
+    if not candidate:
+        return None
+    text = str(candidate)
+    return text if text.strip() else None
 
 
 def gremlin_file_prefix(file_path: str) -> str:
@@ -349,8 +381,8 @@ def build_switching_expression(original: ast.expr, gremlins: list[Gremlin]) -> a
     and returns the appropriate expression based on which gremlin is active.
 
     The generated code is equivalent to:
-        mutated1 if __gremlin_active__ == 'g001' else (
-            mutated2 if __gremlin_active__ == 'g002' else (
+        mutated1 if __gremlin_active__ == 'example_3b5e_g001' else (
+            mutated2 if __gremlin_active__ == 'example_3b5e_g002' else (
                 original
             )
         )

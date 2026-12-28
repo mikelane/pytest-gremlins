@@ -568,6 +568,7 @@ def _report(workdir: Path, *gremlins: dict[str, object]) -> None:
 
 def _gremlin(workdir: Path) -> dict[str, object]:
     return {
+        'gremlin_id': 'sample_g001',
         'file_path': str(workdir / 'sample.py'),
         'line_number': 3,
         'operator': 'comparison',

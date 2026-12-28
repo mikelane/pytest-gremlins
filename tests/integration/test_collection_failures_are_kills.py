@@ -105,7 +105,10 @@ class DescribeMutantsThatBreakTheSuiteLoading:
 
         pytester_with_markers.runpytest_subprocess(*_COMMON_ARGS, *_EXECUTION_MODES[mode])
 
-        assert _verdicts(pytester_with_markers) == [('zapped', '<collection>'), ('zapped', 'unknown')]
+        assert _verdicts(pytester_with_markers) == [
+            ('zapped', '<collection>'),
+            ('zapped', 'test_sample.py::test_double[2]'),
+        ]
 
 
 @pytest.mark.medium

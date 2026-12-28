@@ -320,8 +320,13 @@ jobs:
       - name: Install dependencies
         run: uv sync
 
+      # #1291: pillow 13.0.0 has CVE-2026-137940 and no fixed release yet. It reaches the dev environment and the
+      # published [docs] extra via mkdocs-material[imaging] -> cairosvg; it is not a dependency of the plugin itself.
+      # Remove --ignore-vuln once a fixed pillow is in uv.lock.
       - name: Run pip-audit
-        run: uv run pip-audit
+        run: |
+          echo "::warning title=pip-audit ignore::CVE-2026-137940 (pillow) is ignored until a fixed release lands (#1291)"
+          uv run pip-audit --ignore-vuln CVE-2026-137940
 
   attrs-smoke:
     name: Attrs Smoke Test

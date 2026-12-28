@@ -29,19 +29,25 @@ Each surface below is tracked on its own. A release can change one without touch
 | Set of mutations | Which operators exist, which gremlins they produce for a given source file, and the gremlin IDs. See [Operators](operators.md). |
 | Cache format | What `.gremlins_cache/` holds and when an entry is valid. Versioned by `CACHE_VERSION`. |
 | Runner fidelity | How tests run and how an outcome becomes a verdict. Versioned by `RUNNER_FIDELITY_VERSION`. |
-| Programmatic API | Python imports from `pytest_gremlins`. See below. |
+| Programmatic API | The names in `pytest_gremlins.api`. See below and [Python API](api.md). |
 
 ### Programmatic API
 
-No Python API is public yet. Importing from `pytest_gremlins` is not covered by this policy. Plugin internals,
-including every name that starts with an underscore, can change in any release, patch releases included.
+`pytest_gremlins.api` is the supported Python API. It is the only public module: `run`, the frozen dataclasses it
+takes and returns (`GremlinInfo`, `SkippedFile`, `Inventory`, `GremlinPlan`, `Failure`, `GremlinOutcome`,
+`RunResult`, `Commit`, `Reject`), the `Verdict`, `FailurePhase` and `Decision` types and the errors (`ApiError`,
+`PlanError`, `ReviewError`, `AbortRun`). See
+[Python API](api.md) for what each one does.
 
-Whether and which API to publish is undecided. It is tracked in
-[#1211](https://github.com/mikelane/pytest-gremlins/issues/1211). This page will gain a row for the API when that
-issue settles.
+This records decision A on [#1211](https://github.com/mikelane/pytest-gremlins/issues/1211): a small supported API,
+rather than no API or a documented set of internals.
 
-The command line, the configuration keys, the exit codes and the JSON report are the supported ways to use
-pytest-gremlins today.
+Everything else is private and can change in any release, patch releases included. That covers every other module
+under `pytest_gremlins`, every name that starts with an underscore, and the worker pools (`WorkerPool` and
+`PersistentWorkerPool`), which stay private.
+
+`Verdict` is a closed set today, but a minor release may add a value. Code that reads a verdict treats a value it does
+not know as "not zapped", so a new value never turns a green run red by surprise.
 
 ### Cache markers
 
@@ -68,7 +74,7 @@ documented behavior, and nothing else.
 | Set of mutations | Fix only. | Add operators. Opt-in operators stay off by default. A change to which gremlins exist raises `CACHE_VERSION`. | Remove operators or change default operator sets. |
 | Cache format | No marker bump. | Marker bump allowed. The changelog says the first run after upgrading rebuilds the cache. | Marker bump allowed. |
 | Runner fidelity | No marker bump. | Marker bump allowed, with the same changelog note. | Marker bump allowed. |
-| Programmatic API | No API is public. Nothing is promised. | No API is public. Nothing is promised. | No API is public. Nothing is promised. |
+| Programmatic API | Fix only. | Add functions, keyword-only parameters, dataclass fields with defaults and `Verdict` values. | Remove or rename names, change signatures or meanings. |
 
 ### Patch releases
 
@@ -145,6 +151,14 @@ What each gate checks:
   warm and old caches, or disagrees with the previous release without a `(verdicts changed: <reason>)` line. See
   [Release Verdict Parity](../contributing.md#release-verdict-parity).
 
+### Framework recipes are not a release gate
+
+The cookbook recipes that need a framework from PyPI (Django, FastAPI, pytest-bdd and similar) run nightly in
+`large-tier.yml`, so a break fails that night's run (an issue is not opened automatically yet; see #1263).
+`release.yml` deselects them from its `large-tests` job (`-m "large and not framework_recipe"`). An upstream framework
+release or a PyPI outage must not block a pytest-gremlins release, and the cookbook pages are served from the latest
+docs, not tied to a release.
+
 ### Rules no gate enforces
 
 These rules are enforced by review only. A reviewer reads the diff and the changelog, and no script fails when the rule
@@ -162,8 +176,9 @@ is broken.
 - **Verdict corrections in a patch release.** The parity gate requires the `(verdicts changed: <reason>)` line when
   verdicts change. It does not know the release type, so a changed verdict with that line can ship in a patch release.
   Review decides whether the change is a correction.
-- **The programmatic API.** Nothing is public yet, so there is nothing to gate. See
-  [#1211](https://github.com/mikelane/pytest-gremlins/issues/1211).
+- **The programmatic API.** Nothing checks that a name in `pytest_gremlins.api` keeps its signature or meaning
+  across releases. The tests under `tests/api` pin today's behavior, but no release gate compares the API with the
+  previous release. Review applies the [Programmatic API](#programmatic-api) rules and the table above.
 
 ## Pinning
 

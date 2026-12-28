@@ -238,7 +238,8 @@ pre-scan: tests must not share a database, port or temp file. If you need a file
 
 The service and async examples use `myapi.services.user_service`, `myapi.services.external` and
 `myapi.services.batch`. The project structure above lists only `user_service.py`; add the other two modules to your
-own project or treat those examples as illustrations of the test style.
+own project or treat those examples as illustrations of the test style. In `myapi.services.external`,
+`fetch_weather` sends the API key in an `X-API-Key` request header, not in the URL, so the key stays out of access logs.
 
 Create `tests/test_services/test_user_service.py`:
 

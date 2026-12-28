@@ -22,7 +22,7 @@ The plugin handles:
 |--------|---------|-------------|
 | `--gremlins` | `False` | Enable mutation testing |
 | `--gremlin-operators` | All | Comma-separated list of operators to use |
-| `--gremlin-report` | `console` | Report format: `console`, `html`, `json` (repeatable) |
+| `--gremlin-report` | `console` | Report format: `console`, `html`, `json`, `stryker`, or `sonarqube` (repeatable) |
 | `--gremlin-targets` | None (auto-discovered) | Comma-separated source directories/files |
 | `--gremlin-exclude` | None | Glob patterns to exclude from mutation (repeatable) |
 | `--gremlin-cache` | `False` | Enable incremental analysis cache |
@@ -197,7 +197,7 @@ The table lists the main attributes. The dataclass has more (see the source abov
 |-----------|------|-------------|
 | `enabled` | `bool` | Whether mutation testing is active |
 | `operators` | `list[GremlinOperator]` | Active mutation operators |
-| `report_formats` | `list[str]` | Output formats (console/html/json) |
+| `report_formats` | `list[str]` | Output formats (console/html/json/stryker/sonarqube) |
 | `gremlins` | `list[Gremlin]` | All discovered gremlins |
 | `results` | `list[GremlinResult]` | Test results for each gremlin |
 | `source_files` | `dict[str, str]` | Map of file paths to source code |

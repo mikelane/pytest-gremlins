@@ -111,10 +111,10 @@ def is_adult(age):
 # which operators are enabled; the comparison operator produces >= → > and >= → <.
 def is_adult(age):
     _g = __gremlin_active__
-    if _g == "g001": return age > 18    # >= → >
-    if _g == "g002": return age < 18    # >= → <
-    if _g == "g003": return age >= 17   # boundary shift −1
-    if _g == "g004": return age >= 19   # boundary shift +1
+    if _g == "calculator_93c8_g001": return age > 18    # >= → >
+    if _g == "calculator_93c8_g002": return age < 18    # >= → <
+    if _g == "calculator_93c8_g003": return age >= 17   # boundary shift −1
+    if _g == "calculator_93c8_g004": return age >= 19   # boundary shift +1
     return age >= 18                     # original
 ```
 

@@ -324,8 +324,7 @@ pytest-gremlins/
 │       │   ├── __init__.py
 │       │   ├── pool.py         # Worker pool
 │       │   ├── batch_executor.py
-│       │   ├── aggregator.py
-│       │   └── distribution.py
+│       │   └── aggregator.py
 │       └── reporting/
 │           ├── __init__.py
 │           ├── results.py      # GremlinResult dataclass

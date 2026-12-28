@@ -1,0 +1,5 @@
+# Makes this directory its own ty project, so `ty check` run from here resolves `import sample` against it and not
+# against the repository's import roots (the repository's ty run excludes this directory).
+# tests/config/test_ty_order_dependence_sample.py checks this directory with ty and plants errors to prove it.
+[rules]
+all = "error"

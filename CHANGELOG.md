@@ -5,6 +5,119 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.19.0 (2026-12-25)
+
+**This release fixes three ways a run could report a wrong verdict: two in `--gremlin-cache`, and one when `--basetemp`
+is set. It also adds the first public Python API, `pytest_gremlins.api`.**
+
+### Upgrade notes
+
+- **The first run after upgrading rebuilds the cache once.** With `--gremlin-cache`, results cached by an earlier
+  release are not reused, because some of them can be wrong (see Fix). (#1306)
+  [docs](guide/compatibility.md#cache-markers)
+- **Your score may drop if you set `--basetemp`.** Overlapping gremlin runs used to share that folder and could delete
+  each other's files, which counted as kills. Those kills were never real, and they are gone. (#1319)
+  [docs](guide/configuration.md#each-gremlin-run-has-its-own-temporary-folder)
+- **An edit can re-test more gremlins than before.** With `--gremlin-cache`, editing a file now re-tests every gremlin
+  that reaches it through imports, not only the gremlins in that file. Working out what each gremlin reaches also takes
+  longer on large projects. (#1306)
+  [docs](api/cache.md#imported-source-files)
+- **`killing_test` in the JSON report is now a test's node id.** It used to be `unknown` for almost every killed
+  gremlin. The Stryker report's `killedBy` changes the same way. A script that compares the value with `unknown` needs
+  an update. (#1300)
+  [docs](guide/reports.md#field-reference)
+- **A temporary folder that cannot be made now stops the run.** When `--basetemp` or `PYTEST_DEBUG_TEMPROOT` names a
+  read-only folder or a file, the run ends with exit code 4 before any gremlin runs. (#1319)
+  [docs](guide/configuration.md#each-gremlin-run-has-its-own-temporary-folder)
+
+### Feature
+
+- **A public Python API.** `pytest_gremlins.api.run()` runs a mutation pass from Python and returns each gremlin's
+  verdict, the test that killed it and the phase it failed in. A plan function can choose which gremlins run, in what
+  order and against which tests. With `--gremlin-batch`, plan entries with different tests share one worker pool. A
+  script must call `run` under `if __name__ == '__main__':`. (#1297, #1298, #1300)
+  [docs](guide/api.md#run-a-pass)
+  [docs](guide/compatibility.md#programmatic-api)
+- **Reports name the test that killed each gremlin.** The HTML, JSON and Stryker reports now give the node id of the
+  first test that failed, in serial, `--gremlin-parallel` and `--gremlin-batch` runs. (#1300)
+  [docs](guide/reports.md#field-reference)
+
+### Fix
+
+- **Stale verdicts after editing an imported file.** With `--gremlin-cache`, editing a module that the mutated file or
+  its tests import did not retire the cached verdict, so a run could report a result that was no longer true. (#1306)
+  [docs](api/cache.md#imported-source-files)
+- **Cached verdicts reused under another Python version.** The same tests can kill a gremlin on one Python version and
+  miss it on another. The cache now keeps each interpreter's and platform's verdicts apart. If a CI matrix shares one
+  cache, add the Python version to its key, or all but one job starts cold. (#1318)
+  [docs](cookbook/ci-integration.md#matrix-builds-put-the-python-version-in-the-outer-key)
+- **False kills and errors from shared temporary folders.** Gremlin runs that overlapped could delete each other's
+  `tmp_path` files when `--basetemp` was set, and could crash while cleaning up pytest's default folder. Each run now
+  has its own folder. (#1319)
+  [docs](guide/configuration.md#each-gremlin-run-has-its-own-temporary-folder)
+- **`selected_tests` was missing for cached verdicts.** The JSON report now lists the tests behind a verdict read from
+  the cache, as it does for a fresh one. (#1297)
+  [docs](guide/reports.md#field-reference)
+
+### Internal
+
+- Added a speed scorer that also checks that verdicts match a cold run, with cachetools, attrs and humanize as sample
+  projects. (#1307, #1311, #1314)
+- Added a fixture project that tells a real kill from an order-dependent failure. (#1294)
+- Fixed two flaky tests. (#1310)
+
+## v1.18.0 (2026-12-22)
+
+**`--gremlin-report` can now write a Stryker mutation-testing report and a SonarQube generic issue file directly, so
+neither needs a hand-written conversion step.**
+
+(cache kept: the guarded files changed only in report paths, error and report wording, docstrings, the removal of
+unused classes and when pool semaphores are freed; no verdict or cache key changes)
+
+### Upgrade notes
+
+### Feature
+
+- **Stryker and SonarQube reports from a run.** `--gremlin-report` and the `report` key in `pyproject.toml` accept
+  `stryker` and `sonarqube`. They write `coverage/gremlins/stryker-mutation-report.json` and
+  `coverage/gremlins/sonarqube-issues.json` next to the other reports, with file paths relative to the project
+  root. If either file cannot be written, the run says so and still writes the other reports. (#1245, #1290)
+  [docs](guide/reports.md#writing-the-report-from-a-run)
+  [docs](guide/reports.md#sonarqube-export)
+  [docs](guide/configuration.md)
+- **A custom operator's `description` now shows in reports.** When its `get_description()` is missing or gives no
+  usable text, a custom gremlin's report text now reads the operator's `description` before falling back to
+  `<name> mutation`. (#1246, #1273)
+  [docs](guide/extensibility.md#method-details)
+
+### Fix
+
+- **`SonarQubeExporter` garbled paths in a sibling directory.** A file in a directory that shares the project root's
+  prefix (`/a/proj2` under `/a/proj`) lost part of its path, and symlinked paths were not made relative. Both now use
+  the same whole-component rule as the new Stryker report. (#1290)
+  [docs](guide/reports.md#using-sonarqubeexporter)
+- **An unknown `--gremlin-operators` name now says where a custom operator must be registered.** A custom operator
+  registered in a `conftest.py` that pytest loads only during collection is not known yet when operator names are
+  checked, so the run exits with code 4. The error now names the places where registration works. (#1247, #1274)
+  [docs](guide/extensibility.md#registration)
+- **Fewer `resource_tracker` errors on macOS with parallel runs.** The worker pool no longer leaves its semaphores to
+  the cyclic garbage collector, which could finalize them at an awkward moment. (#1262, #1266)
+  (no docs: frees resources sooner and changes no documented behavior)
+
+### Internal
+
+- Removed the unused `DistributionStrategy`, `RoundRobinDistribution` and `WeightedDistribution` classes from
+  `pytest_gremlins.parallel.distribution`. The plugin never used them, and no Python API is public. (#1272)
+- CI runs the cookbook recipes (#1260, #1265, #1270), flags drift between the documented action inputs and the
+  action's latest release (#1259), and keeps the framework recipe tests out of the release gate (#1269).
+- pip-audit ignores Pillow CVE-2026-137940, which affects only the docs toolchain, until a fix ships (#1291, #1292).
+- The docs-freshness review now searches every page that mentions a changed behavior (#1256).
+
+### Documentation
+
+- Gremlin id examples use real hashes and full ids (#1268).
+- Fixed the cookbook recipe YAML, the API key header and the pytest-cov check (#1264).
+
 ## v1.17.1 (2026-12-20)
 
 **When a baseline test is too slow for its gremlins' timeouts to be confirmed, pytest-gremlins now says so before any

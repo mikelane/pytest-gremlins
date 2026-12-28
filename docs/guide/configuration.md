@@ -32,7 +32,7 @@ Every command-line option starts with `--gremlin-*` or `--gremlins*`, except `--
 | `--gremlin-operators` | string | all | Comma-separated list of operators to use |
 | `--gremlin-targets` | string | auto-discovered | Comma-separated list of files/directories to mutate (see [precedence](#configuration-precedence)) |
 | `--gremlin-exclude` | string | none | Glob pattern to exclude from mutation (repeatable, overrides pyproject.toml) |
-| `--gremlin-report` | string | `console` | Report format: `console`, `html`, or `json` (repeatable, or comma-separated: `--gremlin-report=html,json` combines formats) |
+| `--gremlin-report` | string | `console` | Report format: `console`, `html`, `json`, `stryker`, or `sonarqube` (repeatable, or comma-separated: `--gremlin-report=html,json` combines formats) |
 
 ### Performance Options
 
@@ -282,7 +282,7 @@ workers = "auto"
 cache = true
 
 # Report format(s): a single string, comma-separated string, or list
-# Valid formats: "console", "html", "json"
+# Valid formats: "console", "html", "json", "stryker", "sonarqube"
 # Default: "console"
 report = ["html", "json"]
 
@@ -328,7 +328,7 @@ min-completeness-pct = 95
 | `operators` | list[string] | all | Operators to enable, in priority order |
 | `workers` | int or `"auto"` | not set | Worker count. Any value turns on parallel execution, as `--gremlin-workers` does; `"auto"` resolves to `os.cpu_count()`. When not set, gremlins run one at a time unless `--gremlin-parallel`, `--gremlin-workers` or pytest-xdist's `-n N` is passed |
 | `cache` | boolean | `false` | Enable incremental analysis cache |
-| `report` | string or list | `"console"` | Report format(s): `"html"`, `"json"`, `"console"`, or a list like `["html", "json"]` |
+| `report` | string or list | `"console"` | Report format(s): `"html"`, `"json"`, `"stryker"`, `"sonarqube"`, `"console"`, or a list like `["html", "json"]` |
 | `batch_size` | int | `10` | Number of gremlins per batch in batch execution mode |
 | `coverage_timeout` | int | `120` | Seconds (1-86400) the coverage pre-scan may run; on expiry gremlins prints a notice to stderr and runs every test per gremlin; scaled by the rerun budget like `mutant_timeout` |
 | `prescan_workers` | int | `1` | Number of serial processes (1-64) the coverage pre-scan is sharded across ([details](#parallel-coverage-pre-scan)) |
@@ -602,9 +602,16 @@ pytest --gremlins --gremlin-cache
 
 The cache is stored in `.gremlins_cache/` in your project root. Cache keys include:
 
-- Source file content hash
-- Test file content hash
+- Content hash of the source file and of the project files it reaches through imports
+- Content hash of the covering test files, their `conftest.py` files and helpers, and of the project files they reach
+  (see [Imported source files](../api/cache.md#imported-source-files))
 - Gremlin ID
+- The Python interpreter and platform: implementation name (`sys.implementation.name`) and version, the full Python
+  version including the patch level and release level, free-threaded build or not, pointer width (32 or 64 bit),
+  `sys.platform` and the machine architecture. Verdicts cached under one interpreter are never reused under another,
+  so a matrix of Python versions or operating systems re-tests each cell once. Entries from several interpreters live
+  side by side in one cache, so going back to the first one hits again. Two virtual environments over the same
+  interpreter share their entries. The versions of your project's own dependencies are not part of the key.
 - Effective mutant timeout, the optimize level and the pytest-rerunfailures budget (`reruns` and `reruns_delay`)
 - The other pytest-rerunfailures settings that can change a verdict: `reruns_delay_backoff_factor`, `only_rerun`,
   `rerun_except`, `--reruns-mode`, `--rerun-exclude-path` and `--max-suite-reruns`. They are keyed by their resolved
@@ -687,6 +694,31 @@ As a second layer, per-gremlin runs force `-n 0` whenever pytest-xdist is loaded
 value of `-n`, so this also covers spellings the option stripper cannot see, such as a clustered
 `addopts = "-xn 2"` or `PYTEST_ADDOPTS="-xn 2"`. xdist stays loaded, so `worker_id` still works. Without
 xdist installed, nothing is added.
+
+#### Each gremlin run has its own temporary folder
+
+Every gremlin run gets its own pytest temporary folder, so the `tmp_path` and `tmp_path_factory` folders of runs
+that overlap never meet. This holds in every mode (sequential, parallel and batch), and for the reruns that confirm
+a timeout or a collection kill and the unmutated control run, and also when a `conftest.py` starts a
+`multiprocessing` forkserver before the run. Without it, parallel runs share one folder: pytest
+empties a `--basetemp` folder when a run first uses it, so the runs would delete each other's files, and runs in the
+default `pytest-of-<user>` folder can crash while cleaning up after each other.
+
+Each run passes its own `--basetemp` last, so it overrides a `--basetemp` from `addopts` or `PYTEST_ADDOPTS`. Your
+choice of folder is still respected as the parent:
+
+- With `--basetemp` set (on the command line, in `addopts` or in `PYTEST_ADDOPTS`), the run folders are made inside
+  it. A relative path is relative to the folder pytest was started from.
+- Otherwise they are made in `PYTEST_DEBUG_TEMPROOT` when it is set, and in the system temporary folder when not.
+
+Missing folders in that path are created, and a relative `PYTEST_DEBUG_TEMPROOT` is relative to the folder pytest
+was started from. If the folder cannot be made there (it is read-only, or the path names a file), the run stops
+before any gremlin runs with exit code 4 and a message naming the setting and the path.
+
+The run folders have short names, so a test's `tmp_path` is no longer than in the normal run unless you set
+`--basetemp`, and an `AF_UNIX` socket bound there stays within the path limit. pytest-gremlins removes them when
+the run ends, including after timed-out gremlins; a session stopped with Ctrl-C may leave them behind.
+`tmp_path_retention_count` and `tmp_path_retention_policy` do not apply to gremlin runs, whose files no one needs.
 
 ### Flaky Tests and pytest-rerunfailures
 

@@ -237,6 +237,17 @@ class DescribeSonarQubeExporterProjectRoot:
 
 
 @pytest.mark.small
+class DescribeSonarQubeExporterProjectRootSiblingPrefix:
+    def it_keeps_a_sibling_directory_that_shares_the_root_prefix_unstripped(self, make_result: MakeResult) -> None:
+        results = [make_result(GremlinResultStatus.SURVIVED, file_path='/a/proj2/x.py')]
+        exporter = SonarQubeExporter(project_root='/a/proj')
+
+        data = json.loads(exporter.to_json(MutationScore.from_results(results)))
+
+        assert data['issues'][0]['primaryLocation']['filePath'] == '/a/proj2/x.py'
+
+
+@pytest.mark.small
 class DescribeSonarQubeExporterErrorOutput:
     """Tests for surfacing error_output as issues. References: #337."""
 

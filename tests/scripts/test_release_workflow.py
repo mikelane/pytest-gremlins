@@ -373,10 +373,10 @@ class DescribeReleaseWorkflowLargeTierGate:
     def it_makes_the_build_job_wait_for_the_large_tests_job(self) -> None:
         assert 'large-tests' in _needs(_jobs()['build'])
 
-    def it_runs_the_large_marker_in_the_large_tests_job(self) -> None:
+    def it_runs_the_large_tier_except_framework_recipes_in_the_large_tests_job(self) -> None:
         commands = [step.get('run', '') for step in _steps('large-tests')]
 
-        assert 'uv run pytest tests -m large -v' in commands
+        assert 'uv run pytest tests -m "large and not framework_recipe" -v' in commands
 
 
 @pytest.mark.medium

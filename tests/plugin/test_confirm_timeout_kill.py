@@ -64,7 +64,7 @@ def _timeout(gremlin_id: str = 'g001') -> GremlinResult:
 
 @pytest.fixture
 def session(tmp_path: Path) -> GremlinSession:
-    return GremlinSession(enabled=True, instrumented_dir=tmp_path, mutant_timeout=TIMEOUT_SECONDS)
+    return GremlinSession(enabled=True, instrumented_dir=tmp_path, run_root=tmp_path, mutant_timeout=TIMEOUT_SECONDS)
 
 
 @pytest.fixture
@@ -114,7 +114,7 @@ class DescribeConfirmTimeoutKill:
     ) -> None:
         fake_unmutated_run.return_value = HANGS
         scaled_session = GremlinSession(
-            enabled=True, instrumented_dir=tmp_path, mutant_timeout=130, mutant_attempt_timeout=30
+            enabled=True, instrumented_dir=tmp_path, run_root=tmp_path, mutant_timeout=130, mutant_attempt_timeout=30
         )
 
         message = _confirm_timeout_kill(_timeout(), ['t.py::test_a'], scaled_session, tmp_path).error_output
@@ -128,7 +128,11 @@ class DescribeConfirmTimeoutKill:
     ) -> None:
         fake_unmutated_run.return_value = HANGS
         capped_session = GremlinSession(
-            enabled=True, instrumented_dir=tmp_path, mutant_timeout=86400, mutant_attempt_timeout=30000
+            enabled=True,
+            instrumented_dir=tmp_path,
+            run_root=tmp_path,
+            mutant_timeout=86400,
+            mutant_attempt_timeout=30000,
         )
 
         message = _confirm_timeout_kill(_timeout(), ['t.py::test_a'], capped_session, tmp_path).error_output
@@ -142,7 +146,11 @@ class DescribeConfirmTimeoutKill:
     ) -> None:
         fake_unmutated_run.return_value = HANGS
         session_at_maximum = GremlinSession(
-            enabled=True, instrumented_dir=tmp_path, mutant_timeout=86400, mutant_attempt_timeout=86400
+            enabled=True,
+            instrumented_dir=tmp_path,
+            run_root=tmp_path,
+            mutant_timeout=86400,
+            mutant_attempt_timeout=86400,
         )
 
         message = _confirm_timeout_kill(_timeout(), ['t.py::test_a'], session_at_maximum, tmp_path).error_output
@@ -331,6 +339,7 @@ class DescribeCachingOfDowngradedTimeouts:
             cache=cache,
             source_hashes={'/path/to/source.py': 'hash'},
             instrumented_dir=tmp_path,
+            run_root=tmp_path,
             mutant_timeout=TIMEOUT_SECONDS,
         )
         return session, cache
