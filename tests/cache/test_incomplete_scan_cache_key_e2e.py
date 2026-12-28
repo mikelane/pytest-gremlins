@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from tests.cache.refused_listings import refuse_to_list
 from tests.cache.source_reach_runs import (
     GREMLIN_ARGS,
     Run,
-    refuse_to_list,
     run,
     write,
 )

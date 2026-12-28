@@ -23,7 +23,7 @@ import warnings
 import pytest
 
 from pytest_gremlins import plugin
-from tests.cache.source_reach_runs import refuse_to_list
+from tests.cache.refused_listings import refuse_to_list
 
 if TYPE_CHECKING:
     from collections.abc import Callable
