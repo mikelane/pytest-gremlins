@@ -156,7 +156,7 @@ module outside the rootdir that only a gremlin imports is not covered (see the l
 `importlib.import_module`, `pytest.importorskip` and `runpy.run_module` with a string literal resolve like an import
 (`run_module` on a package also reaches its `__main__.py`), and so does `__import__` when the literal is its only
 argument. `from pkg import *` reaches the submodules that `pkg/__init__.py` names in a literal `__all__`; a package
-without `__all__` loads none. Two cases widen the key instead:
+without `__all__` loads none. Some cases widen the key instead:
 
 - **A target no test reaches.** A target that no test file, `conftest.py` or helper reaches through static imports is
   loaded some way the walk cannot see, so it and what it imports are part of every gremlin's key. Every test file
@@ -189,7 +189,30 @@ without `__all__` loads none. Two cases widen the key instead:
   (median of five runs); a natural project went from 302 to 0 hits of 362 gremlins and from 1156 to 1281 s (one run
   each). Computing the keys took about the same time in both. The cost is lost reuse, never a wrong verdict. The rows
   an earlier version wrote for these gremlins are not reused either, because their keys are tagged differently, so
-  each reruns once after upgrading; the rows of gremlins with no unresolved import in reach are kept.
+  each reruns once after upgrading. So does every gremlin of a project in which a file the run reaches changes the
+  import path (`sys.path`, `site.addsitedir`, `monkeypatch.syspath_prepend`), with or without links. All other rows are
+  kept.
+
+  An import function counts however its name is written, as long as Python reads it as one name: adjacent string
+  literals (`getattr(importlib, 'import_' 'module')`), escapes and identifiers Python normalizes are read as Python
+  reads them. A name the program builds while it runs (`'import_' + 'module'`, a variable) is not recognized; see the
+  limits below.
+- **A link to a directory.** Pointing `app/current` from `app/blue` to `app/green` changes no file, but it changes what
+  `app.current.limits` is. The key of every gremlin with an import the walk cannot name also holds where each directory
+  link in the project leads, so adding, removing or retargeting one retires those verdicts. When a reached file changes
+  the import path, any import could go through a link, so every key holds the links, and in a project with at least one
+  link every key also covers every `.py` file a sweep sees. A sweep does not follow a link it meets below a top-level
+  directory; it reads the target under the target's own path. When no sweep reads the target, because it is outside the
+  rootdir or in a directory a sweep skips, an edit there could not change a key. The gremlins these rules cover are then
+  not cached, and the run says so:
+
+  ```text
+  pytest-gremlins: a directory link leads to code the cache keys do not cover (app/current), so the gremlins an
+  import through it could affect are neither read from nor written to the cache. Verdicts are not affected; those
+  gremlins are run again.
+  ```
+
+  To cache them again, move the target under the rootdir, or link it as a top-level directory, which a sweep does read.
 
 Coverage data is deliberately not used: a branch that only the gremlin takes can import a module the unmutated run
 never loads. For the same reason the pre-scan's record only adds files to a key; the static walk still decides the
@@ -240,7 +263,10 @@ to the cache in this run. Verdicts are not affected; every gremlin is run again.
   gremlin imports through a `sys.path` entry a test adds, since neither the record nor the sweeps see it,
 - a module that only a gremlin loads through an import the walk cannot name, when the module is outside the rootdir,
   in a directory a sweep skips, not a `.py` file, or below a rootdir at the filesystem root,
-- code run with `exec` or `eval` from a string or a file that is not a module, which no import names.
+- code run with `exec` or `eval` from a string or a file that is not a module, which no import names,
+- a module only a gremlin loads through an import function whose name the program builds while it runs
+  (`getattr(importlib, 'import_' + 'module')`), or through another loader, such as
+  `importlib.util.spec_from_file_location`.
 
 Each key covers whole files, not the functions a gremlin reaches, so editing any function of a reached module re-runs
 every gremlin that reaches it. Finer keys are not implemented.

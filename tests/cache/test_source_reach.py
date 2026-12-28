@@ -251,6 +251,13 @@ class DescribeImportsTheWalkCannotName:
 
         assert _hash_of_the_lone_test_file(tmp_path) != before
 
+    def it_notes_a_windows_junction_like_a_link(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        _write(tmp_path, {**_LONE_COMPUTED_IMPORT, 'lib/current/limits.py': 'ALLOW = False\n'})
+        before = _key_of_the_lone_target(tmp_path)
+        monkeypatch.setattr(plugin, '_is_junction', lambda directory: directory.endswith('current'))
+
+        assert _key_of_the_lone_target(tmp_path) != before
+
 
 def _hash_of_the_lone_test_file(root: Path) -> str:
     session = plugin.GremlinSession(enabled=True, cache_enabled=True)
@@ -684,6 +691,10 @@ _IMPORT_PATH_EDITS = [
     pytest.param('import sys\nsys.path.insert(0, "scripts")\n', id='sys.path.insert'),
     pytest.param('import sys\nsys.path[:0] = ["scripts"]\n', id='a slice assignment to sys.path'),
     pytest.param('import sys as s\ns.path.append("scripts")\n', id='an alias of sys'),
+    pytest.param(
+        'import sys\nsys.p\N{FULLWIDTH LATIN SMALL LETTER A}th.append("scripts")\n',
+        id='an identifier Python normalizes',
+    ),
     pytest.param('from sys import path\npath.append("scripts")\n', id='path imported from sys'),
     pytest.param('import site\nsite.addsitedir("scripts")\n', id='site.addsitedir'),
     pytest.param('from site import addsitedir\naddsitedir("scripts")\n', id='addsitedir imported from site'),

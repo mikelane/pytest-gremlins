@@ -1730,10 +1730,13 @@ def _files_an_import_path_change_can_load(rootdir: Path, memo: _KeyMemo) -> froz
     does not hold (#1302). Every project file that an imported name could name, other than a file every importer of
     the name resolved it to, goes into every key with its reach; their own imports are followed in turn. An import
     that exists nowhere adds nothing. Without a pre-scan record the gremlins whose reach changes the import path are
-    not cached instead.
+    not cached instead. A directory link gives the files behind it a second module name that the index of names does
+    not hold, so with one in the project every file a computed import can load goes into every key instead (#1329).
     """
-    if memo.has_no_prescan_record or not memo.files_changing_the_import_path:
+    if not _any_import_can_load_an_alternative(memo):
         return frozenset()
+    if memo.directory_links:
+        return _files_a_computed_import_can_load(rootdir, memo)
     reach: set[Path] = set()
     while True:
         alternatives = {
@@ -1746,6 +1749,11 @@ def _files_an_import_path_change_can_load(rootdir: Path, memo: _KeyMemo) -> froz
             return frozenset(reach)
         memo.alternative_import_files |= alternatives
         reach |= _project_reach(rootdir, sorted(alternatives), memo)
+
+
+def _any_import_can_load_an_alternative(memo: _KeyMemo) -> bool:
+    """Whether some file changes the import path, in a run whose pre-scan record lets every key allow for that."""
+    return bool(memo.files_changing_the_import_path) and not memo.has_no_prescan_record
 
 
 def _project_files_named(rootdir: Path, name: tuple[str, ...], memo: _KeyMemo) -> list[Path]:
@@ -1773,6 +1781,15 @@ def _project_files_by_module_name(rootdir: Path, memo: _KeyMemo) -> dict[str, tu
         for path in _swept_files(sweep, memo):
             index.setdefault(path.parent.name if path.name == '__init__.py' else path.stem, []).append(path)
     return {name: tuple(paths) for name, paths in index.items()}
+
+
+def _report_links_the_keys_do_not_cover(rootdir: Path, memo: _KeyMemo) -> None:
+    links = ', '.join(_path_in_a_key(rootdir, link) for link in _links_the_sweeps_do_not_cover(rootdir, memo))
+    _report_diagnostic(
+        f'pytest-gremlins: a directory link leads to code the cache keys do not cover ({links}), so the gremlins an '
+        'import through it could affect are neither read from nor written to the cache. Verdicts are not affected; '
+        'those gremlins are run again.'
+    )
 
 
 def _report_an_uncacheable_run() -> None:
@@ -1834,12 +1851,14 @@ def _hash_sources_and_tests_for_cache(
         rootdir, [*(Path(file_path) for file_path in source_files), *memo.plugin_files], memo
     ).union(*memo.reach_by_test_file.values())
     for test_file in hashed_test_files:
-        if _needs_the_record(_test_file_reach(rootdir, test_file, test_file_patterns, memo), rootdir, memo):
+        if _cannot_be_keyed(_test_file_reach(rootdir, test_file, test_file_patterns, memo), rootdir, memo):
             continue
         gremlin_session.test_hashes[test_file] = _hash_test_file_with_conftests(
             hasher, rootdir, test_file, test_file_patterns, memo
         )
     _hash_sources_with_their_reach(gremlin_session, source_files, rootdir, hasher, memo)
+    if memo.a_link_left_a_file_without_a_key:
+        _report_links_the_keys_do_not_cover(rootdir, memo)
 
 
 def _walk_every_test_file_under_rootdir(
@@ -1883,14 +1902,29 @@ def _hash_sources_with_their_reach(
         target = Path(file_path)
         # A whole import cycle shares one reach, so its targets share one digest; the target's own part is harmless.
         reached = _project_reach(rootdir, [target], memo) | in_every_key
-        if _needs_the_record(reached, rootdir, memo):
+        if _cannot_be_keyed(reached, rootdir, memo):
             continue
-        content_hash = hasher.hash_string(source)
-        gremlin_session.source_hashes[file_path] = (
-            hasher.hash_string(f'{content_hash}|{_widened_reach_digest(hasher, rootdir, reached, reached, memo)}')
-            if reached - {target} or _holds_an_unresolved_import(reached, memo)
-            else content_hash
-        )
+        parts = [hasher.hash_string(source)]
+        if reached - {target} or _holds_an_unresolved_import(reached, memo):
+            parts.append(_widened_reach_digest(hasher, rootdir, reached, reached, memo))
+        if _any_import_can_load_an_alternative(memo):
+            parts.append(f'{_CHANGED_IMPORT_PATH_KEY_POLICY}|{_directory_links_part(rootdir, memo)}')
+        gremlin_session.source_hashes[file_path] = hasher.hash_string('|'.join(parts)) if len(parts) > 1 else parts[0]
+
+
+def _cannot_be_keyed(reached: frozenset[Path], rootdir: Path, memo: _KeyMemo) -> bool:
+    """Whether no key over ``reached`` would be sound, so what it keys is neither read from nor written to the cache.
+
+    That is so when it needs the pre-scan's record, and when an import could go through a directory link whose target
+    no sweep reads: an edit behind such a link would change no key (#1329).
+    """
+    if _needs_the_record(reached, rootdir, memo):
+        return True
+    could_follow_a_link = _holds_an_unresolved_import(reached, memo) or _any_import_can_load_an_alternative(memo)
+    if not could_follow_a_link or not _links_the_sweeps_do_not_cover(rootdir, memo):
+        return False
+    memo.a_link_left_a_file_without_a_key = True
+    return True
 
 
 def _needs_the_record(reached: frozenset[Path], rootdir: Path, memo: _KeyMemo) -> bool:
@@ -1963,8 +1997,11 @@ def _plugin_module_files(rootdir: Path, plugin_modules: tuple[str, ...], memo: _
 
 # Part of every digest over a reach that holds a computed import. v1.19.0 widened such a digest to the run's static
 # reach only, so a digest without this tag can equal one it wrote; with it no row v1.19.0 wrote for such a reach is
-# ever read, whatever the project holds (#1329).
-_COMPUTED_IMPORT_KEY_POLICY = 'computed-import-reach-1329'
+# ever read, whatever the project holds. Change it whenever what the digest covers grows: a file or link that an
+# older key left out may be gone by the first run that would have covered it (#1329).
+_COMPUTED_IMPORT_KEY_POLICY = 'computed-import-reach-and-links-1329'
+# The same for every target's key when a file changes the import path: v1.19.0 left directory links out of it.
+_CHANGED_IMPORT_PATH_KEY_POLICY = 'changed-import-path-links-1329'
 
 
 def _widened_reach_digest(
@@ -1972,7 +2009,8 @@ def _widened_reach_digest(
 ) -> str:
     """Digest ``reached``, or with every file a computed import can load when a ``walked`` file holds one (#1329).
 
-    That whole set is digested once per run and shared, so widening many keys costs one pass over it.
+    That whole set is digested once per run and shared, so widening many keys costs one pass over it. The digest also
+    holds where each directory link leads, because pointing one elsewhere changes no file.
     """
     if not _holds_an_unresolved_import(walked, memo):
         return _reach_digest(hasher, rootdir, reached, memo)
@@ -1980,7 +2018,51 @@ def _widened_reach_digest(
     beyond_loadable = reached - loadable
     whole = _reach_digest(hasher, rootdir, loadable, memo)
     beyond = f'|{_reach_digest(hasher, rootdir, beyond_loadable, memo)}' if beyond_loadable else ''
-    return hasher.hash_string(f'{_COMPUTED_IMPORT_KEY_POLICY}|{whole}{beyond}')
+    links = _directory_links_part(rootdir, memo)
+    return hasher.hash_string(f'{_COMPUTED_IMPORT_KEY_POLICY}|{links}|{whole}{beyond}')
+
+
+def _directory_links_part(rootdir: Path, memo: _KeyMemo) -> str:
+    """Return every directory link the sweeps met with the directory it finally leads to, as JSON."""
+    real_rootdir = Path(os.path.realpath(rootdir))
+    links = {
+        _path_in_a_key(rootdir, link): _path_in_a_key(real_rootdir, target)
+        for link, target in memo.directory_links.items()
+    }
+    return json.dumps(links, sort_keys=True)
+
+
+def _path_in_a_key(rootdir: Path, path: Path) -> str:
+    return (path.relative_to(rootdir) if path.is_relative_to(rootdir) else path).as_posix()
+
+
+def _links_the_sweeps_do_not_cover(rootdir: Path, memo: _KeyMemo) -> tuple[Path, ...]:
+    """Return the directory links that lead to a directory no sweep reads, in path order.
+
+    A sweep never goes through a link it meets, so links cannot send it in a loop or out of the project. The target
+    must then be read under its own path: below rootdir, or below a top-level directory of it that is itself a link,
+    and not in a directory a sweep skips.
+    """
+    if memo.links_the_sweeps_do_not_cover is None:
+        swept = [os.path.realpath(directory) for directory, _ in _sweeps_of_rootdir(rootdir)]
+        roots = tuple(Path(directory) for directory in dict.fromkeys(swept))
+        memo.links_the_sweeps_do_not_cover = tuple(
+            sorted(link for link, target in memo.directory_links.items() if not _is_swept(target, roots))
+        )
+    return memo.links_the_sweeps_do_not_cover
+
+
+def _is_swept(directory: Path, roots: tuple[Path, ...]) -> bool:
+    """Whether a sweep of one of ``roots`` reads ``directory``; both are real paths."""
+    return any(
+        directory.is_relative_to(root)
+        and not any(
+            _is_skipped_directory(ancestor)
+            for ancestor in (directory, *directory.parents)
+            if ancestor != root and ancestor.is_relative_to(root)
+        )
+        for root in roots
+    )
 
 
 def _files_a_computed_import_can_load(rootdir: Path, memo: _KeyMemo) -> frozenset[Path]:
@@ -2085,8 +2167,8 @@ class _KeyMemo:
     Some fields are complete only after the walk in ``_hash_sources_and_tests_for_cache`` has visited every test
     file, plugin file and target: ``files_with_unresolved_imports``, ``files_changing_the_import_path``,
     ``files_every_importer_resolved``, ``names_a_finder_failed_on``, ``reach_by_test_file``, ``plugin_files``,
-    ``run_reach`` and ``files_a_computed_import_can_load``. ``alternative_import_files`` is complete only after the
-    import-path pass that follows the walk.
+    ``run_reach``, ``files_a_computed_import_can_load``, ``directory_links`` and ``links_the_sweeps_do_not_cover``.
+    ``alternative_import_files`` is complete only after the import-path pass that follows the walk.
     Reading any of them earlier sees part of the run.
     """
 
@@ -2126,6 +2208,9 @@ class _KeyMemo:
     alternative_import_files: set[Path] = field(default_factory=set)
     project_files_by_module_name: dict[str, tuple[Path, ...]] | None = None
     files_a_computed_import_can_load: frozenset[Path] | None = None
+    directory_links: dict[Path, Path] = field(default_factory=dict)
+    links_the_sweeps_do_not_cover: tuple[Path, ...] | None = None
+    a_link_left_a_file_without_a_key: bool = False
 
 
 _UNREADABLE_FILE_HASH = 'unreadable'
@@ -2321,21 +2406,38 @@ def _swept_files(sweep: tuple[Path, bool], memo: _KeyMemo) -> tuple[Path, ...]:
     """Return every ``.py`` file in the swept directory outside ``__pycache__``, in sorted path order."""
     if sweep not in memo.files_by_sweep:
         directory, recursive = sweep
-        candidates = _python_files_under(directory) if recursive else directory.glob('*.py')
+        candidates = _python_files_under(directory, memo.directory_links) if recursive else directory.glob('*.py')
         memo.files_by_sweep[sweep] = tuple(
             sorted(path for path in candidates if path.is_file() and '__pycache__' not in path.parts)
         )
     return memo.files_by_sweep[sweep]
 
 
-def _python_files_under(directory: Path) -> list[Path]:
-    """Return the ``.py`` files under ``directory``, not descending into a directory a sweep skips."""
+def _python_files_under(directory: Path, links: dict[Path, Path]) -> list[Path]:
+    """Return the ``.py`` files under ``directory``, not descending into a directory a sweep skips.
+
+    A link to a directory is not followed either; it is noted in ``links`` with the real directory it leads to.
+    """
     found: list[Path] = []
     for current, subdirectories, files in os.walk(directory):
         here = Path(current)
         subdirectories[:] = [name for name in subdirectories if not _is_skipped_directory(here / name)]
         found.extend(here / name for name in files if name.endswith('.py'))
+        links.update(
+            (here / name, Path(os.path.realpath(here / name)))
+            for name in subdirectories
+            if _is_directory_link(os.path.join(current, name))  # noqa: PTH118 - one call per swept directory
+        )
     return found
+
+
+# Windows junctions, which os.walk follows on Python 3.11, where the files behind one are swept under its own path.
+_is_junction = getattr(os.path, 'isjunction', None)
+
+
+def _is_directory_link(directory: str) -> bool:
+    """Whether ``os.walk`` lists ``directory`` without going into it: a symbolic link, or a junction from 3.12 on."""
+    return os.path.islink(directory) or (_is_junction is not None and bool(_is_junction(directory)))  # noqa: PTH114
 
 
 def _is_test_file_name(path: Path, test_file_patterns: tuple[str, ...]) -> bool:
@@ -2507,10 +2609,8 @@ def _parse_import_targets(rootdir: Path, path: Path, memo: _KeyMemo) -> set[Path
     except _UNPARSABLE:
         memo.files_with_unresolved_imports.add(path)
         return set()
-    named_modules, computes_a_name = _import_calls(tree, source)
-    _note_what_the_walk_cannot_follow(path, tree, source, memo, computes_a_name=computes_a_name)
     targets: set[Path] = set()
-    for named_module in named_modules:
+    for named_module in _modules_named_in_calls(path, tree, source, memo):
         targets.update(_imported_files(rootdir, path, named_module.split('.'), 0, memo))
     for node in _import_statements(tree):
         if isinstance(node, ast.Import):
@@ -2547,34 +2647,34 @@ def _imported_files(rootdir: Path, importer: Path, module: list[str], level: int
     return found
 
 
-def _note_what_the_walk_cannot_follow(
-    path: Path, tree: ast.Module, source: bytes, memo: _KeyMemo, *, computes_a_name: bool
-) -> None:
+def _modules_named_in_calls(path: Path, tree: ast.Module, source: bytes, memo: _KeyMemo) -> list[str]:
+    """Return the modules ``path`` names in calls to import functions, noting what the walk cannot follow in it."""
+    nodes = list(ast.walk(tree))
+    named_modules, computes_a_name = _import_calls(nodes, source)
     if computes_a_name:
         memo.files_with_unresolved_imports.add(path)
-    if _changes_the_import_path(tree, source):
+    if _changes_the_import_path(nodes):
         memo.files_changing_the_import_path.add(path)
+    return named_modules
 
 
 _UNPARSABLE = (SyntaxError, OSError, ValueError, RecursionError, MemoryError)
 _IMPORT_PATH_CHANGERS = frozenset({'addsitedir', 'syspath_prepend'})
 
 
-def _changes_the_import_path(tree: ast.Module, source: bytes) -> bool:
+def _changes_the_import_path(nodes: list[ast.AST]) -> bool:
     """Whether a file may change where imports resolve, so only the pre-scan's record can say what they load (#1302).
 
     It may when it touches ``sys.path``, ``site.addsitedir`` or ``monkeypatch.syspath_prepend``.
     """
-    if b'path' not in source and b'addsitedir' not in source:
-        return False
     sys_names = {'sys'} | {
         alias.asname
-        for node in ast.walk(tree)
+        for node in nodes
         if isinstance(node, ast.Import)
         for alias in node.names
         if alias.name == 'sys' and alias.asname is not None
     }
-    return any(_touches_the_import_path(node, sys_names) for node in ast.walk(tree))
+    return any(_touches_the_import_path(node, sys_names) for node in nodes)
 
 
 def _touches_the_import_path(node: ast.AST, sys_names: set[str]) -> bool:
@@ -2683,21 +2783,21 @@ _IMPORT_FUNCTION_BYTES = tuple(name.encode() for name in _IMPORT_FUNCTIONS)
 _FUNCTIONS_WITH_INERT_ARGUMENTS = frozenset({'importorskip', 'run_module'})
 
 
-def _import_calls(tree: ast.Module, source: bytes) -> tuple[list[str], bool]:
+def _import_calls(nodes: list[ast.AST], source: bytes) -> tuple[list[str], bool]:
     """Return the modules an import function names by string literal, and whether any other use exists.
 
     The import functions are ``importlib.import_module``, ``__import__``, ``pytest.importorskip`` and
     ``runpy.run_module``. Another use is a computed or relative name, or a function passed around or looked up by
     name.
 
-    Only a file whose bytes name one of them is walked in full, so the common file costs a substring search.
+    The parsed names decide, not the source's bytes: Python joins adjacent string literals, decodes escapes and
+    normalizes identifiers. v1.19.0 took a file whose bytes hold none of the names to import nothing, so a use in such
+    a file always counts as one the walk cannot name, which gives it a key v1.19.0 never wrote (#1329).
     """
-    if not any(name in source for name in _IMPORT_FUNCTION_BYTES):
-        return [], False
     named: list[str] = []
     resolved_functions: set[int] = set()
     uses: list[ast.AST] = []
-    for node in ast.walk(tree):
+    for node in nodes:
         if _names_an_import_function(node):
             uses.append(node)
         if isinstance(node, ast.Call) and _names_an_import_function(node.func):
@@ -2705,7 +2805,8 @@ def _import_calls(tree: ast.Module, source: bytes) -> tuple[list[str], bool]:
             if module is not None:
                 named.extend(_modules_a_call_loads(node, module))
                 resolved_functions.add(id(node.func))
-    return named, any(id(use) not in resolved_functions for use in uses)
+    is_spelled_out = any(name in source for name in _IMPORT_FUNCTION_BYTES)
+    return named, any(not is_spelled_out or id(use) not in resolved_functions for use in uses)
 
 
 def _names_an_import_function(node: ast.AST) -> bool:

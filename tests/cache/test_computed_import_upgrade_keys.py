@@ -3,6 +3,8 @@
 v1.19.0 widened such a key to the run's static reach only. A module that only a mutated branch imports, and that was
 deleted before the first run of this version, left the widened set equal to the old one and the digest identical, so
 a verdict recorded while the module existed would have been replayed. The widened digest now carries a policy tag.
+The same holds for what v1.19.0 never looked at: a directory link that is gone by the upgrade, and an import function
+named by a split literal or by an identifier Python normalizes.
 
 The recorded prefixes are the first 8 hex digits of the keys v1.19.0's own code computed for the projects below, with
 ``_keys`` below. To reproduce them, from the repository root::
@@ -41,6 +43,20 @@ _UNREACHED_TARGET_PROJECT = {'calc.py': _PLAIN, 'other.py': _COMPUTED, 'test_cal
 _PLAIN_PROJECT = {'calc.py': _PLAIN, 'test_calc.py': _TEST}
 _LITERAL_PROJECT = {'calc.py': _LITERAL, 'test_calc.py': _TEST, 'lib/limits.py': 'ALLOW = False\n'}
 
+_CHANGED_IMPORT_PATH_PROJECT = {
+    'calc.py': _PLAIN,
+    'paths.py': 'import sys\nsys.path.insert(0, "lib")\n',
+    'test_calc.py': 'import paths\n' + _TEST,
+}
+_SPLIT_NAME_PROJECT = {
+    'calc.py': 'import importlib\ngetattr(importlib, "import_" "module")("lib.limits")\n',
+    'test_calc.py': _TEST,
+}
+_NORMALIZED_NAME_PROJECT = {
+    'calc.py': 'import importlib\nimportlib.import_\N{FULLWIDTH LATIN SMALL LETTER M}odule("lib.limits")\n',
+    'test_calc.py': _TEST,
+}
+
 _PREFIX = 8
 
 
@@ -53,7 +69,11 @@ def _keys(root: Path) -> tuple[dict[str, str], dict[str, str]]:
         if not path.name.startswith('test_') and path.name != 'plug.py'
     }
     plugin_modules = ('plug',) if (root / 'plug.py').is_file() else ()
-    plugin._hash_sources_and_tests_for_cache(session, sources, root, plugin_modules=plugin_modules)
+    # A project that changes the import path gets keys only with a pre-scan record; an empty one is enough here.
+    recorded: dict[str, frozenset[Path]] | None = {} if (root / 'paths.py').is_file() else None
+    plugin._hash_sources_and_tests_for_cache(
+        session, sources, root, plugin_modules=plugin_modules, recorded_modules=recorded
+    )
     return (
         {Path(path).name: digest[:_PREFIX] for path, digest in session.source_hashes.items()},
         {name: digest[:_PREFIX] for name, digest in session.test_hashes.items()},
@@ -94,6 +114,24 @@ class DescribeKeysAfterTheModuleOnlyAMutantImportsIsDeleted:
                 {'other.py': '35eea2ff'},
                 {'test_calc.py': 'a73ace07'},
                 id='computed-import-in-a-target-no-test-reaches',
+            ),
+            pytest.param(
+                _CHANGED_IMPORT_PATH_PROJECT,
+                {'paths.py': '809b5686', 'calc.py': '5b76d096'},
+                {},
+                id='changed-import-path',
+            ),
+            pytest.param(
+                _SPLIT_NAME_PROJECT,
+                {'calc.py': '6ad78936'},
+                {'test_calc.py': '4c24b9df'},
+                id='import-function-named-by-a-split-literal',
+            ),
+            pytest.param(
+                _NORMALIZED_NAME_PROJECT,
+                {'calc.py': '3be44c93'},
+                {'test_calc.py': '5c2f9230'},
+                id='import-function-named-by-an-identifier-python-normalizes',
             ),
         ],
     )
