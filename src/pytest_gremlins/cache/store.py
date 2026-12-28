@@ -60,6 +60,11 @@ class ResultStore:
         self._conn = self._open_or_recreate_db()
         self._pending_writes: list[tuple[str, str]] = []
 
+    @property
+    def db_path(self) -> Path:
+        """Return the SQLite database file path."""
+        return self._db_path
+
     def _open_or_recreate_db(self) -> sqlite3.Connection:
         """Open the database, recreating it if corrupted.
 

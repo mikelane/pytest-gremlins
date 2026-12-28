@@ -1984,13 +1984,32 @@ def _prune_stale_cache_rows(gremlin_session: GremlinSession) -> None:
     """Drop cached rows that an edit stranded: same file, older source hash (#930).
 
     Runs in the controller only, after the coverage pre-scan, once the keys are computed (see ``_key_the_cache``).
+    If SQLite fails (for example, another process holds a write lock or reports corruption), the run continues
+    without the cache, queues one terminal notice naming the database and cause, and leaves existing rows intact.
     """
-    if gremlin_session.cache is None:
+    cache = gremlin_session.cache
+    if cache is None:
         return
     hashes_by_prefix: dict[str, set[str]] = {}
     for file_path, source_hash in gremlin_session.source_hashes.items():
         hashes_by_prefix.setdefault(gremlin_file_prefix(file_path), set()).add(source_hash)
-    gremlin_session.cache.prune_stale_sources(hashes_by_prefix)
+    try:
+        cache.prune_stale_sources(hashes_by_prefix)
+    except sqlite3.Error as exc:
+        raw_db_path = getattr(cache, 'db_path', None)
+        db_label = (
+            _neutralize_control_characters(str(raw_db_path))
+            if isinstance(raw_db_path, Path)
+            else '.gremlins_cache/results.db'
+        )
+        _queue_terminal_notice(
+            gremlin_session,
+            f'pytest-gremlins: warning: could not prune stale rows in cache database {db_label} '
+            f'({_describe_exception(exc)}); running without the cache.',
+        )
+        cache.close()
+        gremlin_session.cache = None
+        gremlin_session.cache_enabled = False
 
 
 def _test_file_patterns(gremlin_session: GremlinSession, config: pytest.Config) -> tuple[str, ...]:
