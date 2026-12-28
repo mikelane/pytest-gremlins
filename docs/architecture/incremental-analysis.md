@@ -285,9 +285,10 @@ that `results.db` is corrupted or is not a database (its "corrupt" or "not a dat
 included) when the cache opens, `ResultStore` logs a warning, deletes the file and creates a new empty database
 (`cache/store.py`). The run then re-tests every gremlin.
 
-Nothing else deletes the file. A locked database (another process holds it) or any other error that is not corruption
-leaves it untouched. The run goes on without the cache, prints a notice, and re-tests every gremlin; the rows are
-there for the next run.
+Nothing else deletes the file. A database that is locked (another process holds it) or fails in any other way that is
+not corruption is left untouched. When that happens while the cache is being opened, the run goes on without the cache,
+prints a notice, and re-tests every gremlin; the rows are there for the next run. This covers opening only: a lock taken
+after the cache has opened, while old rows are pruned, still ends the run with `database is locked`.
 
 ### Version Compatibility
 

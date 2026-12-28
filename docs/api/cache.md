@@ -351,7 +351,7 @@ codes included), `ResultStore` automatically:
 
 Any other failure to open the database leaves the file as it is: the connection is closed and the error is raised. That
 includes `database is locked`, which another process holding the file causes; a lock is not corruption, and the rows
-are kept. A pytest run that meets such an error goes on without the cache and says so on the terminal (see
+are kept. A pytest run that meets such an error while opening the cache goes on without it and says so on the terminal (see
 [troubleshooting](../guide/troubleshooting.md#warning-the-cache-database-cannot-be-used)).
 
 `close()` flushes pending writes, retrying any earlier failed flush, and closes the connection even when that flush

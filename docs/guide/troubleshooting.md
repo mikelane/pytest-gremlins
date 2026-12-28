@@ -484,8 +484,8 @@ WARNING: Cache database corrupted at .gremlins_cache/results.db, recreating
 - Process termination during a write
 - File system issues
 
-Concurrent access is not a cause: a database that another process holds locked is kept as it is, and
-[the run goes on without the cache](#warning-the-cache-database-cannot-be-used).
+Concurrent access is not a cause: a database that another process holds locked is kept as it is. When it is locked as
+the run opens it, [the run goes on without the cache](#warning-the-cache-database-cannot-be-used).
 
 **Solution:**
 
@@ -528,6 +528,10 @@ it: delete the `.gremlins_cache/` directory yourself. With `--gremlin-clear-cach
 `The cache was not cleared.`, and the cache is cleared by no run until the lock is gone.
 
 The rest of the notice reads: `The database is left as it is. Verdicts are not affected; every gremlin is run again.`
+
+This covers a failure while the cache is being opened. If another process locks the database just after that, while old
+rows are pruned, the run ends with `sqlite3.OperationalError: database is locked` instead. The rows are kept; rerun once
+the other process has finished.
 
 ---
 
