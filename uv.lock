@@ -566,14 +566,14 @@ wheels = [
 
 [[package]]
 name = "gherkin-official"
-version = "43.1.0"
+version = "43.1.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/dd/2f/bab70973ff3a970794a0d76dc754f2cb25677146f73fa36d6e0d9b28aa6a/gherkin_official-43.1.0.tar.gz", hash = "sha256:1ff635815e5360e1524358bb80b651fc90a4c2a9fde2f459095a98410208a155", size = 36535, upload-time = "2026-12-01T21:00:07.589Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f3/5f/23d669120505aac02afddca14a615207b0f59d4c11b555cdeaf8962cdd42/gherkin_official-43.1.2.tar.gz", hash = "sha256:841888ee2177e8582792e449b413d2fad9bf4dbf1764d8207e67f283e1f5c5c2", size = 36450, upload-time = "2026-12-19T18:10:01.762Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0b/af/d165d3f63b4d8ca53d3f197056a375bad693cc050d1b80c571eda1e21bff/gherkin_official-43.1.0-py3-none-any.whl", hash = "sha256:1304e68170d979a9b94cb9c1aea2e77178239f03b7dc0b9a4b859d8db4f0d6e7", size = 40018, upload-time = "2026-12-01T21:00:06.577Z" },
+    { url = "https://files.pythonhosted.org/packages/7c/8e/fd5ae2e761db792621ed43d8a6a608855ff099cb7a885ab0eadca29b0c7f/gherkin_official-43.1.2-py3-none-any.whl", hash = "sha256:be0281f8e393bdfe705a55df2200d91486a2d618f1a250192770f1d03c7a3edd", size = 39949, upload-time = "2026-12-19T18:10:00.267Z" },
 ]
 
 [[package]]
