@@ -106,6 +106,30 @@ def test_limit_is_adult():
         assert importlib.import_module(NAME).OK
 """
 
+TEST_LOADING_A_MODULE_THROUGH_A_SPLIT_NAME_WHEN_MUTATED = """
+import importlib
+
+from calc import is_adult
+
+
+def test_limit_is_adult():
+    if not is_adult(20):
+        assert getattr(importlib, 'import_' 'module')('limitspkg.values').OK
+"""
+
+TEST_LOADING_A_MODULE_BEHIND_A_LINK_WHEN_MUTATED = """
+import importlib
+
+from calc import is_adult
+
+NAME = '.'.join(['limitspkg', 'current', 'values'])
+
+
+def test_limit_is_adult():
+    if not is_adult(20):
+        assert importlib.import_module(NAME).OK
+"""
+
 pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
 
@@ -192,6 +216,42 @@ class DescribeAnAllExplicitPlan:
         values.write_text(before, encoding='utf-8')
         cold = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
         values.write_text(after, encoding='utf-8')
+
+        warm = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
+        uncached = run_api(pytester_with_markers, LIMITS_TEST_PLAN)
+
+        assert cold.verdicts() != uncached.verdicts()
+        assert warm.verdicts() == uncached.verdicts()
+
+    def it_reports_the_verdicts_of_a_run_without_the_cache_when_a_module_a_split_name_loads_changes(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        pytester_with_markers.makepyfile(test_limits=TEST_LOADING_A_MODULE_THROUGH_A_SPLIT_NAME_WHEN_MUTATED)
+        values = pytester_with_markers.path / 'limitspkg' / 'values.py'
+        values.parent.mkdir()
+        values.write_text('OK = False\n', encoding='utf-8')
+        cold = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
+        values.write_text('OK = True\n', encoding='utf-8')
+
+        warm = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
+        uncached = run_api(pytester_with_markers, LIMITS_TEST_PLAN)
+
+        assert cold.verdicts() != uncached.verdicts()
+        assert warm.verdicts() == uncached.verdicts()
+
+    def it_reports_the_verdicts_of_a_run_without_the_cache_when_a_link_is_pointed_elsewhere(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        pytester_with_markers.makepyfile(test_limits=TEST_LOADING_A_MODULE_BEHIND_A_LINK_WHEN_MUTATED)
+        package = pytester_with_markers.path / 'limitspkg'
+        (package / 'blue').mkdir(parents=True)
+        (package / 'green').mkdir()
+        (package / 'blue' / 'values.py').write_text('OK = False\n', encoding='utf-8')
+        (package / 'green' / 'values.py').write_text('OK = True\n', encoding='utf-8')
+        (package / 'current').symlink_to('blue', target_is_directory=True)
+        cold = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
+        (package / 'current').unlink()
+        (package / 'current').symlink_to('green', target_is_directory=True)
 
         warm = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
         uncached = run_api(pytester_with_markers, LIMITS_TEST_PLAN)
