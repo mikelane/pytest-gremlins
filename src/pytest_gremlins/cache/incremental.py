@@ -39,7 +39,7 @@ _DEFAULT_OPERATOR_IDENTITIES = tuple(
 )
 
 
-RUNNER_FIDELITY_VERSION = 'rf23'
+RUNNER_FIDELITY_VERSION = 'rf24'
 """Bump when a change to how tests are executed can alter cached verdicts.
 
 This marker covers test execution and outcome-to-verdict mapping (``parallel/``, ``control_run.py``);
@@ -131,6 +131,11 @@ false kill.  Which rows came from a non-default selection is not recorded in tho
 Editing a module that the mutated file or its tests import, such as a constant the mutated comparison reads, replayed
 the verdict reached against the old module, so the report could name the wrong survivor.  Which rows depended on
 such a file is not recorded in those keys, so every key retires.
+
+``rf24`` retires verdicts cached under a key that left out a project file an import could load (#1329): a package in a
+directory that cannot be listed, a file behind a link to a virtual environment, a module only a computed name loads, or
+one in a hidden directory on the import path.  Such a file may be gone by the first run after the upgrade, and then
+nothing in the project shows which rows depended on it, so every key retires.
 """
 
 PYTESTER_KEY_PART = 'pytester-615'

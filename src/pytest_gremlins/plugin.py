@@ -2029,9 +2029,9 @@ def _plugin_module_files(rootdir: Path, plugin_modules: tuple[str, ...], memo: _
 
 
 # Part of every digest over a reach that holds a computed import. v1.19.0 widened such a digest to the run's static
-# reach only, so a digest without this tag can equal one it wrote; with it no row v1.19.0 wrote for such a reach is
-# ever read, whatever the project holds. Change it whenever what the digest covers grows, or when a key that used to be
-# computed no longer is: what an older key left out may be gone by the first run that would have noticed it (#1329).
+# reach only, so a digest without this tag can equal one it wrote. The rf24 marker retires every row v1.19.0 wrote.
+# Change this tag or the marker whenever what the digest covers grows, or when a key that used to be computed no longer
+# is: what an older key left out may be gone by the first run that would have noticed it (#1329).
 _COMPUTED_IMPORT_KEY_POLICY = 'computed-import-complete-sweeps-1329'
 # The same for every target's key when a file changes the import path: v1.19.0 left directory links out of it.
 _CHANGED_IMPORT_PATH_KEY_POLICY = 'changed-import-path-complete-sweeps-1329'

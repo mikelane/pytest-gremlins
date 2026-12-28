@@ -188,11 +188,10 @@ without `__all__` loads none. Some cases widen the key instead:
   and only for those gremlins. Any edit to a swept `.py` file, even one unrelated to the import, is a miss for each of
   them. Two measurements: a synthetic worst case of 432 gremlins went from 432 to 19 cache hits and from 25.0 to 90.8 s
   (median of five runs); a natural project went from 302 to 0 hits of 362 gremlins and from 1156 to 1281 s (one run
-  each). Computing the keys took about the same time in both. The cost is lost reuse, never a wrong verdict. The rows
-  an earlier version wrote for these gremlins are not reused either, because their keys are tagged differently, so
-  each reruns once after upgrading. So does every gremlin of a project in which a file the run reaches changes the
-  import path (`sys.path`, `site.addsitedir`, `monkeypatch.syspath_prepend`), with or without links. All other rows are
-  kept.
+  each). Computing the keys took about the same time in both. The cost is lost reuse, never a wrong verdict. No row an
+  earlier release wrote is reused for any gremlin: some of those keys left out a file an import could load, and when
+  that file is gone by the upgrade nothing shows which rows depended on it. The first run after upgrading rebuilds the
+  cache once.
 
   An import function counts however its name is written, as long as Python reads it as one name: adjacent string
   literals (`getattr(importlib, 'import_' 'module')`), escapes and identifiers Python normalizes are read as Python
@@ -441,11 +440,11 @@ Coordinates content hashing and result storage for smart cache invalidation.
 A cache key starts with three components and then carries the settings and versions the verdict depends on:
 
 ```text
-{gremlin_id}:{source_hash}:{combined_test_hash}:opt={n}:reruns={r}x{d}:rr={rerun_settings}[:ops=...]:v={versions}[:pytester-615][:xdist-668][:config-file-951]:rf23
+{gremlin_id}:{source_hash}:{combined_test_hash}:opt={n}:reruns={r}x{d}:rr={rerun_settings}[:ops=...]:v={versions}[:pytester-615][:xdist-668][:config-file-951]:rf24
 ```
 
 Parts in square brackets appear only when they apply. The key ends with the runner-fidelity marker
-(`RUNNER_FIDELITY_VERSION`, currently `rf23`).
+(`RUNNER_FIDELITY_VERSION`, currently `rf24`).
 
 | Component | Changes When |
 |-----------|--------------|
@@ -458,7 +457,7 @@ Parts in square brackets appear only when they apply. The key ends with the runn
 | `ops=<hash>` | The run uses an operator sequence other than the built-in default. The part is absent for the default sequence |
 | `v=<hash>` | An operator package, the cache version, the Python interpreter or platform (implementation and version, Python version, free-threaded build, pointer width, `sys.platform`, machine), or a registered `conftest.py` operator changes |
 | `pytester-615`, `xdist-668`, `config-file-951` | The session loads pytester, loads xdist itself, or forwards a `-c` file |
-| `rf23` | The runner-fidelity marker changes |
+| `rf24` | The runner-fidelity marker changes |
 
 The cache also records which code produced its verdicts: an internal cache version, and every distribution that
 provides a `pytest_gremlins.operators` entry point or owns the module of an operator registered for the run
