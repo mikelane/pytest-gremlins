@@ -1777,7 +1777,7 @@ def _project_files_named(rootdir: Path, name: tuple[str, ...], memo: _KeyMemo) -
 def _project_files_by_module_name(rootdir: Path, memo: _KeyMemo) -> dict[str, tuple[Path, ...]]:
     """Index every ``.py`` file the sweeps of rootdir see by the last part of the module name it can be."""
     index: dict[str, list[Path]] = {}
-    for sweep in _sweeps_of_rootdir(rootdir):
+    for sweep in _sweeps_of_rootdir(rootdir, memo):
         for path in _swept_files(sweep, memo):
             index.setdefault(path.parent.name if path.name == '__init__.py' else path.stem, []).append(path)
     return {name: tuple(paths) for name, paths in index.items()}
@@ -1785,10 +1785,26 @@ def _project_files_by_module_name(rootdir: Path, memo: _KeyMemo) -> dict[str, tu
 
 def _report_links_the_keys_do_not_cover(rootdir: Path, memo: _KeyMemo) -> None:
     links = ', '.join(_path_in_a_key(rootdir, link) for link in _links_the_sweeps_do_not_cover(rootdir, memo))
+    links = _neutralize_control_characters(links)
     _report_diagnostic(
         f'pytest-gremlins: a directory link leads to code the cache keys do not cover ({links}), so the gremlins an '
         'import through it could affect are neither read from nor written to the cache. Verdicts are not affected; '
         'those gremlins are run again.'
+    )
+
+
+_DIRECTORIES_NAMED_IN_A_NOTICE = 5
+
+
+def _report_directories_the_scans_missed(rootdir: Path, missed: Mapping[Path, str]) -> None:
+    named = [f'{_path_in_a_key(rootdir, path)}: {reason}' for path, reason in sorted(missed.items())]
+    beyond = len(named) - _DIRECTORIES_NAMED_IN_A_NOTICE
+    listed = '; '.join(named[:_DIRECTORIES_NAMED_IN_A_NOTICE]) + (f'; and {beyond} more' if beyond > 0 else '')
+    listed = _neutralize_control_characters(listed)
+    _report_diagnostic(
+        f'pytest-gremlins: could not list every directory the cache keys depend on ({listed}), so the gremlins that '
+        'code in there could affect are neither read from nor written to the cache. Verdicts are not affected; those '
+        'gremlins are run again.'
     )
 
 
@@ -1851,7 +1867,9 @@ def _hash_sources_and_tests_for_cache(
         rootdir, [*(Path(file_path) for file_path in source_files), *memo.plugin_files], memo
     ).union(*memo.reach_by_test_file.values())
     for test_file in hashed_test_files:
-        if _cannot_be_keyed(_test_file_reach(rootdir, test_file, test_file_patterns, memo), rootdir, memo):
+        if _misses_a_helper(rootdir, test_file, memo) or _cannot_be_keyed(
+            _test_file_reach(rootdir, test_file, test_file_patterns, memo), rootdir, memo
+        ):
             continue
         gremlin_session.test_hashes[test_file] = _hash_test_file_with_conftests(
             hasher, rootdir, test_file, test_file_patterns, memo
@@ -1859,6 +1877,8 @@ def _hash_sources_and_tests_for_cache(
     _hash_sources_with_their_reach(gremlin_session, source_files, rootdir, hasher, memo)
     if memo.a_link_left_a_file_without_a_key:
         _report_links_the_keys_do_not_cover(rootdir, memo)
+    if memo.missed_directories_that_cost_a_key:
+        _report_directories_the_scans_missed(rootdir, memo.missed_directories_that_cost_a_key)
 
 
 def _walk_every_test_file_under_rootdir(
@@ -1869,7 +1889,9 @@ def _walk_every_test_file_under_rootdir(
     Which targets no test reaches, and the static reach a computed-name import widens a key to, then do not depend
     on which tests or test roots a run selected, so a run of one test root reads the keys a full run wrote.
     """
-    sweeps = sorted({*(_helper_sweep(rootdir, test_file) for test_file in test_files), *_sweeps_of_rootdir(rootdir)})
+    sweeps = sorted(
+        {*(_helper_sweep(rootdir, test_file) for test_file in test_files), *_sweeps_of_rootdir(rootdir, memo)}
+    )
     swept = [
         path.relative_to(rootdir).as_posix()
         for sweep in sweeps
@@ -1915,16 +1937,27 @@ def _hash_sources_with_their_reach(
 def _cannot_be_keyed(reached: frozenset[Path], rootdir: Path, memo: _KeyMemo) -> bool:
     """Whether no key over ``reached`` would be sound, so what it keys is neither read from nor written to the cache.
 
-    That is so when it needs the pre-scan's record, and when an import could go through a directory link whose target
-    no sweep reads: an edit behind such a link would change no key (#1329).
+    That is so when it needs the pre-scan's record. It is also so when an import could load any file the sweeps of
+    rootdir see, but they did not see everything: a directory could not be listed, or a directory link leads to one
+    no sweep listed. An edit there would change no key (#1329).
     """
     if _needs_the_record(reached, rootdir, memo):
         return True
-    could_follow_a_link = _holds_an_unresolved_import(reached, memo) or _any_import_can_load_an_alternative(memo)
-    if not could_follow_a_link or not _links_the_sweeps_do_not_cover(rootdir, memo):
+    depends_on_the_sweeps = _holds_an_unresolved_import(reached, memo) or _any_import_can_load_an_alternative(memo)
+    if not depends_on_the_sweeps:
         return False
-    memo.a_link_left_a_file_without_a_key = True
-    return True
+    missed = _directories_the_sweeps_missed(rootdir, memo)
+    memo.missed_directories_that_cost_a_key.update(missed)
+    leads_out = bool(_links_the_sweeps_do_not_cover(rootdir, memo))
+    memo.a_link_left_a_file_without_a_key |= leads_out
+    return bool(missed) or leads_out
+
+
+def _misses_a_helper(rootdir: Path, test_file: str, memo: _KeyMemo) -> bool:
+    """Whether the sweep for the helpers in every key of ``test_file`` could not list a directory (#1329)."""
+    missed = _sweep(_helper_sweep(rootdir, test_file), memo).missed
+    memo.missed_directories_that_cost_a_key.update(missed)
+    return bool(missed)
 
 
 def _needs_the_record(reached: frozenset[Path], rootdir: Path, memo: _KeyMemo) -> bool:
@@ -1997,11 +2030,11 @@ def _plugin_module_files(rootdir: Path, plugin_modules: tuple[str, ...], memo: _
 
 # Part of every digest over a reach that holds a computed import. v1.19.0 widened such a digest to the run's static
 # reach only, so a digest without this tag can equal one it wrote; with it no row v1.19.0 wrote for such a reach is
-# ever read, whatever the project holds. Change it whenever what the digest covers grows: a file or link that an
-# older key left out may be gone by the first run that would have covered it (#1329).
-_COMPUTED_IMPORT_KEY_POLICY = 'computed-import-reach-and-links-1329'
+# ever read, whatever the project holds. Change it whenever what the digest covers grows, or when a key that used to be
+# computed no longer is: what an older key left out may be gone by the first run that would have noticed it (#1329).
+_COMPUTED_IMPORT_KEY_POLICY = 'computed-import-complete-sweeps-1329'
 # The same for every target's key when a file changes the import path: v1.19.0 left directory links out of it.
-_CHANGED_IMPORT_PATH_KEY_POLICY = 'changed-import-path-links-1329'
+_CHANGED_IMPORT_PATH_KEY_POLICY = 'changed-import-path-complete-sweeps-1329'
 
 
 def _widened_reach_digest(
@@ -2037,32 +2070,26 @@ def _path_in_a_key(rootdir: Path, path: Path) -> str:
 
 
 def _links_the_sweeps_do_not_cover(rootdir: Path, memo: _KeyMemo) -> tuple[Path, ...]:
-    """Return the directory links that lead to a directory no sweep reads, in path order.
+    """Return the directory links that lead to a directory no sweep of rootdir listed, in path order.
 
     A sweep never goes through a link it meets, so links cannot send it in a loop or out of the project. The target
-    must then be read under its own path: below rootdir, or below a top-level directory of it that is itself a link,
-    and not in a directory a sweep skips.
+    must then have been listed under its own path, or below a top-level directory of rootdir that is itself a link.
     """
     if memo.links_the_sweeps_do_not_cover is None:
-        swept = [os.path.realpath(directory) for directory, _ in _sweeps_of_rootdir(rootdir)]
-        roots = tuple(Path(directory) for directory in dict.fromkeys(swept))
+        listed = frozenset[Path]().union(*(_sweep(sweep, memo).listed for sweep in _sweeps_of_rootdir(rootdir, memo)))
         memo.links_the_sweeps_do_not_cover = tuple(
-            sorted(link for link, target in memo.directory_links.items() if not _is_swept(target, roots))
+            sorted(link for link, target in memo.directory_links.items() if target not in listed)
         )
     return memo.links_the_sweeps_do_not_cover
 
 
-def _is_swept(directory: Path, roots: tuple[Path, ...]) -> bool:
-    """Whether a sweep of one of ``roots`` reads ``directory``; both are real paths."""
-    return any(
-        directory.is_relative_to(root)
-        and not any(
-            _is_skipped_directory(ancestor)
-            for ancestor in (directory, *directory.parents)
-            if ancestor != root and ancestor.is_relative_to(root)
-        )
-        for root in roots
-    )
+def _directories_the_sweeps_missed(rootdir: Path, memo: _KeyMemo) -> dict[Path, str]:
+    """Return each directory the sweeps of rootdir should have listed and did not, with the reason."""
+    sweeps = _sweeps_of_rootdir(rootdir, memo)
+    missed = dict(memo.missed_at_the_top)
+    for sweep in sweeps:
+        missed.update(_sweep(sweep, memo).missed)
+    return missed
 
 
 def _files_a_computed_import_can_load(rootdir: Path, memo: _KeyMemo) -> frozenset[Path]:
@@ -2073,7 +2100,7 @@ def _files_a_computed_import_can_load(rootdir: Path, memo: _KeyMemo) -> frozense
     notes for keys that hold no computed import.
     """
     if memo.files_a_computed_import_can_load is None:
-        swept = (path for sweep in _sweeps_of_rootdir(rootdir) for path in _swept_files(sweep, memo))
+        swept = (path for sweep in _sweeps_of_rootdir(rootdir, memo) for path in _swept_files(sweep, memo))
         memo.files_a_computed_import_can_load = memo.run_reach.union(swept)
     return memo.files_a_computed_import_can_load
 
@@ -2160,6 +2187,19 @@ def _finder_module(finder: object) -> str:
     return owner.__module__ or ''
 
 
+@dataclass(frozen=True)
+class _SweepResult:
+    """What one sweep saw: its ``.py`` files, the real paths of the directories it listed, and those it could not.
+
+    A directory that cannot be listed may still hold files Python can import, so a key that rests on a sweep must not
+    be computed while ``missed`` holds one (#1329).
+    """
+
+    files: tuple[Path, ...]
+    listed: frozenset[Path]
+    missed: dict[Path, str]
+
+
 @dataclass
 class _KeyMemo:
     """Per-run memo: each test root is swept once, each file is parsed and hashed once, each import resolved once.
@@ -2167,7 +2207,8 @@ class _KeyMemo:
     Some fields are complete only after the walk in ``_hash_sources_and_tests_for_cache`` has visited every test
     file, plugin file and target: ``files_with_unresolved_imports``, ``files_changing_the_import_path``,
     ``files_every_importer_resolved``, ``names_a_finder_failed_on``, ``reach_by_test_file``, ``plugin_files``,
-    ``run_reach``, ``files_a_computed_import_can_load``, ``directory_links`` and ``links_the_sweeps_do_not_cover``.
+    ``run_reach``, ``files_a_computed_import_can_load``, ``directory_links``, ``missed_at_the_top`` and
+    ``links_the_sweeps_do_not_cover``.
     ``alternative_import_files`` is complete only after the import-path pass that follows the walk.
     Reading any of them earlier sees part of the run.
     """
@@ -2177,14 +2218,16 @@ class _KeyMemo:
     finder_locations: dict[str, tuple[Path, ...]] = field(default_factory=dict)
     names_a_finder_failed_on: set[str] = field(default_factory=set)
     helpers_by_sweep: dict[tuple[Path, bool], tuple[Path, ...]] = field(default_factory=dict)
-    files_by_sweep: dict[tuple[Path, bool], tuple[Path, ...]] = field(default_factory=dict)
+    results_by_sweep: dict[tuple[Path, bool], _SweepResult] = field(default_factory=dict)
+    sweeps_of_rootdir: list[tuple[Path, bool]] | None = None
+    missed_at_the_top: dict[Path, str] = field(default_factory=dict)
     helper_reach_by_sweep: dict[tuple[Path, bool], frozenset[Path]] = field(default_factory=dict)
     import_targets_by_file: dict[Path, frozenset[Path]] = field(default_factory=dict)
     import_targets_under_root: dict[tuple[Path, Path | None], frozenset[Path]] = field(default_factory=dict)
     reachable_from: dict[tuple[Path, Path | None], frozenset[Path]] = field(default_factory=dict)
     virtual_environments: dict[Path, bool] = field(default_factory=dict)
     project_files: dict[Path, bool] = field(default_factory=dict)
-    files_by_directory: dict[str, frozenset[str]] = field(default_factory=dict)
+    files_by_directory: dict[str, frozenset[str] | None] = field(default_factory=dict)
     reach_by_test_file: dict[Path, frozenset[Path]] = field(default_factory=dict)
     reach_digests: dict[frozenset[Path], str] = field(default_factory=dict)
     files_with_unresolved_imports: set[Path] = field(default_factory=set)
@@ -2211,6 +2254,7 @@ class _KeyMemo:
     directory_links: dict[Path, Path] = field(default_factory=dict)
     links_the_sweeps_do_not_cover: tuple[Path, ...] | None = None
     a_link_left_a_file_without_a_key: bool = False
+    missed_directories_that_cost_a_key: dict[Path, str] = field(default_factory=dict)
 
 
 _UNREADABLE_FILE_HASH = 'unreadable'
@@ -2369,20 +2413,40 @@ def _helper_modules(sweep: tuple[Path, bool], test_file_patterns: tuple[str, ...
     return memo.helpers_by_sweep[sweep]
 
 
-def _sweeps_of_rootdir(rootdir: Path) -> list[tuple[Path, bool]]:
-    """Return a sweep for rootdir's own files and one for each top-level directory a sweep does not skip.
+def _sweeps_of_rootdir(rootdir: Path, memo: _KeyMemo) -> list[tuple[Path, bool]]:
+    """Return a sweep for rootdir's own files and one for each top-level directory a sweep does not skip."""
+    if memo.sweeps_of_rootdir is None:
+        directories = _top_level_directories(rootdir, memo)
+        memo.sweeps_of_rootdir = [(rootdir, False), *((directory, True) for directory in directories)]
+    return memo.sweeps_of_rootdir
+
+
+def _top_level_directories(rootdir: Path, memo: _KeyMemo) -> list[Path]:
+    """Return the directories to sweep, noting a skipped one that is a link, or why there are none.
 
     A rootdir that is the filesystem root has no safe directory to sweep recursively, so only its own files are read.
     """
     if rootdir == rootdir.parent:
-        return [(rootdir, False)]
+        memo.missed_at_the_top[rootdir] = 'directories below the filesystem root are not searched'
+        return []
     try:
-        directories = sorted(
-            entry for entry in rootdir.iterdir() if entry.is_dir() and not _is_skipped_directory(entry)
-        )
-    except OSError:
-        directories = []
-    return [(rootdir, False), *((directory, True) for directory in directories)]
+        entries = sorted(rootdir.iterdir())
+    except OSError as error:
+        memo.missed_at_the_top[rootdir] = _why_not_listed(error)
+        return []
+    directories: list[Path] = []
+    for entry in entries:
+        if not os.path.isdir(entry):  # noqa: PTH112 - Path.is_dir raises for a link into a locked directory
+            continue
+        if _is_skipped_directory(entry):
+            _note_a_directory_link(entry, memo)
+        else:
+            directories.append(entry)
+    return directories
+
+
+def _why_not_listed(error: OSError) -> str:
+    return error.strerror or type(error).__name__
 
 
 _SKIPPED_DIRECTORY_NAMES = frozenset({'__pycache__', 'site-packages', 'dist-packages', 'node_modules'})
@@ -2393,7 +2457,7 @@ def _is_skipped_directory(directory: Path) -> bool:
     return (
         directory.name.startswith('.')
         or directory.name in _SKIPPED_DIRECTORY_NAMES
-        or (directory / 'pyvenv.cfg').is_file()
+        or _is_file(directory / 'pyvenv.cfg')
     )
 
 
@@ -2404,31 +2468,49 @@ def _swept_test_files(sweep: tuple[Path, bool], test_file_patterns: tuple[str, .
 
 def _swept_files(sweep: tuple[Path, bool], memo: _KeyMemo) -> tuple[Path, ...]:
     """Return every ``.py`` file in the swept directory outside ``__pycache__``, in sorted path order."""
-    if sweep not in memo.files_by_sweep:
-        directory, recursive = sweep
-        candidates = _python_files_under(directory, memo.directory_links) if recursive else directory.glob('*.py')
-        memo.files_by_sweep[sweep] = tuple(
-            sorted(path for path in candidates if path.is_file() and '__pycache__' not in path.parts)
-        )
-    return memo.files_by_sweep[sweep]
+    return _sweep(sweep, memo).files
 
 
-def _python_files_under(directory: Path, links: dict[Path, Path]) -> list[Path]:
-    """Return the ``.py`` files under ``directory``, not descending into a directory a sweep skips.
+def _sweep(sweep: tuple[Path, bool], memo: _KeyMemo) -> _SweepResult:
+    """List the directory of ``sweep`` once per run, with everything below it when the sweep is recursive.
 
-    A link to a directory is not followed either; it is noted in ``links`` with the real directory it leads to.
+    A directory a sweep skips is not entered. Neither is a link to a directory: it is noted in
+    ``memo.directory_links``, even when a sweep would skip its target.
     """
-    found: list[Path] = []
-    for current, subdirectories, files in os.walk(directory):
-        here = Path(current)
-        subdirectories[:] = [name for name in subdirectories if not _is_skipped_directory(here / name)]
-        found.extend(here / name for name in files if name.endswith('.py'))
-        links.update(
-            (here / name, Path(os.path.realpath(here / name)))
-            for name in subdirectories
-            if _is_directory_link(os.path.join(current, name))  # noqa: PTH118 - one call per swept directory
-        )
-    return found
+    if sweep not in memo.results_by_sweep:
+        directory, is_recursive = sweep
+        real_directory = Path(os.path.realpath(directory))
+        found: list[Path] = []
+        listed: set[Path] = set()
+        missed: dict[Path, str] = {}
+
+        def _note_missed(error: OSError) -> None:
+            missed[Path(error.filename or directory)] = _why_not_listed(error)
+
+        for current, subdirectories, files in os.walk(directory, onerror=_note_missed):
+            here = Path(current)
+            listed.add(real_directory / here.relative_to(directory))
+            found.extend(here / name for name in files if name.endswith('.py'))
+            if not is_recursive:
+                break
+            for name in subdirectories:
+                _note_a_directory_link(here / name, memo)
+            subdirectories[:] = [name for name in subdirectories if not _is_skipped_directory(here / name)]
+        python_files = tuple(sorted(path for path in found if _is_file(path) and '__pycache__' not in path.parts))
+        memo.results_by_sweep[sweep] = _SweepResult(python_files, frozenset(listed), missed)
+    return memo.results_by_sweep[sweep]
+
+
+def _note_a_directory_link(directory: Path, memo: _KeyMemo) -> None:
+    """Note where ``directory`` leads if it is a link, unless it is a hidden link to a virtual environment.
+
+    No import names a hidden directory, and an environment holds installed code, so a linked ``.venv`` costs no key.
+    """
+    if not _is_directory_link(str(directory)):
+        return
+    if directory.name.startswith('.') and _is_file(directory / 'pyvenv.cfg'):
+        return
+    memo.directory_links[directory] = Path(os.path.realpath(directory))
 
 
 # Windows junctions, which os.walk follows on Python 3.11, where the files behind one are swept under its own path.
@@ -2997,23 +3079,29 @@ def _module_candidates(base: str, module: list[str]) -> list[str]:
 def _is_listed_file(candidate: str, memo: _KeyMemo) -> bool:
     """Return whether ``candidate`` is a file, from one listing per directory instead of one stat per candidate.
 
-    The name must match exactly, as the import system requires even on a case-insensitive filesystem.
+    The name must match exactly, as the import system requires even on a case-insensitive filesystem. Python loads
+    the ``__init__.py`` of a package it cannot list, so a file in such a directory is looked up by its path (#1329).
     """
     directory, name = os.path.split(candidate)
-    return name in _files_in(directory, memo)
+    names = _files_in(directory, memo)
+    return _is_file(Path(candidate)) if names is None else name in names
 
 
-def _files_in(directory: str, memo: _KeyMemo) -> frozenset[str]:
-    """Return the names of the files in ``directory``; a directory that cannot be listed holds none.
+def _files_in(directory: str, memo: _KeyMemo) -> frozenset[str] | None:
+    """Return the names of the files in ``directory``, or None when it exists but cannot be listed.
 
     A module name with a NUL in it makes a path no system can list (``ValueError``), so it names nothing.
     """
     if directory not in memo.files_by_directory:
+        names: frozenset[str] | None
         try:
             with os.scandir(directory) as entries:
-                memo.files_by_directory[directory] = frozenset(entry.name for entry in entries if _is_file_entry(entry))
-        except (OSError, ValueError):
-            memo.files_by_directory[directory] = frozenset()
+                names = frozenset(entry.name for entry in entries if _is_file_entry(entry))
+        except (FileNotFoundError, NotADirectoryError, ValueError):
+            names = frozenset()
+        except OSError:
+            names = None
+        memo.files_by_directory[directory] = names
     return memo.files_by_directory[directory]
 
 

@@ -179,9 +179,10 @@ without `__all__` loads none. Some cases widen the key instead:
   of those files may be the one it loads. Editing, adding, deleting or renaming any of them retires the verdicts of
   those gremlins; a gremlin whose reach holds no such import keeps the narrower key above. The sweeps read the files
   in the rootdir itself and under each of its directories, skipping hidden directories, virtual environments,
-  `site-packages`, `dist-packages`, `node_modules` and `__pycache__`; a rootdir at the filesystem root has only its
-  own files read. So a `.py` file that appears under the rootdir between runs (generated code, a build directory,
-  pytest's base temporary directory when it sits inside the rootdir) also retires those verdicts.
+  `site-packages`, `dist-packages`, `node_modules` and `__pycache__`. A rootdir at the filesystem root has only its
+  own files read, so these gremlins are not cached there. A `.py` file that appears under the rootdir between runs
+  (generated code, a build directory, pytest's base temporary directory when it sits inside the rootdir) also retires
+  those verdicts.
 
   **What this costs.** Only a project with a computed or otherwise unresolved import in the reach of some gremlin pays,
   and only for those gremlins. Any edit to a swept `.py` file, even one unrelated to the import, is a miss for each of
@@ -203,8 +204,9 @@ without `__all__` loads none. Some cases widen the key instead:
   the import path, any import could go through a link, so every key holds the links, and in a project with at least one
   link every key also covers every `.py` file a sweep sees. A sweep does not follow a link it meets below a top-level
   directory; it reads the target under the target's own path. When no sweep reads the target, because it is outside the
-  rootdir or in a directory a sweep skips, an edit there could not change a key. The gremlins these rules cover are then
-  not cached, and the run says so:
+  rootdir, is itself a virtual environment or lies in a directory a sweep skips, an edit there could not change a key.
+  The gremlins these rules cover are then not cached, and the run says so. Only a hidden link to a virtual environment
+  (`.venv`) is left out of this rule:
 
   ```text
   pytest-gremlins: a directory link leads to code the cache keys do not cover (app/current), so the gremlins an
@@ -213,6 +215,20 @@ without `__all__` loads none. Some cases widen the key instead:
   ```
 
   To cache them again, move the target under the rootdir, or link it as a top-level directory, which a sweep does read.
+- **A directory that cannot be listed.** Python can import a file below a directory whose permissions hide its listing,
+  so a sweep that could not list a directory may have missed the module an import loads. The gremlins with an import
+  the walk cannot name are then not cached, nor, when a reached file changes the import path, is any gremlin. A
+  directory under a test root that cannot be listed may hold a helper, so the gremlins that test root's files cover are
+  not cached either. This holds even when nothing imports from the directory (a database volume owned by another user,
+  say), because the sweep cannot tell. All other gremlins keep their cached verdicts. The run names the directories:
+
+  ```text
+  pytest-gremlins: could not list every directory the cache keys depend on (private: Permission denied), so the
+  gremlins that code in there could affect are neither read from nor written to the cache. Verdicts are not affected;
+  those gremlins are run again.
+  ```
+
+  To cache them again, make the directory listable or move it out of the rootdir.
 
 Coverage data is deliberately not used: a branch that only the gremlin takes can import a module the unmutated run
 never loads. For the same reason the pre-scan's record only adds files to a key; the static walk still decides the
@@ -262,7 +278,9 @@ to the cache in this run. Verdicts are not affected; every gremlin is run again.
 - a module in a directory under the rootdir that a sweep skips, such as a hidden one (`.ci/limits.py`), that only a
   gremlin imports through a `sys.path` entry a test adds, since neither the record nor the sweeps see it,
 - a module that only a gremlin loads through an import the walk cannot name, when the module is outside the rootdir,
-  in a directory a sweep skips, not a `.py` file, or below a rootdir at the filesystem root,
+  in a directory a sweep skips, or not a `.py` file,
+- a module in a virtual environment under the rootdir, or behind a link to one, that only a gremlin loads through an
+  import the walk can name (`from app.current.limits import ALLOW`), since installed code is not in a key,
 - code run with `exec` or `eval` from a string or a file that is not a module, which no import names,
 - a module only a gremlin loads through an import function whose name the program builds while it runs
   (`getattr(importlib, 'import_' + 'module')`), or through another loader, such as
