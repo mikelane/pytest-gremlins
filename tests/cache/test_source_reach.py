@@ -23,6 +23,7 @@ import warnings
 import pytest
 
 from pytest_gremlins import plugin
+from tests.cache.source_reach_runs import refuse_to_list
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -903,6 +904,62 @@ class DescribeTheSweepsOfARootdir:
         filesystem_root = Path(tmp_path.anchor)
 
         assert plugin._sweeps_of_rootdir(filesystem_root) == [(filesystem_root, False)]
+
+
+def _hashed(root: Path, *test_files: str) -> tuple[set[str], set[str]]:
+    """Hash ``calc.py`` and the test files; return the names of the targets and test files that got a key."""
+    session = plugin.GremlinSession(enabled=True, cache_enabled=True)
+    session.test_node_ids = {f'{test_file}::t': '' for test_file in test_files}
+    target = root / 'calc.py'
+    sources = {str(target): target.read_text(encoding='utf-8')}
+    plugin._hash_sources_and_tests_for_cache(session, sources, root)
+    return {Path(file).name for file in session.source_hashes}, set(session.test_hashes)
+
+
+@pytest.mark.medium
+class DescribeAScanThatMissesADirectory:
+    @pytest.mark.parametrize('missed', ['lib/deep', 'lib', '.'])
+    def it_leaves_out_a_target_with_a_computed_import(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missed: str
+    ) -> None:
+        _write(tmp_path, {**_LONE_COMPUTED_IMPORT, 'lib/deep/limits.py': 'ALLOW = False\n'})
+        refuse_to_list(monkeypatch, tmp_path / missed)
+
+        assert _hashed(tmp_path) == (set(), set())
+
+    def it_keeps_the_key_of_a_target_whose_imports_are_all_named(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write(tmp_path, {'calc.py': 'X = 1\n', 'lib/deep/limits.py': 'ALLOW = False\n'})
+        refuse_to_list(monkeypatch, tmp_path / 'lib/deep')
+
+        assert _hashed(tmp_path) == ({'calc.py'}, set())
+
+    def it_leaves_out_only_the_test_files_whose_test_root_holds_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        tests = {'unit/test_a.py': 'import calc\n', 'system/test_b.py': 'import calc\n', 'unit/helpers/h.py': ''}
+        _write(tmp_path, {'calc.py': 'X = 1\n', **tests})
+        refuse_to_list(monkeypatch, tmp_path / 'unit/helpers')
+
+        assert _hashed(tmp_path, 'unit/test_a.py', 'system/test_b.py') == ({'calc.py'}, {'system/test_b.py'})
+
+    def it_leaves_out_a_target_with_a_computed_import_below_the_filesystem_root(self, tmp_path: Path) -> None:
+        _write(tmp_path, _LONE_COMPUTED_IMPORT)
+        target = tmp_path / 'calc.py'
+        session = plugin.GremlinSession(enabled=True, cache_enabled=True)
+
+        sources = {str(target): target.read_text(encoding='utf-8')}
+        plugin._hash_sources_and_tests_for_cache(session, sources, Path(tmp_path.anchor))
+
+        assert session.source_hashes == {}
+
+    def it_does_not_take_a_link_into_a_hidden_test_root_as_covered(self, tmp_path: Path) -> None:
+        _write(tmp_path, {**_LONE_COMPUTED_IMPORT, '.tests/test_a.py': '', '.tests/blue/test_limits.py': 'ALLOW = 1\n'})
+        (tmp_path / 'lib').mkdir()
+        (tmp_path / 'lib/current').symlink_to('../.tests/blue', target_is_directory=True)
+
+        assert _hashed(tmp_path, '.tests/test_a.py') == (set(), {'.tests/test_a.py'})
 
 
 @pytest.mark.small
