@@ -18,6 +18,7 @@ from concurrent.futures import (
     ProcessPoolExecutor,
 )
 from concurrent.futures.process import BrokenProcessPool
+import contextlib
 from dataclasses import dataclass
 from functools import partial
 import logging
@@ -219,7 +220,8 @@ def _report_start_then_run(  # pragma: no cover
 ) -> WorkerResult:
     """Tell the parent this gremlin started here, then run it; the parent times it from that report."""
     assert _start_reports is not None  # noqa: S101  # set by _init_worker in every pool worker
-    _start_reports.send((arguments[0], os.getpid(), time.monotonic()))
+    with contextlib.suppress(OSError):  # shutdown(wait=False) closed the reader; nobody needs the report any more
+        _start_reports.send((arguments[0], os.getpid(), time.monotonic()))
     return target(*arguments)
 
 

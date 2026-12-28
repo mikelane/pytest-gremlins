@@ -9,11 +9,13 @@ and is closed on shutdown and on every executor rebuild.
 from __future__ import annotations
 
 from concurrent.futures import wait
+import multiprocessing
 from pathlib import Path
 import struct
 import sys
 import threading
 import time
+import types
 
 import pytest
 
@@ -46,6 +48,54 @@ def _survived(
 ) -> WorkerResult:
     """A worker target that finishes at once, so nothing but the start report can block the worker."""
     return WorkerResult(gremlin_id=gremlin_id, status=GremlinResultStatus.SURVIVED)
+
+
+def _sleep_then_survive(
+    gremlin_id: str,
+    test_command: list[str],  # noqa: ARG001
+    rootdir: str,  # noqa: ARG001
+    env_vars: dict[str, str],  # noqa: ARG001
+    timeout: int,  # noqa: ARG001
+) -> WorkerResult:
+    """A worker target that takes a second, so later gremlins are still queued when the pool shuts down."""
+    time.sleep(1)
+    return WorkerResult(gremlin_id=gremlin_id, status=GremlinResultStatus.SURVIVED)
+
+
+@pytest.mark.medium
+class DescribeAShutdownThatDoesNotWait:
+    def it_finishes_queued_gremlins_when_the_reader_closes_under_spawn(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """shutdown(wait=False) closes the start-report reader while workers still have gremlins to run.
+
+        Under spawn those gremlins' start reports hit a closed pipe (BrokenPipeError); the report no longer
+        matters once the pool is shutting down, so they must still finish.
+        """
+        spawn_context = multiprocessing.get_context('spawn')
+        monkeypatch.setattr(pool_module, 'multiprocessing', types.SimpleNamespace(get_context=lambda: spawn_context))
+        pool = WorkerPool(max_workers=1, timeout=10, worker_target=_sleep_then_survive)
+        with pool:
+            futures = [
+                pool.submit(
+                    gremlin_id=f'gremlin_{index}',
+                    test_command=[],
+                    rootdir=str(tmp_path),
+                    instrumented_dir=None,
+                    env_vars={},
+                )
+                for index in range(4)
+            ]
+            deadline = time.monotonic() + HARD_DEADLINE_SECONDS
+            while not any(job.pid is not None for job in pool._jobs.values()):
+                assert time.monotonic() < deadline, 'a worker never reported a start'
+                pool.service()
+                time.sleep(0.05)
+            pool.shutdown(wait=False)
+            done, unfinished = wait(futures, timeout=HARD_DEADLINE_SECONDS)
+
+        assert not unfinished
+        assert [future.result().status for future in done] == [GremlinResultStatus.SURVIVED] * 4
 
 
 @pytest.mark.medium
