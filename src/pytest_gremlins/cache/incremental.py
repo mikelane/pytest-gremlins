@@ -39,7 +39,7 @@ _DEFAULT_OPERATOR_IDENTITIES = tuple(
 )
 
 
-RUNNER_FIDELITY_VERSION = 'rf23'
+RUNNER_FIDELITY_VERSION = 'rf24'
 """Bump when a change to how tests are executed can alter cached verdicts.
 
 This marker covers test execution and outcome-to-verdict mapping (``parallel/``, ``control_run.py``);
@@ -131,6 +131,10 @@ false kill.  Which rows came from a non-default selection is not recorded in tho
 Editing a module that the mutated file or its tests import, such as a constant the mutated comparison reads, replayed
 the verdict reached against the old module, so the report could name the wrong survivor.  Which rows depended on
 such a file is not recorded in those keys, so every key retires.
+
+``rf24`` retires verdicts cached while a worker could block writing its start report into a full pipe (#1138).
+The pool now drains those reports on a daemon thread, so gremlins that used to hang and time out in a long run
+finish with their real verdict.  Which rows were recorded under the blocked pipe is not known, so every key retires.
 """
 
 PYTESTER_KEY_PART = 'pytester-615'

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from concurrent.futures import (
     Future,
     wait,
@@ -12,10 +13,6 @@ import signal
 import subprocess
 import sys
 import time
-from typing import (
-    TYPE_CHECKING,
-    cast,
-)
 
 import pytest
 
@@ -24,15 +21,14 @@ from pytest_gremlins.parallel.pool import (
     WorkerPool,
     WorkerResult,
     _Job,
+    _ProgressChannel,
+    _StartReport,
 )
 from pytest_gremlins.parallel.worker_kill import kill_process_trees
 from pytest_gremlins.reporting.results import GremlinResultStatus
 from tests.parallel.executor_stand_ins import StandInExecutor
 from tests.parallel.watchdog_workers import run_scripted
 from tests.process_liveness import is_alive
-
-if TYPE_CHECKING:
-    from pytest_gremlins.parallel.pool import _ProgressChannel
 
 HARD_DEADLINE_SECONDS = 50
 SLACK_SECONDS = 3
@@ -173,16 +169,26 @@ class _PoolThatRunsNothing(WorkerPool):
         return
 
 
-class _EmptyProgressChannel:
+class _EmptyProgressChannel(_ProgressChannel):
     """A start-report channel that never has a report, for pools whose executor never starts."""
 
+    def __init__(self) -> None:
+        self._reports: deque[_StartReport] = deque()
+
+    @override
+    def is_draining(self) -> bool:
+        return True
+
+    @override
     def empty(self) -> bool:
         return True
 
-    def get(self) -> tuple[str, int, float]:
+    @override
+    def get(self) -> _StartReport:
         msg = 'the empty channel has no reports'
         raise IndexError(msg)
 
+    @override
     def close(self) -> None:
         return None
 
@@ -191,8 +197,7 @@ def _stubbed_pool(timeout: int = 30) -> WorkerPool:
     """A pool whose executor is never started: submit() records jobs, and nothing runs them."""
     pool = _PoolThatRunsNothing(max_workers=1, timeout=timeout, grace_seconds=1)
     pool._executor = StandInExecutor()
-    # cast: the pool calls only empty(), get() and close() on its reports channel.
-    pool._reports = cast('_ProgressChannel', _EmptyProgressChannel())
+    pool._reports = _EmptyProgressChannel()
     return pool
 
 
