@@ -42,6 +42,7 @@ class SessionEnd:
         self.ran_every_test = False
         self.import_path: set[str] = set()
         self._last_seen: list[str] = []
+        self._holds_a_relative_entry = False
 
     @pytest.hookimpl(trylast=True)
     def pytest_collection_finish(self) -> None:
@@ -56,9 +57,11 @@ class SessionEnd:
         self._note_the_import_path()
 
     def _note_the_import_path(self) -> None:
-        if sys.path == self._last_seen:
+        # A relative entry stands for another directory once the working directory changes.
+        if sys.path == self._last_seen and not self._holds_a_relative_entry:
             return
         self._last_seen = list(sys.path)
+        self._holds_a_relative_entry = not all(os.path.isabs(str(entry)) for entry in sys.path)  # noqa: PTH117
         # The working directory a relative entry starts at may be gone.
         with contextlib.suppress(OSError):
             self.import_path.update(os.path.abspath(str(entry)) for entry in sys.path)  # noqa: PTH100

@@ -972,12 +972,12 @@ class DescribeAScanThatMissesADirectory:
         output = capsys.readouterr()
         assert 'd4: Permission denied; and 2 more)' in output.out + output.err
 
-    def it_does_not_take_a_link_into_a_hidden_test_root_as_covered(self, tmp_path: Path) -> None:
+    def it_takes_a_link_into_a_hidden_directory_as_covered(self, tmp_path: Path) -> None:
         _write(tmp_path, {**_LONE_COMPUTED_IMPORT, '.tests/test_a.py': '', '.tests/blue/test_limits.py': 'ALLOW = 1\n'})
         (tmp_path / 'lib').mkdir()
         (tmp_path / 'lib/current').symlink_to('../.tests/blue', target_is_directory=True)
 
-        assert _hashed(tmp_path, '.tests/test_a.py') == (set(), {'.tests/test_a.py'})
+        assert _hashed(tmp_path, '.tests/test_a.py') == ({'calc.py'}, {'.tests/test_a.py'})
 
 
 @pytest.mark.small

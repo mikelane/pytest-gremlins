@@ -134,7 +134,7 @@ such a file is not recorded in those keys, so every key retires.
 
 ``rf24`` retires verdicts cached under a key that left out a project file an import could load (#1329): a package in a
 directory that cannot be listed, a file behind a link to a virtual environment, a module only a computed name loads, or
-one in a hidden directory on the import path.  Such a file may be gone by the first run after the upgrade, and then
+one in a hidden directory of the project.  Such a file may be gone by the first run after the upgrade, and then
 nothing in the project shows which rows depended on it, so every key retires.
 """
 

@@ -85,6 +85,15 @@ class DescribeTheHiddenDirectoriesInAKey:
 
         assert not _keys_change(tmp_path, '.ci/limits.py')
 
+    @pytest.mark.parametrize('change', ["vars(sys)['path']", "getattr(sys, 'pa' + 'th')"])
+    def it_leaves_them_all_out_when_the_path_changes_in_a_way_the_docs_name_as_a_limit(
+        self, tmp_path: Path, change: str
+    ) -> None:
+        _write(tmp_path, {'app/calc.py': f'import sys\n{change}.insert(0, D)\nfrom limits import ALLOW\n'})
+        _write(tmp_path, {'tests/test_calc.py': 'import app.calc\n'})
+
+        assert not _keys_change(tmp_path, '.ci/limits.py')
+
     def it_leaves_out_a_file_no_import_names_when_every_name_is_known(self, tmp_path: Path) -> None:
         _write(tmp_path, {**_PLAIN, '.ci/limits.py': ''})
 
@@ -154,3 +163,49 @@ class DescribeALargeHiddenDirectory:
         source, test = _keys(tmp_path)
 
         assert (len(source), len(test)) == (1, 1)
+
+
+@pytest.mark.medium
+class DescribeAModuleOnlyAComputedImportLoads:
+    @pytest.mark.parametrize(
+        'statement',
+        [
+            'import env.limits',
+            'import os, env.limits',
+            'import env . limits',
+            'from env import limits',
+            'from env \\\n    import limits',
+            'from env.limits import ALLOW',
+            'import app, env',
+            'import app, \\\n    env',
+            'from . import env',
+            'from . import (  # both (of them)\n    app,\n    env,\n)',
+            "__import__('env.limits')",
+            "import importlib\nimportlib.import_module(\n    'env',\n)",
+        ],
+    )
+    def it_counts_an_environment_it_imports_however_the_import_is_written(self, tmp_path: Path, statement: str) -> None:
+        _write(tmp_path, {**_COMPUTED, 'bridge.py': f'{statement}\n', 'env/pyvenv.cfg': ''})
+        _write(tmp_path, {'env/__init__.py': 'from env import limits\n'})
+
+        assert _keys_change(tmp_path, 'env/limits.py')
+
+    def it_is_not_read_for_imports_when_it_only_mentions_the_name(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write(
+            tmp_path, {**_COMPUTED, 'bridge.py': "# See the docs. The env is 'env'.\nenv = 1\n", 'env/pyvenv.cfg': ''}
+        )
+        parsed: list[Path] = []
+        targets = plugin._import_targets_under
+
+        def _targets_noting(rootdir: Path, scope: Path | None, path: Path, memo: plugin._KeyMemo) -> frozenset[Path]:
+            parsed.append(path)
+            return targets(rootdir, scope, path, memo)
+
+        monkeypatch.setattr(plugin, '_import_targets_under', _targets_noting)
+
+        _keys(tmp_path)
+
+        assert tmp_path / 'app/calc.py' in parsed
+        assert tmp_path / 'bridge.py' not in parsed

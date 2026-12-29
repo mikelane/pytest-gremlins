@@ -79,7 +79,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'cache/hasher.py': '2e78ceccabcabf182c208f0ec6ba04b8db55518053083618ede01434c671e12c',  # pragma: allowlist secret
     # --
-    'cache/incremental.py': '9b6f979e978c4a1cc6b89caeb4d07dbea0367b968e0074349021c2753957facb',  # pragma: allowlist secret  # noqa: E501
+    'cache/incremental.py': '9c63485f3be339527882fd26a5a0b2236bbe125b5ff7ce21cdf79c51e5472235',  # pragma: allowlist secret  # noqa: E501
     # --
     'cache/periodic_flush.py': '20f5edde8b7f32596c6940faa3ada471eaf5333de2aacb91b14aa9345bd98417',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -105,7 +105,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'coverage/nodeid_markers.py': '5e7ce08b10b29d8cf56667342381d30b113ddf76d316ea3c346f0141d0a7e78f',  # pragma: allowlist secret  # noqa: E501
     # --
-    'coverage/prescan_main.py': '0d684105937fa13e9dc083fcd1c808b0fce28ce51376caf81a2db0a44b19badd',  # pragma: allowlist secret  # noqa: E501
+    'coverage/prescan_main.py': '36a95d7d6c3e187be8ba3a820ab54a3016789fdd854dc9e46dd0ad9f8abe6fa0',  # pragma: allowlist secret  # noqa: E501
     # --
     'coverage/prescan_shards.py': '454744289d6a728ed4cb5cc2dfde41683d54a5ea80aed0f754f32862ba984233',  # pragma: allowlist secret  # noqa: E501
     # --
@@ -189,7 +189,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': '2b2cd914a19b87efcd51d0529b6e5aed95185dc8e1d441b2887f059827081dc4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': '30e279a335f61dd602539f2cd620dc8d9c173c8cf1c88ef81fd0dd4c421ab9aa',  # pragma: allowlist secret
+    'plugin.py': '49b775b9264654c8e6d20af7d448cb3c6594b2bf321169d68b2bf7069746915a',  # pragma: allowlist secret
     # --
     'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
     # --
