@@ -12,7 +12,12 @@ session cut short could leave out a module a later test loads.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import (
+    Generator,
+    Sequence,
+)
+import contextlib
+import os
 import sys
 
 import pytest
@@ -27,10 +32,36 @@ _FINISHED_EXIT_CODES = frozenset({pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAIL
 
 
 class SessionEnd:
-    """A plugin that notes whether the session ran every test it collected."""
+    """A plugin that notes whether the session ran every test it collected, and what was on ``sys.path`` meanwhile.
+
+    ``import_path`` is read once collection ends and around each test's call, after its fixtures were set up and
+    before they are undone, because ``monkeypatch.syspath_prepend`` leaves no trace once the test is over.
+    """
 
     def __init__(self) -> None:
         self.ran_every_test = False
+        self.import_path: set[str] = set()
+        self._last_seen: list[str] = []
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_collection_finish(self) -> None:
+        """Note the import path the collected files left behind."""
+        self._note_the_import_path()
+
+    @pytest.hookimpl(hookwrapper=True)
+    def pytest_runtest_call(self) -> Generator[None]:
+        """Note the import path the test's fixtures set up, and the one its body leaves."""
+        self._note_the_import_path()
+        yield
+        self._note_the_import_path()
+
+    def _note_the_import_path(self) -> None:
+        if sys.path == self._last_seen:
+            return
+        self._last_seen = list(sys.path)
+        # The working directory a relative entry starts at may be gone.
+        with contextlib.suppress(OSError):
+            self.import_path.update(os.path.abspath(str(entry)) for entry in sys.path)  # noqa: PTH100
 
     @pytest.hookimpl(trylast=True)
     def pytest_sessionfinish(self, session: pytest.Session) -> None:
@@ -52,7 +83,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     session_end = SessionEnd()
     exit_code = int(pytest.main(args_with_node_ids_from_file(arguments), plugins=[session_end]))
     if record_dir is not None and exit_code in _FINISHED_EXIT_CODES and session_end.ran_every_test:
-        write_module_record(record_dir, sys.modules)
+        write_module_record(record_dir, sys.modules, session_end.import_path)
     return exit_code
 
 

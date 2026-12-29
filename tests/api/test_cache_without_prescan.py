@@ -135,11 +135,12 @@ pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
 @pytest.mark.medium
 class DescribeAnAllExplicitPlan:
+    @pytest.mark.parametrize('directory', ['scripts', '.ci'])
     def it_reports_the_verdicts_of_a_run_without_the_cache_when_a_test_changes_the_import_path(
-        self, pytester_with_markers: pytest.Pytester
+        self, pytester_with_markers: pytest.Pytester, directory: str
     ) -> None:
-        pytester_with_markers.makepyfile(test_limits=TEST_IMPORTING_FROM_AN_INSERTED_PATH)
-        limits = pytester_with_markers.path / 'scripts' / 'limits.py'
+        pytester_with_markers.makepyfile(test_limits=TEST_IMPORTING_FROM_AN_INSERTED_PATH.replace('scripts', directory))
+        limits = pytester_with_markers.path / directory / 'limits.py'
         limits.parent.mkdir()
         limits.write_text('AGE = 300\n', encoding='utf-8')
         cold = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)

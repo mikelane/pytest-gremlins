@@ -277,3 +277,27 @@ class DescribeAHiddenDirectoryTheKeysLeaveOut:
         warm = run(pytester_with_markers, _TARGETS)
 
         assert (warm.verdicts, warm.hits, warm.misses) == (cold.verdicts, cold.misses, 0)
+
+    def it_is_a_documented_limit_that_a_mutated_branch_adding_a_computed_directory_replays_a_stale_verdict(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        calc = _INSERTED_BY_THE_MUTATED_BRANCH.replace("'.ci'", "('.' + 'ci')")
+        write(pytester_with_markers, _project(calc))
+        cold = run(pytester_with_markers, _TARGETS)
+        write(pytester_with_markers, _ALLOW)
+
+        warm = run(pytester_with_markers, _TARGETS)
+
+        uncached = run(pytester_with_markers, _TARGETS, cache=False)
+        assert cold.verdicts != uncached.verdicts
+        assert (warm.verdicts, warm.hits, warm.misses) == (cold.verdicts, cold.misses, 0)
+
+
+@pytest.mark.medium
+class DescribeAVisibleDirectoryOnTheImportPath:
+    def it_retires_the_verdicts_once_when_a_module_in_it_changes(self, pytester_with_markers: pytest.Pytester) -> None:
+        files = {'ci/limits.py': 'ALLOW = False\n', 'tests/test_calc.py': _WHILE_A_TEST_RUNS.replace('.ci', 'ci')}
+
+        _assert_the_change_retires_the_verdicts_once(
+            pytester_with_markers, _project(_PLAIN) | files, {'ci/limits.py': 'ALLOW = True\n'}
+        )

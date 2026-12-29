@@ -3,12 +3,14 @@
 Each pre-scan process writes the name and file of every project module in ``sys.modules`` when its pytest session
 ends, one JSON file per process in the directory ``--gremlins-module-record-dir`` names. A static import walk cannot
 see a module a test loads through a ``sys.path`` entry it adds itself, so the cache keys fold these files in. The
-writer runs in the pre-scan child after its session, using only modules pytest has loaded already.
+record also holds the directories that were on ``sys.path`` while the tests were collected or ran (#1329). The writer
+runs in the pre-scan child after its session, using only modules pytest has loaded already.
 """
 
 from __future__ import annotations
 
 from collections.abc import (
+    Iterable,
     Mapping,
     Sequence,
 )
@@ -40,7 +42,7 @@ def args_without_record_dir(args: Sequence[str]) -> tuple[list[str], str | None]
     return rest, directories[-1] if directories else None
 
 
-def write_module_record(directory: str, modules: Mapping[str, object]) -> None:
+def write_module_record(directory: str, modules: Mapping[str, object], import_path: Iterable[str] = ()) -> None:
     """Write the project modules among ``modules`` to ``<directory>/<pid>.json``, renamed into place when complete.
 
     Each entry is the module name, its file and a digest of the file's content taken now, because a file a test
@@ -58,7 +60,7 @@ def write_module_record(directory: str, modules: Mapping[str, object]) -> None:
     path = os.path.join(directory, f'{os.getpid()}.json')  # noqa: PTH118
     partial = f'{path}.partial'
     with open(partial, 'w', encoding='utf-8') as record:  # noqa: PTH123
-        json.dump({'modules': entries}, record)
+        json.dump({'modules': entries, 'import_path': sorted(import_path)}, record)
     os.replace(partial, path)  # noqa: PTH105
 
 
@@ -160,6 +162,20 @@ def read_module_records(directory: str, expected_processes: int) -> dict[str, fr
         for module_name, file, digest in entries:
             files_by_name.setdefault(module_name, set()).add((file, digest))
     return {module_name: frozenset(files) for module_name, files in files_by_name.items()}
+
+
+def read_import_path_records(directory: str) -> frozenset[str] | None:
+    """Return every directory some process recorded on its import path, or None when a record does not say."""
+    directories: set[str] = set()
+    try:
+        for path in Path(directory).glob('*.json'):
+            entries = json.loads(path.read_text(encoding='utf-8'))['import_path']
+            if not isinstance(entries, list) or not all(isinstance(entry, str) for entry in entries):
+                return None
+            directories.update(entries)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return frozenset(directories)
 
 
 def _entries_in(path: str) -> list[tuple[str, str, str]] | None:

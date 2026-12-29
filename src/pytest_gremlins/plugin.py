@@ -96,6 +96,7 @@ from pytest_gremlins.coverage import (
 from pytest_gremlins.coverage.context_plugin import GremlinContextPlugin
 from pytest_gremlins.coverage.module_record import (
     RECORD_DIR_OPTION,
+    read_import_path_records,
     read_module_records,
 )
 from pytest_gremlins.coverage.nodeid_markers import strip_marker_suffix
@@ -351,6 +352,7 @@ class _CacheKeyInputs:
     import_search_directories: tuple[Path, ...] = ()
     import_finders: tuple[object, ...] = ()
     plugin_modules: tuple[str, ...] = ()
+    prescan_import_path: tuple[Path, ...] = ()
 
 
 @dataclass
@@ -1682,6 +1684,7 @@ def _key_the_cache(
         inputs.import_search_directories,
         import_finders=inputs.import_finders,
         plugin_modules=inputs.plugin_modules,
+        prescan_import_path=inputs.prescan_import_path,
         recorded_modules=files_by_name,
         recorded_digests=digests,
     )
@@ -1722,8 +1725,8 @@ def _names_outside_rootdir(rootdir: Path, recorded_modules: Mapping[str, frozens
     return {path: ','.join(sorted(names)) for path, names in names_by_file.items()}
 
 
-def _files_an_import_path_change_can_load(rootdir: Path, memo: _KeyMemo) -> frozenset[Path]:
-    """Return the project files an import could load instead of what the walk resolved, and what they reach.
+def _follow_import_path_changes(rootdir: Path, memo: _KeyMemo) -> None:
+    """Note the project files an import could load instead of what the walk resolved, and what they reach.
 
     When a reached file changes the import path, an import can load any file of its name, even one the walk resolved
     elsewhere or not at all, and a gremlin that takes a branch the pre-scan never took can import a name the record
@@ -1731,13 +1734,22 @@ def _files_an_import_path_change_can_load(rootdir: Path, memo: _KeyMemo) -> froz
     the name resolved it to, goes into every key with its reach; their own imports are followed in turn. An import
     that exists nowhere adds nothing. Without a pre-scan record the gremlins whose reach changes the import path are
     not cached instead. A directory link gives the files behind it a second module name that the index of names does
-    not hold, so with one in the project every file a computed import can load goes into every key instead (#1329).
+    not hold, so with one in the project every file a computed import can load goes into every key too (#1329).
+
+    Sweeps skip hidden directories, but the directory a file adds to the path may be one, and only a mutated branch may
+    add it. So a hidden directory that a string in a walked file names is swept as well, and what that finds is
+    followed in turn.
     """
     if not _any_import_can_load_an_alternative(memo):
-        return frozenset()
+        return
+    _walk_alternative_imports(rootdir, memo)
+    while _sweep_hidden_directories_named_in_strings(memo):
+        _walk_alternative_imports(rootdir, memo)
     if memo.directory_links:
-        return _files_a_computed_import_can_load(rootdir, memo)
-    reach: set[Path] = set()
+        memo.reach_of_import_path_changes |= _files_a_computed_import_can_load(rootdir, memo)
+
+
+def _walk_alternative_imports(rootdir: Path, memo: _KeyMemo) -> None:
     while True:
         alternatives = {
             path
@@ -1746,9 +1758,58 @@ def _files_an_import_path_change_can_load(rootdir: Path, memo: _KeyMemo) -> froz
             if path not in resolved
         } - memo.alternative_import_files
         if not alternatives:
-            return frozenset(reach)
+            return
         memo.alternative_import_files |= alternatives
-        reach |= _project_reach(rootdir, sorted(alternatives), memo)
+        memo.reach_of_import_path_changes |= _project_reach(rootdir, sorted(alternatives), memo)
+
+
+_VERSION_CONTROL_DIRECTORY_NAMES = frozenset({'.git', '.hg', '.svn', '.jj'})
+
+
+def _sweep_hidden_directories_named_in_strings(memo: _KeyMemo) -> bool:
+    """Add each hidden directory a sweep skipped and a walked file names to the sweeps; return whether any was new."""
+    named = {
+        directory
+        for directory in memo.skipped_directories
+        if directory.name in memo.hidden_names_in_strings
+        and directory.name not in _VERSION_CONTROL_DIRECTORY_NAMES
+        and not _is_file(directory / 'pyvenv.cfg')
+    }.difference(memo.hidden_import_directories)
+    if not named:
+        return False
+    memo.hidden_import_directories = (*memo.hidden_import_directories, *sorted(named))
+    memo.sweeps_of_rootdir = None
+    memo.project_files_by_module_name = None
+    return True
+
+
+def _hidden_import_directories(rootdir: Path, import_path: Iterable[Path], memo: _KeyMemo) -> tuple[Path, ...]:
+    """Return the directories on ``import_path`` that hold project code and that the sweeps would skip (#1329).
+
+    Such a directory is under rootdir, in or below one a sweep skips. Installed code is not project code: a virtual
+    environment, ``site-packages``, or the running interpreter when it is installed under rootdir (a conda or pixi
+    environment has no ``pyvenv.cfg``).
+    """
+    real_rootdir = Path(os.path.realpath(rootdir))
+    interpreters = [
+        prefix
+        for prefix in {Path(os.path.realpath(sys.prefix)), Path(os.path.realpath(sys.base_prefix))}
+        if prefix != real_rootdir and prefix.is_relative_to(real_rootdir)
+    ]
+    hidden: dict[Path, None] = {}
+    for entry in import_path:
+        real = Path(os.path.realpath(entry))
+        if not real.is_relative_to(real_rootdir) or any(real.is_relative_to(prefix) for prefix in interpreters):
+            continue
+        directory = rootdir / real.relative_to(real_rootdir)
+        below_rootdir = _directories_to_rootdir(rootdir, directory, memo)[:-1]
+        if (
+            any(_is_skipped_directory(part) for part in below_rootdir)
+            and not _holds_installed_code(rootdir, directory, memo)
+            and os.path.isdir(directory)  # noqa: PTH112 - Path.is_dir raises below a directory that cannot be searched
+        ):
+            hidden[directory] = None
+    return tuple(hidden)
 
 
 def _any_import_can_load_an_alternative(memo: _KeyMemo) -> bool:
@@ -1824,6 +1885,7 @@ def _hash_sources_and_tests_for_cache(
     *,
     import_finders: tuple[object, ...] = (),
     plugin_modules: tuple[str, ...] = (),
+    prescan_import_path: tuple[Path, ...] = (),
     recorded_modules: Mapping[str, frozenset[Path]] | None = None,
     recorded_digests: Mapping[Path, str] | None = None,
 ) -> None:
@@ -1836,9 +1898,10 @@ def _hash_sources_and_tests_for_cache(
     besides rootdir itself: the ini ``pythonpath`` entries and the ``sys.path`` entries under rootdir when pytest was
     configured (``PYTHONPATH``, a ``.pth`` file's directories); ``import_finders`` are the ``sys.meta_path`` finders an
     editable install added, asked where a top-level module lives; ``plugin_modules`` are the modules the plugin manager
-    imports by name (``-p``, ``PYTEST_PLUGINS``), whose reach is in every key; ``recorded_modules`` holds each module
-    name the coverage pre-scan loaded with the project files it came from. An import of a recorded name also reaches
-    those files, and a recorded file no walk reaches is in every key. ``recorded_digests`` holds the digest the pre-scan
+    imports by name (``-p``, ``PYTEST_PLUGINS``), whose reach is in every key; ``prescan_import_path`` holds the
+    directories the coverage pre-scan saw on ``sys.path``; ``recorded_modules`` holds each module name the coverage
+    pre-scan loaded with the project files it came from. An import of a recorded name also reaches those files, and a
+    recorded file no walk reaches is in every key. ``recorded_digests`` holds the digest the pre-scan
     took of each recorded file. A recorded file outside rootdir enters a key as its module names and that digest, never
     its path, which a temporary directory changes every run.
     """
@@ -1855,10 +1918,16 @@ def _hash_sources_and_tests_for_cache(
         names_outside_rootdir=_names_outside_rootdir(rootdir, recorded_modules or {}),
         has_no_prescan_record=recorded_modules is None,
     )
+    memo.hidden_import_directories = _hidden_import_directories(
+        rootdir, [*memo.import_search_directories, *prescan_import_path], memo
+    )
+    memo.import_search_directories = tuple(
+        dict.fromkeys([*memo.import_search_directories, *memo.hidden_import_directories])
+    )
     # A file part pytest left empty (a test outside rootdir) cannot say which file the test lives in.
     hashed_test_files = [test_file for test_file in test_files if test_file and (rootdir / test_file).is_file()]
-    # The order is required: test files, then plugin files, then the run's reach, then the keys. Every key reads
-    # what the whole walk noted (files with unresolved imports, files changing the import path, the files every
+    # The order is required: test files, plugin files, the run's reach, import path changes, then the keys. Every key
+    # reads what the whole walk noted (files with unresolved imports, files changing the import path, the files every
     # importer of a name resolved), so no key may be computed before the last file is walked. The run's reach
     # includes the plugin files and every test file's reach, so both are walked before it is taken.
     _walk_every_test_file_under_rootdir(rootdir, hashed_test_files, test_file_patterns, memo)
@@ -1866,6 +1935,7 @@ def _hash_sources_and_tests_for_cache(
     memo.run_reach = _project_reach(
         rootdir, [*(Path(file_path) for file_path in source_files), *memo.plugin_files], memo
     ).union(*memo.reach_by_test_file.values())
+    _follow_import_path_changes(rootdir, memo)
     for test_file in hashed_test_files:
         if _misses_a_helper(rootdir, test_file, memo) or _cannot_be_keyed(
             _test_file_reach(rootdir, test_file, test_file_patterns, memo), rootdir, memo
@@ -1919,7 +1989,7 @@ def _hash_sources_with_their_reach(
     unreached_targets = [Path(file_path) for file_path in source_files if Path(file_path) not in reached_by_tests]
     loaded_unseen = sorted(memo.recorded_files - memo.run_reach)
     in_every_key = _project_reach(rootdir, [*unreached_targets, *memo.plugin_files, *loaded_unseen], memo)
-    in_every_key |= _files_an_import_path_change_can_load(rootdir, memo)
+    in_every_key |= memo.reach_of_import_path_changes
     for file_path, source in source_files.items():
         target = Path(file_path)
         # A whole import cycle shares one reach, so its targets share one digest; the target's own part is harmless.
@@ -2207,9 +2277,10 @@ class _KeyMemo:
     Some fields are complete only after the walk in ``_hash_sources_and_tests_for_cache`` has visited every test
     file, plugin file and target: ``files_with_unresolved_imports``, ``files_changing_the_import_path``,
     ``files_every_importer_resolved``, ``names_a_finder_failed_on``, ``reach_by_test_file``, ``plugin_files``,
-    ``run_reach``, ``files_a_computed_import_can_load``, ``directory_links``, ``missed_at_the_top`` and
-    ``links_the_sweeps_do_not_cover``.
-    ``alternative_import_files`` is complete only after the import-path pass that follows the walk.
+    ``run_reach``, ``directory_links``, ``skipped_directories``, ``hidden_names_in_strings`` and ``missed_at_the_top``.
+    ``alternative_import_files``, ``reach_of_import_path_changes``, ``hidden_import_directories``,
+    ``files_a_computed_import_can_load`` and ``links_the_sweeps_do_not_cover`` are complete only after the import-path
+    pass that follows the walk.
     Reading any of them earlier sees part of the run.
     """
 
@@ -2226,6 +2297,8 @@ class _KeyMemo:
     import_targets_under_root: dict[tuple[Path, Path | None], frozenset[Path]] = field(default_factory=dict)
     reachable_from: dict[tuple[Path, Path | None], frozenset[Path]] = field(default_factory=dict)
     virtual_environments: dict[Path, bool] = field(default_factory=dict)
+    installed_code_directories: dict[Path, bool] = field(default_factory=dict)
+    files_named_in_an_environment: set[Path] = field(default_factory=set)
     project_files: dict[Path, bool] = field(default_factory=dict)
     files_by_directory: dict[str, frozenset[str] | None] = field(default_factory=dict)
     reach_by_test_file: dict[Path, frozenset[Path]] = field(default_factory=dict)
@@ -2249,6 +2322,10 @@ class _KeyMemo:
     names_outside_rootdir: dict[Path, str] = field(default_factory=dict)
     files_every_importer_resolved: dict[tuple[str, ...], frozenset[Path]] = field(default_factory=dict)
     alternative_import_files: set[Path] = field(default_factory=set)
+    reach_of_import_path_changes: set[Path] = field(default_factory=set)
+    hidden_import_directories: tuple[Path, ...] = ()
+    skipped_directories: set[Path] = field(default_factory=set)
+    hidden_names_in_strings: set[str] = field(default_factory=set)
     project_files_by_module_name: dict[str, tuple[Path, ...]] | None = None
     files_a_computed_import_can_load: frozenset[Path] | None = None
     directory_links: dict[Path, Path] = field(default_factory=dict)
@@ -2414,9 +2491,9 @@ def _helper_modules(sweep: tuple[Path, bool], test_file_patterns: tuple[str, ...
 
 
 def _sweeps_of_rootdir(rootdir: Path, memo: _KeyMemo) -> list[tuple[Path, bool]]:
-    """Return a sweep for rootdir's own files and one for each top-level directory a sweep does not skip."""
+    """Return a sweep for rootdir's own files, each visible top-level directory and each hidden one on the path."""
     if memo.sweeps_of_rootdir is None:
-        directories = _top_level_directories(rootdir, memo)
+        directories = [*_top_level_directories(rootdir, memo), *memo.hidden_import_directories]
         memo.sweeps_of_rootdir = [(rootdir, False), *((directory, True) for directory in directories)]
     return memo.sweeps_of_rootdir
 
@@ -2440,6 +2517,7 @@ def _top_level_directories(rootdir: Path, memo: _KeyMemo) -> list[Path]:
             continue
         if _is_skipped_directory(entry):
             _note_a_directory_link(entry, memo)
+            _note_a_skipped_directory(entry, memo)
         else:
             directories.append(entry)
     return directories
@@ -2495,10 +2573,18 @@ def _sweep(sweep: tuple[Path, bool], memo: _KeyMemo) -> _SweepResult:
                 break
             for name in subdirectories:
                 _note_a_directory_link(here / name, memo)
-            subdirectories[:] = [name for name in subdirectories if not _is_skipped_directory(here / name)]
+            skipped = {name for name in subdirectories if _is_skipped_directory(here / name)}
+            for name in skipped:
+                _note_a_skipped_directory(here / name, memo)
+            subdirectories[:] = [name for name in subdirectories if name not in skipped]
         python_files = tuple(sorted(path for path in found if _is_file(path) and '__pycache__' not in path.parts))
         memo.results_by_sweep[sweep] = _SweepResult(python_files, frozenset(listed), missed)
     return memo.results_by_sweep[sweep]
+
+
+def _note_a_skipped_directory(directory: Path, memo: _KeyMemo) -> None:
+    if directory.name.startswith('.') and not _is_directory_link(str(directory)):
+        memo.skipped_directories.add(directory)
 
 
 def _note_a_directory_link(directory: Path, memo: _KeyMemo) -> None:
@@ -2652,16 +2738,39 @@ _ENVIRONMENT_DIRECTORY_NAMES = frozenset({'site-packages', 'dist-packages', '__p
 
 
 def _is_project_file(rootdir: Path, path: Path, memo: _KeyMemo) -> bool:
-    """Whether ``path`` is project code: a file the pre-scan loaded, or under rootdir outside venvs and caches."""
+    """Whether ``path`` is project code: a file the pre-scan loaded, or under rootdir outside venvs and caches.
+
+    A file inside a virtual environment counts when an import names it from outside, as ``env.limits`` does (#1329).
+    """
     if path in memo.recorded_files or path in memo.alternative_import_files:
         return True
+    if path in memo.files_named_in_an_environment:
+        return True
     if path not in memo.project_files:
-        chain = _directories_to_rootdir(rootdir, path.parent, memo)
-        memo.project_files[path] = bool(chain) and not any(
-            directory.name in _ENVIRONMENT_DIRECTORY_NAMES or _is_virtual_environment(directory, memo)
-            for directory in chain[:-1]
+        memo.project_files[path] = bool(_directories_to_rootdir(rootdir, path.parent, memo)) and (
+            not _holds_installed_code(rootdir, path.parent, memo)
         )
     return memo.project_files[path]
+
+
+def _holds_installed_code(rootdir: Path, directory: Path, memo: _KeyMemo) -> bool:
+    """Whether a directory under rootdir is, or is below, a virtual environment or one that holds installed code.
+
+    An environment behind a link does not count: the link is the project's, and what an import finds through it is
+    code the project chose to import (#1329).
+    """
+    if directory not in memo.installed_code_directories:
+        is_below_a_link = False
+        found = False
+        for part in reversed(_directories_to_rootdir(rootdir, directory, memo)[:-1]):
+            is_below_a_link = is_below_a_link or _is_directory_link(str(part))
+            if part.name in _ENVIRONMENT_DIRECTORY_NAMES or (
+                not is_below_a_link and _is_virtual_environment(part, memo)
+            ):
+                found = True
+                break
+        memo.installed_code_directories[directory] = found
+    return memo.installed_code_directories[directory]
 
 
 def _is_virtual_environment(directory: Path, memo: _KeyMemo) -> bool:
@@ -2737,11 +2846,21 @@ def _modules_named_in_calls(path: Path, tree: ast.Module, source: bytes, memo: _
         memo.files_with_unresolved_imports.add(path)
     if _changes_the_import_path(nodes):
         memo.files_changing_the_import_path.add(path)
+    memo.hidden_names_in_strings |= _hidden_names_in_strings(nodes)
     return named_modules
 
 
 _UNPARSABLE = (SyntaxError, OSError, ValueError, RecursionError, MemoryError)
 _IMPORT_PATH_CHANGERS = frozenset({'addsitedir', 'syspath_prepend'})
+
+
+_HIDDEN_NAME = re.compile(r'(?:^|[/\\])(\.[^/\\]+)')
+
+
+def _hidden_names_in_strings(nodes: list[ast.AST]) -> set[str]:
+    """Return each part of a path in a string literal that names a hidden file or directory (``.ci``)."""
+    texts = (node.value for node in nodes if isinstance(node, ast.Constant) and isinstance(node.value, str))
+    return {name for text in texts if '.' in text for name in _HIDDEN_NAME.findall(text)}
 
 
 def _changes_the_import_path(nodes: list[ast.AST]) -> bool:
@@ -3000,11 +3119,32 @@ def _module_files(rootdir: Path, importer: Path, module: list[str], level: int, 
         else:
             bases = [*_directories_to_rootdir(rootdir, importer.parent, memo), *memo.import_search_directories]
         candidates = [candidate for base in bases for candidate in _module_candidates(str(base), module)]
+        _note_files_named_in_an_environment(rootdir, bases, module, level, memo)
         if not level:
             candidates.extend(_finder_candidates(rootdir, module, memo))
             candidates.extend(_recorded_candidates(module, memo))
         memo.module_files[key] = tuple(Path(candidate) for candidate in candidates if _is_listed_file(candidate, memo))
     return memo.module_files[key]
+
+
+def _note_files_named_in_an_environment(
+    rootdir: Path, bases: Iterable[Path], module: list[str], level: int, memo: _KeyMemo
+) -> None:
+    """Note the files ``module`` names inside a virtual environment, looked up from a directory outside it.
+
+    ``env.limits`` names one file of the project's ``env`` directory. A name looked up from inside an environment, as
+    its ``site-packages`` on ``sys.path`` is, names an installed package. A relative import stays with its importer,
+    which is walked only when it counts as project code itself.
+    """
+    for base in bases:
+        if not _directories_to_rootdir(rootdir, base, memo) or (
+            not level and _holds_installed_code(rootdir, base, memo)
+        ):
+            continue
+        for candidate in _module_candidates(str(base), module):
+            path = Path(candidate)
+            if _is_listed_file(candidate, memo) and _holds_installed_code(rootdir, path.parent, memo):
+                memo.files_named_in_an_environment.add(path)
 
 
 def _recorded_candidates(module: list[str], memo: _KeyMemo) -> list[str]:
@@ -4518,6 +4658,14 @@ def _collect_coverage(gremlin_session: GremlinSession, rootdir: Path) -> dict[st
                 record_dir, _prescan_process_count(relative_node_ids, gremlin_session.prescan_workers)
             )
         )
+        if record_dir is not None and gremlin_session.cache_key_inputs is not None:
+            import_path = read_import_path_records(record_dir)
+            if import_path is None:
+                recorded_modules = None
+            else:
+                gremlin_session.cache_key_inputs = dataclass_replace(
+                    gremlin_session.cache_key_inputs, prescan_import_path=tuple(map(Path, sorted(import_path)))
+                )
 
     gremlin_paths_map: dict[str, str] = {}
     for gremlin in gremlin_session.gremlins:

@@ -199,5 +199,25 @@ class DescribeReadingTheRecords:
     def it_reads_nothing_when_no_process_wrote_a_record(self, tmp_path: Path) -> None:
         assert module_record.read_module_records(str(tmp_path), 1) is None
 
+    def it_reads_back_every_directory_some_process_had_on_its_import_path(self, tmp_path: Path) -> None:
+        (tmp_path / '1.json').write_text('{"modules": [], "import_path": ["/a", "/b"]}', encoding='utf-8')
+        (tmp_path / '2.json').write_text('{"modules": [], "import_path": ["/b", "/c"]}', encoding='utf-8')
+
+        assert module_record.read_import_path_records(str(tmp_path)) == frozenset({'/a', '/b', '/c'})
+
+    @pytest.mark.parametrize(
+        'record',
+        [
+            pytest.param('{"modules": []}', id='a record without an import path'),
+            pytest.param('{"modules": [], "import_path": "/a"}', id='an import path that is no list'),
+            pytest.param('{"modules": [], "import_path": [1]}', id='an entry that is no string'),
+            pytest.param('{"modules": [', id='a truncated record'),
+        ],
+    )
+    def it_reads_no_import_path_from(self, tmp_path: Path, record: str) -> None:
+        (tmp_path / '1.json').write_text(record, encoding='utf-8')
+
+        assert module_record.read_import_path_records(str(tmp_path)) is None
+
     def it_reads_nothing_from_a_missing_directory(self, tmp_path: Path) -> None:
         assert module_record.read_module_records(str(tmp_path / 'gone'), 1) is None
