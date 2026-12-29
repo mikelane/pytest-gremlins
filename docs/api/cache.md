@@ -310,11 +310,12 @@ to the cache in this run. Verdicts are not affected; every gremlin is run again.
 - a module that only a gremlin loads through an import the walk cannot name, when the module is outside the rootdir,
   in a directory a sweep skips, or not a `.py` file,
 - a module in a virtual environment (a directory that holds `pyvenv.cfg`) under the rootdir that only a gremlin loads
-  through a computed name (`importlib.import_module(name)`) or from the environment's own `sys.path` entry. After an
-  edit to such a module the cache can report an old verdict, with no notice. If your project keeps its own code inside
-  a virtual environment, leave `--gremlin-cache` off, or pass `--gremlin-clear-cache` whenever that code changes. An
-  import that names the file from outside (`from env.limits import ALLOW`, or `from app.current.limits import ALLOW`
-  where `app/current` links to an environment) is covered,
+  through a computed name (`importlib.import_module(name)`), through an import function under another name (`from
+  importlib import import_module as load`) or from the environment's own `sys.path` entry. After an edit to such a
+  module the cache can report an old verdict, with no notice. If your project keeps its own code inside a virtual
+  environment, leave `--gremlin-cache` off, or pass `--gremlin-clear-cache` whenever that code changes. An import that
+  names the file from outside (`from env.limits import ALLOW`, or `from app.current.limits import ALLOW` where
+  `app/current` links to an environment) is covered,
 - code run with `exec` or `eval` from a string or a file that is not a module, which no import names,
 - a module only a gremlin loads through an import function whose name the program builds while it runs
   (`getattr(importlib, 'import_' + 'module')`), or through another loader, such as

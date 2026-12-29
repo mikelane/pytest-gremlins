@@ -94,6 +94,78 @@ class DescribeTheHiddenDirectoriesInAKey:
 
         assert not _keys_change(tmp_path, '.ci/limits.py')
 
+    @pytest.mark.parametrize(
+        'change',
+        [
+            'from sys import path\npath.insert(0, D)',
+            'from sys import path as entries\nentries.insert(0, D)',
+            'import sys as system\nsystem.path.insert(0, D)',
+            'import sys\nsys.path[:0] = [D]',
+            'import sys\nsys.path = [D, *sys.path]',
+            'import site\nsite.addsitedir(D)',
+        ],
+    )
+    def it_covers_them_however_a_file_changes_the_path(self, tmp_path: Path, change: str) -> None:
+        _write(tmp_path, {**_PLAIN, 'app/calc.py': f'{change}\nfrom limits import ALLOW\n'})
+
+        assert _keys_change(tmp_path, '.ci/limits.py')
+
+    @pytest.mark.parametrize('directory', ['.git', 'node_modules', 'env'])
+    def it_leaves_out_a_skipped_directory_added_to_the_path_which_the_docs_name_as_a_limit(
+        self, tmp_path: Path, directory: str
+    ) -> None:
+        _write(tmp_path, {**_PLAIN, 'env/pyvenv.cfg': ''})
+
+        assert not _keys_change(tmp_path, f'{directory}/limits.py')
+
+    @pytest.mark.parametrize('limit', [20_000, 1], ids=['within the limit', 'over the limit'])
+    def it_leaves_the_keys_of_gremlins_without_a_computed_import_alone(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: int
+    ) -> None:
+        monkeypatch.setattr(plugin, '_HIDDEN_FILES_TO_READ', limit)
+        _write(tmp_path, {**_COMPUTED, 'app/plain.py': 'X = 1\n', 'tests/test_plain.py': 'import app.plain\n'})
+        _write(tmp_path, {'.ci/limits.py': 'X = 1\n', '.work/tests/test_calc.py': 'import app.plain\n'})
+        targets = [tmp_path / 'app/calc.py', tmp_path / 'app/plain.py']
+
+        def _plain_keys() -> tuple[str, str]:
+            session = plugin.GremlinSession(enabled=True, cache_enabled=True)
+            session.test_node_ids = {'tests/test_calc.py::test_it': '', 'tests/test_plain.py::test_it': ''}
+            sources = {str(target): target.read_text(encoding='utf-8') for target in targets}
+            plugin._hash_sources_and_tests_for_cache(session, sources, tmp_path, recorded_modules={})
+            return session.source_hashes[str(targets[1])], session.test_hashes['tests/test_plain.py']
+
+        before = _plain_keys()
+        _write(tmp_path, {'.ci/limits.py': 'X = 2\n', '.work/tests/test_calc.py': 'import app.calc\n'})
+
+        assert _plain_keys() == before
+
+    def it_does_not_take_a_test_in_another_checkout_as_one_that_reaches_a_target(self, tmp_path: Path) -> None:
+        # A target no test reaches is part of every key, so an edit to it must keep changing the plain target's key.
+        _write(
+            tmp_path, {**_COMPUTED, 'app/unreached.py': 'X = 1\n', '.work/tests/test_x.py': 'import app.unreached\n'}
+        )
+        _write(tmp_path, {'tests/test_plain.py': 'import app.plain\n', 'app/plain.py': 'X = 1\n'})
+        targets = [tmp_path / 'app/plain.py', tmp_path / 'app/calc.py', tmp_path / 'app/unreached.py']
+
+        def _plain_key() -> str:
+            session = plugin.GremlinSession(enabled=True, cache_enabled=True)
+            session.test_node_ids = {'tests/test_calc.py::test_it': '', 'tests/test_plain.py::test_it': ''}
+            sources = {str(target): target.read_text(encoding='utf-8') for target in targets}
+            plugin._hash_sources_and_tests_for_cache(session, sources, tmp_path, recorded_modules={})
+            return session.source_hashes[str(targets[0])]
+
+        before = _plain_key()
+        _write(tmp_path, {'app/unreached.py': 'X = 2\n'})
+
+        assert _plain_key() != before
+
+    @pytest.mark.skipif(sys.platform == 'win32', reason='a link needs a privilege on Windows')
+    def it_covers_a_module_behind_a_link_into_a_hidden_directory(self, tmp_path: Path) -> None:
+        _write(tmp_path, {**_COMPUTED, '.tests/test_a.py': '', '.tests/blue/limits.py': '', 'lib/x.py': ''})
+        (tmp_path / 'lib/current').symlink_to('../.tests/blue', target_is_directory=True)
+
+        assert _keys_change(tmp_path, '.tests/blue/limits.py')
+
     def it_leaves_out_a_file_no_import_names_when_every_name_is_known(self, tmp_path: Path) -> None:
         _write(tmp_path, {**_PLAIN, '.ci/limits.py': ''})
 
@@ -182,6 +254,8 @@ class DescribeAModuleOnlyAComputedImportLoads:
             'from . import (  # both (of them)\n    app,\n    env,\n)',
             "__import__('env.limits')",
             "import importlib\nimportlib.import_module(\n    'env',\n)",
+            "import runpy\nrunpy.run_module('env')",
+            "import pytest\npytest.importorskip('env')",
         ],
     )
     def it_counts_an_environment_it_imports_however_the_import_is_written(self, tmp_path: Path, statement: str) -> None:
@@ -190,11 +264,21 @@ class DescribeAModuleOnlyAComputedImportLoads:
 
         assert _keys_change(tmp_path, 'env/limits.py')
 
+    @pytest.mark.parametrize('file', ['app/calc.py', 'bridge.py'])
+    def it_leaves_out_an_environment_named_to_a_renamed_import_function_which_the_docs_name_as_a_limit(
+        self, tmp_path: Path, file: str
+    ) -> None:
+        renamed = "from importlib import import_module as load\nload('env.limits')\n"
+        _write(tmp_path, {**_COMPUTED, 'env/pyvenv.cfg': ''})
+        _write(tmp_path, {file: renamed})
+
+        assert not _keys_change(tmp_path, 'env/limits.py')
+
     def it_is_not_read_for_imports_when_it_only_mentions_the_name(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _write(
-            tmp_path, {**_COMPUTED, 'bridge.py': "# See the docs. The env is 'env'.\nenv = 1\n", 'env/pyvenv.cfg': ''}
+            tmp_path, {**_COMPUTED, 'bridge.py': '# See the docs. The env is here.\nenv = 1\n', 'env/pyvenv.cfg': ''}
         )
         parsed: list[Path] = []
         targets = plugin._import_targets_under

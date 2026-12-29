@@ -2253,17 +2253,22 @@ def _reach_into_skipped_directories(rootdir: Path, in_view: frozenset[Path], mem
 def _import_of_any(names: Iterable[bytes]) -> re.Pattern[bytes]:
     """Return a pattern that finds the text of every import of one of ``names``, and little else.
 
-    A name counts before a dot and another name, before ``import``, and after ``import`` on the same logical line or
-    inside the same parentheses. A bare mention does not: a tox environment can be called ``docs`` or ``lint``.
+    A name counts before a dot and another name, before ``import``, after ``import`` on the same logical line or inside
+    the same parentheses, and as a whole string, which ``runpy.run_module`` can take. A bare mention does
+    not: a tox environment can be called ``docs`` or ``lint``.
     """
     name = rb'(?<![A-Za-z0-9_])(?:' + b'|'.join(map(re.escape, names)) + rb')(?![A-Za-z0-9_])'
     gap = rb'(?:\s|\\)*+'
     rest_of_the_line = rb'(?:[^\n\\]|\\\r?\n|\\)*?'
     inside_parentheses = rb'(?:[^)#]|#[^\n]*+)*?'
-    return re.compile(
-        name + gap + rb'(?:\.' + gap + rb'[^\W\d]|import(?![A-Za-z0-9_]))'
-        rb'|import' + rest_of_the_line + name + rb'|import\w*+' + gap + rb'\(' + inside_parentheses + name
+    imports = (
+        name + gap + rb'\.' + gap + rb'[^\W\d]',
+        name + gap + rb'import(?![A-Za-z0-9_])',
+        rb'import' + rest_of_the_line + name,
+        rb'import\w*+' + gap + rb'\(' + inside_parentheses + name,
+        rb'[\'"]' + name + rb'[\'"]',
     )
+    return re.compile(b'|'.join(imports))
 
 
 def _source_or_nothing(path: Path, memo: _KeyMemo) -> bytes:
