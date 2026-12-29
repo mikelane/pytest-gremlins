@@ -72,12 +72,7 @@ def test_adult(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / '.ci'))
     assert allowed(18)
 """
-_WAYS_ONTO_THE_PATH = [
-    pytest.param({'tests/test_calc.py': _WHILE_COLLECTING}, id='while collecting'),
-    pytest.param({'tests/test_calc.py': _WHILE_A_TEST_RUNS}, id='while a test runs'),
-    pytest.param(
-        {
-            'tests/test_calc.py': f"""{_HEADER}
+_UNDONE_BEFORE_THE_TEST_ENDS = f"""{_HEADER}
 
 def test_adult():
     sys.path.insert(0, str(ROOT / '.ci'))
@@ -86,9 +81,10 @@ def test_adult():
     finally:
         sys.path.pop(0)
 """
-        },
-        id='undone before the test ends',
-    ),
+_WAYS_ONTO_THE_PATH = [
+    pytest.param({'tests/test_calc.py': _WHILE_COLLECTING}, id='while collecting'),
+    pytest.param({'tests/test_calc.py': _WHILE_A_TEST_RUNS}, id='while a test runs'),
+    pytest.param({'tests/test_calc.py': _UNDONE_BEFORE_THE_TEST_ENDS}, id='undone before the test ends'),
     pytest.param(
         {
             'tests/paths.py': 'import pathlib\n\nCI = pathlib.Path(__file__).parents[1] / ".ci"\n',
@@ -278,11 +274,23 @@ class DescribeAHiddenDirectoryTheKeysLeaveOut:
 
         assert (warm.verdicts, warm.hits, warm.misses) == (cold.verdicts, cold.misses, 0)
 
-    def it_is_a_documented_limit_that_a_mutated_branch_adding_a_computed_directory_replays_a_stale_verdict(
-        self, pytester_with_markers: pytest.Pytester
+    @pytest.mark.parametrize(
+        'files',
+        [
+            pytest.param(
+                {'app/calc.py': _INSERTED_BY_THE_MUTATED_BRANCH.replace("'.ci'", "('.' + 'ci')")},
+                id='added by a mutated branch',
+            ),
+            pytest.param(
+                {'tests/test_calc.py': _UNDONE_BEFORE_THE_TEST_ENDS.replace("'.ci'", "('.' + 'ci')")},
+                id='added and removed inside one test',
+            ),
+        ],
+    )
+    def it_is_a_documented_limit_that_a_computed_directory_the_pre_scan_misses_replays_a_stale_verdict(
+        self, pytester_with_markers: pytest.Pytester, files: dict[str, str]
     ) -> None:
-        calc = _INSERTED_BY_THE_MUTATED_BRANCH.replace("'.ci'", "('.' + 'ci')")
-        write(pytester_with_markers, _project(calc))
+        write(pytester_with_markers, _project(_PLAIN) | files)
         cold = run(pytester_with_markers, _TARGETS)
         write(pytester_with_markers, _ALLOW)
 

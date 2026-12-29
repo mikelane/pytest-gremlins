@@ -280,12 +280,13 @@ to the cache in this run. Verdicts are not affected; every gremlin is run again.
   record lists the pre-scan process's own modules,
 - a module outside the rootdir that only a gremlin imports, through a `sys.path` entry a test adds, since neither the
   record nor the rootdir holds it,
-- a module in a hidden directory under the rootdir (`.ci/limits.py`) that only a gremlin imports, when only code that
-  no test runs without a mutation adds that directory to `sys.path` and no string in the project files the run reaches
-  names it (`'.' + 'ci'`). A hidden directory is covered when the configuration puts it on the import path, when the
-  pre-scan sees it on `sys.path` after collection or around a test's call, or when a reached file changes the import
-  path and a string in a reached file names it. A string that names a
-  version control directory (`.git`) or a virtual environment (`.venv`) does not count,
+- a module in a hidden directory under the rootdir (`.ci/limits.py`) that only a gremlin imports, when the pre-scan
+  never sees that directory on `sys.path` and no string in the project files the run reaches names it
+  (`'.' + 'ci'`). The pre-scan looks when collection ends and just before and after each test's call. So it misses a
+  directory that only a mutated branch adds, and one that is added and removed again between two looks, for example
+  inside one test. A hidden directory is covered when the configuration puts it on the import path, when the pre-scan
+  sees it there, or when a reached file changes the import path and a string in a reached file names it. A string that
+  names a version control directory (`.git`) or a virtual environment (`.venv`) does not count,
 - a module that only a gremlin loads through an import the walk cannot name, when the module is outside the rootdir,
   in a directory a sweep skips, or not a `.py` file,
 - a module in a virtual environment (a directory that holds `pyvenv.cfg`) under the rootdir that only a gremlin loads
