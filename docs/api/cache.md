@@ -172,9 +172,9 @@ is searched, except one on the import path. What this means for a project that h
   cached, and the run names the directory that holds the most:
 
   ```text
-  pytest-gremlins: could not list every directory the cache keys depend on (.data: hidden directories hold more than
-  20,000 Python files, this one the most), so the gremlins that code in there could affect are neither read from nor
-  written to the cache. Verdicts are not affected; those gremlins are run again.
+  pytest-gremlins: could not list every directory the cache keys depend on (.data: over 20,000 hidden Python files),
+  so the gremlins that code in there could affect are neither read from nor written to the cache. Verdicts are not
+  affected; those gremlins are run again.
   ```
 
   To cache them again, move that directory out of the rootdir.

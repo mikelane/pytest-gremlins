@@ -205,7 +205,7 @@ class DescribeALargeHiddenDirectory:
         assert _keys(tmp_path) == ({}, {})
 
         output = ''.join(capfd.readouterr())
-        assert '(.big: ' in output
+        assert '(.big: over 3 hidden ' in output
         assert 'neither read from nor written to the cache' in output
 
     @pytest.mark.parametrize('limit', ['_HIDDEN_FILES_TO_READ', '_HIDDEN_ENTRIES_TO_LIST'])

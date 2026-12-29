@@ -1817,7 +1817,7 @@ def _note_hidden_entries(directory: Path, subdirectories: list[str], files: list
     ):
         if counts.total() > limit:
             largest = counts.most_common(1)[0][0]
-            memo.missed_at_the_top[largest] = f'hidden directories hold more than {limit:,} {kind}, this one the most'
+            memo.missed_at_the_top[largest] = f'over {limit:,} hidden {kind}'
             memo.is_hidden_search_over_its_limit = True
             return
 
