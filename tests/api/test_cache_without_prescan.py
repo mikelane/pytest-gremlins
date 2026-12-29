@@ -130,6 +130,28 @@ def test_limit_is_adult():
         assert importlib.import_module(NAME).OK
 """
 
+TEST_LOADING_A_BRIDGE_TO_A_HIDDEN_DIRECTORY_WHEN_MUTATED = """
+import importlib
+
+from calc import is_adult
+
+NAME = '.'.join(['support', 'bridge'])
+
+
+def test_limit_is_adult():
+    if not is_adult(20):
+        assert importlib.import_module(NAME).OK
+"""
+
+BRIDGE_TO_A_HIDDEN_DIRECTORY = """
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / ('.' + 'ci')))
+
+from hidden_limits import OK
+"""
+
 pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
 
@@ -145,6 +167,26 @@ class DescribeAnAllExplicitPlan:
         limits.write_text('AGE = 300\n', encoding='utf-8')
         cold = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
         limits.write_text('AGE = 18\n', encoding='utf-8')
+
+        warm = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
+        uncached = run_api(pytester_with_markers, LIMITS_TEST_PLAN)
+
+        assert cold.verdicts() != uncached.verdicts()
+        assert warm.verdicts() == uncached.verdicts()
+
+    def it_reports_the_verdicts_of_a_run_without_the_cache_when_only_a_computed_import_reaches_a_hidden_directory(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        pytester_with_markers.makepyfile(test_limits=TEST_LOADING_A_BRIDGE_TO_A_HIDDEN_DIRECTORY_WHEN_MUTATED)
+        # Beside the test file the bridge would be a helper, which the static walk reads.
+        bridge = pytester_with_markers.path / 'support' / 'bridge.py'
+        bridge.parent.mkdir()
+        bridge.write_text(BRIDGE_TO_A_HIDDEN_DIRECTORY, encoding='utf-8')
+        hidden = pytester_with_markers.path / '.ci' / 'hidden_limits.py'
+        hidden.parent.mkdir()
+        hidden.write_text('OK = False\n', encoding='utf-8')
+        cold = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
+        hidden.write_text('OK = True\n', encoding='utf-8')
 
         warm = run_api(pytester_with_markers, LIMITS_TEST_PLAN, extra_args=CACHE_ARGS)
         uncached = run_api(pytester_with_markers, LIMITS_TEST_PLAN)

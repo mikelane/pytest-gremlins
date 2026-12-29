@@ -261,3 +261,34 @@ class DescribeAPrescanSessionPytestStopsEarly:
         )
 
         assert read_module_records(str(record_dir), 1) is not None
+
+
+@pytest.mark.medium
+class DescribeTheImportPathAPrescanSessionNotes:
+    @pytest.mark.parametrize('entry', ['', '.'])
+    def it_holds_every_directory_a_relative_entry_stood_for(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str
+    ) -> None:
+        hidden = tmp_path / '.ci'
+        hidden.mkdir()
+        monkeypatch.setattr(sys, 'path', [entry])
+        monkeypatch.chdir(tmp_path)
+        session_end = prescan_main.SessionEnd()
+        session_end.pytest_collection_finish()
+        monkeypatch.chdir(hidden)
+
+        session_end.pytest_collection_finish()
+
+        assert {str(tmp_path), str(hidden)} <= session_end.import_path
+
+    def it_leaves_the_session_alone_when_the_working_directory_is_gone(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def _refuse() -> str:
+            raise FileNotFoundError
+
+        monkeypatch.setattr(sys, 'path', ['/kept', '.'])
+        monkeypatch.setattr(os, 'getcwd', _refuse)
+        session_end = prescan_main.SessionEnd()
+
+        session_end.pytest_collection_finish()
+
+        assert os.path.abspath('/kept') in session_end.import_path  # noqa: PTH100

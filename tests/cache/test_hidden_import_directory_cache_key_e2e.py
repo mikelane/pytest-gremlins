@@ -1,8 +1,9 @@
 """A cached verdict retires when a module in a hidden directory on the import path changes (#1329).
 
-The sweeps that find what an import could load skip hidden directories. ``.ci`` can still hold first-party helpers when
-the project puts it on ``sys.path``: in its configuration, while tests are collected, or only while one test runs. Only
-a mutated branch imports the module, so the pre-scan never records it.
+``.ci`` can hold first-party helpers when the project puts it on ``sys.path``: in its configuration, while tests are
+collected, only while one test runs, or only in a mutated branch. The directory's name may be computed, and the file
+that adds it may be one that only a computed import loads. Only a mutated branch imports the module, so the pre-scan
+never records it. Every hidden directory therefore counts once an import could reach it, however the project names it.
 """
 
 from __future__ import annotations
@@ -81,10 +82,29 @@ def test_adult():
     finally:
         sys.path.pop(0)
 """
+_COMPUTED_BRIDGE = _COMPUTED.replace("'limits'", "'app.bridge'")
+_BRIDGE = """
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / '.ci'))
+
+from limits import ALLOW
+"""
+
+
+def _with_a_computed_directory(source: str) -> str:
+    return source.replace("'.ci'", "('.' + 'ci')").replace('".ci"', '("." + "ci")')
+
+
 _WAYS_ONTO_THE_PATH = [
     pytest.param({'tests/test_calc.py': _WHILE_COLLECTING}, id='while collecting'),
     pytest.param({'tests/test_calc.py': _WHILE_A_TEST_RUNS}, id='while a test runs'),
     pytest.param({'tests/test_calc.py': _UNDONE_BEFORE_THE_TEST_ENDS}, id='undone before the test ends'),
+    pytest.param(
+        {'tests/test_calc.py': _with_a_computed_directory(_UNDONE_BEFORE_THE_TEST_ENDS)},
+        id='undone before the test ends, named by a computed string',
+    ),
     pytest.param(
         {
             'tests/paths.py': 'import pathlib\n\nCI = pathlib.Path(__file__).parents[1] / ".ci"\n',
@@ -169,9 +189,37 @@ class DescribeAHiddenDirectoryOnTheImportPath:
     ) -> None:
         _assert_the_change_retires_the_verdicts_once(pytester_with_markers, _project(calc) | way, _ALLOW)
 
-    def it_counts_a_directory_only_a_mutated_branch_adds(self, pytester_with_markers: pytest.Pytester) -> None:
+    @pytest.mark.parametrize(
+        'calc',
+        [
+            pytest.param(_INSERTED_BY_THE_MUTATED_BRANCH, id='named by a literal'),
+            pytest.param(_with_a_computed_directory(_INSERTED_BY_THE_MUTATED_BRANCH), id='named by a computed string'),
+        ],
+    )
+    def it_counts_a_directory_only_a_mutated_branch_adds(
+        self, pytester_with_markers: pytest.Pytester, calc: str
+    ) -> None:
+        _assert_the_change_retires_the_verdicts_once(pytester_with_markers, _project(calc), _ALLOW)
+
+    @pytest.mark.parametrize(
+        'bridge',
+        [
+            pytest.param(_BRIDGE, id='named by a literal'),
+            pytest.param(_with_a_computed_directory(_BRIDGE), id='named by a computed string'),
+        ],
+    )
+    def it_counts_a_directory_added_by_a_module_only_a_computed_import_loads(
+        self, pytester_with_markers: pytest.Pytester, bridge: str
+    ) -> None:
         _assert_the_change_retires_the_verdicts_once(
-            pytester_with_markers, _project(_INSERTED_BY_THE_MUTATED_BRANCH), _ALLOW
+            pytester_with_markers, _project(_COMPUTED_BRIDGE) | {'app/bridge.py': bridge}, _ALLOW
+        )
+
+    def it_counts_a_hidden_directory_inside_another(self, pytester_with_markers: pytest.Pytester) -> None:
+        files = {'app/bridge.py': _BRIDGE.replace("'.ci'", "'.ci/.more'"), '.ci/.more/limits.py': 'ALLOW = False\n'}
+
+        _assert_the_change_retires_the_verdicts_once(
+            pytester_with_markers, _project(_COMPUTED_BRIDGE) | files, {'.ci/.more/limits.py': 'ALLOW = True\n'}
         )
 
     def it_counts_a_hidden_directory_below_a_visible_one(self, pytester_with_markers: pytest.Pytester) -> None:
@@ -200,21 +248,42 @@ class DescribeAHiddenDirectoryOnTheImportPath:
             pytester_with_markers, _project(_PLAIN) | files, {'.more/base.py': 'ALLOW = True\n'}
         )
 
-    @pytest.mark.parametrize('test', [_WHILE_COLLECTING, _WHILE_A_TEST_RUNS], ids=['while collecting', 'in a test'])
+    @pytest.mark.parametrize(
+        'files',
+        [
+            pytest.param({'tests/test_calc.py': _WHILE_COLLECTING}, id='while collecting'),
+            pytest.param({'tests/test_calc.py': _WHILE_A_TEST_RUNS}, id='in a test'),
+            pytest.param({'tests/test_calc.py': _UNDONE_BEFORE_THE_TEST_ENDS}, id='undone before the test ends'),
+            pytest.param({'app/calc.py': _COMPUTED_BRIDGE, 'app/bridge.py': _BRIDGE}, id='by a bridge'),
+        ],
+    )
     @pytest.mark.parametrize('args', [('-n', '2'), ('--gremlin-prescan-workers=2',)], ids=['xdist', 'two pre-scans'])
     def it_retires_the_verdicts_when_the_tests_run_in_several_processes(
-        self, pytester_with_markers: pytest.Pytester, args: tuple[str, ...], test: str
+        self, pytester_with_markers: pytest.Pytester, args: tuple[str, ...], files: dict[str, str]
     ) -> None:
-        computed_directory = test.replace('".ci"', '("." + "ci")').replace("'.ci'", "('.' + 'ci')")
-        files = {'tests/test_calc.py': computed_directory, 'tests/test_other.py': 'def test_other():\n    pass\n'}
+        computed = {path: _with_a_computed_directory(source) for path, source in files.items()}
+        other = {'tests/test_other.py': 'def test_other():\n    pass\n'}
 
-        _assert_the_change_retires_the_verdicts_once(pytester_with_markers, _project(_PLAIN) | files, _ALLOW, *args)
+        _assert_the_change_retires_the_verdicts_once(
+            pytester_with_markers, _project(_PLAIN) | computed | other, _ALLOW, *args
+        )
 
+    @pytest.mark.parametrize(
+        'files',
+        [
+            pytest.param({'tests/test_calc.py': _WHILE_A_TEST_RUNS}, id='named by a literal'),
+            pytest.param(
+                {'tests/test_calc.py': _with_a_computed_directory(_UNDONE_BEFORE_THE_TEST_ENDS)},
+                id='undone before the test ends, named by a computed string',
+            ),
+            pytest.param({'app/calc.py': _COMPUTED_BRIDGE, 'app/bridge.py': _BRIDGE}, id='by a bridge'),
+        ],
+    )
     def it_retires_the_verdicts_a_full_run_wrote_when_one_test_file_is_selected(
-        self, pytester_with_markers: pytest.Pytester
+        self, pytester_with_markers: pytest.Pytester, files: dict[str, str]
     ) -> None:
-        files = {'tests/test_calc.py': _WHILE_A_TEST_RUNS, 'tests/test_other.py': 'def test_other():\n    pass\n'}
-        write(pytester_with_markers, _project(_PLAIN) | files)
+        other = {'tests/test_other.py': 'def test_other():\n    pass\n'}
+        write(pytester_with_markers, _project(_PLAIN) | files | other)
         cold = run(pytester_with_markers, _TARGETS)
         selected = run(pytester_with_markers, _TARGETS, 'tests/test_calc.py')
         write(pytester_with_markers, _ALLOW)
@@ -256,7 +325,7 @@ class DescribeAHiddenDirectoryTheKeysLeaveOut:
         'edited',
         [
             pytest.param('.ci/unused.py', id='a file no import names, in the directory on the path'),
-            pytest.param('.other/limits.py', id='a directory that is not on the path'),
+            pytest.param('.other/unused.py', id='a file no import names, in a directory that is not on the path'),
             pytest.param('.git/limits.py', id='the repository a test names'),
             pytest.param('.venv/limits.py', id='the virtual environment a test names'),
         ],
@@ -274,31 +343,29 @@ class DescribeAHiddenDirectoryTheKeysLeaveOut:
 
         assert (warm.verdicts, warm.hits, warm.misses) == (cold.verdicts, cold.misses, 0)
 
-    @pytest.mark.parametrize(
-        'files',
-        [
-            pytest.param(
-                {'app/calc.py': _INSERTED_BY_THE_MUTATED_BRANCH.replace("'.ci'", "('.' + 'ci')")},
-                id='added by a mutated branch',
-            ),
-            pytest.param(
-                {'tests/test_calc.py': _UNDONE_BEFORE_THE_TEST_ENDS.replace("'.ci'", "('.' + 'ci')")},
-                id='added and removed inside one test',
-            ),
-        ],
-    )
-    def it_is_a_documented_limit_that_a_computed_directory_the_pre_scan_misses_replays_a_stale_verdict(
-        self, pytester_with_markers: pytest.Pytester, files: dict[str, str]
+    def it_keeps_every_verdict_when_no_file_changes_the_import_path_or_computes_a_name(
+        self, pytester_with_markers: pytest.Pytester
     ) -> None:
-        write(pytester_with_markers, _project(_PLAIN) | files)
+        write(pytester_with_markers, _project(_PLAIN.replace('ALLOW\n\n', 'ALLOW  # .ci\n\n')))
         cold = run(pytester_with_markers, _TARGETS)
         write(pytester_with_markers, _ALLOW)
 
         warm = run(pytester_with_markers, _TARGETS)
 
-        uncached = run(pytester_with_markers, _TARGETS, cache=False)
-        assert cold.verdicts != uncached.verdicts
         assert (warm.verdicts, warm.hits, warm.misses) == (cold.verdicts, cold.misses, 0)
+
+    def it_reruns_the_gremlins_when_a_hidden_directory_off_the_path_holds_a_module_of_an_imported_name(
+        self, pytester_with_markers: pytest.Pytester
+    ) -> None:
+        # The walk cannot tell which hidden directory a computed string names, so each one of them counts.
+        files = {'tests/test_calc.py': _WHILE_A_TEST_RUNS, '.other/limits.py': 'X = 1\n'}
+        write(pytester_with_markers, _project(_PLAIN) | files)
+        cold = run(pytester_with_markers, _TARGETS)
+        write(pytester_with_markers, {'.other/limits.py': 'X = 2\n'})
+
+        warm = run(pytester_with_markers, _TARGETS)
+
+        assert (warm.verdicts, warm.hits, warm.misses) == (cold.verdicts, 0, cold.misses)
 
 
 @pytest.mark.medium

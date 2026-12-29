@@ -175,3 +175,27 @@ class DescribeKeysAfterTheModuleOnlyAMutantImportsIsDeleted:
         key_like_v1_19_0(monkeypatch)
 
         assert _keys(tmp_path) == ({'calc.py': 'a319ceab'}, {'test_calc.py': 'de31a2d5'})
+
+
+@pytest.mark.medium
+class DescribeKeysAfterAHiddenDirectoryAnEarlierBuildLeftOutIsDeleted:
+    """The development build at 6b450a35 already used the ``rf24`` marker, but left most hidden directories out."""
+
+    @pytest.mark.parametrize(
+        ('files', 'old_source'),
+        [
+            pytest.param(_TARGET_AND_TEST, {'calc.py': '3cc0207b'}, id='computed-import'),
+            pytest.param(
+                _CHANGED_IMPORT_PATH_PROJECT, {'paths.py': '4c1c658f', 'calc.py': 'e150240f'}, id='changed-import-path'
+            ),
+        ],
+    )
+    def it_differs_from_every_target_key_that_build_wrote(
+        self, tmp_path: Path, files: dict[str, str], old_source: dict[str, str]
+    ) -> None:
+        _write_project(tmp_path, files)
+
+        source, _ = _keys(tmp_path)
+
+        assert set(source) == set(old_source)
+        assert set(source.items()).isdisjoint(old_source.items())

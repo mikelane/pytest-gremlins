@@ -8,17 +8,15 @@ seed rows with v1.19.0's rules in this process; the large ones run v1.19.0 itsel
 
 from __future__ import annotations
 
-import io
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
-import tarfile
 from typing import TYPE_CHECKING
 
 import pytest
 
+from tests.cache.previous_release import extract_release
 from tests.cache.source_reach_runs import (
     Run,
     run,
@@ -36,7 +34,6 @@ pytestmark = pytest.mark.usefixtures('utf8_child_output')
 
 _PREVIOUS_RELEASE = 'v1.19.0'
 _REPOSITORY = Path(__file__).resolve().parents[2]
-_GIT = shutil.which('git') or 'git'
 _TARGETS = '--gremlin-targets=app/calc.py'
 _SEARCHABLE_BUT_NOT_LISTABLE = 0o111
 
@@ -163,15 +160,7 @@ class DescribeRowsKeyedByTheRulesOfV1190:
 @pytest.fixture(scope='session')
 def previous_release_source(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The ``src`` directory of v1.19.0, from its tag."""
-    archive = subprocess.run(
-        [_GIT, 'archive', _PREVIOUS_RELEASE, 'src/pytest_gremlins'], cwd=_REPOSITORY, capture_output=True, check=False
-    )
-    if archive.returncode != 0:
-        pytest.skip(f'this checkout has no {_PREVIOUS_RELEASE} tag')
-    directory = tmp_path_factory.mktemp('previous-release')
-    with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as source:
-        source.extractall(directory, filter='data')
-    return directory / 'src'
+    return extract_release(_REPOSITORY, _PREVIOUS_RELEASE, tmp_path_factory.mktemp('previous-release'))
 
 
 @pytest.mark.large
