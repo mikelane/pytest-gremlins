@@ -31,8 +31,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The cache upgrade tests run an earlier release from its tag, and skip without it.
           fetch-depth: 0
+
+      # The cache upgrade tests run this release from its tag. A shallow checkout has no tags, and they would skip.
+      - name: Check the previous release is here
+        run: git rev-parse --verify 'refs/tags/v1.19.0^{commit}'
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -48,4 +51,6 @@ jobs:
         run: uv sync
 
       - name: Run the large tier
+        env:
+          GREMLINS_REQUIRE_PREVIOUS_RELEASE: '1'
         run: uv run pytest tests -m large -v
