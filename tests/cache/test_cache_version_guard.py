@@ -79,11 +79,11 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'cache/hasher.py': '2e78ceccabcabf182c208f0ec6ba04b8db55518053083618ede01434c671e12c',  # pragma: allowlist secret
     # --
-    'cache/incremental.py': 'babb21d50dcfa2d4aa3929acb75e5bf1bee6937f5d4480535caff5c34f299e8b',  # pragma: allowlist secret  # noqa: E501
+    'cache/incremental.py': '9441ffe5aa3b618302f340cf111f13f2c3264648ff4d1c60ede01b269a866f32',  # pragma: allowlist secret  # noqa: E501
     # --
     'cache/periodic_flush.py': '20f5edde8b7f32596c6940faa3ada471eaf5333de2aacb91b14aa9345bd98417',  # pragma: allowlist secret  # noqa: E501
     # --
-    'cache/store.py': '48b7432718da1aed8374e54ce155ca4ac19d3233dec8cab7261cbbc3319821b2',  # pragma: allowlist secret
+    'cache/store.py': '3ccdbcca7619b1a9660c6c0d1222c4f22e0278f96fde2f7e1fcbf1528fd7dd5d',  # pragma: allowlist secret
     # --
     'cache/types.py': '70fa5cfd500937873352ec4bf580974d22dce85a7e471ddf21fbfbb751913ce1',  # pragma: allowlist secret
     # --
@@ -189,7 +189,7 @@ RECORDED_DIGESTS: dict[str, str] = {
     # --
     'parallel/worker_kill.py': '2b2cd914a19b87efcd51d0529b6e5aed95185dc8e1d441b2887f059827081dc4',  # pragma: allowlist secret  # noqa: E501
     # --
-    'plugin.py': 'fa7f10179e4bcab186fd2b7e5c70c88d97f87351c4d92d3bf30776e3160e0e0b',  # pragma: allowlist secret
+    'plugin.py': '862c767b33a0f7bb11c0c131b64f54b1115a7df7edb1162d68ee63989f1d1354',  # pragma: allowlist secret
     # --
     'process_tree.py': '90128785c204f1334982b6de9c309192eb91bd6343c1232cb3ab16e29c3e544a',  # pragma: allowlist secret
     # --

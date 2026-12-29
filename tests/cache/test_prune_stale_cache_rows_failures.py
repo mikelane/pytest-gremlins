@@ -65,8 +65,10 @@ def _score_summary(outlines: list[str]) -> list[str]:
 
 @pytest.mark.small
 class DescribePruneStaleCacheRowsFailures:
-    def it_disables_cache_and_queues_default_notice_for_pathless_cache(self) -> None:
+    def it_disables_cache_and_queues_notice_naming_db_path_when_locked(self) -> None:
+        fake_db_path = Path('/project/.gremlins_cache/results.db')
         mock_cache = create_autospec(IncrementalCache, instance=True)
+        mock_cache.db_path = fake_db_path
         mock_cache.prune_stale_sources.side_effect = sqlite3.OperationalError('database is locked')
         gs = GremlinSession(
             enabled=True,
@@ -80,7 +82,7 @@ class DescribePruneStaleCacheRowsFailures:
         assert gs.cache is None
         assert gs.cache_enabled is False
         assert len(gs.terminal_notices) == 1
-        assert '.gremlins_cache/results.db' in gs.terminal_notices[0]
+        assert str(fake_db_path) in gs.terminal_notices[0]
         assert 'OperationalError: database is locked' in gs.terminal_notices[0]
         mock_cache.close.assert_called_once()
 
@@ -139,6 +141,7 @@ class DescribePruneFailureMutationFallback:
             run_root=Path('/runs/uncached'),
         )
         mock_cache = create_autospec(IncrementalCache, instance=True)
+        mock_cache.db_path = Path('/runs/locked/.gremlins_cache/results.db')
         mock_cache.prune_stale_sources.side_effect = sqlite3.OperationalError('database is locked')
         locked_session = GremlinSession(
             enabled=True,

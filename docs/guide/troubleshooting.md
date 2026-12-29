@@ -342,6 +342,7 @@ These warnings are printed this way:
 | `No time left to run taskkill on worker N; its test command may outlive it.` (Windows only) | The shared 10 second budget for walking process trees ran out before `taskkill` ran for this worker. | End the leftover test commands yourself. |
 | `Failed to read coverage data` | The coverage database could not be read, so test selection has less data. | Re-run; check disk space and permissions. |
 | `could not write finished results to the cache` | A cache flush failed; the run continues and retries. | Check disk space and permissions on `.gremlins_cache/`. |
+| `could not prune stale rows in cache database PATH` | Pruning stale rows failed (such as a SQLite lock or database damage); existing rows stay intact and the run continues without the cache (verdicts are unaffected). See [below](#warning-could-not-prune-stale-rows-in-cache-database). | Finish any concurrent run or check `.gremlins_cache/`; clear corrupt databases with `--gremlin-clear-cache`. |
 | `skipped FILE: could not instrument` | The file was not mutation tested. See [below](#warning-a-file-was-skipped-and-not-mutation-tested). | Split the long expression. |
 
 When a warning comes from an exception, the notice ends with the cause in parentheses, as
@@ -503,6 +504,29 @@ rm -rf .gremlins_cache/
 ```
 
 **Prevention:** Avoid forcefully killing pytest-gremlins during execution.
+
+---
+
+### Warning: could not prune stale rows in cache database
+
+**Symptom:**
+
+```text
+pytest-gremlins: warning: could not prune stale rows in cache database .gremlins_cache/results.db (OperationalError: database is locked); running without the cache.
+```
+
+**Cause:** While trimming stale entries from an earlier version of your source files, SQLite reported an error such as another process holding a write lock (`OperationalError: database is locked`) or a damaged database file (`DatabaseError`).
+
+**What happens:** Mutation verdicts and your exit code are **not affected** — pytest-gremlins closes the cache handle, finishes the run uncached, and **leaves existing cached rows untouched** on disk without overwriting or deleting them.
+
+**Solution:**
+
+1. If another process holds `.gremlins_cache/results.db`, wait for it to finish and re-run; future unlocked runs will prune stale rows normally.
+2. If the notice reports database corruption (`DatabaseError`), clear and rebuild the cache manually:
+
+   ```bash
+   pytest --gremlins --gremlin-cache --gremlin-clear-cache
+   ```
 
 ---
 

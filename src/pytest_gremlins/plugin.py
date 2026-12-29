@@ -1996,12 +1996,7 @@ def _prune_stale_cache_rows(gremlin_session: GremlinSession) -> None:
     try:
         cache.prune_stale_sources(hashes_by_prefix)
     except sqlite3.Error as exc:
-        raw_db_path = getattr(cache, 'db_path', None)
-        db_label = (
-            _neutralize_control_characters(str(raw_db_path))
-            if isinstance(raw_db_path, Path)
-            else '.gremlins_cache/results.db'
-        )
+        db_label = _neutralize_control_characters(str(cache.db_path))
         _queue_terminal_notice(
             gremlin_session,
             f'pytest-gremlins: warning: could not prune stale rows in cache database {db_label} '
