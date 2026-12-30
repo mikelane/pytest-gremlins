@@ -343,6 +343,7 @@ These warnings are printed this way:
 | `Failed to read coverage data` | The coverage database could not be read, so test selection has less data. | Re-run; check disk space and permissions. |
 | `could not write finished results to the cache` | A cache flush failed; the run continues and retries. | Check disk space and permissions on `.gremlins_cache/`. |
 | `skipped FILE: could not instrument` | The file was not mutation tested. See [below](#warning-a-file-was-skipped-and-not-mutation-tested). | Split the long expression. |
+| `cache database at PATH could not be opened (CAUSE); running without cache` | The incremental cache database could not be opened (for example, another process holds an SQLite lock on it), so pytest-gremlins leaves the database file untouched and runs every gremlin without the cache. | Wait for the other process to finish using `.gremlins_cache/results.db`, or omit `--gremlin-cache`. |
 
 When a warning comes from an exception, the notice ends with the cause in parentheses, as
 `(IsADirectoryError: [Errno 21] Is a directory: ...)`. Read it to see why, for example, a history file could not

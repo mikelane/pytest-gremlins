@@ -28,6 +28,13 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_CORRUPT_ERROR_CODES = frozenset({sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB})
+
+
+def _is_corrupt_database_error(exc: sqlite3.DatabaseError) -> bool:
+    """Return True only when SQLite reports the file is corrupt or not a database."""
+    return (exc.sqlite_errorcode & 0xFF) in _CORRUPT_ERROR_CODES
+
 
 class ResultStore:
     """SQLite-backed cache for gremlin test results.
@@ -74,13 +81,15 @@ class ResultStore:
         try:
             conn = sqlite3.connect(str(self._db_path))
             self._init_schema_on_conn(conn)
-        except sqlite3.DatabaseError:
+        except sqlite3.DatabaseError as exc:
+            if conn is not None:  # pragma: no branch
+                conn.close()
+            if not _is_corrupt_database_error(exc):
+                raise
             logger.warning(
                 'Cache database corrupted at %s, recreating',
                 self._db_path,
             )
-            if conn is not None:  # pragma: no branch
-                conn.close()
             self._db_path.unlink(missing_ok=True)
             conn = sqlite3.connect(str(self._db_path))
             self._init_schema_on_conn(conn)
@@ -157,11 +166,16 @@ class ResultStore:
         if not self._pending_writes:
             return
 
-        self._conn.executemany(
-            'INSERT OR REPLACE INTO results (cache_key, result_json) VALUES (?, ?)',
-            self._pending_writes,
-        )
-        self._conn.commit()
+        try:
+            self._conn.executemany(
+                'INSERT OR REPLACE INTO results (cache_key, result_json) VALUES (?, ?)',
+                self._pending_writes,
+            )
+            self._conn.commit()
+        except sqlite3.Error:
+            if self._conn.in_transaction:
+                self._conn.rollback()
+            raise
         self._pending_writes.clear()
 
     def delete(self, cache_key: str) -> None:
@@ -276,10 +290,13 @@ class ResultStore:
     def close(self) -> None:
         """Close the database connection.
 
-        Flushes any pending deferred writes before closing.
+        Flushes any pending deferred writes before closing, and still closes
+        the connection if the flush raises.
         """
-        self.flush()
-        self._conn.close()
+        try:
+            self.flush()
+        finally:
+            self._conn.close()
 
     def __enter__(self) -> ResultStore:
         """Context manager entry."""
