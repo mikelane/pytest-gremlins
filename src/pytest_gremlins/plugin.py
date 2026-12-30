@@ -1053,6 +1053,7 @@ def _init_cache(
     loaded_conftests: Sequence[Path] = (),
     xdist_loader_loaded: Callable[[], bool] = lambda: False,
     config_file_forwarded: bool = False,
+    on_warning: Callable[[str], None] | None = None,
 ) -> IncrementalCache | None:
     """Initialise the incremental cache when enabled, optionally clearing it first.
 
@@ -1069,6 +1070,7 @@ def _init_cache(
             sessions get their own key part.
         config_file_forwarded: Whether gremlin runs are given the session's ``-c`` file (#951); such sessions get
             their own key part.
+        on_warning: Optional callback receiving a warning message when the cache database cannot be opened.
 
     Returns:
         An open IncrementalCache, or None when caching is disabled.
@@ -1076,18 +1078,29 @@ def _init_cache(
     if not cache_enabled:
         return None
     cache_dir = rootdir / '.gremlins_cache'
-    cache = IncrementalCache(
-        cache_dir,
-        operators,
-        project_root=rootdir,
-        pytester_loaded=pytester_loaded,
-        loaded_conftests=loaded_conftests,
-        xdist_loader_loaded=xdist_loader_loaded,
-        config_file_forwarded=config_file_forwarded,
-    )
-    if clear_cache:
-        cache.clear()
-        _print_to_stdout('pytest-gremlins: cache cleared')
+    try:
+        cache = IncrementalCache(
+            cache_dir,
+            operators,
+            project_root=rootdir,
+            pytester_loaded=pytester_loaded,
+            loaded_conftests=loaded_conftests,
+            xdist_loader_loaded=xdist_loader_loaded,
+            config_file_forwarded=config_file_forwarded,
+        )
+        if clear_cache:
+            try:
+                cache.clear()
+            except BaseException:
+                cache.close()
+                raise
+            _print_to_stdout('pytest-gremlins: cache cleared')
+    except sqlite3.OperationalError as exc:
+        if on_warning is not None:
+            on_warning(
+                f'cache database at {cache_dir / "results.db"} could not be opened ({exc}); running without cache'
+            )
+        return None
     return cache
 
 
@@ -1403,7 +1416,9 @@ def pytest_configure(config: pytest.Config) -> None:
         loaded_conftests=_loaded_conftests(config),
         xdist_loader_loaded=lambda: bool(xdist_loader_options),
         config_file_forwarded=_session_was_given_config_file(config) and bool(_config_file_options(config)),
+        on_warning=config_warnings.append,
     )
+    cache_enabled = cache is not None
 
     xdist_worker_int: int | None = xdist_numprocesses if isinstance(xdist_numprocesses, int) else None
     xdist_workers_for_parallel = xdist_worker_int if xdist_active else None
