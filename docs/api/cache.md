@@ -473,7 +473,10 @@ stale source hash are pruned like any other stale row.
 
 A file left out of the run keeps its rows unless it shares a gremlin prefix with a file in the run. That means the
 same file name and the same first 4 hex characters of the path hash, which is rare. Then its rows may be pruned. This
-costs one cache miss for those gremlins and never changes a verdict.
+costs one cache miss for those gremlins and never changes a verdict. If pruning fails with a SQLite error (for example,
+another process holds a write lock), the controller queues a warning notice naming the database and cause, closes the
+cache without removing existing rows, and finishes uncached so verdicts stay unchanged (see
+[the troubleshooting guide](../guide/troubleshooting.md#warning-could-not-prune-stale-rows-in-cache-database)).
 
 ### Usage Example
 

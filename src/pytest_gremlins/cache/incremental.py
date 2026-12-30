@@ -374,6 +374,11 @@ class IncrementalCache:
         self._hits = 0
         self._misses = 0
 
+    @property
+    def db_path(self) -> Path:
+        """Return the SQLite database file path."""
+        return self._store.db_path
+
     def _build_cache_key(
         self,
         gremlin_id: str,
