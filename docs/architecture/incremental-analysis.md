@@ -61,7 +61,7 @@ The key is one string built from these parts, in this order (`IncrementalCache` 
 | Operators | The active operator sequence; absent for the five built-in operators in their default order |
 | `v=` | Cache version, the interpreter and platform (implementation name and version, full Python version (so a patch release or a release candidate counts), free-threaded build, pointer width (32 or 64 bit), `sys.platform` and machine architecture) and the versions of packages that supply operators |
 | Markers | Parts that appear only when the session loads pytester, loads xdist, or forwards a config file |
-| Runner marker | `rf24`, raised when a release changes how gremlins run |
+| Runner marker | `rf23`, raised when a release changes how gremlins run |
 
 If any part changes, the gremlin misses the cache.
 

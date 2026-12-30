@@ -1,4 +1,4 @@
-"""The default built-in sequence keeps its key format: no operator part; only the marker moved to rf24."""
+"""The default built-in sequence keeps its key format: no operator part; only the marker moved to rf23."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ DEFAULT_SEQUENCE_KEY = (
     '0bba2ec2ece7ff84ddcaf45ee587240f8bfb569f101ff8f671884f83c10c807d'  # pragma: allowlist secret
     ':opt=0:reruns=0x0.0:rr=:v='
     '003fb5c80f1c9b7b959b78d4365726563bf605e5a17f65db58720b541696c050'  # pragma: allowlist secret
-    ':rf24'
+    ':rf23'
 )
 
 
@@ -48,7 +48,7 @@ class DescribeDefaultOperatorCacheKey:
         ('pytester_loaded', 'expected'),
         [
             (False, DEFAULT_SEQUENCE_KEY),
-            (True, DEFAULT_SEQUENCE_KEY.replace(':rf24', ':pytester-615:rf24')),
+            (True, DEFAULT_SEQUENCE_KEY.replace(':rf23', ':pytester-615:rf23')),
         ],
         ids=['without-pytester', 'with-pytester'],
     )

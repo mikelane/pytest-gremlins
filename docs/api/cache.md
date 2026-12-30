@@ -378,11 +378,11 @@ Coordinates content hashing and result storage for smart cache invalidation.
 A cache key starts with three components and then carries the settings and versions the verdict depends on:
 
 ```text
-{gremlin_id}:{source_hash}:{combined_test_hash}:opt={n}:reruns={r}x{d}:rr={rerun_settings}[:ops=...]:v={versions}[:pytester-615][:xdist-668][:config-file-951]:rf24
+{gremlin_id}:{source_hash}:{combined_test_hash}:opt={n}:reruns={r}x{d}:rr={rerun_settings}[:ops=...]:v={versions}[:pytester-615][:xdist-668][:config-file-951]:rf23
 ```
 
 Parts in square brackets appear only when they apply. The key ends with the runner-fidelity marker
-(`RUNNER_FIDELITY_VERSION`, currently `rf24`).
+(`RUNNER_FIDELITY_VERSION`, currently `rf23`).
 
 | Component | Changes When |
 |-----------|--------------|
@@ -395,7 +395,7 @@ Parts in square brackets appear only when they apply. The key ends with the runn
 | `ops=<hash>` | The run uses an operator sequence other than the built-in default. The part is absent for the default sequence |
 | `v=<hash>` | An operator package, the cache version, the Python interpreter or platform (implementation and version, Python version, free-threaded build, pointer width, `sys.platform`, machine), or a registered `conftest.py` operator changes |
 | `pytester-615`, `xdist-668`, `config-file-951` | The session loads pytester, loads xdist itself, or forwards a `-c` file |
-| `rf24` | The runner-fidelity marker changes |
+| `rf23` | The runner-fidelity marker changes |
 
 The cache also records which code produced its verdicts: an internal cache version, and every distribution that
 provides a `pytest_gremlins.operators` entry point or owns the module of an operator registered for the run
