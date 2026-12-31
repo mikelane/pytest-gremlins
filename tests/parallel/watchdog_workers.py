@@ -15,9 +15,10 @@ from pytest_gremlins.reporting.results import GremlinResultStatus
 
 if TYPE_CHECKING:
     from pytest_gremlins.parallel.persistent_pool import _ProgressSender
+    from pytest_gremlins.parallel.pool import _ProgressSender as _StartReportSender
 
 
-def write_raw_bytes(sender: _ProgressSender, payload: bytes) -> None:
+def write_raw_bytes(sender: _ProgressSender | _StartReportSender, payload: bytes) -> None:
     """Write bytes to the sender's pipe with no framing, to stand in for a worker that died mid-write."""
     with sender.lock:
         os.write(sender.connection.fileno(), payload)

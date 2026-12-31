@@ -2,8 +2,7 @@
 
 The first guards the new drain thread against an undecodable frame. The second (run 3) is a strict xfail: a frame
 whose pickle ends early makes unpickling raise EOFError, which the drain thread takes for a closed pipe, so it stops
-for good. The third is a strict xfail: it is pre-existing on main in ``WorkerPool`` and tracked in #1138. Removing
-the cause turns an xfail into a failure, so its marker goes too.
+for good. The third checks the WorkerPool fix for #1138: gremlins finish even when the caller never calls ``service``.
 """
 
 from __future__ import annotations
@@ -74,10 +73,6 @@ def it_keeps_draining_after_a_frame_whose_pickle_ends_early() -> None:
 
 
 @pytest.mark.medium
-@pytest.mark.xfail(
-    strict=True,
-    reason='pre-existing on main (#1138): WorkerPool workers block on a full start-report queue nobody services',
-)
 def it_finishes_gremlins_submitted_to_the_worker_pool_without_servicing(tmp_path: Path) -> None:
     finished_count = 0
     with contextlib.suppress(_StopWaiting), WorkerPool(max_workers=1, worker_target=run_instantly) as pool:

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from collections import deque
 from concurrent.futures import (
     Future,
     wait,
 )
-import multiprocessing
 import os
 from pathlib import Path
 import signal
@@ -21,6 +21,8 @@ from pytest_gremlins.parallel.pool import (
     WorkerPool,
     WorkerResult,
     _Job,
+    _ProgressChannel,
+    _StartReport,
 )
 from pytest_gremlins.parallel.worker_kill import kill_process_trees
 from pytest_gremlins.reporting.results import GremlinResultStatus
@@ -167,11 +169,35 @@ class _PoolThatRunsNothing(WorkerPool):
         return
 
 
+class _EmptyProgressChannel(_ProgressChannel):
+    """A start-report channel that never has a report, for pools whose executor never starts."""
+
+    def __init__(self) -> None:
+        self._reports: deque[_StartReport] = deque()
+
+    @override
+    def is_draining(self) -> bool:
+        return True
+
+    @override
+    def empty(self) -> bool:
+        return True
+
+    @override
+    def get(self) -> _StartReport:
+        msg = 'the empty channel has no reports'
+        raise IndexError(msg)
+
+    @override
+    def close(self) -> None:
+        return None
+
+
 def _stubbed_pool(timeout: int = 30) -> WorkerPool:
     """A pool whose executor is never started: submit() records jobs, and nothing runs them."""
     pool = _PoolThatRunsNothing(max_workers=1, timeout=timeout, grace_seconds=1)
     pool._executor = StandInExecutor()
-    pool._reports = multiprocessing.get_context().SimpleQueue()
+    pool._reports = _EmptyProgressChannel()
     return pool
 
 
