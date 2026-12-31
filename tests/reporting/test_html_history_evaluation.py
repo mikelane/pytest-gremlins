@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import html as html_module
 import json
 import logging
+import math
+import re
 from typing import TYPE_CHECKING
 
 import pytest
@@ -380,3 +383,49 @@ class DescribeHtmlHistoryRunListOfAWrittenReport:
         HtmlReporter().write_report(score, tmp_path / 'index.html')
 
         assert '<td>99.9%</td><td>25000 / 25000</td>' in (tmp_path / 'index.html').read_text(encoding='utf-8')
+
+
+def _reject_constant(name: str) -> object:
+    raise ValueError(f'{name} is not valid JSON')
+
+
+def _chart_history(html: str) -> list[dict[str, object]]:
+    """The chart's ``data-history`` payload, parsed as strictly as the browser's ``JSON.parse`` parses it."""
+    match = re.search(r'data-history="([^"]*)"', html)
+    assert match is not None
+    entries = json.loads(html_module.unescape(match.group(1)), parse_constant=_reject_constant)
+    assert isinstance(entries, list)
+    return [entry for entry in entries if isinstance(entry, dict)]
+
+
+@pytest.mark.small
+class DescribeHtmlTrendChartWithNonFiniteNumbers:
+    """A hand-edited history holding NaN, infinity or a huge integer still lets the trend chart draw (#1199)."""
+
+    def it_embeds_strict_json_for_a_nan_score_and_an_infinite_completeness(self, current_score: MutationScore) -> None:
+        entries = [_entry(1, 80.0), _entry(2, math.nan), _entry(3, 85.0, completeness=math.inf)]
+
+        html = HtmlReporter().to_html(current_score, history=entries)
+
+        assert [entry['score'] for entry in _chart_history(html)] == [80.0, None, 85.0]
+
+    def it_embeds_no_number_for_a_huge_integer_score(self, current_score: MutationScore) -> None:
+        entries = [_entry(1, 80.0), _entry(2, int('9' * 400)), _entry(3, 85.0)]
+
+        html = HtmlReporter().to_html(current_score, history=entries)
+
+        assert [entry['score'] for entry in _chart_history(html)] == [80.0, None, 85.0]
+
+    def it_embeds_null_for_a_nan_nested_in_a_field_the_chart_does_not_read(self, current_score: MutationScore) -> None:
+        entries = [_entry(1, 80.0, by_file={'a.py': math.nan}), _entry(2, 85.0)]
+
+        html = HtmlReporter().to_html(current_score, history=entries)
+
+        assert _chart_history(html)[0]['by_file'] == {'a.py': None}
+
+    def it_keeps_a_boolean_in_the_chart_data(self, current_score: MutationScore) -> None:
+        entries = [_entry(1, 80.0, edited=True), _entry(2, 85.0)]
+
+        html = HtmlReporter().to_html(current_score, history=entries)
+
+        assert _chart_history(html)[0]['edited'] is True

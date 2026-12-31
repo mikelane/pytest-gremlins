@@ -875,8 +875,9 @@ pip install --upgrade pytest-gremlins
 
 **Symptom:**
 
-Your tests call `pytester.runpytest()`, `runpytest_inprocess()` or `inline_run()`. The module under test is
-first imported by that inner session, and gremlins that your tests do catch are reported as survivors.
+Your tests call `pytest.main()` directly or use `pytester.runpytest()`, `runpytest_inprocess()` or
+`inline_run()`. The inner session imports the target for the first time, and gremlins that your tests
+catch are reported as survivors.
 
 **Cause:** The inner session installs its own assertion-rewrite hook at the front of `sys.meta_path`. For a
 target that hook claims (a `python_files` match, a `conftest.py`, or a `pytest.register_assert_rewrite`
@@ -902,11 +903,10 @@ keeping the target out of `python_files` also works when that pattern is what cl
 target is loaded with `-p` or `PYTEST_PLUGINS`: pytest marks every module it loads as a plugin for assertion
 rewriting, whatever `python_files` says.
 
-**Cache:** A verdict cached while this bug was present can be a survivor that your tests in fact catch. It is
-never a false zap. After upgrading, a session that loads the pytester plugin misses the cache once and recomputes
-those verdicts. The plugin can be loaded by `-p pytester`, `-p _pytest.pytester`, `pytest_plugins` in a
-`conftest.py`, `PYTEST_PLUGINS` or `addopts`. Sessions that never load pytester keep their cache, because pytester
-is the only case known to be affected.
+**Cache:** A nested `pytest.main()` call could cache false survivors even without pytester when the
+inner session's `python_files` matched the target. Versions before v1.15.0 can reuse these results.
+Upgrading to v1.15.0 or later discards them automatically. To clear them immediately on any version,
+add `--gremlin-clear-cache` to one run with `--gremlin-cache`.
 
 ---
 
