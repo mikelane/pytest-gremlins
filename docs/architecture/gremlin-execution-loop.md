@@ -53,7 +53,9 @@ sequenceDiagram
     end
 ```
 
-Every gremlin that actually runs gets a fresh subprocess and a real pytest run. Nothing about a
+Every gremlin that actually runs gets its own process and a real pytest run. In a parallel run on Linux or
+macOS that process is forked from a per-worker template that has already imported pytest (but not the
+project); otherwise it is a new interpreter. Nothing about a
 gremlin is cheap because of "no process" or "no I/O". It is cheap because the source was
 instrumented once up front and because only the tests that cover its line are run.
 

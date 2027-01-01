@@ -751,6 +751,24 @@ pytest --gremlins --gremlin-workers=4
 
 ---
 
+### A test behaves differently only in parallel runs
+
+**Symptom:** A gremlin gets a different verdict with `--gremlin-parallel` (or `--gremlin-workers`, or `-n`) than in a
+sequential run, and the test that decides it reads its parent process id, depends on string hash order with
+`PYTHONHASHSEED` unset, or relies on a `.pth` file or `sitecustomize` that reads `ACTIVE_GREMLIN`.
+
+**Cause:** On Linux and macOS, parallel runs fork each gremlin's test run from a warm template process. The forked run
+has the template as its parent, shares the template's hash seed with the other runs forked from it, and does not run
+interpreter start-up hooks again: they ran once in the template, before `ACTIVE_GREMLIN` was set. See
+[Parallel gremlin runs start from a warm template](configuration.md#parallel-gremlin-runs-start-from-a-warm-template).
+
+**Solution:** Set `PYTHONHASHSEED` to a fixed value if a test depends on hash order. To rule the template out, or to
+keep a start-up hook that must see `ACTIVE_GREMLIN`, start every gremlin in a new process:
+
+```bash
+GREMLIN_FORK_SERVER=0 pytest --gremlins --gremlin-parallel
+```
+
 ## Integration Errors
 
 ### Using pytest-cov with gremlins

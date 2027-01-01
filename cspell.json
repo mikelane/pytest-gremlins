@@ -22,6 +22,7 @@
     "setsid",
     "Anders",
     "PYTHONOPTIMIZE",
+    "PYTHONHASHSEED",
     "ASGI",
     "xunit",
     "pyfunc",

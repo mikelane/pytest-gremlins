@@ -20,7 +20,8 @@ Four pillars drive our speed strategy:
 
 1. **Mutation Switching** - Instrument each source file once with all mutations embedded, toggle via the
    `ACTIVE_GREMLIN` environment variable (read into `__gremlin_active__`). No source files are rewritten. Each gremlin's
-   tests still run in a fresh subprocess that imports the project again (since v1.10.1).
+   tests still run in a process of their own that imports the project again (since v1.10.1); a `WorkerPool` worker forks
+   it from a warm template that has already imported pytest (`parallel/fork_server.py`, #1326).
 
 2. **Coverage-Guided Test Selection** - A coverage pre-scan runs the suite once under coverage.py with a per-test
    context and builds a map from lines to tests. Each gremlin runs only the tests that executed its line

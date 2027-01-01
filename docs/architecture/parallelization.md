@@ -546,8 +546,9 @@ Parallel execution spreads gremlins across worker processes:
 
 1. **Workers pull gremlins** from one shared queue, so a slow gremlin does not hold up the others.
 2. **Mutation switching enables safety** - no file locking needed.
-3. **Each gremlin runs in a fresh subprocess**, so worker start-up and pytest bootstrap are part of every gremlin's
-   cost.
+3. **Each gremlin runs in its own process.** On Linux and macOS a pool worker forks it from a warm template that
+   has already imported pytest; elsewhere, and in batch runs, it is a new interpreter, so pytest bootstrap is part
+   of every gremlin's cost.
 4. **A crashed worker costs a verdict, not the run.** The gremlin scores ERROR and runs again next time.
 
 Combined with mutation switching, coverage guidance, and incremental analysis, parallel

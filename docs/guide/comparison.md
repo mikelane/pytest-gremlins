@@ -51,12 +51,14 @@ current release but a contributor is upstreaming improvements.
 
 The key architectural difference is in isolation: mutmut uses `fork()` to create isolated
 processes per mutation from a parent that has already imported your code. pytest-gremlins
-starts a fresh subprocess for every gremlin that runs, and each subprocess starts pytest and
-imports your project again, with the active gremlin selected by environment variable. See
+gives every gremlin that runs its own process, which starts a pytest session and imports your
+project again, with the active gremlin selected by environment variable. In a parallel run on
+Linux or macOS that process is forked from a template that has already imported pytest but not
+your project; elsewhere it is a new interpreter. See
 [The Gremlin Execution Loop](../architecture/gremlin-execution-loop.md).
 
 The practical speed difference depends on your project. mutmut requires `fork()` (Unix
-only), while pytest-gremlins uses subprocesses (cross-platform). For projects with slow
+only), while pytest-gremlins also runs on Windows. For projects with slow
 imports (NumPy, Pandas, Django), mutmut's fork-based approach may be faster, because the
 modules are already loaded in the parent process and each gremlin pays no import cost.
 
@@ -143,7 +145,7 @@ pytest-gremlins workflow:
 
 | Optimization | pytest-gremlins | mutmut | cosmic-ray | mutatest |
 | ------------ | --------------- | ------ | ---------- | -------- |
-| Mutation switching | Yes (env var, fresh subprocess per gremlin) | Yes (env var + fork) | No | No |
+| Mutation switching | Yes (env var, own process per gremlin) | Yes (env var + fork) | No | No |
 | Coverage-guided test selection | Yes | Yes (`mutate_only_covered_lines`) | Yes | Yes |
 | Incremental analysis | Hash-based | Yes (`mutants/` dir) | Session-based | Limited |
 | Parallel execution | Built-in worker pool + pytest-xdist | Built-in | Celery distributors | Multiprocessing |
@@ -154,8 +156,10 @@ the file for each mutation. pytest-gremlins instruments each target file once, w
 embedded, and picks the active one with the `ACTIVE_GREMLIN` environment variable. That removes the
 per-mutation file rewrite.
 
-It does not remove the per-gremlin process. Every gremlin that runs gets a fresh subprocess and a real
-pytest run, so your project's import time is paid again for each one. The savings come from three
+It does not remove the per-gremlin process. Every gremlin that runs gets its own process and a real
+pytest run, so your project's import time is paid again for each one. Parallel runs on Linux and macOS
+fork that process from a warm template, which saves the interpreter start and the pytest import
+([details](configuration.md#parallel-gremlin-runs-start-from-a-warm-template)). The savings come from three
 places:
 
 - Instrumenting once instead of once per mutation

@@ -12,7 +12,10 @@ import logging
 from pathlib import Path
 import shutil
 import tempfile
-from typing import TYPE_CHECKING
+from typing import (
+    TYPE_CHECKING,
+    Protocol,
+)
 
 from pytest_gremlins import process_tree
 from pytest_gremlins.parallel.exit_codes import (
@@ -36,11 +39,22 @@ if TYPE_CHECKING:
         Mapping,
         Sequence,
     )
+    import subprocess
 
 logger = logging.getLogger(__name__)
 
 _PYTEST_TESTS_FAILED_EXIT_CODE = 1
 _RECORD_FILE_NAME = 'first_failure.json'
+
+
+class BoundedRunner(Protocol):
+    """Runs one gremlin's test command the way :func:`process_tree.run_bounded` does."""
+
+    def __call__(
+        self, command: Sequence[str], *, cwd: str, env: Mapping[str, str], timeout: float
+    ) -> subprocess.CompletedProcess[bytes]:
+        """Run ``command`` and return it completed; raise ``subprocess.TimeoutExpired`` past ``timeout``."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -106,7 +120,14 @@ def score_returncode(returncode: int, stderr: bytes | None, recorded_failure: Re
     )
 
 
-def run_and_score(command: Sequence[str], *, cwd: str, env: Mapping[str, str], timeout: float) -> ScoredRun:
+def run_and_score(
+    command: Sequence[str],
+    *,
+    cwd: str,
+    env: Mapping[str, str],
+    timeout: float,
+    runner: BoundedRunner | None = None,
+) -> ScoredRun:
     """Run a gremlin's test command and score it, giving the child a fresh file to record its first failure in.
 
     Args:
@@ -115,6 +136,7 @@ def run_and_score(command: Sequence[str], *, cwd: str, env: Mapping[str, str], t
         env: The environment for the child; the record file's variable is added to a copy. When it names a run root
             (see :mod:`pytest_gremlins.parallel.run_temp`), the child gets its own ``--basetemp`` under it.
         timeout: Seconds the command may run.
+        runner: Runs the command; :func:`process_tree.run_bounded`, looked up at call time, when ``None``.
 
     Returns:
         The scored run.
@@ -132,7 +154,7 @@ def run_and_score(command: Sequence[str], *, cwd: str, env: Mapping[str, str], t
             run_command,
             run_env,
         ):
-            completed = process_tree.run_bounded(run_command, cwd=cwd, env=run_env, timeout=timeout)
+            completed = (runner or process_tree.run_bounded)(run_command, cwd=cwd, env=run_env, timeout=timeout)
         return score_returncode(completed.returncode, completed.stderr, read_first_failure(record_file))
     finally:
         shutil.rmtree(record_dir, ignore_errors=True)

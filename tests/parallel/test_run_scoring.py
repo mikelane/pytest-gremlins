@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -24,7 +25,14 @@ from pytest_gremlins.parallel.run_scoring import (
     run_and_score,
     score_returncode,
 )
+from pytest_gremlins.parallel.run_temp import run_root_env
 from pytest_gremlins.reporting.results import GremlinResultStatus
+
+if TYPE_CHECKING:
+    from collections.abc import (
+        Mapping,
+        Sequence,
+    )
 
 RECORDED = RecordedFailure('test_x.py::test_a', 'setup')
 
@@ -39,6 +47,20 @@ sys.exit({returncode})
 def _child_command(returncode: int) -> list[str]:
     source = WRITES_RECORD_THEN_EXITS.format(env_var=FIRST_FAILURE_FILE_ENV_VAR, returncode=returncode)
     return [sys.executable, '-c', source]
+
+
+class _RecordingRunner:
+    """A runner that records each call (command, cwd, sorted environment names, timeout) and exits with one code."""
+
+    def __init__(self, returncode: int) -> None:
+        self.returncode = returncode
+        self.calls: list[tuple[list[str], str, list[str], float]] = []
+
+    def __call__(
+        self, command: Sequence[str], *, cwd: str, env: Mapping[str, str], timeout: float
+    ) -> subprocess.CompletedProcess[bytes]:
+        self.calls.append((list(command), cwd, sorted(env), timeout))
+        return subprocess.CompletedProcess(command, self.returncode, b'', b'')
 
 
 @pytest.mark.small
@@ -126,3 +148,23 @@ class DescribeRunAndScore:
 
         with pytest.raises(subprocess.TimeoutExpired):
             run_and_score(command, cwd=str(tmp_path), env=dict(os.environ), timeout=0.5)
+
+    def it_runs_the_command_through_the_runner_it_is_given(self, tmp_path: Path) -> None:
+        runner = _RecordingRunner(returncode=0)
+
+        scored = run_and_score(['true'], cwd=str(tmp_path), env={}, timeout=30, runner=runner)
+
+        assert (scored.status, runner.calls) == (
+            GremlinResultStatus.SURVIVED,
+            [(['true'], str(tmp_path), [FIRST_FAILURE_FILE_ENV_VAR], 30)],
+        )
+
+    def it_hands_the_runner_the_runs_private_basetemp(self, tmp_path: Path) -> None:
+        runner = _RecordingRunner(returncode=1)
+
+        scored = run_and_score(['true'], cwd=str(tmp_path), env=run_root_env(tmp_path), timeout=30, runner=runner)
+
+        assert (scored.killing_test, runner.calls[0][0][-1]) == (
+            UNKNOWN_KILLING_TEST,
+            f'--basetemp={tmp_path / "0" / "b"}',
+        )
