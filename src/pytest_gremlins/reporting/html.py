@@ -345,7 +345,11 @@ class HtmlReporter:
                 self._warn_history_not_persisted(history_path, output_path, error)
         if should_reload_history:
             history = load_history(history_path)
-        output_path.write_text(self.to_html(score, history=history, skipped_files=skipped_files), encoding='utf-8')
+        output_path.write_text(
+            self.to_html(score, history=history, skipped_files=skipped_files),
+            encoding='utf-8',
+            errors='backslashreplace',
+        )
         logger.info('HTML report written to %s', output_path)
 
     @staticmethod

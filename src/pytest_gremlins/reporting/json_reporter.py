@@ -96,7 +96,7 @@ class JsonReporter:
             output_path: Path to the output JSON file.
             skipped_files: Paths and reasons for files that could not be instrumented.
         """
-        output_path.write_text(self.to_json(score, skipped_files=skipped_files))
+        output_path.write_text(self.to_json(score, skipped_files=skipped_files), encoding='utf-8')
 
     def _build_report_data(self, score: MutationScore) -> JsonReport:
         """Build the complete report data structure.
